@@ -1,0 +1,170 @@
+package com.magstrem.feature.sports
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.magstrem.core.data.sports.SportsRepository
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.ChannelSuggestion
+import com.magstrem.core.model.FavoriteTeam
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.FixtureDetail
+import com.magstrem.core.model.Sport
+import com.magstrem.core.model.SportsProviderId
+import com.magstrem.core.model.SportsSettings
+import com.magstrem.core.model.StandingRow
+import com.magstrem.core.model.Team
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+
+data class HubUiState(
+    val configured: Boolean? = null,
+    val date: LocalDate = LocalDate.now(),
+    val sport: Sport? = null,
+    val fixtures: List<Fixture> = emptyList(),
+    val favorites: List<FavoriteTeam> = emptyList(),
+    val reminders: Set<String> = emptySet(),
+    val loading: Boolean = false,
+    val error: String? = null,
+) {
+    val sports: List<Sport> get() = fixtures.map { it.sport }.distinct().sortedBy { it.ordinal }
+    val visible: List<Fixture> get() = fixtures.filter { sport == null || it.sport == sport }
+}
+
+@HiltViewModel
+class SportsHubViewModel @Inject constructor(private val sports: SportsRepository) : ViewModel() {
+    private val base = MutableStateFlow(HubUiState())
+    val state: StateFlow<HubUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds(), sports.lastError) { s, fav, rem, err ->
+        s.copy(favorites = fav, reminders = rem, error = err)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HubUiState())
+    private var job: Job? = null
+
+    init { load() }
+
+    fun shiftDay(delta: Long) { base.update { it.copy(date = it.date.plusDays(delta)) }; load() }
+    fun today() { base.update { it.copy(date = LocalDate.now()) }; load() }
+    fun selectSport(s: Sport?) = base.update { it.copy(sport = s) }
+
+    fun load() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            sports.refreshKeys()
+            val configured = sports.isConfigured()
+            base.update { it.copy(configured = configured, loading = configured) }
+            if (!configured) return@launch
+            // Today's list refreshes every minute so live scores move; the repository caches under the hood.
+            do {
+                val list = sports.fixtures(base.value.date, ZoneId.systemDefault())
+                base.update { it.copy(fixtures = list, loading = false) }
+                if (base.value.date != LocalDate.now()) break
+                delay(60_000)
+            } while (true)
+        }
+    }
+
+    fun toggleReminder(f: Fixture) = viewModelScope.launch { sports.toggleReminder(f) }
+    fun isFavorite(team: Team, favs: List<FavoriteTeam>) = sports.isFavorite(team, favs)
+}
+
+data class FixtureUiState(
+    val detail: FixtureDetail? = null,
+    val where: List<ChannelSuggestion>? = null,
+    val favorites: List<FavoriteTeam> = emptyList(),
+    val reminders: Set<String> = emptySet(),
+    val error: String? = null,
+)
+
+@HiltViewModel
+class FixtureViewModel @Inject constructor(savedState: SavedStateHandle, private val sports: SportsRepository) : ViewModel() {
+    private val id: String = savedState.get<String>("id").orEmpty()
+    private val base = MutableStateFlow(FixtureUiState())
+    val state: StateFlow<FixtureUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds()) { s, f, r -> s.copy(favorites = f, reminders = r) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FixtureUiState())
+
+    init {
+        viewModelScope.launch {
+            var first = true
+            while (true) {
+                val d = sports.detail(id)
+                if (d == null) { base.update { it.copy(error = sports.lastError.value ?: "Match unavailable") }; return@launch }
+                base.update { it.copy(detail = d, error = null) }
+                if (first) {
+                    first = false
+                    launch { base.update { it.copy(where = runCatching { sports.whereToWatch(d.fixture) }.getOrDefault(emptyList())) } }
+                }
+                if (!d.fixture.status.isLive) break
+                delay(30_000)
+            }
+        }
+    }
+
+    fun toggleFavorite(team: Team) = viewModelScope.launch { sports.toggleFavorite(team) }
+    fun toggleReminder() = viewModelScope.launch { base.value.detail?.fixture?.let { sports.toggleReminder(it) } }
+    fun isFavorite(team: Team) = sports.isFavorite(team, state.value.favorites)
+}
+
+@HiltViewModel
+class LeagueTableViewModel @Inject constructor(savedState: SavedStateHandle, sports: SportsRepository) : ViewModel() {
+    val name: String = savedState.get<String>("name").orEmpty()
+    private val _rows = MutableStateFlow<List<StandingRow>?>(null)
+    val rows: StateFlow<List<StandingRow>?> = _rows.asStateFlow()
+    val error = sports.lastError
+
+    init {
+        val id = savedState.get<String>("leagueId").orEmpty()
+        viewModelScope.launch { _rows.value = sports.standings(id) }
+    }
+}
+
+data class SportsSettingsUi(
+    val settings: SportsSettings = SportsSettings(),
+    val footballData: String = "",
+    val sportsDb: String = "",
+    val feeds: String = "",
+    val saved: Boolean = false,
+)
+
+@HiltViewModel
+class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepository, private val settings: SettingsRepository) : ViewModel() {
+    private val form = MutableStateFlow(SportsSettingsUi())
+    val state: StateFlow<SportsSettingsUi> = combine(form, sports.settingsFlow) { f, s -> f.copy(settings = s) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsSettingsUi())
+    val lastError = sports.lastError
+
+    init {
+        viewModelScope.launch {
+            sports.refreshKeys()
+            form.update { it.copy(feeds = sports.settingsFlow.stateIn(viewModelScope).value.preferredFeeds.joinToString(", ")) }
+        }
+    }
+
+    fun setFootballData(v: String) = form.update { it.copy(footballData = v, saved = false) }
+    fun setSportsDb(v: String) = form.update { it.copy(sportsDb = v, saved = false) }
+    fun setFeeds(v: String) = form.update { it.copy(feeds = v, saved = false) }
+
+    /** TheSportsDB documents "123" as its free public key (30 requests/minute, no live scores). */
+    fun useFreeSportsDbKey() = form.update { it.copy(sportsDb = "123", saved = false) }
+
+    fun save() = viewModelScope.launch {
+        val f = form.value
+        if (f.footballData.isNotBlank()) sports.setKey(SportsProviderId.FOOTBALL_DATA, f.footballData)
+        if (f.sportsDb.isNotBlank()) sports.setKey(SportsProviderId.THESPORTSDB, f.sportsDb)
+        settings.setSportsFeeds(f.feeds.split(',', ' ').filter { it.isNotBlank() })
+        form.update { it.copy(footballData = "", sportsDb = "", saved = true) }
+    }
+
+    fun clear(provider: SportsProviderId) = viewModelScope.launch { sports.setKey(provider, null) }
+    fun toggleOverlay() = viewModelScope.launch { settings.setSportsOverlay(!state.value.settings.overlayEnabled) }
+}

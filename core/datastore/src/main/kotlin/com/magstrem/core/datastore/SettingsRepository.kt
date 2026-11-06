@@ -38,6 +38,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val groupVariants = booleanPreferencesKey("group_variants")
         val autoFailover = booleanPreferencesKey("auto_failover")
         val activeProfile = longPreferencesKey("active_profile_id")
+        val sportsFeeds = stringPreferencesKey("sports_feeds")
+        val sportsOverlay = booleanPreferencesKey("sports_overlay")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -64,6 +66,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 
     suspend fun setHomeLayout(profileId: Long, rows: List<HomeRowSetting>) =
         store.edit { it[Keys.homeRows(profileId)] = HomeLayoutDefaults.encode(rows) }
+
+    /** Preferred sports feed countries ("uk,us"), used to rank channels for a fixture. */
+    val sportsFeeds: Flow<List<String>> = store.data.map { p -> p[Keys.sportsFeeds]?.split(',')?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }.orEmpty() }
+    val sportsOverlay: Flow<Boolean> = store.data.map { it[Keys.sportsOverlay] ?: true }
+
+    suspend fun setSportsFeeds(feeds: List<String>) = store.edit { it[Keys.sportsFeeds] = feeds.joinToString(",") { f -> f.trim().lowercase() } }
+    suspend fun setSportsOverlay(enabled: Boolean) = store.edit { it[Keys.sportsOverlay] = enabled }
 
     suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
     suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }

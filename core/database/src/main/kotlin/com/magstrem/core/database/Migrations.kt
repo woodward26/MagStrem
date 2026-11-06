@@ -52,3 +52,19 @@ internal val V3_STATEMENTS: List<String> = listOf(
     "CREATE INDEX IF NOT EXISTS `index_watch_progress_profileId_updatedAt` ON `watch_progress` (`profileId`, `updatedAt`)",
     "CREATE TABLE IF NOT EXISTS `metadata_cache` (`cacheKey` TEXT NOT NULL, `json` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))",
 )
+
+/** v3 → v4: sports (favourite teams, match reminders, provider cache). Additive only. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        V4_STATEMENTS.forEach(db::execSQL)
+    }
+}
+
+// Exact createSql (tables then indices) from the exported v4 schema.
+internal val V4_STATEMENTS: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `favorite_team` (`profileId` INTEGER NOT NULL, `provider` TEXT NOT NULL, `teamId` TEXT NOT NULL, `name` TEXT NOT NULL, `badgeUrl` TEXT, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `provider`, `teamId`), FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE TABLE IF NOT EXISTS `match_reminder` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `profileId` INTEGER NOT NULL, `fixtureId` TEXT NOT NULL, `title` TEXT NOT NULL, `league` TEXT NOT NULL, `startMillis` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE UNIQUE INDEX IF NOT EXISTS `index_match_reminder_profileId_fixtureId` ON `match_reminder` (`profileId`, `fixtureId`)",
+    "CREATE INDEX IF NOT EXISTS `index_match_reminder_startMillis` ON `match_reminder` (`startMillis`)",
+    "CREATE TABLE IF NOT EXISTS `sports_cache` (`cacheKey` TEXT NOT NULL, `json` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))",
+)

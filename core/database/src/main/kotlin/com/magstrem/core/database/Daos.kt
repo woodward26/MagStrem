@@ -289,6 +289,16 @@ interface EpgDao {
     )
     suspend fun nowPlaying(playlistId: Long, now: Long): List<NowPlayingRow>
 
+    /** Every guide programme overlapping [from, to), with the playlist channel it is linked to. */
+    @Query(
+        """SELECT m.playlistId, m.remoteId, p.title, p.subTitle, p.description, p.categories, p.startMillis, p.stopMillis
+           FROM programme p
+           JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
+           JOIN epg_mapping m ON m.sourceId = p.sourceId AND m.xmltvId = p.channelId AND m.status IN $ACTIVE_STATUSES
+           WHERE p.stopMillis > :from AND p.startMillis < :to""",
+    )
+    suspend fun programmesAround(from: Long, to: Long): List<ProgrammeAroundRow>
+
     /** Programmes overlapping [from, to) for a set of channels (≤ 900 ids per call: SQLite variable limit). */
     @Query(
         """SELECT m.remoteId AS remoteId, p.channelId, p.startMillis, p.stopMillis, p.title, p.subTitle, p.description,

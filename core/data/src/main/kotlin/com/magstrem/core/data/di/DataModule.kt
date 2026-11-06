@@ -44,6 +44,7 @@ object DataModule {
 
     @Provides fun mediaEndpoints() = com.magstrem.core.data.media.MediaEndpoints()
     @Provides fun metadataEndpoints() = com.magstrem.core.data.media.MetadataEndpoints()
+    @Provides fun sportsEndpoints() = com.magstrem.core.data.sports.SportsEndpoints()
 
     @Provides fun playlistParser(): PlaylistParser = PlaylistParser { Xml.newPullParser() }
     @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }

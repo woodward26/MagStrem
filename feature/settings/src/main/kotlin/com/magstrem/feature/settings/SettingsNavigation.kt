@@ -28,9 +28,10 @@ fun NavGraphBuilder.settingsScreens(
     onAddServer: (MediaServerKind) -> Unit,
     onPlexLink: () -> Unit,
     onMetadataKeys: () -> Unit,
+    onOpenSports: () -> Unit,
     onBack: () -> Unit,
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports) }
     composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys) }
     composable<AddServerRoute> { AddServerScreen(onDone = onBack) }
     composable<PlexLinkRoute> { PlexLinkScreen(onDone = onBack) }

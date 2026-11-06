@@ -10,6 +10,8 @@ import com.magstrem.core.common.PlaybackGate
 import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.StreamHealthRepository
+import com.magstrem.core.data.sports.SportsRepository
+import com.magstrem.core.model.FixtureDetail
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.LogicalChannel
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -58,7 +61,14 @@ class PlayerViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val factory: LivePlayerFactory,
     private val gate: PlaybackGate,
+    private val sports: SportsRepository,
 ) : ViewModel() {
+    private val _scoreboard = MutableStateFlow<FixtureDetail?>(null)
+    /** Live score for the match the guide says is on this channel; null when none or disabled. */
+    val scoreboard: StateFlow<FixtureDetail?> = _scoreboard.asStateFlow()
+    private val _scoresVisible = MutableStateFlow(true)
+    val scoresVisible: StateFlow<Boolean> = _scoresVisible.asStateFlow()
+    private var scoreJob: Job? = null
 
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
     val controller: StateFlow<LivePlayerController?> = _controller.asStateFlow()
@@ -151,6 +161,7 @@ class PlayerViewModel @Inject constructor(
             launch { settings.setLastChannel(channel.id) }
             launch { prefetchNeighbours() }
         }
+        watchScores(channel)
         guideJob?.cancel()
         guideJob = viewModelScope.launch {
             while (true) {
@@ -187,6 +198,29 @@ class PlayerViewModel @Inject constructor(
 
     private fun cachedRequest(id: Long): PlaybackRequest? =
         prefetched.remove(id)?.takeIf { System.currentTimeMillis() - it.first <= PREFETCH_TTL_MS }?.second
+
+    /**
+     * Finds a live fixture on this channel (guide/event-channel evidence only) and refreshes its score
+     * every 30 s, re-checking which match is on every 2 minutes. Nothing runs when the overlay is off or
+     * no sports provider is configured.
+     */
+    private fun watchScores(channel: Channel) {
+        scoreJob?.cancel()
+        _scoreboard.value = null
+        scoreJob = viewModelScope.launch {
+            if (!settings.sportsOverlay.first() || !sports.isConfigured()) return@launch
+            while (true) {
+                val fixture = runCatching { sports.liveFixtureOn(channel) }.getOrNull()
+                if (fixture == null) { _scoreboard.value = null; delay(120_000); continue }
+                repeat(4) {
+                    _scoreboard.value = runCatching { sports.detail(fixture.id) }.getOrNull() ?: FixtureDetail(fixture)
+                    delay(30_000)
+                }
+            }
+        }
+    }
+
+    fun toggleScores() { _scoresVisible.value = !_scoresVisible.value }
 
     fun selectVariant(variant: Channel) = tune(variant, userInitiated = true)
 

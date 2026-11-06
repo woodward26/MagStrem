@@ -59,14 +59,24 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v3 validates`() {
+    @Test fun `v3 to v4 adds sports tables`() {
+        helper.createDatabase(DB4, 3).use { db -> db.execSQL("INSERT INTO profile (id, name, colorIndex, createdAt) VALUES (1, 'Main', 0, 0)") }
+        helper.runMigrationsAndValidate(DB4, 4, true, MIGRATION_3_4).use { db ->
+            db.execSQL("INSERT INTO favorite_team (profileId, provider, teamId, name, addedAt) VALUES (1, 'FOOTBALL_DATA', '57', 'Arsenal', 0)")
+            db.execSQL("INSERT INTO match_reminder (profileId, fixtureId, title, league, startMillis, createdAt) VALUES (1, 'FOOTBALL_DATA:1', 'A vs B', 'PL', 10, 0)")
+            db.query("SELECT COUNT(*) FROM favorite_team").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v4 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 3, true, MIGRATION_1_2, MIGRATION_2_3).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).close()
     }
 
     private companion object {
         const val DB = "migration-test"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
+        const val DB4 = "migration-test-4"
     }
 }

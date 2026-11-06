@@ -1,0 +1,128 @@
+package com.magstrem.core.matching
+
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.League
+import com.magstrem.core.model.MatchEvidence
+import com.magstrem.core.model.Team
+import java.text.Normalizer
+
+/** A channel as the fixture matcher sees it. */
+data class SportsChannel(val channelId: Long, val name: String, val number: Int, val logoUrl: String?)
+
+/** A guide programme on a channel near kick-off. */
+data class SportsGuideEntry(
+    val channelId: Long,
+    val title: String,
+    val subTitle: String?,
+    val description: String?,
+    val categories: List<String>,
+    val startMillis: Long,
+    val stopMillis: Long,
+)
+
+data class FixtureChannelMatch(val channelId: Long, val confidence: Double, val evidence: MatchEvidence, val reason: String)
+
+/**
+ * Finds channels that are actually showing a fixture, from evidence only:
+ *  - a guide programme airing at kick-off that names both teams (strong), one team plus the
+ *    competition or a sports category (likely), or only the competition (possible);
+ *  - an IPTV "event channel" whose name names both teams (strong).
+ * A channel is never suggested because of its brand alone ("Sports Network 1"): that would be a guess.
+ * Channels from the viewer's preferred feeds (country/language prefixes) rank first among equals.
+ */
+class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()) {
+
+    fun match(fixture: Fixture, channels: List<SportsChannel>, guide: List<SportsGuideEntry>): List<FixtureChannelMatch> {
+        val home = TeamForms.of(fixture.home)
+        val away = TeamForms.of(fixture.away)
+        val league = TeamForms.league(fixture.league)
+        val windowStart = fixture.startMillis - 15 * 60_000
+        val windowEnd = fixture.startMillis + 30 * 60_000
+        val best = HashMap<Long, FixtureChannelMatch>()
+
+        fun offer(m: FixtureChannelMatch) {
+            val prev = best[m.channelId]
+            if (prev == null || m.confidence > prev.confidence) best[m.channelId] = m
+        }
+
+        for (g in guide) {
+            if (g.stopMillis <= windowStart || g.startMillis >= windowEnd) continue
+            // The programme must cover kick-off (or start within the window), not merely touch it.
+            if (!(g.startMillis <= fixture.startMillis + 10 * 60_000 && g.stopMillis > fixture.startMillis)) continue
+            val text = TeamForms.tokens(listOfNotNull(g.title, g.subTitle, g.description).joinToString(" "))
+            val h = home.any { text.containsPhrase(it) }
+            val a = away.any { text.containsPhrase(it) }
+            val l = league.any { text.containsPhrase(it) }
+            val sporty = g.categories.any { c -> SPORT_CATEGORIES.any { c.contains(it, ignoreCase = true) } }
+            val label = "Guide: “${g.title}”"
+            when {
+                h && a -> offer(FixtureChannelMatch(g.channelId, 0.95, MatchEvidence.STRONG, label))
+                (h || a) && (l || sporty) -> offer(FixtureChannelMatch(g.channelId, if (l) 0.8 else 0.7, MatchEvidence.LIKELY, label))
+                l && !h && !a -> offer(FixtureChannelMatch(g.channelId, 0.5, MatchEvidence.POSSIBLE, "$label (competition only)"))
+            }
+        }
+        for (c in channels) {
+            val text = TeamForms.tokens(c.name)
+            if (home.any { text.containsPhrase(it) } && away.any { text.containsPhrase(it) }) {
+                offer(FixtureChannelMatch(c.channelId, 0.9, MatchEvidence.STRONG, "Event channel: ${c.name}"))
+            }
+        }
+
+        val byId = channels.associateBy { it.channelId }
+        return best.values
+            .map { m ->
+                val feed = byId[m.channelId]?.let { NameNormalizer.normalize(it.name).country }
+                if (feed != null && feed in preferredFeeds) m.copy(confidence = minOf(1.0, m.confidence + 0.03)) else m
+            }
+            .sortedWith(
+                compareByDescending<FixtureChannelMatch> { it.confidence }
+                    .thenBy { m -> if (byId[m.channelId]?.let { NameNormalizer.normalize(it.name).country } in preferredFeeds) 0 else 1 }
+                    .thenBy { byId[it.channelId]?.number ?: Int.MAX_VALUE },
+            )
+    }
+
+    private companion object {
+        val SPORT_CATEGORIES = listOf("sport", "football", "soccer", "basketball", "hockey", "baseball", "tennis", "rugby", "cricket", "motor", "fútbol", "fußball", "calcio")
+    }
+}
+
+/** Normalised name forms used for whole-phrase matching in free text. */
+internal object TeamForms {
+    private val generic = setOf("fc", "afc", "cf", "sc", "ac", "club", "calcio", "the", "sv", "fk", "bk", "if", "cd", "ud", "ssc", "as", "vfl", "vfb", "1")
+    private val countryAdjectives = setOf("english", "spanish", "german", "italian", "french", "dutch", "portuguese", "scottish", "american", "uefa", "fifa")
+    private val separators = Regex("""[^\p{L}\p{N}]+""")
+    private val marks = Regex("""\p{Mn}+""")
+
+    fun tokens(text: String): List<String> =
+        Normalizer.normalize(text, Normalizer.Form.NFKD).replace(marks, "").lowercase().split(separators).filter { it.isNotEmpty() }
+
+    fun of(team: Team): Set<List<String>> {
+        val names = listOf(team.name) + listOfNotNull(team.shortName) + team.alternates
+        return names.flatMap { n ->
+            val t = tokens(n)
+            val core = t.filter { it !in generic }
+            listOf(t, core)
+        }
+            // Single short tokens ("ARS", "Inter") are too ambiguous on their own unless 4+ letters.
+            .filter { it.isNotEmpty() && (it.size > 1 || it.first().length >= 4) }
+            .toSet()
+    }
+
+    fun league(league: League): Set<List<String>> {
+        val t = tokens(league.name)
+        val forms = mutableSetOf(t)
+        if (t.size > 2 && t.first() in countryAdjectives) forms += t.drop(1)
+        return forms.filter { it.size > 1 || (it.firstOrNull()?.length ?: 0) >= 5 }.toSet()
+    }
+}
+
+/** True when [phrase] appears as consecutive whole tokens. */
+internal fun List<String>.containsPhrase(phrase: List<String>): Boolean {
+    if (phrase.isEmpty() || phrase.size > size) return false
+    for (i in 0..size - phrase.size) {
+        var ok = true
+        for (j in phrase.indices) if (this[i + j] != phrase[j]) { ok = false; break }
+        if (ok) return true
+    }
+    return false
+}

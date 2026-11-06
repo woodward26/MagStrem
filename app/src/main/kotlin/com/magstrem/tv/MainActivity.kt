@@ -72,6 +72,15 @@ import com.magstrem.feature.profiles.ProfilePickerRoute
 import com.magstrem.feature.profiles.profileScreens
 import com.magstrem.feature.search.SearchRoute
 import com.magstrem.feature.library.LibraryRoute
+import com.magstrem.feature.sports.FixtureRoute
+import com.magstrem.feature.sports.LeagueTableRoute
+import com.magstrem.feature.sports.SportsRoute
+import com.magstrem.feature.sports.SportsSettingsRoute
+import com.magstrem.feature.sports.sportsScreens
+import com.magstrem.core.data.sports.ScoreAlertMonitor
+import com.magstrem.core.data.work.MatchReminderWorker
+import com.magstrem.core.model.ScoreAlert
+import androidx.compose.material.icons.filled.Star
 import com.magstrem.feature.library.libraryScreen
 import com.magstrem.feature.details.DetailsRoute
 import com.magstrem.feature.details.detailsScreen
@@ -105,8 +114,14 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var profiles: ProfileRepository
     @Inject lateinit var channels: ChannelRepository
     @Inject lateinit var reminders: ReminderRepository
+    @Inject lateinit var scoreAlerts: ScoreAlertMonitor
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
+    private val pendingFixture = MutableStateFlow<String?>(null)
+
+    // Score polling only while the app is visible.
+    override fun onStart() { super.onStart(); scoreAlerts.start() }
+    override fun onStop() { scoreAlerts.stop(); super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,7 +129,7 @@ class MainActivity : ComponentActivity() {
         addOnNewIntentListener { consumeLink(it) }
         setContent {
             MagStremTheme {
-                MagStremApp(settings, profiles, channels, reminders, pendingLink, firstLaunch = savedInstanceState == null)
+                MagStremApp(settings, profiles, channels, reminders, scoreAlerts, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
             }
         }
     }
@@ -123,6 +138,7 @@ class MainActivity : ComponentActivity() {
         val pid = intent?.getLongExtra(ReminderWorker.EXTRA_PLAYLIST_ID, -1) ?: -1
         val rid = intent?.getStringExtra(ReminderWorker.EXTRA_REMOTE_ID)
         if (pid >= 0 && rid != null) pendingLink.value = ChannelLink(pid, rid)
+        intent?.getStringExtra(MatchReminderWorker.EXTRA_FIXTURE_ID)?.let { pendingFixture.value = it }
     }
 }
 
@@ -133,6 +149,7 @@ private val topLevel = listOf(
     TopLevel("TV Guide", Icons.Filled.DateRange, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     TopLevel("Live TV", Icons.AutoMirrored.Filled.List, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
     TopLevel("Movies & Series", Icons.Filled.PlayArrow, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
+    TopLevel("Sports", Icons.Filled.Star, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
     TopLevel("Search", Icons.Filled.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
     TopLevel("Settings", Icons.Filled.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
 )
@@ -143,9 +160,12 @@ private fun MagStremApp(
     profiles: ProfileRepository,
     channels: ChannelRepository,
     reminders: ReminderRepository,
+    scoreAlerts: ScoreAlertMonitor,
     pendingLink: MutableStateFlow<ChannelLink?>,
+    pendingFixture: MutableStateFlow<String?>,
     firstLaunch: Boolean,
 ) {
+    var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
@@ -177,13 +197,22 @@ private fun MagStremApp(
         pendingLink.collect { link -> if (link != null) { pendingLink.value = null; openLink(link) } }
     }
     LaunchedEffect(Unit) { reminders.alerts.collect { alert = it } }
+    LaunchedEffect(Unit) { scoreAlerts.alerts.collect { scoreAlert = it } }
+    LaunchedEffect(scoreAlert) { if (scoreAlert != null) { kotlinx.coroutines.delay(12_000); scoreAlert = null } }
+    LaunchedEffect(Unit) { pendingFixture.collect { id -> if (id != null) { pendingFixture.value = null; nav.navigate(FixtureRoute(id)) } } }
     LaunchedEffect(alert) { if (alert != null) { kotlinx.coroutines.delay(20_000); alert = null } }
 
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-            // While a reminder banner is shown, OK opens it and Back dismisses it; other keys pass through.
-            val a = alert ?: return@onPreviewKeyEvent false
+            // While a banner is shown, OK opens it and Back dismisses it; other keys pass through.
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            scoreAlert?.let { sa ->
+                when (e.key.nativeKeyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { scoreAlert = null; nav.navigate(FixtureRoute(sa.fixtureId)); return@onPreviewKeyEvent true }
+                    KeyEvent.KEYCODE_BACK -> { scoreAlert = null; return@onPreviewKeyEvent true }
+                }
+            }
+            val a = alert ?: return@onPreviewKeyEvent false
             when (e.key.nativeKeyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { alert = null; openLink(ChannelLink(a.playlistId, a.remoteId)); true }
                 KeyEvent.KEYCODE_BACK -> { alert = null; true }
@@ -227,6 +256,12 @@ private fun MagStremApp(
                     onSearch = { nav.navigate(SearchRoute(it)) },
                 )
                 vodPlayerScreen(onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) })
+                sportsScreens(
+                    onOpenFixture = { nav.navigate(FixtureRoute(it)) },
+                    onOpenTable = { id, name -> nav.navigate(LeagueTableRoute(id, name)) },
+                    onPlayChannel = { nav.navigate(PlayerRoute(it)) },
+                    onOpenSettings = { nav.navigate(SportsSettingsRoute) },
+                )
                 liveTvScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
@@ -257,8 +292,20 @@ private fun MagStremApp(
                     onAddServer = { nav.navigate(AddServerRoute(it.name)) },
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
+                    onOpenSports = { nav.navigate(SportsSettingsRoute) },
                     onBack = { nav.popBackStack() },
                 )
+            }
+        }
+
+        AnimatedVisibility(scoreAlert != null && alert == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
+            val sa = scoreAlert ?: return@AnimatedVisibility
+            GlassPanel(Modifier.width(520.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Your team", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
+                    Text(sa.message, style = MaterialTheme.typography.titleLarge)
+                    Text("Press OK for the match · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                }
             }
         }
 

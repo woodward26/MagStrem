@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":data:xtream"))
     implementation(project(":data:metadata"))
     api(project(":data:mediaservers"))
+    implementation(project(":data:sports"))
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.work.runtime.ktx)

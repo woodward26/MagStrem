@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":feature:library"))
     implementation(project(":feature:details"))
     implementation(project(":feature:vod"))
+    implementation(project(":feature:sports"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

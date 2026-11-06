@@ -1,0 +1,184 @@
+package com.magstrem.core.data.sports
+
+import android.content.Context
+import android.util.Xml
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.data.ChannelRepository
+import com.magstrem.core.data.EpgRepository
+import com.magstrem.core.data.HttpFetcher
+import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.ProfileRepository
+import com.magstrem.core.database.MagStremDatabase
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.MatchEvidence
+import com.magstrem.core.model.Sport
+import com.magstrem.core.model.SportsProviderId
+import com.magstrem.data.playlists.PlaylistParser
+import com.magstrem.data.xmltv.XmltvParser
+import com.magstrem.data.xtream.XtreamClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+private class Secrets : SecretStore {
+    val map = HashMap<String, String>()
+    override suspend fun put(key: String, value: String) { map[key] = value }
+    override suspend fun get(key: String) = map[key]
+    override suspend fun remove(key: String) { map.remove(key) }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SportsRepositoryTest {
+    private lateinit var db: MagStremDatabase
+    private lateinit var server: MockWebServer
+    private lateinit var sports: SportsRepository
+    private lateinit var playlists: PlaylistRepository
+    private lateinit var channels: ChannelRepository
+    private lateinit var epg: EpgRepository
+    private lateinit var context: Context
+    private val kickoff = System.currentTimeMillis() - 20 * 60_000
+    private var fdCalls = 0
+
+    private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
+    private fun xmltv(ms: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+
+    @Before fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java).addCallback(MagStremDatabase.SEED_DEFAULT_PROFILE).allowMainThreadQueries().build()
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.url.encodedPath
+                return when {
+                    p == "/fd/matches" -> { fdCalls++; ok("""{"matches":[${fdMatch()}]}""") }
+                    p == "/fd/competitions/2021/standings" -> ok("""{"standings":[{"type":"TOTAL","table":[{"position":1,"team":{"id":57,"name":"Arsenal FC"},"playedGames":10,"won":8,"draw":1,"lost":1,"points":25}]}]}""")
+                    p.endsWith("/eventsday.php") -> ok("""{"events":[${tsdbArsenal()},${tsdbNba()}]}""")
+                    p.endsWith("/searchteams.php") -> ok("""{"teams":[{"idTeam":"133604","strTeam":"Arsenal","strTeamAlternate":"Gunners"}]}""")
+                    p.startsWith("/v2/") -> MockResponse.Builder().code(401).build()
+                    p == "/list.m3u" -> ok(
+                        "#EXTM3U\n" +
+                            "#EXTINF:-1 tvg-id=\"SN1.uk\",UK: Sports Network 1 HD\nhttp://s/1.ts\n" +
+                            "#EXTINF:-1 tvg-id=\"SN1.uk\",UK: Sports Network 1 FHD\nhttp://s/1b.ts\n" +
+                            "#EXTINF:-1,EPL 02: Arsenal vs Chelsea\nhttp://s/2.ts\n" +
+                            "#EXTINF:-1 tvg-id=\"News.uk\",UK: News\nhttp://s/3.ts\n",
+                    )
+                    p == "/guide.xml" -> ok(
+                        """<tv><channel id="SN1.uk"><display-name>Sports Network 1</display-name></channel><channel id="News.uk"><display-name>News</display-name></channel>
+                        <programme start="${xmltv(kickoff - 30 * 60_000)}" stop="${xmltv(kickoff + 120 * 60_000)}" channel="SN1.uk"><title>Premier League Live</title><desc>Arsenal v Chelsea</desc><category>Sports</category></programme>
+                        <programme start="${xmltv(kickoff - 30 * 60_000)}" stop="${xmltv(kickoff + 120 * 60_000)}" channel="News.uk"><title>Evening News</title></programme></tv>""",
+                    )
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+        val http = OkHttpClient()
+        val secrets = Secrets()
+        val settings = SettingsRepository(context)
+        val profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
+        val xtream = XtreamClient(http)
+        playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
+        channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
+        epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
+        sports = SportsRepository(
+            context, http, secrets, settings, db.sportsDao(), db.epgDao(), playlists, channels, profiles,
+            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/")), Dispatchers.IO,
+        )
+    }
+
+    @After fun tearDown() { db.close(); server.close() }
+
+    private fun ok(b: String) = MockResponse.Builder().body(b).build()
+
+    private fun fdMatch() = """{"id":500,"utcDate":"${iso(kickoff)}","status":"IN_PLAY","competition":{"id":2021,"name":"Premier League"},
+        "homeTeam":{"id":57,"name":"Arsenal FC","shortName":"Arsenal","tla":"ARS"},"awayTeam":{"id":61,"name":"Chelsea FC","shortName":"Chelsea","tla":"CHE"},
+        "score":{"fullTime":{"home":1,"away":0}}}"""
+    private fun tsdbArsenal() = """{"idEvent":"999","strSport":"Soccer","idLeague":"4328","strLeague":"English Premier League","strHomeTeam":"Arsenal","strAwayTeam":"Chelsea",
+        "idHomeTeam":"133604","idAwayTeam":"133610","intHomeScore":"1","intAwayScore":"0","strTimestamp":"${iso(kickoff).removeSuffix("Z")}","strStatus":"2H"}"""
+    private fun tsdbNba() = """{"idEvent":"1000","strSport":"Basketball","idLeague":"4387","strLeague":"NBA","strHomeTeam":"Lakers","strAwayTeam":"Celtics",
+        "strTimestamp":"${iso(kickoff + 60_000).removeSuffix("Z")}","strStatus":"NS"}"""
+
+    @Test fun `providers merge, dedupe, cache and match to channels`() = runBlocking<Unit> {
+        val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
+        assertThat(sports.isConfigured()).isFalse()
+        assertThat(sports.fixtures(date, ZoneOffset.UTC)).isEmpty()
+
+        sports.setKey(SportsProviderId.FOOTBALL_DATA, "fd")
+        sports.setKey(SportsProviderId.THESPORTSDB, "free")
+        val fixtures = sports.fixtures(date, ZoneOffset.UTC)
+        // Arsenal–Chelsea came from both providers: kept once (football-data wins for football).
+        assertThat(fixtures.map { it.id.substringBefore(':') to it.sport }).containsExactly(
+            "FOOTBALL_DATA" to Sport.SOCCER, "THESPORTSDB" to Sport.BASKETBALL,
+        ).inOrder()
+        val calls = fdCalls
+        sports.fixtures(date, ZoneOffset.UTC)
+        assertThat(fdCalls).isEqualTo(calls) // served from the Room cache
+
+        // Channels + guide.
+        val pid = playlists.addM3u("P", server.url("/list.m3u").toString(), server.url("/guide.xml").toString(), null)
+        playlists.refresh(pid)
+        epg.refreshAll()
+        val match = fixtures.first()
+        val where = sports.whereToWatch(match)
+        assertThat(where.map { it.channelName to it.evidence }).containsExactly(
+            "UK: Sports Network 1 FHD" to MatchEvidence.STRONG, // primary of the HD/FHD group; guide names both teams (0.95)
+            "EPL 02: Arsenal vs Chelsea" to MatchEvidence.STRONG, // event channel name (0.90)
+        ).inOrder()
+        assertThat(where.first().reason).contains("Premier League Live")
+        assertThat(where.none { it.channelName.contains("News") }).isTrue()
+    }
+
+    @Test fun `overlay detection, favourites across providers and kick-off reminders`() = runBlocking<Unit> {
+        sports.setKey(SportsProviderId.FOOTBALL_DATA, "fd")
+        val pid = playlists.addM3u("P", server.url("/list.m3u").toString(), server.url("/guide.xml").toString(), null)
+        playlists.refresh(pid)
+        epg.refreshAll()
+        val list = channels.zapList(pid)
+        val event = list.first { it.name.startsWith("EPL") }
+        val news = list.first { it.name.contains("News") }
+        assertThat(sports.liveFixtureOn(event)?.title).isEqualTo("Arsenal FC vs Chelsea FC")
+        assertThat(sports.liveFixtureOn(news)).isNull()
+
+        val arsenal = sports.searchTeams("arsenal").ifEmpty { sports.live().first().let { listOf(it.home) } }.first()
+        assertThat(sports.toggleFavorite(arsenal)).isTrue()
+        val favs = sports.observeFavorites().first()
+        // A favourite from one provider is recognised on the other provider's fixture by name.
+        assertThat(sports.isFavorite(sports.live().first().home, favs)).isTrue()
+
+        val future = sports.live().first().copy(id = "FOOTBALL_DATA:777", startMillis = System.currentTimeMillis() + 3_600_000)
+        assertThat(sports.toggleReminder(future)).isTrue()
+        assertThat(sports.observeReminderIds().first()).containsExactly("FOOTBALL_DATA:777")
+        val r = db.sportsDao().reminder(1, "FOOTBALL_DATA:777")!!
+        assertThat(WorkManager.getInstance(context).getWorkInfosForUniqueWork(SportsRepository.workName(r.id)).get().single().state).isEqualTo(WorkInfo.State.ENQUEUED)
+        assertThat(sports.toggleReminder(future)).isFalse()
+        assertThat(sports.toggleReminder(future.copy(startMillis = 0))).isFalse() // past kick-off: no reminder
+
+        assertThat(sports.standings("FOOTBALL_DATA:2021").single().points).isEqualTo(25)
+    }
+
+}

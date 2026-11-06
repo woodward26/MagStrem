@@ -102,9 +102,10 @@ magstrem-ai/
 │   ├── xmltv/        (JVM)      # streaming XMLTV parser
 │   ├── xtream/       (JVM)      # Xtream Codes client
 │   ├── metadata/     (JVM)      # TMDB, OMDb, title cleaning, match scoring
-│   └── mediaservers/ (JVM)      # Jellyfin/Emby, Plex, Xtream VOD, SMB (smbj) behind MediaServerClient
+│   ├── mediaservers/ (JVM)      # Jellyfin/Emby, Plex, Xtream VOD, SMB (smbj) behind MediaServerClient
+│   └── sports/       (JVM)      # football-data.org v4, TheSportsDB behind SportsProvider; rate limiting
 ├── feature/
-│   ├── home/  livetv/  settings/  profiles/  epg/  search/  library/  details/  vod/
+│   ├── home/  livetv/  settings/  profiles/  epg/  search/  library/  details/  vod/  sports/
 └── docs/
 ```
 
@@ -147,7 +148,7 @@ model `EpgSuggestion`).
 | 1 | IPTV foundation: shell, design system, nav, D-pad, playlists (M3U family + Xtream), XMLTV, Room, Media3, groups, favourites, zapping, HUD, settings | **implemented; see STATUS.md** |
 | 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment, reminders | **implemented; see STATUS.md** |
 | 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | **implemented; see STATUS.md** |
-| 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | |
+| 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | **implemented; see STATUS.md** |
 | 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR | |
 | 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
 | 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
@@ -228,3 +229,18 @@ model `EpgSuggestion`).
   deliberately strict and caches negative results; a wrong poster is worse than none.
 - **Endpoints are injectable** (`MetadataEndpoints`, `MediaEndpoints`), so every external API is tested
   against MockWebServer without code changes.
+
+## Phase 4 design notes
+
+- **Providers** (`SportsProvider`) are documented APIs only: football-data.org v4 and TheSportsDB. The
+  endpoint shapes were checked against each provider's published docs before implementation. Keys are
+  user-supplied; TheSportsDB's documented public key "123" is offered as an explicit opt-in button,
+  never embedded silently.
+- **Evidence-based matching** (`FixtureChannelMatcher`) is pure and unit-tested. Its inputs are guide
+  programmes airing at kick-off and channel names. Team forms come from provider names and aliases, with
+  generic tokens (FC, AC...) stripped; matching is whole-token phrase matching. Brand-only guesses are
+  impossible by construction.
+- **The overlay** asks the repository which live fixture is on the current channel (STRONG/LIKELY only),
+  then refreshes that fixture's detail every 30 s. It is non-focusable, so remote handling is untouched.
+- **Rate limits** are enforced client-side and shared across screens, because providers are long-lived
+  per key.

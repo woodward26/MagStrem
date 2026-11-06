@@ -1,0 +1,296 @@
+package com.magstrem.core.data.sports
+
+import android.content.Context
+import android.util.Log
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.magstrem.core.common.Dispatcher
+import com.magstrem.core.common.MagDispatcher
+import com.magstrem.core.data.ChannelRepository
+import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.ProfileRepository
+import com.magstrem.core.data.work.MatchReminderWorker
+import com.magstrem.core.database.EpgDao
+import com.magstrem.core.database.MatchReminderEntity
+import com.magstrem.core.database.SportsCacheEntity
+import com.magstrem.core.database.SportsDao
+import com.magstrem.core.database.FavoriteTeamEntity
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.matching.FixtureChannelMatcher
+import com.magstrem.core.matching.LogicalChannels
+import com.magstrem.core.matching.NameNormalizer
+import com.magstrem.core.matching.SportsChannel
+import com.magstrem.core.matching.SportsGuideEntry
+import com.magstrem.core.model.Channel
+import com.magstrem.core.model.ChannelSuggestion
+import com.magstrem.core.model.FavoriteTeam
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.FixtureDetail
+import com.magstrem.core.model.MatchEvidence
+import com.magstrem.core.model.Sport
+import com.magstrem.core.model.SportsProviderId
+import com.magstrem.core.model.SportsSettings
+import com.magstrem.core.model.StandingRow
+import com.magstrem.core.model.Team
+import com.magstrem.data.sports.FootballDataProvider
+import com.magstrem.data.sports.SportsException
+import com.magstrem.data.sports.SportsProvider
+import com.magstrem.data.sports.TheSportsDbProvider
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class SportsEndpoints(
+    val footballData: HttpUrl = "https://api.football-data.org/v4/".toHttpUrl(),
+    val sportsDbV1: HttpUrl = "https://www.thesportsdb.com/api/v1/json/".toHttpUrl(),
+    val sportsDbV2: HttpUrl = "https://www.thesportsdb.com/api/v2/json/".toHttpUrl(),
+)
+
+/**
+ * Sports data from the providers the user configured, cached in Room, merged and de-duplicated, plus
+ * favourites, match reminders and "where to watch" built from the user's own channels and guide.
+ */
+@Singleton
+class SportsRepository @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val http: OkHttpClient,
+    private val secrets: SecretStore,
+    private val settings: SettingsRepository,
+    private val dao: SportsDao,
+    private val epgDao: EpgDao,
+    private val playlists: PlaylistRepository,
+    private val channels: ChannelRepository,
+    private val profiles: ProfileRepository,
+    private val endpoints: SportsEndpoints,
+    @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+) {
+    private val keyState = MutableStateFlow(SportsSettings())
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    // Providers are kept (not rebuilt per call) so their rate limiters see every request.
+    private var providerCache: Pair<String, List<SportsProvider>>? = null
+    private val memory = HashMap<String, Pair<Long, Any>>()
+
+    val settingsFlow: Flow<SportsSettings> = combine(keyState, settings.sportsFeeds, settings.sportsOverlay) { k, feeds, overlay ->
+        k.copy(preferredFeeds = feeds, overlayEnabled = overlay)
+    }
+
+    suspend fun refreshKeys() = withContext(io) {
+        keyState.value = SportsSettings(footballDataKey = secrets.get(FD_KEY) != null, sportsDbKey = secrets.get(TSDB_KEY) != null)
+    }
+
+    suspend fun setKey(provider: SportsProviderId, key: String?) = withContext(io) {
+        val k = when (provider) { SportsProviderId.FOOTBALL_DATA -> FD_KEY; SportsProviderId.THESPORTSDB -> TSDB_KEY }
+        if (key.isNullOrBlank()) secrets.remove(k) else secrets.put(k, key.trim())
+        providerCache = null
+        synchronized(memory) { memory.clear() }
+        refreshKeys()
+    }
+
+    suspend fun isConfigured(): Boolean = providers().isNotEmpty()
+
+    private suspend fun providers(): List<SportsProvider> {
+        val fd = secrets.get(FD_KEY)
+        val ts = secrets.get(TSDB_KEY)
+        val sig = "${fd?.hashCode()}:${ts?.hashCode()}"
+        providerCache?.takeIf { it.first == sig }?.let { return it.second }
+        val list = listOfNotNull(
+            fd?.let { FootballDataProvider(http, it, endpoints.footballData) },
+            ts?.let { TheSportsDbProvider(http, it, endpoints.sportsDbV1, endpoints.sportsDbV2) },
+        )
+        providerCache = sig to list
+        return list
+    }
+
+    private suspend fun provider(fixtureOrLeagueId: String): SportsProvider? {
+        val name = fixtureOrLeagueId.substringBefore(':')
+        return providers().firstOrNull { it.id.name == name }
+    }
+
+    /** Fixtures on a local date, from every configured provider, de-duplicated. */
+    suspend fun fixtures(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<Fixture> = withContext(io) {
+        val today = LocalDate.now(zone)
+        val ttl = when {
+            date == today -> TimeUnit.MINUTES.toMillis(5)
+            date.isBefore(today) -> TimeUnit.HOURS.toMillis(6)
+            else -> TimeUnit.MINUTES.toMillis(30)
+        }
+        val all = providers().flatMap { p ->
+            cachedList("fx:${p.id}:$date:${zone.id}", ttl) { p.fixtures(date, zone) }
+        }
+        dedupe(all).sortedBy { it.startMillis }
+    }
+
+    suspend fun live(): List<Fixture> = withContext(io) {
+        dedupe(providers().flatMap { p -> memoize("live:${p.id}", LIVE_TTL) { guarded { p.live() } }.orEmpty() })
+    }
+
+    suspend fun detail(fixtureId: String): FixtureDetail? = withContext(io) {
+        val p = provider(fixtureId) ?: return@withContext null
+        memoize("detail:$fixtureId", LIVE_TTL) { guarded { p.detail(fixtureId) } }
+    }
+
+    suspend fun standings(leagueId: String): List<StandingRow> = withContext(io) {
+        val p = provider(leagueId) ?: return@withContext emptyList()
+        val key = "table:$leagueId"
+        dao.cached(key)?.takeIf { System.currentTimeMillis() - it.fetchedAt < TABLE_TTL }?.let { return@withContext SportsCodec.decodeTable(it.json) }
+        val rows = guarded { p.standings(leagueId) } ?: return@withContext dao.cached(key)?.let { SportsCodec.decodeTable(it.json) }.orEmpty()
+        dao.putCache(SportsCacheEntity(key, SportsCodec.encodeTable(rows), System.currentTimeMillis()))
+        rows
+    }
+
+    suspend fun searchTeams(query: String): List<Team> = withContext(io) {
+        providers().flatMap { p -> guarded { p.searchTeams(query) }.orEmpty() }
+    }
+
+    // ---------------- favourites ----------------
+
+    fun observeFavorites(): Flow<List<FavoriteTeam>> = profiles.activeProfileId.flatMapLatest { pid ->
+        dao.observeFavorites(pid).map { l -> l.map { FavoriteTeam(SportsProviderId.valueOf(it.provider), it.teamId, it.name, it.badgeUrl) } }
+    }
+
+    suspend fun toggleFavorite(team: Team): Boolean = withContext(io) {
+        val pid = profiles.activeId()
+        val provider = team.id.substringBefore(':')
+        val exists = dao.favorites(pid).any { it.provider == provider && it.teamId == team.id }
+        if (exists) dao.removeFavorite(pid, provider, team.id) else dao.addFavorite(FavoriteTeamEntity(pid, provider, team.id, team.name, team.badgeUrl, System.currentTimeMillis()))
+        !exists
+    }
+
+    /** True if [team] is a favourite, by id or (across providers) by normalised name. */
+    fun isFavorite(team: Team, favorites: List<FavoriteTeam>): Boolean =
+        favorites.any { it.teamId == team.id || norm(it.name) == norm(team.name) }
+
+    // ---------------- reminders ----------------
+
+    fun observeReminderIds(): Flow<Set<String>> = profiles.activeProfileId.flatMapLatest { pid ->
+        dao.observeReminders(pid, System.currentTimeMillis()).map { l -> l.map { it.fixtureId }.toSet() }
+    }
+
+    /** Toggles a kick-off reminder (5 minutes before). Returns true if a reminder now exists. */
+    suspend fun toggleReminder(f: Fixture): Boolean = withContext(io) {
+        val pid = profiles.activeId()
+        dao.reminder(pid, f.id)?.let { existing ->
+            dao.deleteReminder(existing.id)
+            WorkManager.getInstance(context).cancelUniqueWork(workName(existing.id))
+            return@withContext false
+        }
+        if (f.startMillis <= System.currentTimeMillis()) return@withContext false
+        val id = dao.addReminder(MatchReminderEntity(profileId = pid, fixtureId = f.id, title = f.title, league = f.league.name, startMillis = f.startMillis, createdAt = System.currentTimeMillis()))
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName(id), ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<MatchReminderWorker>()
+                .setInitialDelay((f.startMillis - LEAD_MS - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(MatchReminderWorker.KEY_ID to id)).build(),
+        )
+        true
+    }
+
+    internal suspend fun reminderById(id: Long) = withContext(io) { dao.reminderById(id) }
+
+    // ---------------- where to watch ----------------
+
+    /**
+     * Channels showing [fixture], from guide/channel-name evidence only. Searches every playlist; stream
+     * versions are collapsed to their primary channel.
+     */
+    suspend fun whereToWatch(fixture: Fixture): List<ChannelSuggestion> = withContext(io) {
+        val allPlaylists = playlists.observe().first()
+        val primaryOf = HashMap<Pair<Long, String>, Channel>()
+        val logical = allPlaylists.flatMap { pl ->
+            LogicalChannels.group(channels.zapList(pl.id)).onEach { lc -> lc.variants.forEach { v -> primaryOf[v.playlistId to v.remoteId] = lc.primary } }
+        }
+        val sportsChannels = logical.map { SportsChannel(it.primary.id, it.primary.name, it.primary.number, it.primary.logoUrl) }
+        val guide = epgDao.programmesAround(fixture.startMillis - 30 * 60_000, fixture.startMillis + 120 * 60_000).mapNotNull { p ->
+            val ch = primaryOf[p.playlistId to p.remoteId] ?: return@mapNotNull null
+            SportsGuideEntry(ch.id, p.title, p.subTitle, p.description, p.categories?.split('\n').orEmpty(), p.startMillis, p.stopMillis)
+        }
+        val feeds = settings.sportsFeeds.first().toSet()
+        val byId = logical.associateBy { it.primary.id }
+        FixtureChannelMatcher(feeds).match(fixture, sportsChannels, guide).mapNotNull { m ->
+            val c = byId[m.channelId]?.primary ?: return@mapNotNull null
+            ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason)
+        }
+    }
+
+    /**
+     * The live fixture most likely on [channel] right now (for the player overlay). Only STRONG or LIKELY
+     * evidence counts: a wrong scoreboard over the wrong match is worse than none.
+     */
+    suspend fun liveFixtureOn(channel: Channel): Fixture? = withContext(io) {
+        val now = System.currentTimeMillis()
+        val live = live().ifEmpty { return@withContext null }
+        val guide = epgDao.programmesAround(now - 60_000, now + 60_000)
+            .filter { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
+            .map { SportsGuideEntry(channel.id, it.title, it.subTitle, it.description, it.categories?.split('\n').orEmpty(), it.startMillis, it.stopMillis) }
+        val me = listOf(SportsChannel(channel.id, channel.name, channel.number, channel.logoUrl))
+        live.firstOrNull { f ->
+            // The guide programme started before kick-off typically; widen to the actual kick-off.
+            FixtureChannelMatcher().match(f, me, guide.map { it.copy(startMillis = minOf(it.startMillis, f.startMillis)) })
+                .any { it.evidence != MatchEvidence.POSSIBLE }
+        }
+    }
+
+    // ---------------- internals ----------------
+
+    /** Same match from two providers: keep one (football-data for football, it publishes cleaner scores). */
+    private fun dedupe(list: List<Fixture>): List<Fixture> = list
+        .groupBy { "${norm(it.home.name)}|${norm(it.away.name)}|${it.startMillis / (15 * 60_000)}" }
+        .map { (_, same) -> same.minByOrNull { if (it.sport == Sport.SOCCER && it.id.startsWith(SportsProviderId.FOOTBALL_DATA.name)) 0 else 1 }!! }
+
+    private fun norm(name: String) = NameNormalizer.normalize(name).tokens.filter { it !in setOf("fc", "afc", "cf", "sc", "ac", "club") }.joinToString(" ")
+
+    private suspend fun cachedList(key: String, ttl: Long, load: () -> List<Fixture>): List<Fixture> {
+        val cached = dao.cached(key)
+        if (cached != null && System.currentTimeMillis() - cached.fetchedAt < ttl) return SportsCodec.decodeFixtures(cached.json)
+        val fresh = guarded(load) ?: return cached?.let { SportsCodec.decodeFixtures(it.json) }.orEmpty() // stale beats nothing when offline
+        dao.putCache(SportsCacheEntity(key, SportsCodec.encodeFixtures(fresh), System.currentTimeMillis()))
+        return fresh
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> memoize(key: String, ttl: Long, load: () -> T?): T? {
+        synchronized(memory) { memory[key] }?.takeIf { System.currentTimeMillis() - it.first < ttl }?.let { return it.second as T }
+        val v = load() ?: return null
+        synchronized(memory) { memory[key] = System.currentTimeMillis() to v }
+        return v
+    }
+
+    private fun <T> guarded(block: () -> T): T? = try {
+        block().also { _lastError.value = null }
+    } catch (e: SportsException) {
+        Log.w(TAG, "sports provider: ${e.kind}")
+        _lastError.value = e.message
+        null
+    }
+
+    companion object {
+        private const val TAG = "MagSports"
+        const val FD_KEY = "sports:footballdata"
+        const val TSDB_KEY = "sports:thesportsdb"
+        const val LEAD_MS = 5 * 60_000L
+        private const val LIVE_TTL = 30_000L
+        private val TABLE_TTL = TimeUnit.HOURS.toMillis(6)
+        fun workName(id: Long) = "match-reminder-$id"
+    }
+}

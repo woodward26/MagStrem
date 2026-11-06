@@ -39,6 +39,7 @@ fun SettingsScreen(
     onOpenHidden: () -> Unit,
     onOpenMediaSources: () -> Unit,
     onOpenMetadata: () -> Unit,
+    onOpenSports: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -64,6 +65,9 @@ fun SettingsScreen(
             item { SectionTitle("Movies & series", Modifier.padding(top = 24.dp)) }
             item { SettingRow("Media servers", null, onOpenMediaSources, subtitle = "Jellyfin, Emby, Plex and network shares. Xtream accounts add their movies and series automatically.") }
             item { SettingRow("Metadata keys", null, onOpenMetadata, subtitle = "Your own TMDB / OMDb keys for posters, cast and ratings.") }
+
+            item { SectionTitle("Sports", Modifier.padding(top = 24.dp)) }
+            item { SettingRow("Sports data", null, onOpenSports, subtitle = "football-data.org / TheSportsDB keys, preferred feeds, live score overlay.") }
 
             item { SectionTitle("Playlists", Modifier.padding(top = 24.dp)) }
             items(state.playlists, key = { "p${it.id}" }) { p ->

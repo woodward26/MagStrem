@@ -7,31 +7,33 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## Latest verification gate — Phase 3 (2026-11-06)
+## Latest verification gate — Phase 4 (2026-11-06)
 
-`./gradlew test lintDebug :app:assembleRelease` (with `MAGSTREM_SMB_TEST` pointing at a local Samba 4.19 server) → **BUILD SUCCESSFUL**
+Run as separate steps: `test`, then `lintDebug`, then `:app:assembleRelease`. A single parallel run was killed by
+the container's memory limit; the steps were re-run, and the results are fresh. All three steps were
+**BUILD SUCCESSFUL**.
 
-- **93 unit/integration tests, 0 failures, 0 skipped.** Includes tests against a **real SMB server**,
-  not a mock: share browsing, NTLM login, wrong-password rejection, and a byte-exact (SHA-256) random-access
-  read of a 3 MB file through both the share client and the player's data-source opener.
-- **Lint on all 14 Android library modules + app:** 0 errors.
-- **Release APK (R8):** 4.7 MB unsigned. +1.5 MB vs Phase 2, mostly smbj + BouncyCastle.
-  - R8 rules: `-dontwarn` for unused Kerberos/GSS and EL code paths.
-  - smbj enum keep rule: required because smbj reads enum constants by reflection. Whether the minified
-    SMB path works is **not device-verified**.
-- **Still no TV hardware or emulator available here.** UI and playback are compiled and linted, not run.
+- **107 tests, 0 failures, 0 skipped.** The real-Samba SMB tests ran.
+- **Lint on 15 Android library modules + app:** 0 errors.
+- **Release APK (R8):** 4.8 MB, unsigned.
+- **Still no TV hardware or emulator.** UI, playback, overlays and notifications are compiled and linted,
+  not run.
+- **No real call was made to football-data.org or TheSportsDB.** No keys were available and the hosts
+  are not allowed in this environment. Endpoint shapes were confirmed against each provider's published
+  documentation, then tested with MockWebServer.
 
 | Module | Tests |
 |---|---|
-| core:matching | 17 |
-| core:data (IPTV + media integration, real SMB) | 11 |
+| core:matching (incl. fixture→channel matcher) | 21 |
+| core:data (IPTV, media, sports integration; real SMB) | 15 |
 | core:common | 10 |
-| data:metadata (TMDB/OMDb/title cleaning) | 8 |
-| data:mediaservers (Jellyfin/Emby/Plex/Xtream VOD, real SMB) | 7 |
-| core:database (DAO + migrations 1→2, 2→3, 1→3) | 7 |
+| core:database (DAO + migrations 1→2→3→4) | 8 |
+| data:metadata | 8 |
+| data:mediaservers (real SMB) | 7 |
 | data:playlists | 7 |
-| core:player (incl. SMB DataSource) | 5 |
+| data:sports (football-data.org, TheSportsDB, rate limiter) | 5 |
 | data:xtream | 5 |
+| core:player | 5 |
 | data:xmltv | 4 |
 | feature:epg | 3 |
 | feature:livetv | 3 |
@@ -45,6 +47,34 @@ Without the variable set, the real-server tests skip (they show as skipped, neve
    - `Movies/The Matrix (1999)/The.Matrix.1999.1080p.BluRay.mkv` (any bytes)
    - `TV/Dark/Season 1/Dark.S01E01.720p.mkv`
 2. Export `MAGSTREM_SMB_TEST=host:port:share:user:password:<sha256 of the Matrix file>`.
+
+## Phase 4 — Sports intelligence
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| Schema v4 (favourite teams, match reminders, sports cache) | [IMPLEMENTED] [TESTED] | 3→4 and full 1→4 chain validated against exported schemas |
+| football-data.org v4 provider (fixtures by local date, live, standings, competitions) | [IMPLEMENTED] [TESTED] | `X-Auth-Token`; free plan has no live minute or statistics, so those stay empty, never estimated |
+| TheSportsDB provider (multi-sport fixtures, event stats, possession, tables, team search with aliases) | [IMPLEMENTED] [TESTED] | v1 key-in-path; premium v2 livescore tried first, falls back to the schedule on a free key |
+| Client-side rate limiting at the published quotas (10/min, 30/min) | [IMPLEMENTED] [TESTED] | `RateLimiter` test with an injected clock |
+| Viewer-timezone day boundaries | [IMPLEMENTED] [TESTED] | 23:30 UTC lands on the next day in Berlin |
+| Fixture → channel matching with evidence and confidence | [IMPLEMENTED] [TESTED] | Strong: guide names both teams (aliases included) at kick-off, or an event-channel name. Likely: one team + competition/sport category. Possible: competition only. **Never** from a channel brand alone; ambiguous 3-letter codes are not evidence; programmes must cover kick-off |
+| Preferred feeds (country prefixes) rank first | [IMPLEMENTED] [TESTED] | |
+| Where to watch over the user's real playlists and guide, versions collapsed | [IMPLEMENTED] [TESTED] | Integration test: M3U + XMLTV + both providers |
+| Provider merge + de-duplication, Room cache (today 5 min, past 6 h, future 30 min, tables 6 h), stale data when offline | [IMPLEMENTED] [TESTED] | |
+| Sports Hub: day navigation, sport filter, Live now, My teams, by competition; fixture page with scoreboard, stats, possession, where to watch; league tables | [IMPLEMENTED] | Not run on a device |
+| Favourite teams per profile (recognised across providers by name) | [IMPLEMENTED] [TESTED] | |
+| Kick-off reminders (5 min before, notification → opens the match) | [IMPLEMENTED] [TESTED] scheduling | Notification display is launcher-dependent → [PARTIAL] |
+| Live score overlay on the player (non-focusable; shows only published fields; Hide/Show in the info bar; global setting) | [IMPLEMENTED] | Appears only with STRONG/LIKELY evidence. Down & distance is shown when a provider supplies it, and neither supported provider does → [PARTIAL] |
+| Score alerts for favourite teams (goal / kick-off / full time) | [IMPLEMENTED] [TESTED] diff logic | Foreground only (polls once a minute while the app is open); no background push, by design |
+
+### Phase 4 limitations (explicit)
+
+- **No ESPN or other undocumented feeds.** American-football down & distance needs a licensed provider
+  that publishes it; the overlay is ready for the field, and no supported source fills it today.
+- **Live data is only as fresh as the plan:**
+  - Free football-data.org: delayed scores, no minute.
+  - TheSportsDB free key: no live endpoint; scores come from the schedule.
+- **Score alerts need the app to be open.**
 
 ## Phase 3 — Media center
 

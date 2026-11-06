@@ -82,6 +82,8 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
+    val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -178,6 +180,9 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
 
         NumericOverlay(ui.numericPending, ui.numericNotFound, Modifier.align(Alignment.TopEnd).padding(40.dp))
 
+        // Non-focusable: never steals the remote from the player.
+        scoreboard?.takeIf { scoresVisible && panel == Panel.NONE }?.let { Scoreboard(it, Modifier.align(Alignment.TopStart).padding(36.dp)) }
+
         AnimatedVisibility(
             visible = hudVisible || bannerVisible,
             enter = fadeIn() + slideInVertically { it / 3 },
@@ -194,6 +199,8 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                 onVersions = { panel = Panel.VERSIONS },
                 onStats = { panel = Panel.STATS },
                 onGuide = onOpenGuide,
+                onScores = if (scoreboard != null) viewModel::toggleScores else null,
+                scoresVisible = scoresVisible,
                 onFavorite = viewModel::toggleFavorite,
                 onRetry = viewModel::retry,
             )
@@ -226,6 +233,35 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
         ui.notice?.let { notice ->
             GlassPanel(Modifier.align(Alignment.TopStart).padding(40.dp).width(560.dp), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
                 Text(notice, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
+            }
+        }
+    }
+}
+
+/** Compact live score. Shows only what the provider publishes (no invented clock, possession or downs). */
+@Composable
+private fun Scoreboard(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
+    val f = d.fixture
+    fun code(t: com.magstrem.core.model.Team) = (t.alternates.firstOrNull { it.length in 3..4 && it.all(Char::isLetter) } ?: t.shortName ?: t.name).take(14)
+    GlassPanel(modifier.width(400.dp), padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(f.league.name, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(code(f.home), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(f.scoreLine ?: "–", style = MaterialTheme.typography.headlineSmall)
+                Text(code(f.away), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Badge(
+                    when (f.status) {
+                        com.magstrem.core.model.MatchStatus.HALFTIME -> "HT"
+                        com.magstrem.core.model.MatchStatus.FINISHED -> "FT"
+                        else -> f.clock ?: "LIVE"
+                    },
+                    color = if (f.status.isLive) MagColors.Live else MagColors.SurfaceRaised,
+                )
+                d.possessionHome?.let { Badge("Possession $it% – ${100 - it}%") }
+                d.downAndDistance?.let { Badge(it) }
             }
         }
     }
@@ -307,6 +343,8 @@ private fun Hud(
     onVersions: () -> Unit,
     onStats: () -> Unit,
     onGuide: () -> Unit,
+    onScores: (() -> Unit)?,
+    scoresVisible: Boolean,
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -343,6 +381,7 @@ private fun Hud(
                     if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
                     MagButton("Stats", onStats)
                     MagButton("Guide", onGuide)
+                    if (onScores != null) MagButton(if (scoresVisible) "Hide score" else "Show score", onScores)
                     if (player.phase == PlaybackPhase.ERROR || ui.message != null) MagButton("Retry", onRetry)
                 }
             }
