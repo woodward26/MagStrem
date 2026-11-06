@@ -56,7 +56,7 @@ internal class TxtParser {
         var count = 0
         var lineNo = 0
         while (true) {
-            val line = reader.readLine()?.trim()?.trimStart('﻿') ?: break
+            val line = reader.readLine()?.trim()?.trimStart('\uFEFF') ?: break
             lineNo++
             if (line.isEmpty() || line.startsWith("//") || (line.startsWith("#") && !line.contains("://"))) continue
             if (line.endsWith("#genre#", ignoreCase = true)) {

@@ -1,0 +1,46 @@
+package com.magstrem.feature.livetv
+
+import android.view.KeyEvent
+
+sealed interface PlayerKeyAction {
+    data class Digit(val value: Int) : PlayerKeyAction
+    data object ChannelUp : PlayerKeyAction
+    data object ChannelDown : PlayerKeyAction
+    data object TogglePause : PlayerKeyAction
+    data object OpenAudio : PlayerKeyAction
+    data object OpenGuide : PlayerKeyAction
+    data object ShowHud : PlayerKeyAction
+    data object ConfirmOrShowHud : PlayerKeyAction
+}
+
+/**
+ * Remote-control mapping for the live player, as a pure function of the Android key code so it is
+ * unit-testable. When an overlay (info bar or side panel) is open, D-pad and OK keys are left to
+ * normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
+ */
+object PlayerKeyMap {
+    fun map(keyCode: Int, overlayOpen: Boolean): PlayerKeyAction? {
+        digit(keyCode)?.let { return PlayerKeyAction.Digit(it) }
+        when (keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> return PlayerKeyAction.ChannelUp
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> return PlayerKeyAction.ChannelDown
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> return PlayerKeyAction.TogglePause
+            KeyEvent.KEYCODE_MENU -> return PlayerKeyAction.OpenAudio
+            KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_TV_INPUT -> return PlayerKeyAction.OpenGuide
+        }
+        if (overlayOpen) return null
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> PlayerKeyAction.ChannelUp
+            KeyEvent.KEYCODE_DPAD_DOWN -> PlayerKeyAction.ChannelDown
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> PlayerKeyAction.ConfirmOrShowHud
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
+            else -> null
+        }
+    }
+
+    private fun digit(keyCode: Int): Int? = when (keyCode) {
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
+        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+        else -> null
+    }
+}

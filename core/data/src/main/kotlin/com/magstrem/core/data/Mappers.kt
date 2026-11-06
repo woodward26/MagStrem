@@ -4,6 +4,8 @@ import com.magstrem.core.database.ChannelRow
 import com.magstrem.core.database.PlaylistRow
 import com.magstrem.core.database.ProgrammeEntity
 import com.magstrem.core.model.Channel
+import com.magstrem.core.model.ChannelHealth
+import com.magstrem.core.model.EpgMappingStatus
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.Playlist
 import com.magstrem.core.model.PlaylistSourceType
@@ -14,7 +16,9 @@ internal fun ChannelRow.toModel() = Channel(
     categoryId = categoryId, categoryName = categoryName, logoUrl = logoUrl, tvgId = tvgId,
     epgChannelId = epgChannelId, variantKey = variantKey,
     quality = StreamQuality.entries.firstOrNull { it.rank == qualityRank } ?: StreamQuality.UNKNOWN,
-    isFavorite = isFavorite, catchupDays = catchupDays,
+    isFavorite = isFavorite, catchupDays = catchupDays, isHidden = isHidden, favoriteOrder = favoriteOrder,
+    epgStatus = epgStatus?.let { s -> EpgMappingStatus.entries.firstOrNull { it.name == s } },
+    health = if (healthCheckedAt == null && lastVideo == null) null else ChannelHealth(healthReachable, healthLatencyMs, healthCheckedAt, lastVideo),
 )
 
 internal fun PlaylistRow.toModel() = Playlist(

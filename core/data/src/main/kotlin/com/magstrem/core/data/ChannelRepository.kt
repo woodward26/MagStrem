@@ -5,12 +5,15 @@ import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.database.ChannelDao
 import com.magstrem.core.database.PlaylistDao
 import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.matching.LogicalChannels
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
+import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
@@ -21,42 +24,83 @@ import javax.inject.Singleton
 
 class PlaybackUnavailableException(message: String) : IllegalStateException(message)
 
+/** Channel access for the active profile. Prefs (favourite/hidden/history) are always profile-scoped. */
 @Singleton
 class ChannelRepository @Inject constructor(
     private val channelDao: ChannelDao,
     private val playlistDao: PlaylistDao,
     private val secrets: SecretStore,
     private val xtream: XtreamClient,
+    private val profiles: ProfileRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
+    private val profile = profiles.activeProfileId
 
-    fun observeCategories(playlistId: Long): Flow<List<ChannelCategory>> =
-        channelDao.observeCategories(playlistId).map { rows -> rows.map { ChannelCategory(it.id, it.playlistId, it.name, it.channelCount) } }
+    fun observeCategories(playlistId: Long): Flow<List<ChannelCategory>> = profile.flatMapLatest { pid ->
+        channelDao.observeCategories(playlistId, pid).map { rows -> rows.map { ChannelCategory(it.id, it.playlistId, it.name, it.channelCount) } }
+    }
 
     fun observeChannels(playlistId: Long, categoryId: Long?): Flow<List<Channel>> =
-        channelDao.observeChannels(playlistId, categoryId).map { rows -> rows.map { it.toModel() } }
+        profile.flatMapLatest { pid -> channelDao.observeChannels(playlistId, categoryId, pid).map { rows -> rows.map { it.toModel() } } }
 
-    fun observeFavorites(): Flow<List<Channel>> = channelDao.observeFavorites().map { rows -> rows.map { it.toModel() } }
+    fun observeAllChannels(playlistId: Long): Flow<List<Channel>> =
+        profile.flatMapLatest { pid -> channelDao.observeChannelsOf(playlistId, pid).map { rows -> rows.map { it.toModel() } } }
 
-    fun observeRecent(limit: Int = 20): Flow<List<Channel>> = channelDao.observeRecent(limit).map { rows -> rows.map { it.toModel() } }
+    /** Channels as logical entries; with [grouped] false every stream is its own entry. */
+    fun observeLogical(playlistId: Long, categoryId: Long?, grouped: Boolean): Flow<List<LogicalChannel>> =
+        observeChannels(playlistId, categoryId).map { list -> if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) } }
 
-    suspend fun channel(id: Long): Channel? = withContext(io) { channelDao.getRow(id)?.toModel() }
+    fun observeFavorites(): Flow<List<Channel>> =
+        profile.flatMapLatest { pid -> channelDao.observeFavorites(pid).map { rows -> rows.map { it.toModel() } } }
+
+    fun observeRecent(limit: Int = 20): Flow<List<Channel>> =
+        profile.flatMapLatest { pid -> channelDao.observeRecent(limit, pid).map { rows -> rows.map { it.toModel() } } }
+
+    fun observeHidden(): Flow<List<Channel>> =
+        profile.flatMapLatest { pid -> channelDao.observeHidden(pid).map { rows -> rows.map { it.toModel() } } }
+
+    suspend fun channel(id: Long): Channel? = withContext(io) { channelDao.getRow(id, profiles.activeId())?.toModel() }
 
     suspend fun channelByRemoteId(playlistId: Long, remoteId: String): Channel? =
-        withContext(io) { channelDao.getRowByRemoteId(playlistId, remoteId)?.toModel() }
+        withContext(io) { channelDao.getRowByRemoteId(playlistId, remoteId, profiles.activeId())?.toModel() }
 
-    /** Ordered list used for channel up/down and numeric entry. */
-    suspend fun zapList(playlistId: Long): List<Channel> = withContext(io) { channelDao.channelsOf(playlistId).map { it.toModel() } }
+    /** Ordered list used for channel up/down and numeric entry (every stream, ungrouped). */
+    suspend fun zapList(playlistId: Long): List<Channel> =
+        withContext(io) { channelDao.channelsOf(playlistId, profiles.activeId()).map { it.toModel() } }
 
-    suspend fun variants(channel: Channel): List<Channel> =
-        withContext(io) { channelDao.variants(channel.playlistId, channel.variantKey).map { it.toModel() } }
+    /** Zap list collapsed to logical channels (one entry per variant group). */
+    suspend fun logicalZapList(playlistId: Long): List<LogicalChannel> = LogicalChannels.group(zapList(playlistId))
+
+    suspend fun variants(channel: Channel): List<Channel> = withContext(io) {
+        channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }.sortedWith(LogicalChannels.variantOrder)
+    }
+
+    suspend fun search(query: String, limit: Int = 60): List<Channel> = withContext(io) {
+        val q = query.trim()
+        if (q.length < 2) emptyList() else channelDao.search(escapeLike(q), limit, profiles.activeId()).map { it.toModel() }
+    }
 
     suspend fun toggleFavorite(channel: Channel): Boolean =
-        withContext(io) { channelDao.toggleFavorite(channel.playlistId, channel.remoteId, System.currentTimeMillis()) }
+        withContext(io) { channelDao.toggleFavorite(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis()) }
+
+    suspend fun setHidden(channel: Channel, hidden: Boolean) =
+        withContext(io) { channelDao.setHidden(profiles.activeId(), channel.playlistId, channel.remoteId, hidden) }
 
     suspend fun markWatched(channel: Channel) =
-        withContext(io) { channelDao.markWatched(channel.playlistId, channel.remoteId, System.currentTimeMillis()) }
+        withContext(io) { channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis()) }
+
+    /** Moves a favourite one place up (delta = -1) or down (+1) in the profile's favourites order. */
+    suspend fun moveFavorite(channel: Channel, delta: Int) = withContext(io) {
+        val pid = profiles.activeId()
+        val favorites = channelDao.observeFavoritesOnce(pid)
+        val index = favorites.indexOfFirst { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
+        val target = index + delta
+        if (index < 0 || target !in favorites.indices) return@withContext
+        val reordered = favorites.toMutableList().apply { add(target, removeAt(index)) }
+        // Rewrite a dense order so repeated moves never collide.
+        reordered.forEachIndexed { i, row -> channelDao.setFavoriteOrder(pid, row.playlistId, row.remoteId, i.toLong()) }
+    }
 
     /** Resolves a channel to a playable request, injecting credentials for Xtream at the last moment. */
     suspend fun playbackRequest(channelId: Long): PlaybackRequest = withContext(io) {
@@ -73,4 +117,6 @@ class ChannelRepository @Inject constructor(
         }
         PlaybackRequest(channelId, url, headers, ch.userAgent ?: playlist.userAgent)
     }
+
+    private fun escapeLike(q: String) = q.replace("%", "").replace("_", " ")
 }

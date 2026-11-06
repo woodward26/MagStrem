@@ -1,28 +1,35 @@
 package com.magstrem.feature.livetv
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.magstrem.core.common.ChannelZapper
 import com.magstrem.core.common.NumericChannelInput
+import com.magstrem.core.common.PlaybackGate
 import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.EpgRepository
+import com.magstrem.core.data.StreamHealthRepository
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.Channel
+import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.NowNext
+import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.player.LivePlayerController
 import com.magstrem.core.player.LivePlayerFactory
+import com.magstrem.core.player.PlaybackPhase
 import com.magstrem.core.player.PlayerState
 import com.magstrem.core.player.TrackOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,10 +37,13 @@ import javax.inject.Inject
 
 data class LiveUiState(
     val channel: Channel? = null,
+    val variants: List<Channel> = emptyList(),
     val nowNext: NowNext = NowNext(null, null),
     val numericPending: String? = null,
     val numericNotFound: Int? = null,
     val message: String? = null,
+    /** Non-error notice, e.g. "Switched to backup version". */
+    val notice: String? = null,
     val showStreamInfo: Boolean = true,
     /** Increments on every tune so the UI can show the zap banner. */
     val tuneCount: Int = 0,
@@ -44,8 +54,10 @@ class PlayerViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val channels: ChannelRepository,
     private val epg: EpgRepository,
+    private val health: StreamHealthRepository,
     private val settings: SettingsRepository,
     private val factory: LivePlayerFactory,
+    private val gate: PlaybackGate,
 ) : ViewModel() {
 
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
@@ -58,18 +70,26 @@ class PlayerViewModel @Inject constructor(
     private val _ui = MutableStateFlow(LiveUiState())
     val ui: StateFlow<LiveUiState> = _ui.asStateFlow()
 
-    private var zapList: List<Channel> = emptyList()
+    /** Logical channels when variant grouping is on, otherwise one entry per stream. */
+    private var zapList: List<LogicalChannel> = emptyList()
     private val numeric = NumericChannelInput(maxDigits = 4)
     private var numericJob: Job? = null
     private var tuneJob: Job? = null
     private var guideJob: Job? = null
     private var numericTimeoutMs = 1_500L
+    private var autoFailover = true
+
+    /** Variants already tried for the current logical channel (failover never loops). */
+    private val triedVariants = mutableSetOf<Long>()
+    private val prefetched = HashMap<Long, Pair<Long, PlaybackRequest>>()
 
     init {
+        gate.acquire()
         val channelId = savedState.get<Long>("channelId") ?: -1L
         viewModelScope.launch {
             val prefs = settings.current()
             numericTimeoutMs = prefs.numericEntryTimeoutMs
+            autoFailover = prefs.autoFailover
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
             _controller.value = factory.create(viewModelScope, prefs.bufferProfile)
             val channel = channels.channel(channelId)
@@ -77,30 +97,59 @@ class PlayerViewModel @Inject constructor(
                 _ui.update { it.copy(message = "This channel is no longer available.") }
                 return@launch
             }
-            zapList = channels.zapList(channel.playlistId)
-            tune(channel)
+            zapList = if (prefs.groupVariants) channels.logicalZapList(channel.playlistId)
+            else channels.zapList(channel.playlistId).map { LogicalChannel(it, listOf(it)) }
+            tune(channel, userInitiated = true)
+        }
+        observePlayback()
+    }
+
+    private fun observePlayback() {
+        viewModelScope.launch {
+            playerState.distinctUntilChangedBy { it.phase }.collect { s ->
+                if (s.phase == PlaybackPhase.ERROR && autoFailover) failover()
+            }
+        }
+        viewModelScope.launch {
+            playerState.distinctUntilChangedBy { it.lastStartupMs to it.video?.shortLabel }.collect { s ->
+                val ch = _ui.value.channel ?: return@collect
+                if (s.channelId == ch.id && s.lastStartupMs != null) runCatching { health.recordPlayback(ch, s.video?.shortLabel, s.lastStartupMs) }
+            }
         }
     }
 
     fun channelUp() = step(+1)
     fun channelDown() = step(-1)
 
-    private fun step(delta: Int) {
-        val target = ChannelZapper.step(zapList, _ui.value.channel?.let { c -> zapList.firstOrNull { it.id == c.id } }, delta) ?: return
-        tune(target)
+    private fun currentLogicalIndex(): Int {
+        val id = _ui.value.channel?.id ?: return -1
+        return zapList.indexOfFirst { lc -> lc.variants.any { it.id == id } }
     }
 
-    private fun tune(channel: Channel) {
+    private fun step(delta: Int) {
+        if (zapList.isEmpty()) return
+        val current = zapList.getOrNull(currentLogicalIndex())
+        val target = ChannelZapper.step(zapList, current, delta) ?: return
+        tune(target.primary, userInitiated = true)
+    }
+
+    private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null) {
         tuneJob?.cancel()
-        _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, tuneCount = it.tuneCount + 1) }
+        if (userInitiated) triedVariants.clear()
+        triedVariants += channel.id
+        _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
-            val request = runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
+            val request = cachedRequest(channel.id) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
                 _ui.update { it.copy(message = e.message ?: "Cannot open this channel.") }
+                if (autoFailover) failover()
                 return@launch
             }
             _controller.value?.play(request)
+            val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))
+            _ui.update { if (it.channel?.id == channel.id) it.copy(variants = variants) else it }
             launch { channels.markWatched(channel) }
             launch { settings.setLastChannel(channel.id) }
+            launch { prefetchNeighbours() }
         }
         guideJob?.cancel()
         guideJob = viewModelScope.launch {
@@ -112,6 +161,34 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+
+    /** Automatic failover to the next untried version of the same logical channel. */
+    private fun failover() {
+        val current = _ui.value.channel ?: return
+        val next = _ui.value.variants.firstOrNull { it.id !in triedVariants } ?: return
+        Log.i(TAG, "failover from channel ${current.id} to variant ${next.id}")
+        tune(next, userInitiated = false, notice = "${current.name} failed — switched to ${next.name}")
+    }
+
+    /**
+     * Resolving a playback request is a DB read (+ credential decrypt for Xtream). Doing it ahead of time
+     * for the neighbours removes that from the zap path. Entries expire after 60 s (tokens may rotate).
+     */
+    private suspend fun prefetchNeighbours() {
+        val index = currentLogicalIndex()
+        if (index < 0) return
+        val now = System.currentTimeMillis()
+        prefetched.entries.removeAll { now - it.value.first > PREFETCH_TTL_MS }
+        for (d in listOf(-1, 1)) {
+            val target = ChannelZapper.step(zapList, zapList[index], d)?.primary ?: continue
+            if (target.id !in prefetched) runCatching { channels.playbackRequest(target.id) }.onSuccess { prefetched[target.id] = now to it }
+        }
+    }
+
+    private fun cachedRequest(id: Long): PlaybackRequest? =
+        prefetched.remove(id)?.takeIf { System.currentTimeMillis() - it.first <= PREFETCH_TTL_MS }?.second
+
+    fun selectVariant(variant: Channel) = tune(variant, userInitiated = true)
 
     /** Returns true if the digit was consumed. */
     fun onDigit(digit: Int): Boolean = handleNumeric(numeric.onDigit(digit))
@@ -139,8 +216,9 @@ class PlayerViewModel @Inject constructor(
             }
             is NumericChannelInput.Result.Commit -> {
                 _ui.update { it.copy(numericPending = null) }
-                val target = zapList.firstOrNull { it.number == result.number }
-                if (target != null) tune(target) else {
+                // A typed number may address a specific version, so search every variant.
+                val target = zapList.asSequence().flatMap { it.variants }.firstOrNull { it.number == result.number }
+                if (target != null) tune(target, userInitiated = true) else {
                     _ui.update { it.copy(numericNotFound = result.number) }
                     numericJob = viewModelScope.launch { delay(2_000); _ui.update { it.copy(numericNotFound = null) } }
                 }
@@ -155,13 +233,14 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val fav = channels.toggleFavorite(ch)
             _ui.update { if (it.channel?.id == ch.id) it.copy(channel = ch.copy(isFavorite = fav)) else it }
-            zapList = zapList.map { if (it.id == ch.id) it.copy(isFavorite = fav) else it }
         }
     }
 
     fun retry() {
-        _ui.value.channel?.let(::tune)
+        _ui.value.channel?.let { tune(it, userInitiated = true) }
     }
+
+    fun bufferedMs(): Long = _controller.value?.bufferedMs ?: 0
 
     fun selectAudio(option: TrackOption) = _controller.value?.selectAudio(option)
     fun selectSubtitle(option: TrackOption?) = _controller.value?.selectSubtitle(option)
@@ -171,7 +250,13 @@ class PlayerViewModel @Inject constructor(
     fun onStop() = _controller.value?.suspendPlayback()
 
     override fun onCleared() {
+        gate.release()
         _controller.value?.release()
         _controller.value = null
+    }
+
+    private companion object {
+        const val TAG = "MagLive"
+        const val PREFETCH_TTL_MS = 60_000L
     }
 }

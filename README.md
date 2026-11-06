@@ -13,10 +13,10 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 50 JVM + Robolectric unit tests
+./gradlew test                 # 65 JVM + Robolectric unit tests
 ./gradlew :app:assembleDebug   # debug APK
 ./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
-./gradlew :app:lintDebug
+./gradlew lintDebug            # all Android modules
 ```
 
 Install on a TV over adb: `adb connect <tv-ip>` then `adb install app/build/outputs/apk/debug/app-debug.apk`.
@@ -40,10 +40,13 @@ are Android. See the dependency diagram in the architecture doc.
 | 0–9 | Direct channel number (commits after the timeout or on OK) |
 | OK, Left, Right, Info | Show the info bar and actions |
 | Menu | Audio tracks |
+| Guide | TV guide |
 | Play/Pause | Pause; resuming returns to the live edge |
 | Back | Close panel → hide info bar → leave the player |
 
-In channel lists, long-press OK toggles a favourite.
+In channel lists, long-press OK opens the channel menu (favourite, reorder, hide, assign guide,
+pick a version). In the TV guide: D-pad moves between programmes, OK plays an airing programme or
+opens details (set reminders there), Menu/Info opens details, Play/Pause jumps to now.
 
 ## Licensing note
 

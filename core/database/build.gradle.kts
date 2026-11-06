@@ -6,6 +6,8 @@ plugins {
 
 android {
     namespace = "com.magstrem.core.database"
+    // MigrationTestHelper reads exported schemas from test assets (Robolectric unit tests).
+    sourceSets.getByName("test").assets.srcDir("$projectDir/schemas")
 }
 
 room {

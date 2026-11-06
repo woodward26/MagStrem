@@ -31,6 +31,13 @@ import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.StateMessage
+import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.ProgressLine
+import com.magstrem.core.model.HomeRow
+import com.magstrem.core.model.Reminder
+import androidx.compose.foundation.layout.Spacer
+import java.text.DateFormat
+import java.util.Date
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
 
@@ -39,6 +46,10 @@ fun HomeScreen(
     onPlay: (Long) -> Unit,
     onOpenCategory: (Long, Long) -> Unit,
     onAddPlaylist: () -> Unit,
+    onSwitchProfile: () -> Unit,
+    onSearch: () -> Unit,
+    onGuide: () -> Unit,
+    onPlayReminder: (Reminder) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -64,16 +75,67 @@ fun HomeScreen(
                             LoadingSpinner(size = 24.dp)
                             Text("Updating playlists and guide…", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                         }
+                        Spacer(Modifier.weight(1f))
+                        MagButton("Search", onSearch)
+                        MagButton("TV Guide", onGuide)
+                        state.profile?.let { p -> MagButton(p.name, onSwitchProfile) }
                     }
                 }
-                if (state.recent.isNotEmpty()) item { ChannelRow("Continue watching", state.recent, onPlay) }
-                if (state.favorites.isNotEmpty()) item { ChannelRow("Favorite channels", state.favorites, onPlay) }
-                if (state.categories.isNotEmpty()) item { CategoryRow(state.playlists.first().name, state.categories, onOpenCategory) }
+                val enabled = state.layout.filter { it.enabled }.map { it.row }
+                enabled.forEach { row ->
+                    when (row) {
+                        HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.recent, onPlay) }
+                        HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) item(key = row.name) { OnNowRow(row.title, state.onNow, onPlay) }
+                        HomeRow.FAVORITES -> if (state.favorites.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.favorites, onPlay) }
+                        HomeRow.REMINDERS -> if (state.reminders.isNotEmpty()) item(key = row.name) { ReminderRow(row.title, state.reminders, onPlayReminder) }
+                        HomeRow.CATEGORIES -> if (state.categories.isNotEmpty()) item(key = row.name) { CategoryRow(state.playlists.first().name, state.categories, onOpenCategory) }
+                    }
+                }
                 if (state.recent.isEmpty() && state.favorites.isEmpty()) item {
                     Text(
                         "Tip: open Live TV and long-press a channel to add it to Favorites. Recently watched channels appear here.",
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnNowRow(title: String, items: List<OnNowItem>, onPlay: (Long) -> Unit) {
+    val now = System.currentTimeMillis()
+    Column {
+        SectionTitle(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
+            items(items, key = { it.channel.id }) { item ->
+                MagFocusSurface(onClick = { onPlay(item.channel.id) }, modifier = Modifier.size(width = 320.dp, height = 140.dp)) {
+                    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ChannelLogo(item.channel.logoUrl, item.channel.name, size = 48.dp)
+                            Text(item.channel.name, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(item.programme.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        ProgressLine(item.programme.progressAt(now))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderRow(title: String, reminders: List<Reminder>, onPlay: (Reminder) -> Unit) {
+    val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    Column {
+        SectionTitle(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
+            items(reminders, key = { it.id }) { r ->
+                MagFocusSurface(onClick = { onPlay(r) }, modifier = Modifier.size(width = 300.dp, height = 120.dp)) {
+                    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${r.channelName} · ${fmt.format(Date(r.startMillis))}", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
+                    }
                 }
             }
         }

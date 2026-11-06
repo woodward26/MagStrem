@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.magstrem.core.model.AppSettings
 import com.magstrem.core.model.BufferProfile
+import com.magstrem.core.model.HomeLayoutDefaults
+import com.magstrem.core.model.HomeRowSetting
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -33,6 +35,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val showStreamInfo = booleanPreferencesKey("show_stream_info")
         val lastChannel = longPreferencesKey("last_channel_id")
         val autoPlayLast = booleanPreferencesKey("autoplay_last")
+        val groupVariants = booleanPreferencesKey("group_variants")
+        val autoFailover = booleanPreferencesKey("auto_failover")
+        val activeProfile = longPreferencesKey("active_profile_id")
+        fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
     val settings: Flow<AppSettings> = store.data.map { p ->
@@ -45,8 +51,23 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             showStreamInfo = p[Keys.showStreamInfo] ?: d.showStreamInfo,
             lastChannelId = p[Keys.lastChannel],
             autoPlayLastChannel = p[Keys.autoPlayLast] ?: d.autoPlayLastChannel,
+            groupVariants = p[Keys.groupVariants] ?: d.groupVariants,
+            autoFailover = p[Keys.autoFailover] ?: d.autoFailover,
         )
     }
+
+    /** Selected profile id; null until the user picks one (the data layer falls back to the first profile). */
+    val activeProfileId: Flow<Long?> = store.data.map { it[Keys.activeProfile] }
+
+    fun homeLayout(profileId: Long): Flow<List<HomeRowSetting>> =
+        store.data.map { HomeLayoutDefaults.decode(it[Keys.homeRows(profileId)]) }
+
+    suspend fun setHomeLayout(profileId: Long, rows: List<HomeRowSetting>) =
+        store.edit { it[Keys.homeRows(profileId)] = HomeLayoutDefaults.encode(rows) }
+
+    suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
+    suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }
+    suspend fun setAutoFailover(enabled: Boolean) = store.edit { it[Keys.autoFailover] = enabled }
 
     suspend fun current(): AppSettings = settings.first()
 

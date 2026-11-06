@@ -33,6 +33,9 @@ dependencies {
     implementation(project(":feature:home"))
     implementation(project(":feature:livetv"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:profiles"))
+    implementation(project(":feature:epg"))
+    implementation(project(":feature:search"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

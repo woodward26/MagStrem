@@ -29,7 +29,14 @@ data class ChannelRow(
     val qualityRank: Int,
     val catchupDays: Int?,
     val isFavorite: Boolean,
+    val isHidden: Boolean,
+    val favoriteOrder: Long,
     val epgChannelId: String?,
+    val epgStatus: String?,
+    val healthReachable: Boolean?,
+    val healthLatencyMs: Int?,
+    val healthCheckedAt: Long?,
+    val lastVideo: String?,
 )
 
 data class ChannelMatchRow(
@@ -53,4 +60,32 @@ data class SuggestionRow(
     val epgNames: String?,
     val confidence: Double,
     val reason: String,
+)
+
+data class GuideProgrammeRow(
+    val remoteId: String,
+    val channelId: String,
+    val startMillis: Long,
+    val stopMillis: Long,
+    val title: String,
+    val subTitle: String?,
+    val description: String?,
+    val categories: String?,
+    val episode: String?,
+    val iconUrl: String?,
+    val isLive: Boolean,
+    val isNew: Boolean,
+)
+
+data class ProgrammeSearchRow(
+    val channelDbId: Long,
+    val channelName: String,
+    val channelNumber: Int,
+    val logoUrl: String?,
+    val playlistId: Long,
+    val remoteId: String,
+    val title: String,
+    val subTitle: String?,
+    val startMillis: Long,
+    val stopMillis: Long,
 )

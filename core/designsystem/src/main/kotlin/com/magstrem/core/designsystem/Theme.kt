@@ -25,6 +25,14 @@ object MagColors {
     val Live = Color(0xFFFF4D5E)
     val Success = Color(0xFF4CD18C)
     val Warning = Color(0xFFFFC857)
+
+    /** Profile avatar colours, indexed by Profile.colorIndex. */
+    val Profiles = listOf(
+        Color(0xFFFFB547), Color(0xFF5EC8FF), Color(0xFFFF6B8B), Color(0xFF7CE38B),
+        Color(0xFFB18CFF), Color(0xFFFF8A4C), Color(0xFF4DD9C4), Color(0xFFE0E0E0),
+    )
+
+    fun profile(index: Int): Color = Profiles[Math.floorMod(index, Profiles.size)]
 }
 
 /** Accent that can be swapped at runtime (e.g. sampled from artwork in later phases). */

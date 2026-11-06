@@ -84,5 +84,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleStreamInfo() = viewModelScope.launch { settingsRepo.setShowStreamInfo(!state.value.settings.showStreamInfo) }
+    fun toggleGroupVariants() = viewModelScope.launch { settingsRepo.setGroupVariants(!state.value.settings.groupVariants) }
+    fun toggleAutoFailover() = viewModelScope.launch { settingsRepo.setAutoFailover(!state.value.settings.autoFailover) }
     fun toggleAutoPlay() = viewModelScope.launch { settingsRepo.setAutoPlayLast(!state.value.settings.autoPlayLastChannel) }
 }

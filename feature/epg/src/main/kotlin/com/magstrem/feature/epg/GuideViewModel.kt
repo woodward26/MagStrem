@@ -1,0 +1,197 @@
+package com.magstrem.feature.epg
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.magstrem.core.data.ChannelRepository
+import com.magstrem.core.data.EpgRepository
+import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.ReminderRepository
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.ChannelCategory
+import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.LogicalChannel
+import com.magstrem.core.model.Playlist
+import com.magstrem.core.model.Reminder
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+
+data class GuideUiState(
+    val loading: Boolean = true,
+    val playlists: List<Playlist> = emptyList(),
+    val playlistId: Long? = null,
+    val categories: List<ChannelCategory> = emptyList(),
+    /** null = all channels. */
+    val categoryId: Long? = null,
+    val rows: List<LogicalChannel> = emptyList(),
+    val programmes: Map<String, List<EpgProgramme>> = emptyMap(),
+    val from: Long = 0,
+    val to: Long = 0,
+    val viewStart: Long = 0,
+    val focusRow: Int = 0,
+    val focusAnchor: Long = 0,
+    val details: GuideSlot? = null,
+    val reminders: List<Reminder> = emptyList(),
+    val message: String? = null,
+)
+
+@HiltViewModel
+class GuideViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val playlists: PlaylistRepository,
+    private val channels: ChannelRepository,
+    private val epg: EpgRepository,
+    private val reminders: ReminderRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(GuideUiState())
+    val state: StateFlow<GuideUiState> = _state.asStateFlow()
+
+    private val selection = MutableStateFlow<Pair<Long?, Long?>>(savedState.get<Long>("playlistId")?.takeIf { it >= 0 } to null)
+    private val loadMutex = Mutex()
+    private val loaded = HashSet<String>()
+
+    init {
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            val days = settings.current().epgDaysAhead
+            val from = GuideLayout.floorToHalfHour(now) - GuideLayout.HALF_HOUR
+            _state.update { it.copy(from = from, to = now + days * 86_400_000L, viewStart = from, focusAnchor = now) }
+            ensureLoaded() // rows may have arrived before the window was known
+        }
+        viewModelScope.launch {
+            playlists.observe().collect { list ->
+                _state.update { it.copy(playlists = list) }
+                val (pid, _) = selection.value
+                if (pid == null || list.none { it.id == pid }) selection.value = list.firstOrNull()?.id to null
+            }
+        }
+        viewModelScope.launch {
+            selection.flatMapLatest { (pid, _) -> if (pid == null) flowOf(emptyList()) else channels.observeCategories(pid) }
+                .collect { cats -> _state.update { it.copy(categories = cats) } }
+        }
+        viewModelScope.launch {
+            val grouped = settings.current().groupVariants
+            selection.flatMapLatest { (pid, cat) -> if (pid == null) flowOf(null) else channels.observeLogical(pid, cat, grouped) }
+                .collectLatest { rows ->
+                    // Favourite/health changes re-emit the same rows: keep loaded programmes unless the playlist changed.
+                    val playlistChanged = _state.value.playlistId != selection.value.first
+                    if (playlistChanged) loadMutex.withLock { loaded.clear() }
+                    _state.update {
+                        it.copy(
+                            loading = false, rows = rows.orEmpty(), playlistId = selection.value.first, categoryId = selection.value.second,
+                            programmes = if (playlistChanged) emptyMap() else it.programmes,
+                            focusRow = it.focusRow.coerceIn(0, maxOf(0, (rows?.size ?: 1) - 1)),
+                        )
+                    }
+                    ensureLoaded()
+                }
+        }
+        viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
+    }
+
+    fun cyclePlaylist() {
+        val list = _state.value.playlists
+        if (list.size < 2) return
+        val i = list.indexOfFirst { it.id == selection.value.first }
+        selection.value = list[(i + 1) % list.size].id to null
+    }
+
+    fun cycleCategory() {
+        val cats = _state.value.categories
+        if (cats.isEmpty()) return
+        val i = cats.indexOfFirst { it.id == selection.value.second }
+        selection.value = selection.value.first to if (i + 1 >= cats.size) null else cats[i + 1].id
+    }
+
+    /** Loads programmes for rows around the focus (lazy: a 20k-channel playlist is never loaded at once). */
+    private fun ensureLoaded() {
+        val s = _state.value
+        val pid = s.playlistId ?: return
+        if (s.to == 0L) return
+        val range = (s.focusRow - 15).coerceAtLeast(0)..(s.focusRow + 30).coerceAtMost(s.rows.lastIndex)
+        viewModelScope.launch {
+            val ids = loadMutex.withLock {
+                s.rows.slice(range).map { it.primary.remoteId }.filter { loaded.add(it) }
+            }
+            if (ids.isEmpty()) return@launch
+            val data = runCatching { epg.guide(pid, ids, s.from, s.to) }.getOrElse { e ->
+                loadMutex.withLock { loaded.removeAll(ids.toSet()) }
+                _state.update { it.copy(message = "Could not load the guide: ${e.message}") }
+                return@launch
+            }
+            _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + ids.associateWith { data[it].orEmpty() }) }
+        }
+    }
+
+    fun slotsFor(row: Int): List<GuideSlot> {
+        val s = _state.value
+        val lc = s.rows.getOrNull(row) ?: return emptyList()
+        return GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.from, s.to)
+    }
+
+    fun focusedSlot(): GuideSlot? {
+        val slots = slotsFor(_state.value.focusRow)
+        return slots.getOrNull(GuideLayout.indexAt(slots, _state.value.focusAnchor))
+    }
+
+    /** Returns false at the top edge so focus can leave the grid (to the header). */
+    fun moveVertical(delta: Int): Boolean {
+        val s = _state.value
+        val target = s.focusRow + delta
+        if (target !in s.rows.indices) return false
+        // Keep the column the user sees: anchor at the visible start of the current programme.
+        val anchor = maxOf(focusedSlot()?.start ?: s.focusAnchor, s.viewStart)
+        _state.update { it.copy(focusRow = target, focusAnchor = anchor) }
+        ensureLoaded()
+        return true
+    }
+
+    /** Returns false at the left edge of the window so focus can reach the navigation drawer. */
+    fun moveHorizontal(delta: Int): Boolean {
+        val s = _state.value
+        val slots = slotsFor(s.focusRow)
+        val i = GuideLayout.indexAt(slots, s.focusAnchor)
+        val target = slots.getOrNull(i + delta) ?: return false
+        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, VIEW_SPAN, it.from, it.to)) }
+        return true
+    }
+
+    fun jumpToNow() {
+        val now = System.currentTimeMillis()
+        _state.update { it.copy(focusAnchor = now, viewStart = GuideLayout.floorToHalfHour(now).coerceAtLeast(it.from)) }
+    }
+
+    fun showDetails() { _state.update { it.copy(details = focusedSlot()?.takeIf { s -> s.programme != null }) } }
+    fun hideDetails() { _state.update { it.copy(details = null) } }
+
+    fun reminderFor(programme: EpgProgramme, remoteId: String): Reminder? =
+        _state.value.reminders.firstOrNull { it.remoteId == remoteId && it.startMillis == programme.startMillis && it.playlistId == _state.value.playlistId }
+
+    fun toggleReminder(row: LogicalChannel, programme: EpgProgramme) = viewModelScope.launch {
+        val existing = reminderFor(programme, row.primary.remoteId)
+        if (existing != null) reminders.remove(existing.id) else {
+            val added = reminders.add(row.primary, programme)
+            if (added == null) _state.update { it.copy(message = "This programme has already started.") }
+        }
+    }
+
+    fun clearMessage() = _state.update { it.copy(message = null) }
+
+    companion object {
+        /** Two hours of programme time are visible at once. */
+        const val VIEW_SPAN = 2 * 60 * 60_000L
+    }
+}

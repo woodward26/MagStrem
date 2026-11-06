@@ -73,3 +73,15 @@ data class EpgSuggestion(
     val confidence: Double,
     val reason: String,
 )
+
+/** A guide channel the user can pick when assigning EPG manually. */
+data class EpgChannelOption(val sourceId: Long, val xmltvId: String, val name: String, val iconUrl: String?)
+
+/** A programme search hit with enough channel info to tune. */
+data class ProgrammeHit(
+    val channelId: Long,
+    val channelName: String,
+    val channelNumber: Int,
+    val logoUrl: String?,
+    val programme: EpgProgramme,
+)

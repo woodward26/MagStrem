@@ -6,9 +6,14 @@ import androidx.lifecycle.viewModelScope
 import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.ProbeProgress
+import com.magstrem.core.data.StreamProbe
+import kotlinx.coroutines.Job
+import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
 import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.Playlist
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -17,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -37,8 +43,12 @@ data class BrowserUiState(
     val playlistId: Long? = null,
     val categories: List<ChannelCategory> = emptyList(),
     val filter: CategoryFilter = CategoryFilter.All,
-    val channels: List<Channel> = emptyList(),
+    val channels: List<LogicalChannel> = emptyList(),
     val nowPlaying: Map<String, EpgProgramme> = emptyMap(),
+    /** Channel whose action menu is open. */
+    val menuFor: LogicalChannel? = null,
+    /** Non-null while a stream check runs (or briefly after it finishes). */
+    val probe: ProbeProgress? = null,
 )
 
 @HiltViewModel
@@ -47,25 +57,28 @@ class ChannelBrowserViewModel @Inject constructor(
     playlistRepository: PlaylistRepository,
     private val channels: ChannelRepository,
     private val epg: EpgRepository,
+    settings: SettingsRepository,
+    private val streamProbe: StreamProbe,
 ) : ViewModel() {
+    private val probe = MutableStateFlow<ProbeProgress?>(null)
+    private var probeJob: Job? = null
 
-    private val requestedPlaylist = savedState.get<Long>("playlistId")?.takeIf { it >= 0 }
-    private val selectedPlaylist = MutableStateFlow(requestedPlaylist)
+    private val selectedPlaylist = MutableStateFlow(savedState.get<Long>("playlistId")?.takeIf { it >= 0 })
     private val filter = MutableStateFlow<CategoryFilter>(
         savedState.get<Long>("categoryId")?.takeIf { it >= 0 }?.let { CategoryFilter.Category(it) } ?: CategoryFilter.All,
     )
     private val nowPlaying = MutableStateFlow<Map<String, EpgProgramme>>(emptyMap())
+    private val menu = MutableStateFlow<LogicalChannel?>(null)
     private val playlists = playlistRepository.observe()
+    private val grouped = settings.settings.map { it.groupVariants }.distinctUntilChanged()
 
     init {
-        // Default to the first playlist once known.
         viewModelScope.launch {
             playlists.collect { list ->
                 val current = selectedPlaylist.value
                 if (current == null || list.none { it.id == current }) selectedPlaylist.value = list.firstOrNull()?.id
             }
         }
-        // Refresh "now playing" titles every minute for the visible playlist.
         viewModelScope.launch {
             selectedPlaylist.filterNotNull().collectLatest { id ->
                 while (true) {
@@ -78,18 +91,21 @@ class ChannelBrowserViewModel @Inject constructor(
 
     private val categories = selectedPlaylist.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else channels.observeCategories(id) }
 
-    private val channelList = combine(selectedPlaylist, filter) { id, f -> id to f }.flatMapLatest { (id, f) ->
+    private val channelList = combine(selectedPlaylist, filter, grouped) { id, f, g -> Triple(id, f, g) }.flatMapLatest { (id, f, g) ->
         when {
             id == null -> flowOf(emptyList())
-            f is CategoryFilter.Favorites -> channels.observeFavorites().map { list -> list.filter { it.playlistId == id } }
-            f is CategoryFilter.Category -> channels.observeChannels(id, f.id)
-            else -> channels.observeChannels(id, null)
+            // Favourites are specific streams the user chose, in the user's order: never regrouped.
+            f is CategoryFilter.Favorites -> channels.observeFavorites().map { list -> list.filter { it.playlistId == id }.map { LogicalChannel(it, listOf(it)) } }
+            f is CategoryFilter.Category -> channels.observeLogical(id, f.id, g)
+            else -> channels.observeLogical(id, null, g)
         }
     }
 
     val state: StateFlow<BrowserUiState> = combine(playlists, selectedPlaylist, categories, filter, channelList) { pl, sel, cats, f, ch ->
         BrowserUiState(false, pl, sel, cats, f, ch)
     }.combine(nowPlaying) { s, now -> s.copy(nowPlaying = now) }
+        .combine(menu) { s, m -> s.copy(menuFor = m) }
+        .combine(probe) { s, p -> s.copy(probe = p) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState())
 
     fun selectPlaylist(id: Long) {
@@ -101,7 +117,35 @@ class ChannelBrowserViewModel @Inject constructor(
         filter.value = f
     }
 
-    fun toggleFavorite(channel: Channel) {
-        viewModelScope.launch { channels.toggleFavorite(channel) }
+    /** Checks every stream (all versions) in the current list, one at a time. */
+    fun checkStreams() {
+        if (probeJob?.isActive == true) return
+        val ids = state.value.channels.flatMap { lc -> lc.variants.map { it.id } }
+        if (ids.isEmpty()) return
+        probe.value = ProbeProgress(0, ids.size, 0)
+        probeJob = viewModelScope.launch {
+            try {
+                streamProbe.probeAll(ids) { probe.value = it }
+                delay(5_000)
+            } finally {
+                probe.value = null
+            }
+        }
+    }
+
+    fun cancelProbe() {
+        probeJob?.cancel()
+    }
+
+    fun openMenu(channel: LogicalChannel) { menu.value = channel }
+    fun closeMenu() { menu.value = null }
+
+    fun toggleFavorite(channel: Channel) = act { channels.toggleFavorite(channel) }
+    fun hide(channel: Channel) = act { channels.setHidden(channel, true) }
+    fun moveFavorite(channel: Channel, delta: Int) = viewModelScope.launch { channels.moveFavorite(channel, delta) }
+
+    private fun act(block: suspend () -> Unit) = viewModelScope.launch {
+        block()
+        menu.value = null
     }
 }

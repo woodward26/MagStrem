@@ -16,6 +16,8 @@ import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.matching.ChannelDescriptor
 import com.magstrem.core.matching.EpgMatcher
 import com.magstrem.core.model.EpgChannel
+import com.magstrem.core.model.EpgChannelOption
+import com.magstrem.core.model.ProgrammeHit
 import com.magstrem.core.model.EpgMappingStatus
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.EpgSource
@@ -44,6 +46,7 @@ class EpgRepository @Inject constructor(
     private val fetcher: HttpFetcher,
     private val parser: XmltvParser,
     private val xtream: XtreamClient,
+    private val profiles: ProfileRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     fun observeSources(): Flow<List<EpgSource>> = epgDao.observeSources().map { list ->
@@ -160,6 +163,40 @@ class EpgRepository @Inject constructor(
     /** Current programme title per channel remoteId, for list rows. One query per playlist. */
     suspend fun nowPlaying(playlistId: Long, now: Long = System.currentTimeMillis()): Map<String, EpgProgramme> = withContext(io) {
         epgDao.nowPlaying(playlistId, now).associate { it.remoteId to EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title) }
+    }
+
+    /** Programmes overlapping [from, to) keyed by channel remoteId; chunked below SQLite's variable limit. */
+    suspend fun guide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
+        remoteIds.distinct().chunked(900).flatMap { epgDao.guideWindow(playlistId, it, from, to) }
+            .groupBy({ it.remoteId }) { r ->
+                EpgProgramme(
+                    channelId = r.channelId, startMillis = r.startMillis, stopMillis = r.stopMillis, title = r.title,
+                    subTitle = r.subTitle, description = r.description,
+                    categories = r.categories?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
+                    episodeNumber = r.episode, iconUrl = r.iconUrl, isLive = r.isLive, isNew = r.isNew,
+                )
+            }
+    }
+
+    suspend fun searchProgrammes(query: String, limit: Int = 60): List<ProgrammeHit> = withContext(io) {
+        val q = query.trim().replace("%", "")
+        if (q.length < 2) return@withContext emptyList()
+        epgDao.searchProgrammes(q, System.currentTimeMillis(), limit, profiles.activeId()).map {
+            ProgrammeHit(it.channelDbId, it.channelName, it.channelNumber, it.logoUrl, EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title, it.subTitle))
+        }
+    }
+
+    suspend fun searchGuideChannels(query: String, limit: Int = 50): List<EpgChannelOption> = withContext(io) {
+        epgDao.searchChannels(query.trim().replace("%", ""), limit).map {
+            EpgChannelOption(it.sourceId, it.xmltvId, it.displayNames.substringBefore('\n').ifBlank { it.xmltvId }, it.iconUrl)
+        }
+    }
+
+    /** User-chosen guide channel. MANUAL mappings are never overwritten by automatic re-matching. */
+    suspend fun assignManual(playlistId: Long, remoteId: String, option: EpgChannelOption) = withContext(io) {
+        epgDao.upsertMappings(
+            listOf(EpgMappingEntity(playlistId, remoteId, option.sourceId, option.xmltvId, 1.0, EpgMappingStatus.MANUAL.name, "manual", System.currentTimeMillis())),
+        )
     }
 
     private fun EpgProgramme.toEntity(sourceId: Long, generation: Long) = ProgrammeEntity(

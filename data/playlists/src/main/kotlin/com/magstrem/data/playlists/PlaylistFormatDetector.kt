@@ -8,7 +8,7 @@ object PlaylistFormatDetector {
      * `get.php` or `.txt` URLs. The extension is only a tie-breaker for ambiguous content.
      */
     fun detect(head: String, nameHint: String? = null): PlaylistFormat {
-        val text = head.trimStart('﻿', ' ', '\t', '\r', '\n')
+        val text = head.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         val lower = text.take(4096).lowercase()
         return when {
             lower.startsWith("#extm3u") || lower.contains("#extinf") -> PlaylistFormat.M3U

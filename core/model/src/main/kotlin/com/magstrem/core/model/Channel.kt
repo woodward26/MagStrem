@@ -34,7 +34,32 @@ data class Channel(
     val quality: StreamQuality,
     val isFavorite: Boolean,
     val catchupDays: Int?,
+    val isHidden: Boolean = false,
+    val favoriteOrder: Long = 0,
+    val epgStatus: EpgMappingStatus? = null,
+    val health: ChannelHealth? = null,
 )
+
+/**
+ * What is known about a stream's health. [latencyMs]/[reachable] come from an explicit probe;
+ * [lastVideo] ("1080p50") is recorded from real playback, never guessed.
+ */
+data class ChannelHealth(
+    val reachable: Boolean?,
+    val latencyMs: Int?,
+    val checkedAt: Long?,
+    val lastVideo: String?,
+) {
+    /** "[1080p50 • 140ms]" style label; null when nothing is known. */
+    val label: String?
+        get() = listOfNotNull(lastVideo, latencyMs?.let { "${it}ms" }, if (reachable == false) "offline" else null)
+            .takeIf { it.isNotEmpty() }?.joinToString(" • ")
+}
+
+/** One logical channel with all its alternative streams; [primary] is the preferred variant. */
+data class LogicalChannel(val primary: Channel, val variants: List<Channel>) {
+    val hasAlternatives: Boolean get() = variants.size > 1
+}
 
 data class ChannelCategory(
     val id: Long,

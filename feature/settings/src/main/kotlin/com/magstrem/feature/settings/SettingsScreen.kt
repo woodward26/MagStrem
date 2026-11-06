@@ -34,6 +34,9 @@ fun SettingsScreen(
     onAddSource: (SourceKind) -> Unit,
     onOpenEpgReview: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenProfiles: () -> Unit,
+    onOpenHomeLayout: () -> Unit,
+    onOpenHidden: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -51,7 +54,12 @@ fun SettingsScreen(
                 }
             }
 
-            item { SectionTitle("Playlists", Modifier.padding(top = 16.dp)) }
+            item { SectionTitle("Profile", Modifier.padding(top = 16.dp)) }
+            item { SettingRow("Profiles", null, onOpenProfiles, subtitle = "Add, rename or remove profiles. Each has its own favourites, history and home layout.") }
+            item { SettingRow("Home screen layout", null, onOpenHomeLayout, subtitle = "Choose and order the rows on Home for this profile.") }
+            item { SettingRow("Hidden channels", null, onOpenHidden, subtitle = "Restore channels you hid from lists.") }
+
+            item { SectionTitle("Playlists", Modifier.padding(top = 24.dp)) }
             items(state.playlists, key = { "p${it.id}" }) { p ->
                 val armed = state.pendingDelete == "p:${p.id}"
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -119,6 +127,18 @@ fun SettingsScreen(
                 SettingRow(
                     "Buffer profile", state.settings.bufferProfile.label(), viewModel::cycleBufferProfile,
                     subtitle = "Low latency starts and zaps fastest; Stable survives weak connections better. Applies to the next channel opened.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Group stream versions", if (state.settings.groupVariants) "On" else "Off", viewModel::toggleGroupVariants,
+                    subtitle = "Show HD / FHD / 4K / backup copies of a channel as one entry with selectable versions.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Automatic failover", if (state.settings.autoFailover) "On" else "Off", viewModel::toggleAutoFailover,
+                    subtitle = "If a stream fails, switch to the channel's next version automatically.",
                 )
             }
             item { SettingRow("Channel number entry timeout", "${state.settings.numericEntryTimeoutMs} ms", viewModel::cycleNumericTimeout) }

@@ -102,11 +102,11 @@ magstrem-ai/
 │   ├── xmltv/        (JVM)      # streaming XMLTV parser
 │   └── xtream/       (JVM)      # Xtream Codes client
 ├── feature/
-│   ├── home/  livetv/  settings/
+│   ├── home/  livetv/  settings/  profiles/  epg/  search/
 └── docs/
 ```
 
-Planned later: `feature:{epg,sports,movies,series,search,details,recordings,multiview,companion,profiles}`,
+Planned later: `feature:{sports,movies,series,details,recordings,multiview,companion}`,
 `data:{metadata,media_servers,sports,recommendations,synchronization}`, `core:{security,extensions,navigation}`.
 
 ## 5. Module dependency diagram
@@ -114,6 +114,10 @@ Planned later: `feature:{epg,sports,movies,series,search,details,recordings,mult
 ```mermaid
 graph TD
   app --> feature_home[feature:home] & feature_livetv[feature:livetv] & feature_settings[feature:settings]
+  app --> feature_epg[feature:epg] & feature_search[feature:search] & feature_profiles[feature:profiles]
+  feature_epg --> core_data
+  feature_search --> core_data
+  feature_profiles --> core_data
   app --> core_data & core_player & core_designsystem
   feature_home --> core_data[core:data] & core_designsystem[core:designsystem]
   feature_livetv --> core_data & core_player[core:player] & core_designsystem
@@ -129,7 +133,7 @@ graph TD
   core_player --> core_model & core_common
 ```
 
-Rules: features never depend on other features or on `core:database` directly (enforced: a leaked
+Rules: features never depend on other features, on `core:matching`, or on `core:database` directly (enforced: a leaked
 Room type, `SuggestionRow`, failed to compile in `feature:settings` and was replaced by the domain
 model `EpgSuggestion`).
 
@@ -139,7 +143,7 @@ model `EpgSuggestion`).
 |---|---|---|
 | 0 | Audit, research, architecture, toolchain | done (this doc) |
 | 1 | IPTV foundation: shell, design system, nav, D-pad, playlists (M3U family + Xtream), XMLTV, Room, Media3, groups, favourites, zapping, HUD, settings | **implemented; see STATUS.md** |
-| 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment | next |
+| 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment, reminders | **implemented; see STATUS.md** |
 | 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | |
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | |
 | 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR | |
@@ -189,3 +193,21 @@ model `EpgSuggestion`).
 3. Room schema with generation swap; Keystore SecretStore; repositories; WorkManager refresh. Done, tested with Robolectric.
 4. Media3 live controller (buffer profiles, recovery, startup timing, tracks), diagnostics. Done, compiled; helpers tested.
 5. Compose for TV UI: home, channel browser, player HUD with numeric entry, settings, add source, EPG review, diagnostics. Done, compiled and linted; **not run on a device**.
+
+## Phase 2 design notes
+
+- **Profiles** scope every preference through a `:profileId` join on `channel_pref`. Playlists,
+  guides and stream health are shared across profiles. `ProfileRepository.activeProfileId` always
+  resolves to an existing profile.
+- **Schema v2** ships with a hand-written `MIGRATION_1_2`. Its CREATE statements are copied
+  verbatim from Room's exported `2.json` and validated by `MigrationTestHelper`.
+- **Logical channels** are computed at read time (`LogicalChannels.group`), never stored, so the
+  grouping setting can be toggled instantly.
+- **Failover** keeps a per-tune set of tried variant ids, so it cannot loop.
+- **Guide grid** uses one focusable container and a pure `GuideLayout` model instead of thousands
+  of focusable cells. Compose's 2-D focus search across clipped, horizontally offset cells is
+  unreliable, and a single focus target keeps recomposition cheap on low-end TVs.
+- **Probe safety**: `PlaybackGate` is held by every open player. The probe waits on it, because
+  many IPTV accounts allow one connection and a probe would otherwise kill the stream being watched.
+- **Reminders** use WorkManager rather than exact alarms (`SCHEDULE_EXACT_ALARM` needs user
+  approval). Delivery can be a few minutes late on idle devices: [ESTIMATE].

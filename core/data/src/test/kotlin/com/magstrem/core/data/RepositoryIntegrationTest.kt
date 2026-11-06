@@ -14,6 +14,7 @@ import com.magstrem.data.xmltv.XmltvParser
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -47,6 +48,7 @@ class RepositoryIntegrationTest {
     private lateinit var playlists: PlaylistRepository
     private lateinit var channels: ChannelRepository
     private lateinit var epg: EpgRepository
+    private lateinit var profiles: ProfileRepository
 
     @Volatile private var playlistBody = ""
     @Volatile private var playlistCode = 200
@@ -54,7 +56,8 @@ class RepositoryIntegrationTest {
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java).allowMainThreadQueries().build()
+        db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java)
+            .addCallback(MagStremDatabase.SEED_DEFAULT_PROFILE).allowMainThreadQueries().build()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
@@ -62,6 +65,10 @@ class RepositoryIntegrationTest {
                 "/guide.xml" -> MockResponse.Builder().body(xmltvBody).build()
                 "/player_api.php" -> MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
                 "/xmltv.php" -> MockResponse.Builder().body(xmltvBody).build()
+                "/ok.ts" -> MockResponse.Builder().body("G-ts-bytes").build()
+                "/gone.ts" -> MockResponse.Builder().code(404).build()
+                "/bad.m3u8" -> MockResponse.Builder().body("<html>blocked</html>").build()
+                "/good.m3u8" -> MockResponse.Builder().body("#EXTM3U\n#EXT-X-VERSION:3\n").build()
                 else -> MockResponse.Builder().code(404).build()
             }
         }
@@ -70,8 +77,10 @@ class RepositoryIntegrationTest {
         val fetcher = HttpFetcher(http)
         val xtream = XtreamClient(http)
         playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, fetcher, PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
-        channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, Dispatchers.IO)
-        epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, SettingsRepository(context), fetcher, XmltvParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
+        val settings = SettingsRepository(context)
+        profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
+        channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
+        epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, fetcher, XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
     }
 
     @After fun tearDown() {
@@ -149,6 +158,30 @@ class RepositoryIntegrationTest {
         epg.rematchAll()
         assertThat(db.epgDao().mappings(id).single { it.remoteId == bbcAfter.remoteId }.status).isEqualTo(EpgMappingStatus.REJECTED.name)
         assertThat(channels.zapList(id).first { it.name.contains("BBC") }.epgChannelId).isNull()
+
+        // Manual assignment sticks across re-matching.
+        val option = epg.searchGuideChannels("BBC").single()
+        epg.assignManual(id, bbcAfter.remoteId, option)
+        epg.rematchAll()
+        assertThat(channels.zapList(id).first { it.name.contains("BBC") }.epgChannelId).isEqualTo("BBCNews.uk")
+
+        // Guide window + search.
+        val window = epg.guide(id, listOf(cnn.remoteId, bbcAfter.remoteId), System.currentTimeMillis() - 3_600_000, System.currentTimeMillis() + 3_600_000)
+        assertThat(window[cnn.remoteId]!!.map { it.title }).containsExactly("Newsroom", "Later").inOrder()
+        assertThat(epg.searchProgrammes("bullet").single().channelName).isEqualTo("UK: BBC News FHD")
+        assertThat(channels.search("cnn").single().name).isEqualTo("CNN HD")
+
+        // A second profile sees none of the first profile's favourites; hiding is per profile.
+        val kids = profiles.create("Kids", 2)
+        profiles.switchTo(kids)
+        assertThat(profiles.activeId()).isEqualTo(kids)
+        assertThat(channels.observeFavorites().first()).isEmpty()
+        channels.setHidden(cnn, true)
+        assertThat(channels.zapList(id).map { it.name }).containsExactly("UK: BBC News FHD")
+        assertThat(channels.search("cnn")).isEmpty()
+        assertThat(profiles.delete(kids)).isTrue()
+        assertThat(profiles.activeId()).isNotEqualTo(kids)
+        assertThat(channels.zapList(id)).hasSize(2)
     }
 
     @Test fun `xtream playlist stores credentials encrypted-side and resolves stream urls`() = runBlocking {
@@ -169,5 +202,31 @@ class RepositoryIntegrationTest {
         "get_live_categories" -> """[{"category_id":"1","category_name":"News"},{"category_id":"2","category_name":"Sports"}]"""
         "get_live_streams" -> """[{"num":1,"name":"CNN","stream_id":11,"epg_channel_id":"CNN.us","category_id":"1"},{"num":2,"name":"Sports 4K","stream_id":12,"category_id":"2"}]"""
         else -> "[]"
+    }
+
+    @Test fun `probe records reachability and waits for the player gate`() = runBlocking {
+        playlistBody = "#EXTM3U\n" + listOf("ok.ts", "gone.ts", "bad.m3u8", "good.m3u8").joinToString("") { "#EXTINF:-1,$it\n${server.url("/$it")}\n" }
+        val id = playlists.addM3u("Probe", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        val gate = com.magstrem.core.common.PlaybackGate()
+        val probe = StreamProbe(OkHttpClient(), channels, StreamHealthRepository(db.streamHealthDao(), Dispatchers.IO), gate, Dispatchers.IO)
+        val ids = channels.zapList(id).map { it.id }
+        val progress = mutableListOf<ProbeProgress>()
+        probe.probeAll(ids) { progress += it }
+        val byName = channels.zapList(id).associateBy { it.name }
+        assertThat(byName.getValue("ok.ts").health?.reachable).isTrue()
+        assertThat(byName.getValue("ok.ts").health?.latencyMs).isNotNull()
+        assertThat(byName.getValue("gone.ts").health?.reachable).isFalse()
+        assertThat(byName.getValue("bad.m3u8").health?.reachable).isFalse()
+        assertThat(byName.getValue("good.m3u8").health?.reachable).isTrue()
+        assertThat(progress.last()).isEqualTo(ProbeProgress(4, 4, 2))
+
+        // While a player holds the gate, probing does not start.
+        gate.acquire()
+        val job = kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) { probe.probeAll(ids) }
+        kotlinx.coroutines.delay(300)
+        assertThat(job.isActive).isTrue()
+        gate.release()
+        kotlinx.coroutines.withTimeout(10_000) { job.join() }
     }
 }

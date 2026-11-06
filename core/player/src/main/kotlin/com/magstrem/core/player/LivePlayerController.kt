@@ -1,4 +1,4 @@
-@file:OptIn(UnstableApi::class)
+@file:androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 
 package com.magstrem.core.player
 
@@ -19,6 +19,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.magstrem.core.model.BufferProfile
@@ -74,6 +75,20 @@ class LivePlayerController internal constructor(
     private var tuneStartedAt = 0L
     private var retryJob: Job? = null
     private val startupSamples = ArrayDeque<Long>()
+    private var hadFirstFrame = false
+
+    /** Media currently buffered ahead of the playhead, for the stats panel. */
+    val bufferedMs: Long get() = player.totalBufferedDuration
+
+    private val analytics = object : AnalyticsListener {
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            _state.update { it.copy(droppedFrames = it.droppedFrames + droppedFrames) }
+        }
+
+        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+            _state.update { it.copy(bandwidthKbps = bitrateEstimate / 1000) }
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) = refreshPhase()
@@ -83,6 +98,7 @@ class LivePlayerController internal constructor(
             if (tuneStartedAt == 0L) return
             val ms = SystemClock.elapsedRealtime() - tuneStartedAt
             tuneStartedAt = 0L
+            hadFirstFrame = true
             startupSamples.addLast(ms)
             while (startupSamples.size > 25) startupSamples.removeFirst()
             val median = startupSamples.sorted()[startupSamples.size / 2]
@@ -142,6 +158,7 @@ class LivePlayerController internal constructor(
             .build()
         player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
         player.addListener(listener)
+        player.addAnalyticsListener(analytics)
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
     }
 
@@ -149,6 +166,7 @@ class LivePlayerController internal constructor(
         retryJob?.cancel()
         current = request
         _state.update { PlayerState(phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled) }
+        hadFirstFrame = false
         prepare(request)
     }
 
@@ -211,6 +229,7 @@ class LivePlayerController internal constructor(
     fun release() {
         retryJob?.cancel()
         player.removeListener(listener)
+        player.removeAnalyticsListener(analytics)
         session.release()
         player.release()
     }
@@ -229,7 +248,10 @@ class LivePlayerController internal constructor(
             player.playbackState == Player.STATE_IDLE && _state.value.phase == PlaybackPhase.RECOVERING -> PlaybackPhase.RECOVERING
             else -> _state.value.phase
         }
-        _state.update { it.copy(phase = phase, error = if (phase == PlaybackPhase.ERROR) it.error else null) }
+        _state.update {
+            val rebuffered = phase == PlaybackPhase.BUFFERING && it.phase == PlaybackPhase.PLAYING && hadFirstFrame
+            it.copy(phase = phase, error = if (phase == PlaybackPhase.ERROR) it.error else null, rebufferCount = it.rebufferCount + if (rebuffered) 1 else 0)
+        }
     }
 
     private fun refreshVideo() {

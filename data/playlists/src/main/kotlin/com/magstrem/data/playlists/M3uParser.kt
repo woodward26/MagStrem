@@ -42,7 +42,7 @@ internal class M3uParser {
         while (true) {
             val raw = reader.readLine() ?: break
             lineNo++
-            val line = raw.trim().trimStart('﻿')
+            val line = raw.trim().trimStart('\uFEFF')
             if (line.isEmpty()) continue
 
             when {

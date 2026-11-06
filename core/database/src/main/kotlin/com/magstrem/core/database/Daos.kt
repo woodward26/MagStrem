@@ -2,6 +2,7 @@ package com.magstrem.core.database
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
@@ -9,15 +10,23 @@ import kotlinx.coroutines.flow.Flow
 
 private const val ACTIVE_CHANNEL = "c.generation = (SELECT activeGeneration FROM playlist WHERE id = c.playlistId)"
 private const val ACTIVE_STATUSES = "('EXACT','AUTO','CONFIRMED','MANUAL')"
+
+/** Every channel query is scoped to one profile through the `:profileId` join on channel_pref. */
 private const val CHANNEL_ROW = """
     SELECT c.id, c.playlistId, c.remoteId, c.number, c.name, c.categoryId, cat.name AS categoryName,
            c.logoUrl, c.tvgId, c.variantKey, c.qualityRank, c.catchupDays,
            COALESCE(p.isFavorite, 0) AS isFavorite,
-           CASE WHEN m.status IN $ACTIVE_STATUSES THEN m.xmltvId END AS epgChannelId
+           COALESCE(p.isHidden, 0) AS isHidden,
+           COALESCE(p.favoriteOrder, 0) AS favoriteOrder,
+           CASE WHEN m.status IN $ACTIVE_STATUSES THEN m.xmltvId END AS epgChannelId,
+           m.status AS epgStatus,
+           h.reachable AS healthReachable, h.latencyMs AS healthLatencyMs, h.checkedAt AS healthCheckedAt,
+           h.lastVideo AS lastVideo
     FROM channel c
     LEFT JOIN category cat ON cat.id = c.categoryId
-    LEFT JOIN channel_pref p ON p.playlistId = c.playlistId AND p.remoteId = c.remoteId
+    LEFT JOIN channel_pref p ON p.profileId = :profileId AND p.playlistId = c.playlistId AND p.remoteId = c.remoteId
     LEFT JOIN epg_mapping m ON m.playlistId = c.playlistId AND m.remoteId = c.remoteId
+    LEFT JOIN stream_health h ON h.playlistId = c.playlistId AND h.remoteId = c.remoteId
 """
 private const val VISIBLE = "COALESCE(p.isHidden, 0) = 0"
 
@@ -92,60 +101,84 @@ interface ChannelDao {
 
     @Query(
         """SELECT cat.id, cat.playlistId, cat.name,
-           (SELECT COUNT(*) FROM channel c LEFT JOIN channel_pref p ON p.playlistId = c.playlistId AND p.remoteId = c.remoteId
+           (SELECT COUNT(*) FROM channel c LEFT JOIN channel_pref p ON p.profileId = :profileId AND p.playlistId = c.playlistId AND p.remoteId = c.remoteId
             WHERE c.categoryId = cat.id AND $VISIBLE) AS channelCount
            FROM category cat
            WHERE cat.playlistId = :playlistId AND cat.generation = (SELECT activeGeneration FROM playlist WHERE id = :playlistId)
            ORDER BY cat.sortOrder""",
     )
-    fun observeCategories(playlistId: Long): Flow<List<CategoryRow>>
+    fun observeCategories(playlistId: Long, profileId: Long): Flow<List<CategoryRow>>
 
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE AND (:categoryId IS NULL OR c.categoryId = :categoryId) ORDER BY c.number, c.sortOrder")
-    fun observeChannels(playlistId: Long, categoryId: Long?): Flow<List<ChannelRow>>
+    fun observeChannels(playlistId: Long, categoryId: Long?, profileId: Long): Flow<List<ChannelRow>>
 
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE ORDER BY c.number, c.sortOrder")
-    suspend fun channelsOf(playlistId: Long): List<ChannelRow>
+    suspend fun channelsOf(playlistId: Long, profileId: Long): List<ChannelRow>
+
+    @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE ORDER BY c.number, c.sortOrder")
+    fun observeChannelsOf(playlistId: Long, profileId: Long): Flow<List<ChannelRow>>
 
     @Query("$CHANNEL_ROW WHERE $ACTIVE_CHANNEL AND p.isFavorite = 1 AND $VISIBLE ORDER BY p.favoriteOrder, c.number")
-    fun observeFavorites(): Flow<List<ChannelRow>>
+    fun observeFavorites(profileId: Long): Flow<List<ChannelRow>>
+
+    @Query("$CHANNEL_ROW WHERE $ACTIVE_CHANNEL AND p.isFavorite = 1 AND $VISIBLE ORDER BY p.favoriteOrder, c.number")
+    suspend fun observeFavoritesOnce(profileId: Long): List<ChannelRow>
 
     @Query("$CHANNEL_ROW WHERE $ACTIVE_CHANNEL AND p.lastWatchedAt IS NOT NULL AND $VISIBLE ORDER BY p.lastWatchedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int): Flow<List<ChannelRow>>
+    fun observeRecent(limit: Int, profileId: Long): Flow<List<ChannelRow>>
+
+    @Query("$CHANNEL_ROW WHERE $ACTIVE_CHANNEL AND p.isHidden = 1 ORDER BY c.playlistId, c.number")
+    fun observeHidden(profileId: Long): Flow<List<ChannelRow>>
+
+    @Query("$CHANNEL_ROW WHERE $ACTIVE_CHANNEL AND $VISIBLE AND (c.name LIKE '%' || :query || '%' OR c.tvgName LIKE '%' || :query || '%') ORDER BY CASE WHEN c.name LIKE :query || '%' THEN 0 ELSE 1 END, c.number LIMIT :limit")
+    suspend fun search(query: String, limit: Int, profileId: Long): List<ChannelRow>
 
     @Query("$CHANNEL_ROW WHERE c.id = :id")
-    suspend fun getRow(id: Long): ChannelRow?
+    suspend fun getRow(id: Long, profileId: Long): ChannelRow?
 
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND c.remoteId = :remoteId AND $ACTIVE_CHANNEL LIMIT 1")
-    suspend fun getRowByRemoteId(playlistId: Long, remoteId: String): ChannelRow?
+    suspend fun getRowByRemoteId(playlistId: Long, remoteId: String, profileId: Long): ChannelRow?
 
     @Query("SELECT * FROM channel WHERE id = :id")
     suspend fun get(id: Long): ChannelEntity?
 
-    @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND c.variantKey = :variantKey AND $ACTIVE_CHANNEL ORDER BY c.qualityRank DESC")
-    suspend fun variants(playlistId: Long, variantKey: String): List<ChannelRow>
+    @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND c.variantKey = :variantKey AND $ACTIVE_CHANNEL ORDER BY c.qualityRank DESC, c.sortOrder")
+    suspend fun variants(playlistId: Long, variantKey: String, profileId: Long): List<ChannelRow>
 
     @Query("SELECT c.remoteId, c.name, c.tvgId, c.tvgName, c.logoUrl FROM channel c WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL")
     suspend fun matchDescriptors(playlistId: Long): List<ChannelMatchRow>
 
-    @Query("SELECT * FROM channel_pref WHERE playlistId = :playlistId AND remoteId = :remoteId")
-    suspend fun pref(playlistId: Long, remoteId: String): ChannelPrefEntity?
+    @Query("SELECT * FROM channel_pref WHERE profileId = :profileId AND playlistId = :playlistId AND remoteId = :remoteId")
+    suspend fun pref(profileId: Long, playlistId: Long, remoteId: String): ChannelPrefEntity?
 
     @Upsert
     suspend fun upsertPref(pref: ChannelPrefEntity)
 
+    @Upsert
+    suspend fun upsertPrefs(prefs: List<ChannelPrefEntity>)
+
     @Transaction
-    suspend fun toggleFavorite(playlistId: Long, remoteId: String, now: Long): Boolean {
-        val current = pref(playlistId, remoteId) ?: ChannelPrefEntity(playlistId, remoteId)
+    suspend fun toggleFavorite(profileId: Long, playlistId: Long, remoteId: String, now: Long): Boolean {
+        val current = pref(profileId, playlistId, remoteId) ?: ChannelPrefEntity(profileId, playlistId, remoteId)
         val updated = current.copy(isFavorite = !current.isFavorite, favoriteOrder = now)
         upsertPref(updated)
         return updated.isFavorite
     }
 
     @Transaction
-    suspend fun markWatched(playlistId: Long, remoteId: String, now: Long) {
-        val current = pref(playlistId, remoteId) ?: ChannelPrefEntity(playlistId, remoteId)
+    suspend fun setHidden(profileId: Long, playlistId: Long, remoteId: String, hidden: Boolean) {
+        val current = pref(profileId, playlistId, remoteId) ?: ChannelPrefEntity(profileId, playlistId, remoteId)
+        upsertPref(current.copy(isHidden = hidden))
+    }
+
+    @Transaction
+    suspend fun markWatched(profileId: Long, playlistId: Long, remoteId: String, now: Long) {
+        val current = pref(profileId, playlistId, remoteId) ?: ChannelPrefEntity(profileId, playlistId, remoteId)
         upsertPref(current.copy(lastWatchedAt = now))
     }
+
+    @Query("UPDATE channel_pref SET favoriteOrder = :order WHERE profileId = :profileId AND playlistId = :playlistId AND remoteId = :remoteId")
+    suspend fun setFavoriteOrder(profileId: Long, playlistId: Long, remoteId: String, order: Long)
 }
 
 @Dao
@@ -218,6 +251,16 @@ interface EpgDao {
     )
     suspend fun activeChannels(): List<EpgChannelRow>
 
+    /** Guide channel picker for manual assignment. */
+    @Query(
+        """SELECT e.sourceId, e.xmltvId, e.displayNames, e.iconUrl FROM epg_channel e
+           JOIN epg_source s ON s.id = e.sourceId
+           WHERE s.enabled = 1 AND e.generation = s.activeGeneration
+             AND (e.displayNames LIKE '%' || :query || '%' OR e.xmltvId LIKE '%' || :query || '%')
+           ORDER BY e.displayNames LIMIT :limit""",
+    )
+    suspend fun searchChannels(query: String, limit: Int): List<EpgChannelRow>
+
     @Query("SELECT * FROM epg_mapping WHERE playlistId = :playlistId")
     suspend fun mappings(playlistId: Long): List<EpgMappingEntity>
 
@@ -246,6 +289,33 @@ interface EpgDao {
     )
     suspend fun nowPlaying(playlistId: Long, now: Long): List<NowPlayingRow>
 
+    /** Programmes overlapping [from, to) for a set of channels (≤ 900 ids per call: SQLite variable limit). */
+    @Query(
+        """SELECT m.remoteId AS remoteId, p.channelId, p.startMillis, p.stopMillis, p.title, p.subTitle, p.description,
+                  p.categories, p.episode, p.iconUrl, p.isLive, p.isNew
+           FROM epg_mapping m
+           JOIN programme p ON p.sourceId = m.sourceId AND p.channelId = m.xmltvId
+           JOIN epg_source s ON s.id = p.sourceId
+           WHERE m.playlistId = :playlistId AND m.remoteId IN (:remoteIds) AND m.status IN $ACTIVE_STATUSES
+             AND p.generation = s.activeGeneration AND p.stopMillis > :from AND p.startMillis < :to
+           ORDER BY m.remoteId, p.startMillis""",
+    )
+    suspend fun guideWindow(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): List<GuideProgrammeRow>
+
+    @Query(
+        """SELECT c.id AS channelDbId, c.name AS channelName, c.number AS channelNumber, c.logoUrl, c.playlistId, c.remoteId,
+                  p.title, p.subTitle, p.startMillis, p.stopMillis
+           FROM programme p
+           JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
+           JOIN epg_mapping m ON m.sourceId = p.sourceId AND m.xmltvId = p.channelId AND m.status IN $ACTIVE_STATUSES
+           JOIN channel c ON c.playlistId = m.playlistId AND c.remoteId = m.remoteId
+                AND c.generation = (SELECT activeGeneration FROM playlist WHERE id = c.playlistId)
+           LEFT JOIN channel_pref cp ON cp.profileId = :profileId AND cp.playlistId = c.playlistId AND cp.remoteId = c.remoteId
+           WHERE p.stopMillis > :now AND p.title LIKE '%' || :query || '%' AND COALESCE(cp.isHidden, 0) = 0
+           ORDER BY p.startMillis LIMIT :limit""",
+    )
+    suspend fun searchProgrammes(query: String, now: Long, limit: Int, profileId: Long): List<ProgrammeSearchRow>
+
     @Query(
         """SELECT m.playlistId, m.remoteId, c.name AS channelName, m.sourceId, m.xmltvId,
                   (SELECT e.displayNames FROM epg_channel e JOIN epg_source s ON s.id = e.sourceId
@@ -258,4 +328,70 @@ interface EpgDao {
            ORDER BY m.confidence DESC""",
     )
     fun observeSuggestions(): Flow<List<SuggestionRow>>
+}
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM profile ORDER BY id")
+    fun observeAll(): Flow<List<ProfileEntity>>
+
+    @Query("SELECT * FROM profile ORDER BY id")
+    suspend fun getAll(): List<ProfileEntity>
+
+    @Query("SELECT * FROM profile WHERE id = :id")
+    suspend fun get(id: Long): ProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(profile: ProfileEntity): Long
+
+    @Query("UPDATE profile SET name = :name, colorIndex = :colorIndex WHERE id = :id")
+    suspend fun update(id: Long, name: String, colorIndex: Int)
+
+    @Query("DELETE FROM profile WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface ReminderDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(reminder: ReminderEntity): Long
+
+    @Query("DELETE FROM reminder WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT * FROM reminder WHERE id = :id")
+    suspend fun get(id: Long): ReminderEntity?
+
+    @Query("SELECT * FROM reminder WHERE profileId = :profileId AND playlistId = :playlistId AND remoteId = :remoteId AND startMillis = :startMillis")
+    suspend fun find(profileId: Long, playlistId: Long, remoteId: String, startMillis: Long): ReminderEntity?
+
+    @Query("SELECT * FROM reminder WHERE profileId = :profileId AND stopMillis > :now ORDER BY startMillis")
+    fun observeUpcoming(profileId: Long, now: Long): Flow<List<ReminderEntity>>
+
+    @Query("SELECT * FROM reminder WHERE stopMillis > :now ORDER BY startMillis")
+    suspend fun allUpcoming(now: Long): List<ReminderEntity>
+
+    @Query("DELETE FROM reminder WHERE stopMillis <= :now")
+    suspend fun pruneEnded(now: Long): Int
+}
+
+@Dao
+interface StreamHealthDao {
+    @Query("SELECT * FROM stream_health WHERE playlistId = :playlistId AND remoteId = :remoteId")
+    suspend fun get(playlistId: Long, remoteId: String): StreamHealthEntity?
+
+    @Upsert
+    suspend fun upsert(entity: StreamHealthEntity)
+
+    @Transaction
+    suspend fun recordProbe(playlistId: Long, remoteId: String, at: Long, reachable: Boolean, latencyMs: Int?, httpCode: Int?, error: String?) {
+        val current = get(playlistId, remoteId) ?: StreamHealthEntity(playlistId, remoteId)
+        upsert(current.copy(checkedAt = at, reachable = reachable, latencyMs = latencyMs, httpCode = httpCode, error = error))
+    }
+
+    @Transaction
+    suspend fun recordPlayback(playlistId: Long, remoteId: String, at: Long, video: String?, startupMs: Int?) {
+        val current = get(playlistId, remoteId) ?: StreamHealthEntity(playlistId, remoteId)
+        upsert(current.copy(lastVideo = video ?: current.lastVideo, lastStartupMs = startupMs ?: current.lastStartupMs, lastPlayedAt = at))
+    }
 }

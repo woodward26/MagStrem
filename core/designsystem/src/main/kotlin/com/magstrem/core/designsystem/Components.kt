@@ -180,7 +180,7 @@ fun LoadingSpinner(modifier: Modifier = Modifier, size: Dp = 48.dp, color: Color
 @Composable
 fun StateMessage(
     title: String,
-    message: String? = null,
+    message: String?,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,

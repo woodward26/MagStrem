@@ -72,20 +72,75 @@ data class ChannelEntity(
     val sortOrder: Int,
 )
 
-/** User preferences per channel, keyed by the stable id so they survive playlist refreshes. */
+/** A viewer profile. Favourites, history, hidden channels and home layout are per profile. */
+@Entity(tableName = "profile")
+data class ProfileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val colorIndex: Int,
+    val createdAt: Long,
+)
+
+/** Per-profile channel preferences, keyed by the stable id so they survive playlist refreshes. */
 @Entity(
     tableName = "channel_pref",
-    primaryKeys = ["playlistId", "remoteId"],
-    foreignKeys = [ForeignKey(PlaylistEntity::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE)],
-    indices = [Index("lastWatchedAt"), Index("isFavorite")],
+    primaryKeys = ["profileId", "playlistId", "remoteId"],
+    foreignKeys = [
+        ForeignKey(PlaylistEntity::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("lastWatchedAt"), Index("isFavorite"), Index("playlistId")],
 )
 data class ChannelPrefEntity(
+    val profileId: Long,
     val playlistId: Long,
     val remoteId: String,
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val favoriteOrder: Long = 0,
     val lastWatchedAt: Long? = null,
+)
+
+@Entity(
+    tableName = "reminder",
+    foreignKeys = [
+        ForeignKey(PlaylistEntity::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("profileId", "playlistId", "remoteId", "startMillis", unique = true), Index("playlistId"), Index("startMillis")],
+)
+data class ReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long,
+    val playlistId: Long,
+    val remoteId: String,
+    val channelName: String,
+    val title: String,
+    val startMillis: Long,
+    val stopMillis: Long,
+    val createdAt: Long,
+)
+
+/**
+ * Latest health information per channel. Probe fields come from an explicit reachability check;
+ * `lastVideo*` fields are recorded from real playback (resolution/fps cannot be known without decoding).
+ */
+@Entity(
+    tableName = "stream_health",
+    primaryKeys = ["playlistId", "remoteId"],
+    foreignKeys = [ForeignKey(PlaylistEntity::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE)],
+)
+data class StreamHealthEntity(
+    val playlistId: Long,
+    val remoteId: String,
+    val checkedAt: Long? = null,
+    val reachable: Boolean? = null,
+    val latencyMs: Int? = null,
+    val httpCode: Int? = null,
+    val error: String? = null,
+    val lastVideo: String? = null,
+    val lastStartupMs: Int? = null,
+    val lastPlayedAt: Long? = null,
 )
 
 @Entity(tableName = "epg_source")

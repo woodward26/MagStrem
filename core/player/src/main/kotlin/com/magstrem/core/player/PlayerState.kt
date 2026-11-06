@@ -20,6 +20,10 @@ data class VideoInfo(
     val bitrate: Int?,
     val hdr: String?,
 ) {
+    /** Compact "1080p50" form stored as the channel's last-seen video format. */
+    val shortLabel: String?
+        get() = height.takeIf { it > 0 }?.let { h -> "${h}p" + (frameRate?.takeIf { it > 0 }?.let { Math.round(it).toString() } ?: "") }
+
     /** "1920×1080 • 50fps • HEVC • HDR10" */
     val summary: String
         get() = listOfNotNull(
@@ -43,4 +47,8 @@ data class PlayerState(
     val lastStartupMs: Long? = null,
     val medianStartupMs: Long? = null,
     val retryAttempt: Int = 0,
+    /** Live statistics for the current tune (reset on every channel change). */
+    val droppedFrames: Int = 0,
+    val rebufferCount: Int = 0,
+    val bandwidthKbps: Long? = null,
 )

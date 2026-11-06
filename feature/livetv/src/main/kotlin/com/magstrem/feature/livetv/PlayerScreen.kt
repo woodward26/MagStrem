@@ -37,9 +37,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,14 +68,8 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS }
 
-private val digitKeys = mapOf(
-    Key.Zero to 0, Key.One to 1, Key.Two to 2, Key.Three to 3, Key.Four to 4,
-    Key.Five to 5, Key.Six to 6, Key.Seven to 7, Key.Eight to 8, Key.Nine to 9,
-    Key.NumPad0 to 0, Key.NumPad1 to 1, Key.NumPad2 to 2, Key.NumPad3 to 3, Key.NumPad4 to 4,
-    Key.NumPad5 to 5, Key.NumPad6 to 6, Key.NumPad7 to 7, Key.NumPad8 to 8, Key.NumPad9 to 9,
-)
 
 /**
  * Full-screen live player.
@@ -84,7 +78,7 @@ private val digitKeys = mapOf(
  * Info show the HUD, Menu opens audio tracks, Play/Pause toggles. Back closes HUD/panels first, then exits.
  */
 @Composable
-fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerViewModel = hiltViewModel()) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -141,20 +135,19 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = hiltViewModel(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInteraction = System.nanoTime()
-                digitKeys[event.key]?.let { return@onPreviewKeyEvent viewModel.onDigit(it) }
-                when (event.key) {
-                    Key.ChannelUp, Key.PageUp -> { viewModel.channelUp(); true }
-                    Key.ChannelDown, Key.PageDown -> { viewModel.channelDown(); true }
-                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { viewModel.togglePause(); true }
-                    Key.Menu -> { hudVisible = true; panel = Panel.AUDIO; true }
-                    else -> if (!hudVisible && panel == Panel.NONE) when (event.key) {
-                        Key.DirectionUp -> { viewModel.channelUp(); true }
-                        Key.DirectionDown -> { viewModel.channelDown(); true }
-                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (!viewModel.confirmNumeric()) hudVisible = true; true }
-                        Key.DirectionLeft, Key.DirectionRight, Key.Info, Key.Guide -> { hudVisible = true; true }
-                        else -> false
-                    } else false
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE)
+                    ?: return@onPreviewKeyEvent false
+                when (action) {
+                    is PlayerKeyAction.Digit -> return@onPreviewKeyEvent viewModel.onDigit(action.value)
+                    PlayerKeyAction.ChannelUp -> viewModel.channelUp()
+                    PlayerKeyAction.ChannelDown -> viewModel.channelDown()
+                    PlayerKeyAction.TogglePause -> viewModel.togglePause()
+                    PlayerKeyAction.OpenAudio -> { hudVisible = true; panel = Panel.AUDIO }
+                    PlayerKeyAction.OpenGuide -> onOpenGuide()
+                    PlayerKeyAction.ShowHud -> hudVisible = true
+                    PlayerKeyAction.ConfirmOrShowHud -> if (!viewModel.confirmNumeric()) hudVisible = true
                 }
+                true
             }
             .focusRequester(rootFocus)
             .focusable(),
@@ -198,6 +191,9 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = hiltViewModel(
                 hudFocus = hudFocus,
                 onAudio = { panel = Panel.AUDIO },
                 onSubtitles = { panel = Panel.SUBTITLES },
+                onVersions = { panel = Panel.VERSIONS },
+                onStats = { panel = Panel.STATS },
+                onGuide = onOpenGuide,
                 onFavorite = viewModel::toggleFavorite,
                 onRetry = viewModel::retry,
             )
@@ -209,18 +205,83 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = hiltViewModel(
             exit = slideOutHorizontally { it },
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            TrackPanel(
-                title = if (panel == Panel.AUDIO) "Audio" else "Subtitles",
-                options = if (panel == Panel.AUDIO) player.audioTracks else player.textTracks,
-                allowOff = panel == Panel.SUBTITLES,
-                offSelected = !player.subtitlesEnabled,
-                focus = panelFocus,
-                onSelect = { option ->
-                    if (panel == Panel.AUDIO) option?.let(viewModel::selectAudio) else viewModel.selectSubtitle(option)
-                    panel = Panel.NONE
-                },
-            )
+            when (panel) {
+                Panel.AUDIO, Panel.SUBTITLES -> TrackPanel(
+                    title = if (panel == Panel.AUDIO) "Audio" else "Subtitles",
+                    options = if (panel == Panel.AUDIO) player.audioTracks else player.textTracks,
+                    allowOff = panel == Panel.SUBTITLES,
+                    offSelected = !player.subtitlesEnabled,
+                    focus = panelFocus,
+                    onSelect = { option ->
+                        if (panel == Panel.AUDIO) option?.let(viewModel::selectAudio) else viewModel.selectSubtitle(option)
+                        panel = Panel.NONE
+                    },
+                )
+                Panel.VERSIONS -> VersionsPanel(ui, panelFocus) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
+                Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus)
+                Panel.NONE -> Unit
+            }
         }
+
+        ui.notice?.let { notice ->
+            GlassPanel(Modifier.align(Alignment.TopStart).padding(40.dp).width(560.dp), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                Text(notice, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onSelect: (com.magstrem.core.model.Channel) -> Unit) {
+    GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
+        Column {
+            Text("Versions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ui.variants, key = { it.id }) { v ->
+                    ListItem(
+                        selected = v.id == ui.channel?.id,
+                        onClick = { onSelect(v) },
+                        modifier = if (v == ui.variants.first()) Modifier.focusRequester(focus) else Modifier,
+                        headlineContent = { Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = {
+                            Text(listOfNotNull("Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label).joinToString(" · "))
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Live statistics for the current stream; every value is measured by the player, nothing is estimated. */
+@Composable
+private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: FocusRequester) {
+    var buffered by remember { mutableLongStateOf(bufferedMs()) }
+    LaunchedEffect(Unit) {
+        while (true) { buffered = bufferedMs(); kotlinx.coroutines.delay(1_000) }
+    }
+    GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp).focusRequester(focus).focusable()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Stream statistics", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+            StatRow("Video", player.video?.summary?.ifEmpty { null } ?: "—")
+            StatRow("Audio", player.audioSummary ?: "—")
+            StatRow("Bitrate (declared)", player.video?.bitrate?.let { "${it / 1000} kbps" } ?: "not signalled")
+            StatRow("Bandwidth estimate", player.bandwidthKbps?.let { "$it kbps" } ?: "—")
+            StatRow("Buffered ahead", "%.1f s".format(buffered / 1000f))
+            StatRow("Dropped frames", player.droppedFrames.toString())
+            StatRow("Rebuffers", player.rebufferCount.toString())
+            StatRow("First frame", player.lastStartupMs?.let { "$it ms" } ?: "—")
+            StatRow("Median first frame", player.medianStartupMs?.let { "$it ms" } ?: "—")
+            if (player.retryAttempt > 0) StatRow("Reconnects", player.retryAttempt.toString())
+        }
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -243,6 +304,9 @@ private fun Hud(
     hudFocus: FocusRequester,
     onAudio: () -> Unit,
     onSubtitles: () -> Unit,
+    onVersions: () -> Unit,
+    onStats: () -> Unit,
+    onGuide: () -> Unit,
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -276,6 +340,9 @@ private fun Hud(
                     MagButton(if (channel.isFavorite) "Unfavorite" else "Favorite", onFavorite, Modifier.focusRequester(hudFocus))
                     MagButton("Audio (${player.audioTracks.size})", onAudio, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", onSubtitles, enabled = player.textTracks.isNotEmpty())
+                    if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
+                    MagButton("Stats", onStats)
+                    MagButton("Guide", onGuide)
                     if (player.phase == PlaybackPhase.ERROR || ui.message != null) MagButton("Retry", onRetry)
                 }
             }

@@ -24,4 +24,46 @@ data class AppSettings(
     val showStreamInfo: Boolean = true,
     val lastChannelId: Long? = null,
     val autoPlayLastChannel: Boolean = false,
+    /** Show "Sports HD / FHD / 4K" as one channel with selectable versions. */
+    val groupVariants: Boolean = true,
+    /** On a playback error, automatically try the channel's next version. */
+    val autoFailover: Boolean = true,
+)
+
+data class Profile(val id: Long, val name: String, val colorIndex: Int)
+
+enum class HomeRow(val title: String) {
+    CONTINUE_WATCHING("Continue watching"),
+    ON_NOW("On now"),
+    FAVORITES("Favorite channels"),
+    REMINDERS("Your reminders"),
+    CATEGORIES("Browse categories"),
+}
+
+data class HomeRowSetting(val row: HomeRow, val enabled: Boolean)
+
+object HomeLayoutDefaults {
+    val rows: List<HomeRowSetting> = HomeRow.entries.map { HomeRowSetting(it, true) }
+
+    /** Encodes as "ROW:1,ROW:0"; unknown rows are dropped and missing rows appended (forward compatible). */
+    fun encode(rows: List<HomeRowSetting>): String = rows.joinToString(",") { "${it.row.name}:${if (it.enabled) 1 else 0}" }
+
+    fun decode(raw: String?): List<HomeRowSetting> {
+        if (raw.isNullOrBlank()) return rows
+        val parsed = raw.split(',').mapNotNull { part ->
+            val row = HomeRow.entries.firstOrNull { it.name == part.substringBefore(':') } ?: return@mapNotNull null
+            HomeRowSetting(row, part.substringAfter(':', "1") != "0")
+        }.distinctBy { it.row }
+        return parsed + HomeRow.entries.filter { r -> parsed.none { it.row == r } }.map { HomeRowSetting(it, true) }
+    }
+}
+
+data class Reminder(
+    val id: Long,
+    val playlistId: Long,
+    val remoteId: String,
+    val channelName: String,
+    val title: String,
+    val startMillis: Long,
+    val stopMillis: Long,
 )

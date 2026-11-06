@@ -1,0 +1,26 @@
+package com.magstrem.feature.livetv
+
+import android.view.KeyEvent
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class PlayerKeyMapTest {
+    @Test fun `digits from both number rows`() {
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_7, overlayOpen = true)).isEqualTo(PlayerKeyAction.Digit(7))
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_NUMPAD_0, overlayOpen = false)).isEqualTo(PlayerKeyAction.Digit(0))
+    }
+
+    @Test fun `dpad zaps only when nothing is on screen`() {
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_UP, overlayOpen = false)).isEqualTo(PlayerKeyAction.ChannelUp)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_UP, overlayOpen = true)).isNull()
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_CENTER, overlayOpen = true)).isNull()
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_CENTER, overlayOpen = false)).isEqualTo(PlayerKeyAction.ConfirmOrShowHud)
+    }
+
+    @Test fun `channel and media keys work everywhere`() {
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_CHANNEL_DOWN, overlayOpen = true)).isEqualTo(PlayerKeyAction.ChannelDown)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, overlayOpen = true)).isEqualTo(PlayerKeyAction.TogglePause)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_GUIDE, overlayOpen = false)).isEqualTo(PlayerKeyAction.OpenGuide)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_BACK, overlayOpen = false)).isNull() // BackHandler owns Back
+    }
+}

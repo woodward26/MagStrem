@@ -15,7 +15,9 @@ fun NavGraphBuilder.liveTvScreens(
     onPlay: (channelId: Long) -> Unit,
     onAddPlaylist: () -> Unit,
     onExitPlayer: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onAssignGuide: (channelId: Long) -> Unit,
 ) {
-    composable<LiveTvRoute> { ChannelBrowserScreen(onPlay = onPlay, onAddPlaylist = onAddPlaylist) }
-    composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer) }
+    composable<LiveTvRoute> { ChannelBrowserScreen(onPlay = onPlay, onAddPlaylist = onAddPlaylist, onAssignGuide = onAssignGuide) }
+    composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer, onOpenGuide = onOpenGuide) }
 }
