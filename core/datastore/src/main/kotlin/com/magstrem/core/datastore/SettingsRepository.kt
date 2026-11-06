@@ -1,0 +1,60 @@
+package com.magstrem.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.magstrem.core.model.AppSettings
+import com.magstrem.core.model.BufferProfile
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+@Singleton
+class SettingsRepository internal constructor(private val store: DataStore<Preferences>) {
+
+    @Inject constructor(@ApplicationContext context: Context) : this(context.settingsStore)
+
+    private object Keys {
+        val numericTimeout = longPreferencesKey("numeric_timeout_ms")
+        val bufferProfile = stringPreferencesKey("buffer_profile")
+        val epgDays = intPreferencesKey("epg_days")
+        val epgShift = intPreferencesKey("epg_shift_minutes")
+        val showStreamInfo = booleanPreferencesKey("show_stream_info")
+        val lastChannel = longPreferencesKey("last_channel_id")
+        val autoPlayLast = booleanPreferencesKey("autoplay_last")
+    }
+
+    val settings: Flow<AppSettings> = store.data.map { p ->
+        val d = AppSettings()
+        AppSettings(
+            numericEntryTimeoutMs = p[Keys.numericTimeout] ?: d.numericEntryTimeoutMs,
+            bufferProfile = p[Keys.bufferProfile]?.let { name -> BufferProfile.entries.firstOrNull { it.name == name } } ?: d.bufferProfile,
+            epgDaysAhead = p[Keys.epgDays] ?: d.epgDaysAhead,
+            epgTimeShiftMinutes = p[Keys.epgShift] ?: d.epgTimeShiftMinutes,
+            showStreamInfo = p[Keys.showStreamInfo] ?: d.showStreamInfo,
+            lastChannelId = p[Keys.lastChannel],
+            autoPlayLastChannel = p[Keys.autoPlayLast] ?: d.autoPlayLastChannel,
+        )
+    }
+
+    suspend fun current(): AppSettings = settings.first()
+
+    suspend fun setNumericTimeout(ms: Long) = store.edit { it[Keys.numericTimeout] = ms.coerceIn(500, 5_000) }
+    suspend fun setBufferProfile(profile: BufferProfile) = store.edit { it[Keys.bufferProfile] = profile.name }
+    suspend fun setEpgDays(days: Int) = store.edit { it[Keys.epgDays] = days.coerceIn(1, 14) }
+    suspend fun setEpgShift(minutes: Int) = store.edit { it[Keys.epgShift] = minutes.coerceIn(-720, 720) }
+    suspend fun setShowStreamInfo(show: Boolean) = store.edit { it[Keys.showStreamInfo] = show }
+    suspend fun setLastChannel(id: Long) = store.edit { it[Keys.lastChannel] = id }
+    suspend fun setAutoPlayLast(enabled: Boolean) = store.edit { it[Keys.autoPlayLast] = enabled }
+}

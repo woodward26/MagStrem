@@ -23,6 +23,7 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
             testOptions.unitTests.isReturnDefaultValues = true
         }
         configureKotlinCompile()
+        configureRobolectricRepo()
         dependencies {
             add("testImplementation", libs.lib("junit"))
             add("testImplementation", libs.lib("truth"))

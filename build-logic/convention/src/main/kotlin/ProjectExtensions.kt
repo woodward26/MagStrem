@@ -4,6 +4,7 @@ import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
@@ -27,5 +28,16 @@ internal fun Project.configureKotlinCompile() {
                 "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             )
         }
+    }
+}
+
+/**
+ * Robolectric downloads android-all jars itself (not via Gradle). Allow overriding its Maven repo with
+ * the `robolectric.repoUrl` Gradle property for networks where Maven Central is rate limited.
+ */
+internal fun Project.configureRobolectricRepo() {
+    val repo = providers.gradleProperty("robolectric.repoUrl")
+    tasks.withType<Test>().configureEach {
+        if (repo.isPresent) systemProperty("robolectric.dependency.repo.url", repo.get())
     }
 }

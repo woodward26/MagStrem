@@ -1,0 +1,32 @@
+package com.magstrem.core.data
+
+import com.magstrem.core.database.ChannelRow
+import com.magstrem.core.database.PlaylistRow
+import com.magstrem.core.database.ProgrammeEntity
+import com.magstrem.core.model.Channel
+import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.Playlist
+import com.magstrem.core.model.PlaylistSourceType
+import com.magstrem.core.model.StreamQuality
+
+internal fun ChannelRow.toModel() = Channel(
+    id = id, playlistId = playlistId, remoteId = remoteId, number = number, name = name,
+    categoryId = categoryId, categoryName = categoryName, logoUrl = logoUrl, tvgId = tvgId,
+    epgChannelId = epgChannelId, variantKey = variantKey,
+    quality = StreamQuality.entries.firstOrNull { it.rank == qualityRank } ?: StreamQuality.UNKNOWN,
+    isFavorite = isFavorite, catchupDays = catchupDays,
+)
+
+internal fun PlaylistRow.toModel() = Playlist(
+    id = id, name = name,
+    type = PlaylistSourceType.entries.firstOrNull { it.name == type } ?: PlaylistSourceType.M3U_URL,
+    epgUrlHint = epgUrlHint, userAgent = userAgent, autoRefreshHours = autoRefreshHours,
+    lastRefreshedAt = lastRefreshedAt, lastError = lastError, channelCount = channelCount,
+)
+
+internal fun ProgrammeEntity.toModel() = EpgProgramme(
+    channelId = channelId, startMillis = startMillis, stopMillis = stopMillis, title = title,
+    subTitle = subTitle, description = description,
+    categories = categories?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
+    episodeNumber = episode, iconUrl = iconUrl, isLive = isLive, isNew = isNew,
+)

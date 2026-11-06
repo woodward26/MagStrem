@@ -1,0 +1,48 @@
+package com.magstrem.core.data.di
+
+import android.util.Xml
+import com.magstrem.core.common.ApplicationScope
+import com.magstrem.core.common.Dispatcher
+import com.magstrem.core.common.MagDispatcher
+import com.magstrem.data.playlists.PlaylistParser
+import com.magstrem.data.xmltv.XmltvParser
+import com.magstrem.data.xtream.XtreamClient
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
+
+const val DEFAULT_USER_AGENT = "MagStremAI/0.1 (Android TV)"
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DataModule {
+    @Provides @Dispatcher(MagDispatcher.IO) fun ioDispatcher(): CoroutineDispatcher = Dispatchers.IO
+    @Provides @Dispatcher(MagDispatcher.DEFAULT) fun defaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    @Provides @Singleton @ApplicationScope
+    fun appScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * One shared client (connection pool + dispatcher). No logging interceptor: request URLs carry
+     * credentials. Long read timeout because playlist/XMLTV bodies can be tens of megabytes.
+     */
+    @Provides @Singleton
+    fun okHttp(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.MINUTES)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    @Provides fun playlistParser(): PlaylistParser = PlaylistParser { Xml.newPullParser() }
+    @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }
+    @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http, DEFAULT_USER_AGENT)
+}

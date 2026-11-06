@@ -1,0 +1,175 @@
+package com.magstrem.core.data
+
+import android.util.Log
+import com.magstrem.core.common.Dispatcher
+import com.magstrem.core.common.MagDispatcher
+import com.magstrem.core.common.Redaction
+import com.magstrem.core.database.ChannelDao
+import com.magstrem.core.database.EpgChannelEntity
+import com.magstrem.core.database.EpgDao
+import com.magstrem.core.database.EpgMappingEntity
+import com.magstrem.core.database.EpgSourceEntity
+import com.magstrem.core.database.PlaylistDao
+import com.magstrem.core.database.ProgrammeEntity
+import com.magstrem.core.database.SuggestionRow
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.matching.ChannelDescriptor
+import com.magstrem.core.matching.EpgMatcher
+import com.magstrem.core.model.EpgChannel
+import com.magstrem.core.model.EpgMappingStatus
+import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.EpgSource
+import com.magstrem.core.model.NowNext
+import com.magstrem.data.xmltv.XmltvParser
+import com.magstrem.data.xtream.XtreamClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?)
+
+@Singleton
+class EpgRepository @Inject constructor(
+    private val epgDao: EpgDao,
+    private val playlistDao: PlaylistDao,
+    private val channelDao: ChannelDao,
+    private val secrets: SecretStore,
+    private val settings: SettingsRepository,
+    private val fetcher: HttpFetcher,
+    private val parser: XmltvParser,
+    private val xtream: XtreamClient,
+    @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+) {
+    fun observeSources(): Flow<List<EpgSource>> = epgDao.observeSources().map { list ->
+        list.map { EpgSource(it.id, it.name, it.url?.let(Redaction::url) ?: "Provider guide (Xtream)", it.enabled, it.lastRefreshedAt, it.lastError, it.playlistId) }
+    }
+
+    fun observeSuggestions(): Flow<List<SuggestionRow>> = epgDao.observeSuggestions()
+
+    suspend fun addSource(name: String, url: String): Long = withContext(io) {
+        epgDao.insertSource(EpgSourceEntity(name = name.trim().ifEmpty { "Guide" }, url = url.trim(), playlistId = null))
+    }
+
+    suspend fun deleteSource(id: Long) = withContext(io) { epgDao.deleteSource(id) }
+
+    suspend fun refreshAll(): List<EpgRefreshResult> = withContext(io) {
+        val results = epgDao.enabledSources().map { refresh(it) }
+        epgDao.pruneEndedBefore(System.currentTimeMillis() - KEEP_PAST_MS)
+        rematchAll()
+        results
+    }
+
+    private suspend fun refresh(source: EpgSourceEntity): EpgRefreshResult {
+        val generation = maxOf(System.nanoTime(), source.activeGeneration + 1)
+        val prefs = settings.current()
+        val now = System.currentTimeMillis()
+        val window = XmltvParser.Window(now - KEEP_PAST_MS, now + prefs.epgDaysAhead * DAY_MS)
+        return try {
+            val url = resolveUrl(source) ?: throw IllegalStateException("No guide URL available for this source")
+            val ua = source.playlistId?.let { playlistDao.get(it)?.userAgent }
+            val report = fetcher.fetch(url, ua) { stream ->
+                pipeBatched<Any, XmltvParser.Report>(
+                    batchSize = 1_000,
+                    produce = { emit -> parser.parse(stream, window, prefs.epgTimeShiftMinutes, null, emit, emit) },
+                    consume = { batch ->
+                        val channels = batch.filterIsInstance<EpgChannel>()
+                        val programmes = batch.filterIsInstance<EpgProgramme>()
+                        if (channels.isNotEmpty()) epgDao.insertChannels(channels.distinctBy { it.id }.map { EpgChannelEntity(source.id, it.id, generation, it.displayNames.joinToString("\n"), it.iconUrl) })
+                        if (programmes.isNotEmpty()) epgDao.insertProgrammes(programmes.map { it.toEntity(source.id, generation) })
+                    },
+                )
+            }
+            if (report.programmes == 0 && report.channels == 0) {
+                epgDao.discardGeneration(source.id, generation)
+                throw IllegalStateException("Guide contained no channels or programmes")
+            }
+            epgDao.activateGeneration(source.id, generation, System.currentTimeMillis())
+            Log.i(TAG, "EPG source ${source.id}: ${report.channels} channels, ${report.programmes} programmes (${report.outsideWindow} outside window, ${report.malformed} malformed)")
+            EpgRefreshResult(source.id, report.programmes, null)
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { epgDao.discardGeneration(source.id, generation) }
+            throw e
+        } catch (e: Exception) {
+            epgDao.discardGeneration(source.id, generation)
+            val msg = Redaction.text(e.message ?: e.javaClass.simpleName)
+            Log.w(TAG, "EPG source ${source.id} failed: $msg")
+            epgDao.setSourceError(source.id, msg)
+            EpgRefreshResult(source.id, 0, msg)
+        }
+    }
+
+    private suspend fun resolveUrl(source: EpgSourceEntity): String? {
+        source.url?.let { return it }
+        val playlistId = source.playlistId ?: return null
+        return secrets.xtreamCredentials(playlistId)?.let(xtream::xmltvUrl)
+    }
+
+    /**
+     * Re-links every playlist channel to guide channels. User decisions (CONFIRMED, MANUAL) are never
+     * overwritten, and a REJECTED pair is not re-suggested.
+     */
+    suspend fun rematchAll() = withContext(io) {
+        val guide = epgDao.activeChannels()
+        if (guide.isEmpty()) return@withContext
+        val sourcesById = guide.groupBy({ it.xmltvId }, { it.sourceId })
+        val matcher = EpgMatcher(guide.distinctBy { it.xmltvId }.map { EpgChannel(it.xmltvId, it.displayNames.split('\n'), it.iconUrl) })
+        val now = System.currentTimeMillis()
+        for (playlist in playlistDao.getAll()) {
+            val ownSources = epgDao.sourcesForPlaylist(playlist.id).map { it.id }.toSet()
+            val existing = epgDao.mappings(playlist.id).associateBy { it.remoteId }
+            val updates = channelDao.matchDescriptors(playlist.id).mapNotNull { d ->
+                val prev = existing[d.remoteId]
+                if (prev != null && prev.status in KEEP) return@mapNotNull null
+                val m = matcher.match(ChannelDescriptor(d.remoteId, d.name, d.tvgId, d.tvgName, d.logoUrl)) ?: return@mapNotNull null
+                if (prev?.status == EpgMappingStatus.REJECTED.name && prev.xmltvId == m.epgChannelId) return@mapNotNull null
+                val candidates = sourcesById[m.epgChannelId].orEmpty()
+                val sourceId = candidates.firstOrNull { it in ownSources } ?: candidates.first()
+                EpgMappingEntity(playlist.id, d.remoteId, sourceId, m.epgChannelId, m.confidence, m.status.name, m.reason, now)
+            }
+            updates.chunked(500).forEach { epgDao.upsertMappings(it) }
+            Log.i(TAG, "Playlist ${playlist.id}: ${updates.count { it.status != EpgMappingStatus.SUGGESTED.name }} channels linked, ${updates.count { it.status == EpgMappingStatus.SUGGESTED.name }} suggestions")
+        }
+    }
+
+    suspend fun confirm(playlistId: Long, remoteId: String) = withContext(io) {
+        epgDao.setMappingStatus(playlistId, remoteId, EpgMappingStatus.CONFIRMED.name, System.currentTimeMillis())
+    }
+
+    suspend fun reject(playlistId: Long, remoteId: String) = withContext(io) {
+        epgDao.setMappingStatus(playlistId, remoteId, EpgMappingStatus.REJECTED.name, System.currentTimeMillis())
+    }
+
+    suspend fun nowNext(playlistId: Long, remoteId: String, now: Long = System.currentTimeMillis()): NowNext = withContext(io) {
+        val list = epgDao.upcoming(playlistId, remoteId, now, 2).map { it.toModel() }
+        val current = list.firstOrNull()?.takeIf { it.isAiringAt(now) }
+        NowNext(current, if (current != null) list.getOrNull(1) else list.firstOrNull())
+    }
+
+    suspend fun upcoming(playlistId: Long, remoteId: String, limit: Int = 12): List<EpgProgramme> = withContext(io) {
+        epgDao.upcoming(playlistId, remoteId, System.currentTimeMillis(), limit).map { it.toModel() }
+    }
+
+    /** Current programme title per channel remoteId, for list rows. One query per playlist. */
+    suspend fun nowPlaying(playlistId: Long, now: Long = System.currentTimeMillis()): Map<String, EpgProgramme> = withContext(io) {
+        epgDao.nowPlaying(playlistId, now).associate { it.remoteId to EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title) }
+    }
+
+    private fun EpgProgramme.toEntity(sourceId: Long, generation: Long) = ProgrammeEntity(
+        sourceId = sourceId, generation = generation, channelId = channelId, startMillis = startMillis, stopMillis = stopMillis,
+        title = title, subTitle = subTitle, description = description, categories = categories.joinToString("\n").ifEmpty { null },
+        episode = episodeNumber, iconUrl = iconUrl, isLive = isLive, isNew = isNew,
+    )
+
+    private companion object {
+        const val TAG = "MagEpg"
+        const val DAY_MS = 86_400_000L
+        const val KEEP_PAST_MS = 6 * 3_600_000L
+        val KEEP = setOf(EpgMappingStatus.CONFIRMED.name, EpgMappingStatus.MANUAL.name)
+    }
+}
