@@ -1,0 +1,13 @@
+plugins {
+    alias(libs.plugins.magstrem.jvm.library)
+}
+
+dependencies {
+    api(project(":core:model"))
+    implementation(project(":core:common"))
+    implementation(project(":core:matching"))
+    // XSPF is XML: the XmlPull API ships in the Android framework, so it is compileOnly here.
+    compileOnly(libs.xmlpull)
+    testImplementation(libs.kxml2)
+    testImplementation(libs.xmlpull)
+}

@@ -1,0 +1,46 @@
+plugins {
+    alias(libs.plugins.magstrem.android.application)
+    alias(libs.plugins.magstrem.android.compose)
+    alias(libs.plugins.magstrem.hilt)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+android {
+    namespace = "com.magstrem.tv"
+
+    defaultConfig {
+        applicationId = "com.magstrem.tv"
+        versionCode = 1
+        versionName = "0.1.0-phase1"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Release signing is intentionally not configured in-repo (no keystores in VCS).
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":core:common"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:data"))
+    implementation(project(":core:player"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:livetv"))
+    implementation(project(":feature:settings"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.hilt.work)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
+    implementation(libs.coil.network.okhttp)
+}

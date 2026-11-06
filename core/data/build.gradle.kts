@@ -1,0 +1,28 @@
+plugins {
+    alias(libs.plugins.magstrem.android.library)
+    alias(libs.plugins.magstrem.hilt)
+}
+
+android {
+    namespace = "com.magstrem.core.data"
+}
+
+dependencies {
+    api(project(":core:model"))
+    api(project(":core:common"))
+    implementation(project(":core:matching"))
+    implementation(project(":core:database"))
+    api(project(":core:datastore"))
+    implementation(project(":data:playlists"))
+    implementation(project(":data:xmltv"))
+    implementation(project(":data:xtream"))
+    implementation(libs.okhttp)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
+    implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kxml2)
+}

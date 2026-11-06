@@ -1,0 +1,43 @@
+pluginManagement {
+    includeBuild("build-logic")
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "MagStremAI"
+
+include(":app")
+
+include(":core:model")
+include(":core:common")
+include(":core:matching")
+include(":core:database")
+include(":core:datastore")
+include(":core:designsystem")
+include(":core:player")
+include(":core:data")
+
+include(":data:playlists")
+include(":data:xmltv")
+include(":data:xtream")
+
+include(":feature:home")
+include(":feature:livetv")
+include(":feature:settings")

@@ -1,0 +1,197 @@
+package com.magstrem.data.xtream
+
+import com.magstrem.core.common.Redaction
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.DecodeSequenceMode
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.decodeToSequence
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.io.InputStream
+
+/** Server + credentials for one Xtream Codes account. [toString] never prints the password. */
+data class XtreamCredentials(val serverUrl: String, val username: String, val password: String) {
+    override fun toString() = "XtreamCredentials(server=${Redaction.url(serverUrl)}, username=***)"
+}
+
+data class XtreamAccountInfo(
+    val status: String?,
+    val expiresAtEpochSeconds: Long?,
+    val maxConnections: Int?,
+    val activeConnections: Int?,
+    val allowedOutputFormats: List<String>,
+    val serverTimezone: String?,
+)
+
+data class XtreamCategory(val id: String, val name: String)
+
+data class XtreamLiveStream(
+    val streamId: Long,
+    val name: String,
+    val number: Int?,
+    val iconUrl: String?,
+    val epgChannelId: String?,
+    val categoryId: String?,
+    val tvArchiveDays: Int?,
+)
+
+sealed class XtreamException(message: String, cause: Throwable? = null) : IOException(message, cause) {
+    class InvalidServer(url: String) : XtreamException("Invalid server URL ${Redaction.url(url)}")
+    class AuthFailed : XtreamException("Login rejected by the Xtream server (check username/password or account status)")
+    class Http(val code: Int) : XtreamException("Xtream server returned HTTP $code")
+    class Malformed(detail: String, cause: Throwable? = null) : XtreamException("Unexpected Xtream response: $detail", cause)
+}
+
+/**
+ * Minimal, tolerant Xtream Codes `player_api.php` client.
+ *
+ * Xtream panels are inconsistent about JSON types (numbers as strings, "" for null, `false` for empty
+ * arrays), so responses are read as [JsonElement] and coerced field by field. Stream lists are decoded
+ * as a lazy sequence so a 60k-channel response is never held as one object graph.
+ *
+ * Blocking: call on an IO dispatcher.
+ */
+class XtreamClient(private val http: OkHttpClient, private val userAgent: String? = null) {
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun authenticate(c: XtreamCredentials): XtreamAccountInfo {
+        val root = getJson(api(c)) as? JsonObject ?: throw XtreamException.Malformed("login response is not an object")
+        val user = root["user_info"] as? JsonObject ?: throw XtreamException.AuthFailed()
+        if (user.int("auth") == 0) throw XtreamException.AuthFailed()
+        val status = user.str("status")
+        if (status != null && !status.equals("Active", ignoreCase = true)) throw XtreamException.AuthFailed()
+        val server = root["server_info"] as? JsonObject
+        return XtreamAccountInfo(
+            status = status,
+            expiresAtEpochSeconds = user.long("exp_date"),
+            maxConnections = user.int("max_connections"),
+            activeConnections = user.int("active_cons"),
+            allowedOutputFormats = (user["allowed_output_formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
+            serverTimezone = server?.str("timezone"),
+        )
+    }
+
+    fun liveCategories(c: XtreamCredentials): List<XtreamCategory> {
+        val arr = getJson(api(c, "get_live_categories")) as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val id = o.str("category_id") ?: return@mapNotNull null
+            XtreamCategory(id, o.str("category_name") ?: id)
+        }
+    }
+
+    /** Streams live channels to [sink] without materialising the full array. Returns the count. */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun liveStreams(c: XtreamCredentials, categoryId: String? = null, sink: (XtreamLiveStream) -> Unit): Int {
+        val url = api(c, "get_live_streams") { if (categoryId != null) addQueryParameter("category_id", categoryId) }
+        var count = 0
+        execute(url) { body ->
+            val buffered = body.buffered()
+            buffered.mark(1)
+            var first = buffered.read()
+            while (first != -1 && Character.isWhitespace(first)) { buffered.mark(1); first = buffered.read() }
+            buffered.reset()
+            if (first != '['.code) return@execute // panels return {} or "" when a category is empty
+            json.decodeToSequence(buffered, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED).forEach { el ->
+                val o = el as? JsonObject ?: return@forEach
+                val id = o.long("stream_id") ?: return@forEach
+                sink(
+                    XtreamLiveStream(
+                        streamId = id,
+                        name = o.str("name")?.trim().orEmpty().ifEmpty { "Channel $id" },
+                        number = o.int("num"),
+                        iconUrl = o.str("stream_icon"),
+                        epgChannelId = o.str("epg_channel_id"),
+                        categoryId = o.str("category_id"),
+                        tvArchiveDays = o.int("tv_archive_duration")?.takeIf { o.int("tv_archive") == 1 },
+                    ),
+                )
+                count++
+            }
+        }
+        return count
+    }
+
+    /** Builds a playable live URL. Prefer HLS when the account allows it, else MPEG-TS. */
+    fun liveStreamUrl(c: XtreamCredentials, streamId: Long, allowedFormats: List<String> = emptyList()): String {
+        val ext = when {
+            allowedFormats.isEmpty() || "ts" in allowedFormats -> "ts"
+            "m3u8" in allowedFormats -> "m3u8"
+            else -> allowedFormats.first()
+        }
+        return base(c).newBuilder()
+            .addPathSegment("live").addPathSegment(c.username).addPathSegment(c.password)
+            .addPathSegment("$streamId.$ext").build().toString()
+    }
+
+    fun xmltvUrl(c: XtreamCredentials): String = base(c).newBuilder()
+        .addPathSegment("xmltv.php")
+        .addQueryParameter("username", c.username)
+        .addQueryParameter("password", c.password)
+        .build().toString()
+
+    // --- internals ---
+
+    private fun base(c: XtreamCredentials): HttpUrl {
+        val normalized = c.serverUrl.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
+        val url = normalized.toHttpUrlOrNull() ?: throw XtreamException.InvalidServer(c.serverUrl)
+        // Panels are often given as ".../player_api.php" or ".../get.php?..." — keep scheme/host/port only.
+        return url.newBuilder().encodedPath("/").query(null).build()
+    }
+
+    private fun api(c: XtreamCredentials, action: String? = null, extra: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
+        base(c).newBuilder()
+            .addPathSegment("player_api.php")
+            .addQueryParameter("username", c.username)
+            .addQueryParameter("password", c.password)
+            .apply { if (action != null) addQueryParameter("action", action) }
+            .apply(extra)
+            .build()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun getJson(url: HttpUrl): JsonElement {
+        var result: JsonElement = JsonNull
+        execute(url) { body ->
+            result = try {
+                json.decodeFromStream(JsonElement.serializer(), body)
+            } catch (e: kotlinx.serialization.SerializationException) {
+                throw XtreamException.Malformed("invalid JSON", e)
+            } catch (e: IllegalArgumentException) {
+                throw XtreamException.Malformed("invalid JSON", e)
+            }
+        }
+        return result
+    }
+
+    private fun execute(url: HttpUrl, read: (InputStream) -> Unit) {
+        val request = Request.Builder().url(url).apply { userAgent?.let { header("User-Agent", it) } }.build()
+        http.newCall(request).execute().use { response ->
+            when {
+                response.code == 401 || response.code == 403 -> throw XtreamException.AuthFailed()
+                !response.isSuccessful -> throw XtreamException.Http(response.code)
+            }
+            read(response.body.byteStream())
+        }
+    }
+}
+
+private fun JsonObject.str(key: String): String? = when (val v = this[key]) {
+    is JsonPrimitive -> v.content.takeIf { !v.isNullLiteral() && it.isNotBlank() && it != "null" }
+    else -> null
+}
+
+private fun JsonPrimitive.isNullLiteral() = this is JsonNull
+
+private fun JsonObject.long(key: String): Long? = str(key)?.toDoubleOrNull()?.toLong()
+private fun JsonObject.int(key: String): Int? = long(key)?.toInt()

@@ -1,0 +1,79 @@
+package com.magstrem.data.xtream
+
+import com.google.common.truth.Truth.assertThat
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+
+class XtreamClientTest {
+    private lateinit var server: MockWebServer
+    private val client = XtreamClient(OkHttpClient(), userAgent = "MagStremTest")
+    private lateinit var creds: XtreamCredentials
+
+    @Before fun setUp() {
+        server = MockWebServer()
+        server.start()
+        // Users paste all sorts of URLs; path and query must be discarded.
+        creds = XtreamCredentials(server.url("/player_api.php?foo=bar").toString(), "alice", "s3cr et")
+    }
+
+    @After fun tearDown() = server.close()
+
+    private fun enqueue(body: String, code: Int = 200) =
+        server.enqueue(MockResponse.Builder().code(code).body(body).build())
+
+    @Test fun `authenticates with string-typed numbers`() {
+        enqueue("""{"user_info":{"auth":1,"status":"Active","exp_date":"1790000000","max_connections":"2","active_cons":"0","allowed_output_formats":["m3u8","ts"]},"server_info":{"timezone":"Europe/London"}}""")
+        val info = client.authenticate(creds)
+        assertThat(info.maxConnections).isEqualTo(2)
+        assertThat(info.expiresAtEpochSeconds).isEqualTo(1_790_000_000L)
+        assertThat(info.allowedOutputFormats).containsExactly("m3u8", "ts")
+        val req = server.takeRequest()
+        assertThat(req.url.encodedPath).isEqualTo("/player_api.php")
+        assertThat(req.url.queryParameter("password")).isEqualTo("s3cr et")
+        assertThat(req.url.queryParameter("foo")).isNull()
+        assertThat(req.headers["User-Agent"]).isEqualTo("MagStremTest")
+    }
+
+    @Test fun `auth failures are typed`() {
+        enqueue("""{"user_info":{"auth":0}}""")
+        assertThrows(XtreamException.AuthFailed::class.java) { client.authenticate(creds) }
+        enqueue("", code = 403)
+        assertThrows(XtreamException.AuthFailed::class.java) { client.authenticate(creds) }
+        enqueue("<html>", code = 200)
+        assertThrows(XtreamException.Malformed::class.java) { client.authenticate(creds) }
+    }
+
+    @Test fun `streams live channels tolerating messy fields`() {
+        enqueue(
+            """[
+              {"num":1,"name":" BBC One ","stream_id":"101","stream_icon":"http://l/1.png","epg_channel_id":"BBCOne.uk","category_id":"5","tv_archive":1,"tv_archive_duration":"7"},
+              {"num":"2","name":"No EPG","stream_id":102,"stream_icon":"","epg_channel_id":null,"category_id":5,"tv_archive":0,"tv_archive_duration":0},
+              {"name":"Missing id"}
+            ]""",
+        )
+        val out = mutableListOf<XtreamLiveStream>()
+        val count = client.liveStreams(creds) { out += it }
+        assertThat(count).isEqualTo(2)
+        assertThat(out[0]).isEqualTo(XtreamLiveStream(101, "BBC One", 1, "http://l/1.png", "BBCOne.uk", "5", 7))
+        assertThat(out[1].iconUrl).isNull()
+        assertThat(out[1].epgChannelId).isNull()
+        assertThat(out[1].tvArchiveDays).isNull()
+    }
+
+    @Test fun `empty category returns no streams`() {
+        enqueue("{}")
+        assertThat(client.liveStreams(creds, "9") { }).isEqualTo(0)
+    }
+
+    @Test fun `builds stream and xmltv urls with encoded credentials`() {
+        val url = client.liveStreamUrl(creds, 101, listOf("m3u8"))
+        assertThat(url).endsWith("/live/alice/s3cr%20et/101.m3u8")
+        assertThat(client.xmltvUrl(creds)).contains("/xmltv.php?username=alice&password=s3cr%20et")
+        assertThat(creds.toString()).doesNotContain("s3cr")
+    }
+}
