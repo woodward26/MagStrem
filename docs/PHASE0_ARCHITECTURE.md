@@ -100,9 +100,11 @@ magstrem-ai/
 ├── data/
 │   ├── playlists/    (JVM)      # M3U/XSPF/PLS/TXT parsers + charset detection
 │   ├── xmltv/        (JVM)      # streaming XMLTV parser
-│   └── xtream/       (JVM)      # Xtream Codes client
+│   ├── xtream/       (JVM)      # Xtream Codes client
+│   ├── metadata/     (JVM)      # TMDB, OMDb, title cleaning, match scoring
+│   └── mediaservers/ (JVM)      # Jellyfin/Emby, Plex, Xtream VOD, SMB (smbj) behind MediaServerClient
 ├── feature/
-│   ├── home/  livetv/  settings/  profiles/  epg/  search/
+│   ├── home/  livetv/  settings/  profiles/  epg/  search/  library/  details/  vod/
 └── docs/
 ```
 
@@ -144,7 +146,7 @@ model `EpgSuggestion`).
 | 0 | Audit, research, architecture, toolchain | done (this doc) |
 | 1 | IPTV foundation: shell, design system, nav, D-pad, playlists (M3U family + Xtream), XMLTV, Room, Media3, groups, favourites, zapping, HUD, settings | **implemented; see STATUS.md** |
 | 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment, reminders | **implemented; see STATUS.md** |
-| 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | |
+| 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | **implemented; see STATUS.md** |
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | |
 | 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR | |
 | 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
@@ -211,3 +213,18 @@ model `EpgSuggestion`).
   many IPTV accounts allow one connection and a probe would otherwise kill the stream being watched.
 - **Reminders** use WorkManager rather than exact alarms (`SCHEDULE_EXACT_ALARM` needs user
   approval). Delivery can be a few minutes late on idle devices: [ESTIMATE].
+
+## Phase 3 design notes
+
+- **One contract for all on-demand sources** (`MediaServerClient`): Xtream VOD, Jellyfin/Emby, Plex and
+  SMB are interchangeable to the UI. Servers stay the source of truth; nothing is mirrored into Room
+  except watch progress and metadata cache.
+- **Custom protocols in the player**: `SeekableSource`/`SeekableSourceOpener` live in `core:model`. The
+  player exposes a Hilt multibinding set, and `core:data` contributes the SMB opener, so `core:player`
+  never depends on data modules.
+- **Progress** is written locally first, then pushed. `ProgressMerge` (newest wins) resolves conflicts
+  with positions written by other devices to the same server.
+- **Metadata** is optional and key-driven (user-supplied TMDB/OMDb keys in the SecretStore). Matching is
+  deliberately strict and caches negative results; a wrong poster is worse than none.
+- **Endpoints are injectable** (`MetadataEndpoints`, `MediaEndpoints`), so every external API is tested
+  against MockWebServer without code changes.

@@ -8,6 +8,8 @@ import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.data.ProfileRepository
 import com.magstrem.core.data.ReminderRepository
 import com.magstrem.core.data.work.RefreshScheduler
+import com.magstrem.core.data.media.ProgressRepository
+import com.magstrem.core.model.ResumeEntry
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
@@ -44,6 +46,7 @@ data class HomeUiState(
     val reminders: List<Reminder> = emptyList(),
     val categories: List<ChannelCategory> = emptyList(),
     val refreshing: Boolean = false,
+    val resume: List<ResumeEntry> = emptyList(),
 )
 
 private data class Lists(val recent: List<Channel>, val favorites: List<Channel>, val categories: List<ChannelCategory>, val reminders: List<Reminder>)
@@ -57,7 +60,9 @@ class HomeViewModel @Inject constructor(
     settings: SettingsRepository,
     private val epg: EpgRepository,
     scheduler: RefreshScheduler,
+    progress: ProgressRepository,
 ) : ViewModel() {
+    private val resume = progress.observeContinueWatching()
     private val playlistFlow = playlists.observe()
     private val categories = playlistFlow.map { it.firstOrNull()?.id }.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else channels.observeCategories(id)
@@ -84,5 +89,6 @@ class HomeViewModel @Inject constructor(
     val state: StateFlow<HomeUiState> = combine(playlistFlow, lists, layout, profiles.activeProfile, scheduler.isRefreshing) { pl, l, lay, prof, refreshing ->
         HomeUiState(false, prof, lay, pl, l.recent, l.favorites, emptyList(), l.reminders, l.categories, refreshing)
     }.combine(onNow) { s, n -> s.copy(onNow = n) }
+        .combine(resume) { s, r -> s.copy(resume = r) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

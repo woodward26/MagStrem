@@ -71,6 +71,17 @@ import com.magstrem.feature.profiles.ManageProfilesRoute
 import com.magstrem.feature.profiles.ProfilePickerRoute
 import com.magstrem.feature.profiles.profileScreens
 import com.magstrem.feature.search.SearchRoute
+import com.magstrem.feature.library.LibraryRoute
+import com.magstrem.feature.library.libraryScreen
+import com.magstrem.feature.details.DetailsRoute
+import com.magstrem.feature.details.detailsScreen
+import com.magstrem.feature.vod.VodPlayerRoute
+import com.magstrem.feature.vod.vodPlayerScreen
+import com.magstrem.feature.settings.AddServerRoute
+import com.magstrem.feature.settings.MediaSourcesRoute
+import com.magstrem.feature.settings.MetadataKeysRoute
+import com.magstrem.feature.settings.PlexLinkRoute
+import androidx.compose.material.icons.filled.PlayArrow
 import com.magstrem.feature.search.searchScreen
 import com.magstrem.feature.settings.AddSourceRoute
 import com.magstrem.feature.settings.DiagnosticsRoute
@@ -121,7 +132,8 @@ private val topLevel = listOf(
     TopLevel("Home", Icons.Filled.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     TopLevel("TV Guide", Icons.Filled.DateRange, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     TopLevel("Live TV", Icons.AutoMirrored.Filled.List, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
-    TopLevel("Search", Icons.Filled.Search, SearchRoute) { it?.hasRoute<SearchRoute>() == true },
+    TopLevel("Movies & Series", Icons.Filled.PlayArrow, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
+    TopLevel("Search", Icons.Filled.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
     TopLevel("Settings", Icons.Filled.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
 )
 
@@ -137,7 +149,8 @@ private fun MagStremApp(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
-    val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true
+    val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
+        destination?.hasRoute<VodPlayerRoute>() == true
     val scope = rememberCoroutineScope()
     var alert by remember { mutableStateOf<Reminder?>(null) }
 
@@ -199,10 +212,21 @@ private fun MagStremApp(
                     onOpenCategory = { p, c -> nav.navigate(LiveTvRoute(p, c)) },
                     onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
                     onSwitchProfile = { nav.navigate(ProfilePickerRoute) },
-                    onSearch = { nav.navigateTopLevel(SearchRoute) },
+                    onSearch = { nav.navigateTopLevel(SearchRoute()) },
                     onGuide = { nav.navigateTopLevel(GuideRoute()) },
                     onPlayReminder = { openLink(ChannelLink(it.playlistId, it.remoteId)) },
+                    onResume = { nav.navigate(VodPlayerRoute(it.key.encode())) },
                 )
+                libraryScreen(
+                    onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
+                    onAddSource = { nav.navigate(MediaSourcesRoute) },
+                )
+                detailsScreen(
+                    onPlay = { item, fromStart -> nav.navigate(VodPlayerRoute(item.key.encode(), fromStart)) },
+                    onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
+                    onSearch = { nav.navigate(SearchRoute(it)) },
+                )
+                vodPlayerScreen(onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) })
                 liveTvScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
@@ -214,7 +238,10 @@ private fun MagStremApp(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onBack = { nav.popBackStack() },
                 )
-                searchScreen(onPlay = { nav.navigate(PlayerRoute(it)) })
+                searchScreen(
+                    onPlay = { nav.navigate(PlayerRoute(it)) },
+                    onOpenMedia = { nav.navigate(DetailsRoute(it.key.encode())) },
+                )
                 profileScreens(
                     onPicked = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onManage = { nav.navigate(ManageProfilesRoute) },
@@ -226,6 +253,10 @@ private fun MagStremApp(
                     onOpenProfiles = { nav.navigate(ManageProfilesRoute) },
                     onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                     onOpenHidden = { nav.navigate(HiddenChannelsRoute) },
+                    onOpenMediaSources = { nav.navigate(MediaSourcesRoute) },
+                    onAddServer = { nav.navigate(AddServerRoute(it.name)) },
+                    onPlexLink = { nav.navigate(PlexLinkRoute) },
+                    onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onBack = { nav.popBackStack() },
                 )
             }

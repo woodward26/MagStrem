@@ -11,7 +11,7 @@ package com.magstrem.core.common
 object Redaction {
     private val userInfo = Regex("""(?i)^([a-z][a-z0-9+.-]*://)[^/@\s]+@""")
     private val sensitiveQuery = Regex(
-        """(?i)([?&](?:password|pass|pwd|username|user|token|auth|key|apikey|api_key|mac|sig|signature)=)[^&#\s]*"""
+        """(?i)([?&](?:password|pass|pwd|username|user|token|auth|key|apikey|api_key|access_token|x-plex-token|x-emby-token|mac|sig|signature)=)[^&#\s]*"""
     )
     private val xtreamPath = Regex("""(?i)(/(?:live|movie|series|timeshift)/)[^/\s]+/[^/\s]+/""")
 

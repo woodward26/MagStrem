@@ -1,0 +1,34 @@
+package com.magstrem.data.mediaservers
+
+import com.magstrem.core.model.MediaItem
+import com.magstrem.core.model.MediaLibrary
+
+data class MediaPage(val items: List<MediaItem>, val total: Int, val nextOffset: Int?)
+
+/** What the player needs to open an item. Never log [url]: it can carry a token. */
+data class StreamInfo(val url: String, val headers: Map<String, String> = emptyMap(), val durationMs: Long? = null) {
+    override fun toString() = "StreamInfo(url=<redacted>, durationMs=$durationMs)"
+}
+
+enum class PlaybackState { STARTED, PROGRESS, PAUSED, STOPPED }
+
+class MediaServerException(message: String, val kind: Kind, cause: Throwable? = null) : java.io.IOException(message, cause) {
+    enum class Kind { AUTH, NOT_FOUND, HTTP, MALFORMED, UNREACHABLE }
+}
+
+/**
+ * The contract every on-demand source implements. Blocking calls: run on an IO dispatcher.
+ * Keeping servers behind this interface isolates them from the IPTV core and from each other.
+ */
+interface MediaServerClient {
+    fun libraries(): List<MediaLibrary>
+    fun items(libraryId: String, offset: Int, limit: Int): MediaPage
+    /** Seasons of a series, episodes of a season, entries of a folder. */
+    fun children(item: MediaItem): List<MediaItem>
+    fun item(itemId: String): MediaItem
+    fun search(query: String, limit: Int = 40): List<MediaItem>
+    fun recentlyAdded(limit: Int = 20): List<MediaItem> = emptyList()
+    fun stream(item: MediaItem): StreamInfo
+    /** Reports progress to the server. Sources without server-side state ignore it. */
+    fun report(item: MediaItem, state: PlaybackState, positionMs: Long, durationMs: Long?) = Unit
+}

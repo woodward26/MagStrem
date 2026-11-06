@@ -12,6 +12,7 @@ import com.magstrem.core.data.work.RefreshScheduler
 import dagger.hilt.android.HiltAndroidApp
 import okhttp3.OkHttpClient
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class MagStremApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
@@ -19,6 +20,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var okHttp: OkHttpClient
     @Inject lateinit var scheduler: RefreshScheduler
+    @Inject lateinit var progress: com.magstrem.core.data.media.ProgressRepository
+    @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -26,6 +29,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     override fun onCreate() {
         super.onCreate()
         scheduler.schedulePeriodic()
+        // Positions saved while a media server was unreachable are pushed on the next launch.
+        appScope.launch { runCatching { progress.syncPending() } }
     }
 
     /** Coil shares the app's OkHttp connection pool; crossfade off keeps D-pad scrolling smooth on low-end TVs. */

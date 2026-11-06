@@ -20,4 +20,12 @@ class RedactionTest {
         val out = Redaction.text("Failed GET http://h/player_api.php?username=u&password=p: 401")
         assertThat(out).isEqualTo("Failed GET http://h/player_api.php?username=***&password=***: 401")
     }
+
+    @Test fun `redacts media server tokens`() {
+        val plex = Redaction.url("http://192.168.1.5:32400/library/parts/1/file.mkv?X-Plex-Token=abc123")
+        assertThat(plex).doesNotContain("abc123")
+        val jf = Redaction.url("http://nas:8096/Videos/1/stream?static=true&api_key=jtok")
+        assertThat(jf).doesNotContain("jtok")
+        assertThat(jf).contains("static=true")
+    }
 }

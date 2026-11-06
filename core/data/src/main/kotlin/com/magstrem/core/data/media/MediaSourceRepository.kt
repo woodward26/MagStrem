@@ -1,0 +1,170 @@
+package com.magstrem.core.data.media
+
+import com.magstrem.core.common.Dispatcher
+import com.magstrem.core.common.MagDispatcher
+import com.magstrem.core.common.Redaction
+import com.magstrem.core.data.xtreamCredentials
+import com.magstrem.core.database.MediaSourceDao
+import com.magstrem.core.database.MediaSourceEntity
+import com.magstrem.core.database.PlaylistDao
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.model.MediaSourceInfo
+import com.magstrem.core.model.MediaSourceType
+import com.magstrem.core.model.PlaylistSourceType
+import com.magstrem.core.model.PlexLinkCode
+import com.magstrem.data.mediaservers.JellyfinClient
+import com.magstrem.data.mediaservers.JellyfinFlavor
+import com.magstrem.data.mediaservers.MediaServerClient
+import com.magstrem.data.mediaservers.MediaServerException
+import com.magstrem.data.mediaservers.PlexAccountClient
+import com.magstrem.data.mediaservers.PlexServerClient
+import com.magstrem.data.mediaservers.SmbMediaClient
+import com.magstrem.data.mediaservers.SmbShare
+import com.magstrem.data.mediaservers.SmbTarget
+import com.magstrem.data.mediaservers.XtreamVodClient
+import com.magstrem.data.xtream.XtreamClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Overridable endpoints (tests point these at a mock server). */
+data class MediaEndpoints(val plexApi: HttpUrl = "https://plex.tv/api/v2/".toHttpUrl())
+
+/**
+ * Configured media sources and live clients for them. Credentials go to the SecretStore
+ * (`media:<id>:token|password|user`); Room only holds non-secret connection info.
+ */
+@Singleton
+class MediaSourceRepository @Inject constructor(
+    private val dao: MediaSourceDao,
+    private val playlistDao: PlaylistDao,
+    private val secrets: SecretStore,
+    private val http: OkHttpClient,
+    private val xtream: XtreamClient,
+    private val endpoints: MediaEndpoints,
+    @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+) {
+    private val clients = HashMap<Long, MediaServerClient>()
+    private val shares = HashMap<Long, SmbShare>()
+
+    fun observe(): Flow<List<MediaSourceInfo>> = dao.observeAll().map { list ->
+        list.map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError) }
+    }
+
+    /** Every Xtream playlist also offers movies/series; create its media source on first use. */
+    suspend fun ensureXtreamSources() = withContext(io) {
+        playlistDao.getAll().filter { it.type == PlaylistSourceType.XTREAM.name }.forEach { pl ->
+            if (dao.forPlaylist(pl.id) == null) {
+                dao.insert(MediaSourceEntity(type = MediaSourceType.XTREAM.name, name = "${pl.name} on demand", baseUrl = null, userId = null, playlistId = pl.id, createdAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    suspend fun all(): List<MediaSourceInfo> = withContext(io) {
+        dao.getAll().map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError) }
+    }
+
+    suspend fun addJellyfin(name: String, url: String, username: String, password: String): Long = withContext(io) {
+        val device = deviceId()
+        val probe = JellyfinClient(http, 0, url, JellyfinFlavor.JELLYFIN, device)
+        val identity = probe.identity()
+        val login = JellyfinClient(http, 0, url, identity.flavor, device).login(username, password)
+        val type = if (identity.flavor == JellyfinFlavor.EMBY) MediaSourceType.EMBY else MediaSourceType.JELLYFIN
+        val id = dao.insert(
+            MediaSourceEntity(type = type.name, name = name.ifBlank { identity.name ?: type.label }, baseUrl = JellyfinClient.normalizeBase(url).toString(), userId = login.userId, playlistId = null, createdAt = System.currentTimeMillis()),
+        )
+        secrets.put(tokenKey(id), login.accessToken)
+        id
+    }
+
+    suspend fun startPlexLink(): PlexLinkCode = withContext(io) { PlexAccountClient(http, deviceId(), endpoints.plexApi).createPin() }
+
+    /**
+     * Polls a PIN; once the user has linked, discovers servers, picks the first reachable connection of
+     * the first server (local before remote before relay) and saves it. Returns the new source id or null
+     * while still waiting.
+     */
+    suspend fun completePlexLink(pin: PlexLinkCode): Long? = withContext(io) {
+        val account = PlexAccountClient(http, deviceId(), endpoints.plexApi)
+        val accountToken = account.pollPin(pin.pinId) ?: return@withContext null
+        val servers = account.servers(accountToken)
+        if (servers.isEmpty()) throw MediaServerException("No Plex Media Server is available on this account", MediaServerException.Kind.NOT_FOUND)
+        for (server in servers) {
+            for (conn in server.connections) {
+                val reachable = runCatching { PlexServerClient(http, 0, conn.uri, server.accessToken, deviceId()).identity() == server.machineId }.getOrDefault(false)
+                if (!reachable) continue
+                val id = dao.insert(MediaSourceEntity(type = MediaSourceType.PLEX.name, name = server.name, baseUrl = conn.uri, userId = server.machineId, playlistId = null, createdAt = System.currentTimeMillis()))
+                secrets.put(tokenKey(id), server.accessToken)
+                return@withContext id
+            }
+        }
+        throw MediaServerException("Linked, but none of your Plex servers could be reached from this TV", MediaServerException.Kind.UNREACHABLE)
+    }
+
+    suspend fun addSmb(name: String, url: String, username: String?, password: String?): Long = withContext(io) {
+        val (target, root) = SmbTarget.parse(url, username, password)
+        SmbShare(target).use { it.list(root) } // validates host, credentials and path before saving
+        val clean = "smb://${target.host}${if (target.port != 445) ":${target.port}" else ""}/${target.share}" + if (root.isNotEmpty()) "/" + root.replace('\\', '/') else ""
+        val id = dao.insert(MediaSourceEntity(type = MediaSourceType.SMB.name, name = name.ifBlank { target.share }, baseUrl = clean, userId = null, playlistId = null, createdAt = System.currentTimeMillis()))
+        username?.takeIf { it.isNotBlank() }?.let { secrets.put(userKey(id), it) }
+        password?.let { secrets.put(passwordKey(id), it) }
+        id
+    }
+
+    suspend fun delete(id: Long) = withContext(io) {
+        synchronized(clients) { clients.remove(id) }
+        synchronized(shares) { shares.remove(id) }?.close()
+        dao.delete(id)
+        listOf(tokenKey(id), userKey(id), passwordKey(id)).forEach { secrets.remove(it) }
+    }
+
+    suspend fun setError(id: Long, error: String?) = withContext(io) { dao.setError(id, error?.let(Redaction::text)) }
+
+    /** A ready client for a source (cached). */
+    suspend fun client(id: Long): MediaServerClient = withContext(io) {
+        synchronized(clients) { clients[id] }?.let { return@withContext it }
+        val e = dao.get(id) ?: throw MediaServerException("Source removed", MediaServerException.Kind.NOT_FOUND)
+        val c: MediaServerClient = when (MediaSourceType.valueOf(e.type)) {
+            MediaSourceType.JELLYFIN, MediaSourceType.EMBY -> JellyfinClient(
+                http, id, e.baseUrl!!, if (e.type == MediaSourceType.EMBY.name) JellyfinFlavor.EMBY else JellyfinFlavor.JELLYFIN,
+                deviceId(), secrets.get(tokenKey(id)) ?: throw needsLogin(), e.userId,
+            )
+            MediaSourceType.PLEX -> PlexServerClient(http, id, e.baseUrl!!, secrets.get(tokenKey(id)) ?: throw needsLogin(), deviceId())
+            MediaSourceType.XTREAM -> XtreamVodClient(xtream, id, secrets.xtreamCredentials(e.playlistId ?: -1) ?: throw needsLogin())
+            MediaSourceType.SMB -> {
+                val (target, root) = SmbTarget.parse(e.baseUrl!!, secrets.get(userKey(id)), secrets.get(passwordKey(id)))
+                SmbMediaClient(share(id, target), id, root, target.share)
+            }
+        }
+        synchronized(clients) { clients[id] = c }
+        c
+    }
+
+    /** The open SMB connection for a share source, used by the player's SMB data source. */
+    suspend fun shareFor(id: Long): SmbShare = withContext(io) {
+        synchronized(shares) { shares[id] }?.let { return@withContext it }
+        val e = dao.get(id)?.takeIf { it.type == MediaSourceType.SMB.name } ?: throw MediaServerException("Not a share", MediaServerException.Kind.NOT_FOUND)
+        val (target, _) = SmbTarget.parse(e.baseUrl!!, secrets.get(userKey(id)), secrets.get(passwordKey(id)))
+        share(id, target)
+    }
+
+    private fun share(id: Long, target: SmbTarget): SmbShare = synchronized(shares) { shares.getOrPut(id) { SmbShare(target) } }
+
+    private suspend fun deviceId(): String = secrets.get(DEVICE_KEY) ?: UUID.randomUUID().toString().also { secrets.put(DEVICE_KEY, it) }
+
+    private fun needsLogin() = MediaServerException("Sign-in for this source is missing. Remove and add it again.", MediaServerException.Kind.AUTH)
+
+    private companion object {
+        const val DEVICE_KEY = "device:id"
+        fun tokenKey(id: Long) = "media:$id:token"
+        fun userKey(id: Long) = "media:$id:user"
+        fun passwordKey(id: Long) = "media:$id:password"
+    }
+}

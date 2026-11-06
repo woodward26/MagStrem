@@ -1,6 +1,6 @@
 package com.magstrem.core.player
 
-enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING, ERROR }
+enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING, ERROR, ENDED }
 
 /** One selectable audio or subtitle track. [groupIndex]/[trackIndex] address it in the current Tracks. */
 data class TrackOption(

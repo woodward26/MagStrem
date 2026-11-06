@@ -1,0 +1,129 @@
+package com.magstrem.data.metadata
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/**
+ * TMDB v3 API client. The user supplies their own credential: either a v3 API key (sent as `api_key`)
+ * or a v4 read-access token (sent as a Bearer header). No key is embedded in the app.
+ *
+ * Blocking: call on an IO dispatcher.
+ */
+class TmdbClient(
+    private val http: OkHttpClient,
+    private val credential: String,
+    private val language: String = "en-US",
+    private val apiBase: HttpUrl = "https://api.themoviedb.org/3/".toHttpUrl(),
+    private val imageBase: String = "https://image.tmdb.org/t/p/",
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val isBearer = credential.length > 60 && credential.count { it == '.' } == 2
+
+    fun searchMovie(query: String, year: Int?): List<TitleDto> =
+        results(get("search/movie") { addQueryParameter("query", query); year?.let { addQueryParameter("year", it.toString()) } }, isTv = false)
+
+    fun searchTv(query: String, year: Int?): List<TitleDto> =
+        results(get("search/tv") { addQueryParameter("query", query); year?.let { addQueryParameter("first_air_date_year", it.toString()) } }, isTv = true)
+
+    /** Resolves an IMDb id (as Jellyfin/Plex often provide) to a TMDB title. */
+    fun findByImdb(imdbId: String): TitleDto? {
+        val root = get("find/$imdbId") { addQueryParameter("external_source", "imdb_id") }.jsonObject
+        root["movie_results"]?.jsonArray?.firstOrNull()?.let { return title(it.jsonObject, false) }
+        root["tv_results"]?.jsonArray?.firstOrNull()?.let { return title(it.jsonObject, true) }
+        return null
+    }
+
+    fun details(tmdbId: Long, isTv: Boolean): TmdbDetails {
+        val append = if (isTv) "credits,similar,external_ids,content_ratings" else "credits,similar,external_ids,release_dates"
+        val o = get("${if (isTv) "tv" else "movie"}/$tmdbId") { addQueryParameter("append_to_response", append) }.jsonObject
+        val credits = o["credits"]?.jsonObject
+        val crew = credits?.get("crew")?.jsonArray.orEmpty().map { it.jsonObject }
+        val date = o.str(if (isTv) "first_air_date" else "release_date")
+        return TmdbDetails(
+            tmdbId = tmdbId,
+            isTv = isTv,
+            title = o.str(if (isTv) "name" else "title") ?: "",
+            year = date?.take(4)?.toIntOrNull(),
+            overview = o.str("overview"),
+            tagline = o.str("tagline"),
+            runtimeMinutes = if (isTv) o["episode_run_time"]?.jsonArray?.firstOrNull()?.let { (it as? JsonPrimitive)?.intOrNull } else o.int("runtime"),
+            genres = o["genres"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject.str("name") },
+            posterUrl = image("w500", o.str("poster_path")),
+            backdropUrl = image("w1280", o.str("backdrop_path")),
+            releaseDate = date,
+            voteAverage = o.dbl("vote_average")?.takeIf { (o.int("vote_count") ?: 0) > 0 },
+            voteCount = o.int("vote_count"),
+            imdbId = o["external_ids"]?.jsonObject?.str("imdb_id") ?: o.str("imdb_id"),
+            certification = if (isTv) tvCertification(o) else movieCertification(o),
+            cast = credits?.get("cast")?.jsonArray.orEmpty().take(20).map { c ->
+                val co = c.jsonObject
+                CreditDto(co.str("name") ?: "", co.str("character"), image("w185", co.str("profile_path")), co.long("id"))
+            },
+            directors = crew.filter { it.str("job") == "Director" }.map { CreditDto(it.str("name") ?: "", "Director", image("w185", it.str("profile_path")), it.long("id")) },
+            writers = crew.filter { it.str("department") == "Writing" }.distinctBy { it.str("name") }.take(4)
+                .map { CreditDto(it.str("name") ?: "", it.str("job"), image("w185", it.str("profile_path")), it.long("id")) },
+            similar = o["similar"]?.jsonObject?.get("results")?.jsonArray.orEmpty().take(20).mapNotNull { title(it.jsonObject, isTv) },
+        )
+    }
+
+    private fun movieCertification(o: JsonObject): String? {
+        val countries = o["release_dates"]?.jsonObject?.get("results")?.jsonArray.orEmpty().map { it.jsonObject }
+        val region = language.substringAfter('-', "US")
+        val pick = countries.firstOrNull { it.str("iso_3166_1") == region } ?: countries.firstOrNull { it.str("iso_3166_1") == "US" }
+        return pick?.get("release_dates")?.jsonArray.orEmpty().mapNotNull { it.jsonObject.str("certification") }.firstOrNull { it.isNotBlank() }
+    }
+
+    private fun tvCertification(o: JsonObject): String? {
+        val list = o["content_ratings"]?.jsonObject?.get("results")?.jsonArray.orEmpty().map { it.jsonObject }
+        val region = language.substringAfter('-', "US")
+        return (list.firstOrNull { it.str("iso_3166_1") == region } ?: list.firstOrNull { it.str("iso_3166_1") == "US" })?.str("rating")
+    }
+
+    private fun results(root: JsonElement, isTv: Boolean): List<TitleDto> =
+        root.jsonObject["results"]?.jsonArray.orEmpty().mapNotNull { title(it.jsonObject, isTv) }
+
+    private fun title(o: JsonObject, isTv: Boolean): TitleDto? {
+        val id = o.long("id") ?: return null
+        val name = o.str(if (isTv) "name" else "title") ?: return null
+        val date = o.str(if (isTv) "first_air_date" else "release_date")
+        return TitleDto(id, isTv, name, date?.take(4)?.toIntOrNull(), image("w342", o.str("poster_path")), o.dbl("popularity") ?: 0.0)
+    }
+
+    private fun image(size: String, path: String?): String? = path?.takeIf { it.startsWith("/") }?.let { "$imageBase$size$it" }
+
+    private fun get(path: String, params: HttpUrl.Builder.() -> Unit = {}): JsonElement {
+        val url = apiBase.newBuilder().addPathSegments(path).addQueryParameter("language", language)
+            .apply { if (!isBearer) addQueryParameter("api_key", credential) }.apply(params).build()
+        val req = Request.Builder().url(url).header("Accept", "application/json")
+            .apply { if (isBearer) header("Authorization", "Bearer $credential") }.build()
+        http.newCall(req).execute().use { r ->
+            when (r.code) {
+                401 -> throw MetadataException("TMDB rejected the API key", MetadataException.Kind.INVALID_KEY)
+                404 -> throw MetadataException("Not found on TMDB", MetadataException.Kind.NOT_FOUND)
+                429 -> throw MetadataException("TMDB rate limit reached", MetadataException.Kind.RATE_LIMITED)
+            }
+            if (!r.isSuccessful) throw MetadataException("TMDB HTTP ${r.code}", MetadataException.Kind.HTTP)
+            return runCatching { json.parseToJsonElement(r.body.string()) }
+                .getOrElse { throw MetadataException("Malformed TMDB response", MetadataException.Kind.MALFORMED, it) }
+        }
+    }
+}
+
+internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+internal fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
+internal fun JsonObject.long(k: String): Long? = (this[k] as? JsonPrimitive)?.longOrNull
+internal fun JsonObject.dbl(k: String): Double? = (this[k] as? JsonPrimitive)?.doubleOrNull
+internal fun JsonArray?.orEmpty(): List<JsonElement> = this ?: emptyList()

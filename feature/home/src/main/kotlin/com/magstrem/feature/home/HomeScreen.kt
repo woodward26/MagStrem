@@ -35,6 +35,8 @@ import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.ProgressLine
 import com.magstrem.core.model.HomeRow
 import com.magstrem.core.model.Reminder
+import com.magstrem.core.model.ResumeEntry
+import com.magstrem.core.designsystem.LandscapeCard
 import androidx.compose.foundation.layout.Spacer
 import java.text.DateFormat
 import java.util.Date
@@ -50,13 +52,14 @@ fun HomeScreen(
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onPlayReminder: (Reminder) -> Unit,
+    onResume: (ResumeEntry) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     AmbientBackground {
         when {
             state.loading -> LoadingSpinner(Modifier.align(Alignment.Center))
-            state.playlists.isEmpty() -> StateMessage(
+            state.playlists.isEmpty() && state.resume.isEmpty() -> StateMessage(
                 title = "Welcome to MagStrem AI",
                 message = "Add your IPTV playlist (M3U URL or Xtream Codes login) to get started. MagStrem does not provide any channels.",
                 actionLabel = "Add playlist",
@@ -84,6 +87,7 @@ fun HomeScreen(
                 val enabled = state.layout.filter { it.enabled }.map { it.row }
                 enabled.forEach { row ->
                     when (row) {
+                        HomeRow.RESUME_MEDIA -> if (state.resume.isNotEmpty()) item(key = row.name) { ResumeRow(row.title, state.resume, onResume) }
                         HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.recent, onPlay) }
                         HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) item(key = row.name) { OnNowRow(row.title, state.onNow, onPlay) }
                         HomeRow.FAVORITES -> if (state.favorites.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.favorites, onPlay) }
@@ -97,6 +101,25 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeRow(title: String, entries: List<ResumeEntry>, onResume: (ResumeEntry) -> Unit) {
+    Column {
+        SectionTitle(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
+            items(entries, key = { it.key.encode() }) { e ->
+                val label = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber} · ${e.title}" else e.title
+                LandscapeCard(
+                    title = e.seriesTitle ?: label,
+                    subtitle = if (e.seriesTitle != null) label else "${(e.progress.fraction * 100).toInt()}% watched",
+                    imageUrl = e.backdropUrl ?: e.posterUrl,
+                    progress = e.progress.fraction,
+                    onClick = { onResume(e) },
+                )
             }
         }
     }

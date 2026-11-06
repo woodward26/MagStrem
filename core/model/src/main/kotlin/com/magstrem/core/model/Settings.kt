@@ -33,7 +33,8 @@ data class AppSettings(
 data class Profile(val id: Long, val name: String, val colorIndex: Int)
 
 enum class HomeRow(val title: String) {
-    CONTINUE_WATCHING("Continue watching"),
+    RESUME_MEDIA("Continue watching"),
+    CONTINUE_WATCHING("Recent channels"),
     ON_NOW("On now"),
     FAVORITES("Favorite channels"),
     REMINDERS("Your reminders"),

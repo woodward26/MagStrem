@@ -36,3 +36,19 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 internal const val SQL_CREATE_CHANNEL_PREF_V2 = "CREATE TABLE IF NOT EXISTS `channel_pref` (`profileId` INTEGER NOT NULL, `playlistId` INTEGER NOT NULL, `remoteId` TEXT NOT NULL, `isFavorite` INTEGER NOT NULL, `isHidden` INTEGER NOT NULL, `favoriteOrder` INTEGER NOT NULL, `lastWatchedAt` INTEGER, PRIMARY KEY(`profileId`, `playlistId`, `remoteId`), FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
 internal const val SQL_CREATE_REMINDER_V2 = "CREATE TABLE IF NOT EXISTS `reminder` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `profileId` INTEGER NOT NULL, `playlistId` INTEGER NOT NULL, `remoteId` TEXT NOT NULL, `channelName` TEXT NOT NULL, `title` TEXT NOT NULL, `startMillis` INTEGER NOT NULL, `stopMillis` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
 internal const val SQL_CREATE_STREAM_HEALTH_V2 = "CREATE TABLE IF NOT EXISTS `stream_health` (`playlistId` INTEGER NOT NULL, `remoteId` TEXT NOT NULL, `checkedAt` INTEGER, `reachable` INTEGER, `latencyMs` INTEGER, `httpCode` INTEGER, `error` TEXT, `lastVideo` TEXT, `lastStartupMs` INTEGER, `lastPlayedAt` INTEGER, PRIMARY KEY(`playlistId`, `remoteId`), FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+
+/** v2 → v3: media center (sources, per-profile watch progress, metadata cache). Additive only. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        V3_STATEMENTS.forEach(db::execSQL)
+    }
+}
+
+// Exact createSql (tables then indices) from the exported v3 schema.
+internal val V3_STATEMENTS: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `media_source` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `baseUrl` TEXT, `userId` TEXT, `playlistId` INTEGER, `createdAt` INTEGER NOT NULL, `lastError` TEXT)",
+    "CREATE TABLE IF NOT EXISTS `watch_progress` (`profileId` INTEGER NOT NULL, `sourceId` INTEGER NOT NULL, `itemId` TEXT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `seriesTitle` TEXT, `seasonNumber` INTEGER, `episodeNumber` INTEGER, `posterUrl` TEXT, `backdropUrl` TEXT, `positionMs` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `syncedAt` INTEGER, PRIMARY KEY(`profileId`, `sourceId`, `itemId`), FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`sourceId`) REFERENCES `media_source`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_watch_progress_sourceId` ON `watch_progress` (`sourceId`)",
+    "CREATE INDEX IF NOT EXISTS `index_watch_progress_profileId_updatedAt` ON `watch_progress` (`profileId`, `updatedAt`)",
+    "CREATE TABLE IF NOT EXISTS `metadata_cache` (`cacheKey` TEXT NOT NULL, `json` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))",
+)

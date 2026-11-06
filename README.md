@@ -1,6 +1,6 @@
 # MagStrem AI
 
-An IPTV player and media centre for Android TV / Google TV, built with Jetpack Compose for TV and
+An IPTV player and media centre (Jellyfin, Emby, Plex, SMB shares, Xtream movies & series) for Android TV / Google TV, built with Jetpack Compose for TV and
 Media3. It is local-first: it works with your own M3U/Xtream playlist and XMLTV guide, with no
 account or cloud. MagStrem provides **no** channels or content.
 
@@ -13,7 +13,7 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 65 JVM + Robolectric unit tests
+./gradlew test                 # 93 JVM + Robolectric tests (real-SMB tests need MAGSTREM_SMB_TEST, see docs/STATUS.md)
 ./gradlew :app:assembleDebug   # debug APK
 ./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
 ./gradlew lintDebug            # all Android modules

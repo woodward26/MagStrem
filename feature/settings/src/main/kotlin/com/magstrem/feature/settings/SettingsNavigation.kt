@@ -10,6 +10,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object DiagnosticsRoute
 @Serializable data object HomeLayoutRoute
 @Serializable data object HiddenChannelsRoute
+@Serializable data object MediaSourcesRoute
+@Serializable data class AddServerRoute(val kind: String)
+@Serializable data object PlexLinkRoute
+@Serializable data object MetadataKeysRoute
 
 enum class SourceKind { M3U, XTREAM, EPG }
 
@@ -20,9 +24,17 @@ fun NavGraphBuilder.settingsScreens(
     onOpenProfiles: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onOpenHidden: () -> Unit,
+    onOpenMediaSources: () -> Unit,
+    onAddServer: (MediaServerKind) -> Unit,
+    onPlexLink: () -> Unit,
+    onMetadataKeys: () -> Unit,
     onBack: () -> Unit,
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys) }
+    composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys) }
+    composable<AddServerRoute> { AddServerScreen(onDone = onBack) }
+    composable<PlexLinkRoute> { PlexLinkScreen(onDone = onBack) }
+    composable<MetadataKeysRoute> { MetadataKeysScreen() }
     composable<HomeLayoutRoute> { HomeLayoutScreen() }
     composable<HiddenChannelsRoute> { HiddenChannelsScreen() }
     composable<AddSourceRoute> { AddSourceScreen(onDone = onBack) }

@@ -42,6 +42,9 @@ object DataModule {
         .retryOnConnectionFailure(true)
         .build()
 
+    @Provides fun mediaEndpoints() = com.magstrem.core.data.media.MediaEndpoints()
+    @Provides fun metadataEndpoints() = com.magstrem.core.data.media.MetadataEndpoints()
+
     @Provides fun playlistParser(): PlaylistParser = PlaylistParser { Xml.newPullParser() }
     @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }
     @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http, DEFAULT_USER_AGENT)

@@ -75,6 +75,8 @@ data class PlaybackRequest(
     val headers: Map<String, String>,
     val userAgent: String?,
     val isLive: Boolean = true,
+    /** Where on-demand playback starts (resume position). Ignored for live streams. */
+    val startPositionMs: Long = 0,
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys})"
 }

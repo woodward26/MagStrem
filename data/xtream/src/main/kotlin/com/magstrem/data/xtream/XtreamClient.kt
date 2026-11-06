@@ -135,6 +135,18 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
             .addPathSegment("$streamId.$ext").build().toString()
     }
 
+    /** Raw `player_api.php` action (VOD/series endpoints); callers coerce fields tolerantly. */
+    fun action(c: XtreamCredentials, action: String, params: Map<String, String> = emptyMap()): JsonElement =
+        getJson(api(c, action) { params.forEach { (k, v) -> addQueryParameter(k, v) } })
+
+    fun movieUrl(c: XtreamCredentials, streamId: Long, extension: String): String = base(c).newBuilder()
+        .addPathSegment("movie").addPathSegment(c.username).addPathSegment(c.password)
+        .addPathSegment("$streamId.${extension.ifBlank { "mp4" }}").build().toString()
+
+    fun episodeUrl(c: XtreamCredentials, episodeId: Long, extension: String): String = base(c).newBuilder()
+        .addPathSegment("series").addPathSegment(c.username).addPathSegment(c.password)
+        .addPathSegment("$episodeId.${extension.ifBlank { "mp4" }}").build().toString()
+
     fun xmltvUrl(c: XtreamCredentials): String = base(c).newBuilder()
         .addPathSegment("xmltv.php")
         .addQueryParameter("username", c.username)

@@ -1,0 +1,189 @@
+package com.magstrem.core.data.media
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.data.ProfileRepository
+import com.magstrem.core.database.MagStremDatabase
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.MediaType
+import com.magstrem.core.model.RatingSource
+import com.magstrem.data.mediaservers.PlaybackState
+import com.magstrem.data.xtream.XtreamClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+
+private class Secrets : SecretStore {
+    val map = HashMap<String, String>()
+    override suspend fun put(key: String, value: String) { map[key] = value }
+    override suspend fun get(key: String) = map[key]
+    override suspend fun remove(key: String) { map.remove(key) }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MediaRepositoriesTest {
+    private lateinit var db: MagStremDatabase
+    private lateinit var server: MockWebServer
+    private val secrets = Secrets()
+    private lateinit var sources: MediaSourceRepository
+    private lateinit var progress: ProgressRepository
+    private lateinit var library: LibraryRepository
+    private lateinit var metadata: MetadataRepository
+    private val progressReports = CopyOnWriteArrayList<String>()
+    @Volatile private var serverDown = false
+    private var pinPolls = 0
+
+    @Before fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java).addCallback(MagStremDatabase.SEED_DEFAULT_PROFILE).allowMainThreadQueries().build()
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.url.encodedPath
+                if (serverDown && p.startsWith("/jf/")) return MockResponse.Builder().code(503).build()
+                return when (p) {
+                    "/jf/System/Info/Public" -> ok("""{"ServerName":"NAS","ProductName":"Jellyfin Server"}""")
+                    "/jf/Users/AuthenticateByName" -> ok("""{"AccessToken":"jtok","User":{"Id":"u1"}}""")
+                    "/jf/Users/u1/Views" -> ok("""{"Items":[{"Id":"lib","Name":"Movies","CollectionType":"movies"}]}""")
+                    "/jf/Users/u1/Items" -> ok("""{"TotalRecordCount":1,"Items":[$JF_MATRIX]}""")
+                    "/jf/Users/u1/Items/m1" -> ok(JF_MATRIX)
+                    "/jf/Sessions/Playing/Progress", "/jf/Sessions/Playing/Stopped", "/jf/Sessions/Playing" -> {
+                        progressReports += request.body!!.utf8(); MockResponse.Builder().code(204).build()
+                    }
+                    "/3/movie/603" -> ok(TMDB_MATRIX)
+                    "/omdb/" -> ok("""{"Response":"True","Ratings":[{"Source":"Internet Movie Database","Value":"8.7/10"},{"Source":"Rotten Tomatoes","Value":"83%"}]}""")
+                    "/plextv/pins" -> ok("""{"id":7,"code":"WXYZ"}""")
+                    "/plextv/pins/7" -> if (pinPolls++ == 0) ok("""{"id":7}""") else ok("""{"id":7,"authToken":"acct"}""")
+                    "/plextv/resources" -> ok("""[{"name":"Den","provides":"server","clientIdentifier":"mach9","accessToken":"stok",
+                        "connections":[{"uri":"http://10.255.255.1:1","local":true,"relay":false},{"uri":"${server.url("/pms")}","local":false,"relay":false}]}]""")
+                    "/pms/identity" -> ok("""{"MediaContainer":{"machineIdentifier":"mach9"}}""")
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        server.start()
+        val http = OkHttpClient.Builder().connectTimeout(2, java.util.concurrent.TimeUnit.SECONDS).build()
+        val profiles = ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO)
+        sources = MediaSourceRepository(db.mediaSourceDao(), db.playlistDao(), secrets, http, XtreamClient(http), MediaEndpoints(server.url("/plextv/")), Dispatchers.IO)
+        progress = ProgressRepository(db.watchProgressDao(), profiles, sources, Dispatchers.IO)
+        library = LibraryRepository(sources, progress, Dispatchers.IO)
+        metadata = MetadataRepository(http, secrets, db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
+    }
+
+    @After fun tearDown() {
+        db.close()
+        server.close()
+    }
+
+    private fun ok(body: String) = MockResponse.Builder().body(body).build()
+
+    @Test fun `jellyfin end to end - browse, details, resume, progress sync`() = runBlocking {
+        val id = sources.addJellyfin("", server.url("/jf").toString(), "me", "pw")
+        assertThat(secrets.map["media:$id:token"]).isEqualTo("jtok")
+        assertThat(db.mediaSourceDao().get(id)!!.baseUrl).doesNotContain("jtok")
+        val lib = library.libraries(id).single()
+        val movie = library.page(id, lib.id, 0).items.single()
+
+        // Details without keys: source data only, server rating only.
+        assertThat(metadata.details(movie).ratings.map { it.source }).containsExactly(RatingSource.SERVER)
+        metadata.setKeys("tmdbkey", "omdbkey")
+        val d = metadata.details(movie)
+        assertThat(d.metadataSource).isEqualTo("TMDB")
+        assertThat(d.ratings.map { it.source }).containsExactly(RatingSource.IMDB, RatingSource.ROTTEN_TOMATOES, RatingSource.TMDB, RatingSource.SERVER).inOrder()
+        assertThat(d.cast.first().name).isEqualTo("Keanu Reeves")
+        assertThat(d.tagline).isEqualTo("Free your mind")
+        // Second call is served from the Room cache (no new TMDB request).
+        val before = server.requestCount
+        metadata.details(movie)
+        assertThat(server.requestCount).isEqualTo(before)
+
+        // Server says 10 min watched (2026-11-01); no local data → resume from the server position.
+        val req = library.playback(library.item(movie.key), fromStart = false)
+        assertThat(req.isLive).isFalse()
+        assertThat(req.startPositionMs).isEqualTo(600_000)
+        assertThat(req.url).contains("api_key=jtok")
+
+        // Watching locally is newer and wins; it is pushed to the server.
+        progress.save(movie, 1_800_000, 8_160_000, PlaybackState.PROGRESS)
+        assertThat(progressReports.last()).contains("\"PositionTicks\":18000000000")
+        assertThat(library.playback(library.item(movie.key), fromStart = false).startPositionMs).isEqualTo(1_800_000)
+        assertThat(progress.observeContinueWatching().first().single().title).isEqualTo("The Matrix")
+
+        // Offline: saved locally, synced later.
+        serverDown = true
+        progress.save(movie, 2_400_000, 8_160_000, PlaybackState.PAUSED)
+        assertThat(db.watchProgressDao().unsynced()).hasSize(1)
+        serverDown = false
+        assertThat(progress.syncPending()).isEqualTo(1)
+        assertThat(db.watchProgressDao().unsynced()).isEmpty()
+
+        // Crossing 92 % marks it watched and removes it from Continue Watching.
+        progress.save(movie, 7_600_000, 8_160_000, PlaybackState.STOPPED)
+        assertThat(progress.observeContinueWatching().first()).isEmpty()
+        assertThat(library.playback(library.item(movie.key), fromStart = false).startPositionMs).isEqualTo(0)
+
+        // Deleting the source removes its secrets and progress.
+        sources.delete(id)
+        assertThat(secrets.map.keys.filter { it.startsWith("media:$id:") }).isEmpty()
+    }
+
+    @Test fun `plex link picks the first reachable connection`() = runBlocking {
+        val pin = sources.startPlexLink()
+        assertThat(pin.code).isEqualTo("WXYZ")
+        assertThat(sources.completePlexLink(pin)).isNull()
+        val id = sources.completePlexLink(pin)!!
+        val src = db.mediaSourceDao().get(id)!!
+        assertThat(src.baseUrl).isEqualTo(server.url("/pms").toString()) // the unreachable local address was skipped
+        assertThat(secrets.map["media:$id:token"]).isEqualTo("stok")
+    }
+
+    @Test fun `smb share through the repository and the player opener (real Samba)`() = runBlocking<Unit> {
+        val cfg = System.getenv("MAGSTREM_SMB_TEST")?.split(':')
+        assumeTrue("MAGSTREM_SMB_TEST not set", cfg != null)
+        val id = sources.addSmb("NAS", "smb://${cfg!![0]}:${cfg[1]}/${cfg[2]}", cfg[3], cfg[4])
+        assertThat(db.mediaSourceDao().get(id)!!.baseUrl).isEqualTo("smb://${cfg[0]}:${cfg[1]}/${cfg[2]}")
+        val movies = library.libraries(id).first { it.name == "Movies" }
+        val folder = library.page(id, movies.id, 0).items.single()
+        val file = library.children(folder).single()
+        assertThat(file.type).isEqualTo(MediaType.VIDEO)
+        val req = library.playback(file, fromStart = true)
+        val opener = SmbSourceOpener(sources)
+        assertThat(opener.canOpen(req.url)).isTrue()
+        opener.open(req.url).use { src ->
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(1 shl 16)
+            var pos = 0L
+            while (true) { val n = src.read(pos, buf, 0, buf.size); if (n < 0) break; md.update(buf, 0, n); pos += n }
+            assertThat(md.digest().joinToString("") { "%02x".format(it) }).isEqualTo(cfg[5])
+        }
+        // Wrong credentials are rejected before anything is saved.
+        val err = runCatching { sources.addSmb("x", "smb://${cfg[0]}:${cfg[1]}/${cfg[2]}", cfg[3], "wrong") }.exceptionOrNull()
+        assertThat(err).isNotNull()
+        assertThat(sources.all().map { it.id }).containsExactly(id)
+    }
+
+    private companion object {
+        const val JF_MATRIX = """{"Id":"m1","Type":"Movie","Name":"The Matrix","ProductionYear":1999,"RunTimeTicks":81600000000,"CommunityRating":8.1,
+            "ProviderIds":{"Tmdb":"603","Imdb":"tt0133093"},"UserData":{"PlaybackPositionTicks":6000000000,"LastPlayedDate":"2026-11-01T10:00:00Z"}}"""
+        const val TMDB_MATRIX = """{"id":603,"title":"The Matrix","release_date":"1999-03-30","runtime":136,"tagline":"Free your mind","vote_average":8.2,"vote_count":100,
+            "genres":[{"name":"Action"}],"external_ids":{"imdb_id":"tt0133093"},"credits":{"cast":[{"id":1,"name":"Keanu Reeves","character":"Neo"}],"crew":[]},"similar":{"results":[]}}"""
+    }
+}

@@ -20,4 +20,5 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

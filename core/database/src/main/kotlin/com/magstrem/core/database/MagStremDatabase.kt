@@ -20,8 +20,9 @@ const val DEFAULT_PROFILE_ID = 1L
         PlaylistEntity::class, CategoryEntity::class, ChannelEntity::class, ChannelPrefEntity::class,
         EpgSourceEntity::class, EpgChannelEntity::class, ProgrammeEntity::class, EpgMappingEntity::class,
         ProfileEntity::class, ReminderEntity::class, StreamHealthEntity::class,
+        MediaSourceEntity::class, WatchProgressEntity::class, MetadataCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -31,6 +32,9 @@ abstract class MagStremDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun reminderDao(): ReminderDao
     abstract fun streamHealthDao(): StreamHealthDao
+    abstract fun mediaSourceDao(): MediaSourceDao
+    abstract fun watchProgressDao(): WatchProgressDao
+    abstract fun metadataCacheDao(): MetadataCacheDao
 
     companion object {
         /** Fresh installs get the default profile; upgrades get it from [MIGRATION_1_2]. */
@@ -44,7 +48,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }
@@ -63,4 +67,7 @@ object DatabaseModule {
     @Provides fun profileDao(db: MagStremDatabase) = db.profileDao()
     @Provides fun reminderDao(db: MagStremDatabase) = db.reminderDao()
     @Provides fun streamHealthDao(db: MagStremDatabase) = db.streamHealthDao()
+    @Provides fun mediaSourceDao(db: MagStremDatabase) = db.mediaSourceDao()
+    @Provides fun watchProgressDao(db: MagStremDatabase) = db.watchProgressDao()
+    @Provides fun metadataCacheDao(db: MagStremDatabase) = db.metadataCacheDao()
 }

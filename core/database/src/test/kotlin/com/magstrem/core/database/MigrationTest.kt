@@ -40,5 +40,33 @@ class MigrationTest {
         }
     }
 
-    private companion object { const val DB = "migration-test" }
+    @Test fun `v2 to v3 adds media tables and keeps data`() {
+        helper.createDatabase(DB3, 2).use { db ->
+            db.execSQL("INSERT INTO profile (id, name, colorIndex, createdAt) VALUES (1, 'Main', 0, 0)")
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (3, 'P', 'M3U_URL', 24, 1, 0)")
+        }
+        helper.runMigrationsAndValidate(DB3, 3, true, MIGRATION_2_3).use { db ->
+            db.execSQL("INSERT INTO media_source (id, type, name, baseUrl, userId, playlistId, createdAt) VALUES (1, 'JELLYFIN', 'Home', 'http://nas:8096', 'u1', NULL, 0)")
+            db.execSQL(
+                "INSERT INTO watch_progress (profileId, sourceId, itemId, type, title, positionMs, durationMs, completed, updatedAt) " +
+                    "VALUES (1, 1, 'abc', 'MOVIE', 'Film', 60000, 7200000, 0, 5)",
+            )
+            db.query("SELECT COUNT(*) FROM playlist").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+            // Deleting the source cascades its progress.
+            db.execSQL("PRAGMA foreign_keys = ON")
+            db.execSQL("DELETE FROM media_source WHERE id = 1")
+            db.query("SELECT COUNT(*) FROM watch_progress").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(0) }
+        }
+    }
+
+    @Test fun `full chain v1 to v3 validates`() {
+        helper.createDatabase(DB_CHAIN, 1).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 3, true, MIGRATION_1_2, MIGRATION_2_3).close()
+    }
+
+    private companion object {
+        const val DB = "migration-test"
+        const val DB3 = "migration-test-3"
+        const val DB_CHAIN = "migration-test-chain"
+    }
 }

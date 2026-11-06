@@ -1,0 +1,207 @@
+package com.magstrem.feature.vod
+
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.magstrem.core.designsystem.GlassPanel
+import com.magstrem.core.designsystem.LoadingSpinner
+import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.ProgressLine
+import com.magstrem.core.player.PlaybackPhase
+import com.magstrem.core.player.PlayerVideoSurface
+import com.magstrem.core.player.TrackOption
+import kotlinx.serialization.Serializable
+
+@Serializable data class VodPlayerRoute(val key: String, val fromStart: Boolean = false)
+
+fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit) {
+    composable<VodPlayerRoute> { VodPlayerScreen(onExit) }
+}
+
+private enum class VodPanel { NONE, AUDIO, SUBTITLES }
+
+fun formatTime(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Remote: OK toggles the controls (and pauses/plays when they are open), Left/Right seek 10 s, Rewind/
+ * Fast-forward seek 30 s, Play/Pause toggles, Back hides controls, then exits (position is saved).
+ */
+@Composable
+fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltViewModel()) {
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val player by viewModel.playerState.collectAsStateWithLifecycle()
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var controls by remember { mutableStateOf(true) }
+    var panel by remember { mutableStateOf(VodPanel.NONE) }
+    var lastKey by remember { mutableLongStateOf(0L) }
+    val rootFocus = remember { FocusRequester() }
+    val controlsFocus = remember { FocusRequester() }
+    val panelFocus = remember { FocusRequester() }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    LaunchedEffect(controls, lastKey, player.phase, panel) {
+        if (controls && panel == VodPanel.NONE && player.phase == PlaybackPhase.PLAYING) { kotlinx.coroutines.delay(5_000); controls = false }
+    }
+    LaunchedEffect(controls, panel) {
+        runCatching { when { panel != VodPanel.NONE -> panelFocus.requestFocus(); controls -> controlsFocus.requestFocus(); else -> rootFocus.requestFocus() } }
+    }
+
+    BackHandler {
+        when {
+            ui.nextCountdown != null -> viewModel.cancelAutoplay()
+            panel != VodPanel.NONE -> panel = VodPanel.NONE
+            controls -> controls = false
+            else -> onExit()
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastKey = System.nanoTime()
+                when (e.key.nativeKeyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.seekBy(-30_000); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.seekBy(30_000); controls = true; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls) { viewModel.seekBy(-10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls) { viewModel.seekBy(10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO ->
+                        if (!controls && panel == VodPanel.NONE) { controls = true; true } else false
+                    else -> false
+                }
+            }
+            .focusRequester(rootFocus).focusable(),
+    ) {
+        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize()) }
+
+        if (player.phase == PlaybackPhase.LOADING || player.phase == PlaybackPhase.BUFFERING || player.phase == PlaybackPhase.RECOVERING) {
+            LoadingSpinner(Modifier.align(Alignment.Center))
+        }
+        (ui.error ?: player.error)?.let { err ->
+            GlassPanel(Modifier.align(Alignment.Center).width(560.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Can't play this title", style = MaterialTheme.typography.headlineSmall)
+                    Text(err, color = MagColors.TextSecondary)
+                }
+            }
+        }
+
+        AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+            val item = ui.item
+            val duration = ui.durationMs ?: item?.runtimeMs ?: 0
+            Column(
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 56.dp, vertical = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item?.let {
+                    if (it.seriesTitle != null) Text(it.seriesTitle!!, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                    Text(it.displayTitle, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                ProgressLine(if (duration > 0) ui.positionMs.toFloat() / duration else 0f)
+                Row(Modifier.fillMaxWidth()) {
+                    Text(formatTime(ui.positionMs), style = MaterialTheme.typography.labelLarge)
+                    Box(Modifier.weight(1f))
+                    Text(if (duration > 0) "-" + formatTime((duration - ui.positionMs).coerceAtLeast(0)) else "", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MagButton(if (player.phase == PlaybackPhase.PLAYING) "Pause" else "Play", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
+                    MagButton("−10 s", { viewModel.seekBy(-10_000) })
+                    MagButton("+30 s", { viewModel.seekBy(30_000) })
+                    MagButton("Start over", { viewModel.restart() })
+                    MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
+                    MagButton("Subtitles (${player.textTracks.size})", { panel = VodPanel.SUBTITLES }, enabled = player.textTracks.isNotEmpty())
+                    if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
+                }
+                player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Text(it + (player.audioSummary?.let { a -> " • $a" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary) }
+            }
+        }
+
+        if (panel != VodPanel.NONE) {
+            Tracks(
+                if (panel == VodPanel.AUDIO) player.audioTracks else player.textTracks,
+                allowOff = panel == VodPanel.SUBTITLES, offSelected = !player.subtitlesEnabled, focus = panelFocus,
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) { o ->
+                if (panel == VodPanel.AUDIO) o?.let(viewModel::selectAudio) else viewModel.selectSubtitle(o)
+                panel = VodPanel.NONE
+            }
+        }
+
+        ui.nextCountdown?.let { s ->
+            GlassPanel(Modifier.align(Alignment.BottomEnd).padding(48.dp).width(420.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Next episode in $s s", style = MaterialTheme.typography.titleMedium)
+                    ui.next?.let { Text(it.displayTitle, color = MagColors.TextSecondary) }
+                    Text("OK to play now · Back to cancel", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    MagButton("Play now", { viewModel.playNext() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tracks(options: List<TrackOption>, allowOff: Boolean, offSelected: Boolean, focus: FocusRequester, modifier: Modifier, onSelect: (TrackOption?) -> Unit) {
+    GlassPanel(modifier.fillMaxHeight().width(420.dp).padding(vertical = 24.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (allowOff) item { ListItem(selected = offSelected, onClick = { onSelect(null) }, modifier = Modifier.focusRequester(focus), headlineContent = { Text("Off") }) }
+            items(options) { o ->
+                ListItem(
+                    selected = o.isSelected, onClick = { onSelect(o) }, enabled = o.isSupported,
+                    modifier = if (!allowOff && o == options.first()) Modifier.focusRequester(focus) else Modifier,
+                    headlineContent = { Text(o.label) },
+                )
+            }
+        }
+    }
+}

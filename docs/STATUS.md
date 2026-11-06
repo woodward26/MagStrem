@@ -7,33 +7,79 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## Latest verification gate — Phase 2 (2026-11-06)
+## Latest verification gate — Phase 3 (2026-11-06)
 
-`./gradlew test lintDebug :app:assembleRelease` → **BUILD SUCCESSFUL**
+`./gradlew test lintDebug :app:assembleRelease` (with `MAGSTREM_SMB_TEST` pointing at a local Samba 4.19 server) → **BUILD SUCCESSFUL**
 
-- **65 unit tests, 0 failures**: JVM tests plus Robolectric tests with a real in-memory Room DB,
-  MockWebServer and the WorkManager test harness.
-- **Lint now runs on every Android module** (app + 11 libraries): 0 errors.
-  - **Correction to the Phase 1 report:** Phase 1 linted only `:app`. Linting the library modules
-    found 44 real errors, all fixed in Phase 2:
-    - Media3 `@UnstableApi` was opted in with Kotlin's `OptIn`, which lint does not accept.
-    - Literal BOM characters were in parser sources.
-- **Release APK** (R8): 3.2 MB, unsigned.
+- **93 unit/integration tests, 0 failures, 0 skipped.** Includes tests against a **real SMB server**,
+  not a mock: share browsing, NTLM login, wrong-password rejection, and a byte-exact (SHA-256) random-access
+  read of a 3 MB file through both the share client and the player's data-source opener.
+- **Lint on all 14 Android library modules + app:** 0 errors.
+- **Release APK (R8):** 4.7 MB unsigned. +1.5 MB vs Phase 2, mostly smbj + BouncyCastle.
+  - R8 rules: `-dontwarn` for unused Kerberos/GSS and EL code paths.
+  - smbj enum keep rule: required because smbj reads enum constants by reflection. Whether the minified
+    SMB path works is **not device-verified**.
+- **Still no TV hardware or emulator available here.** UI and playback are compiled and linted, not run.
 
 | Module | Tests |
 |---|---|
 | core:matching | 17 |
-| core:common | 9 |
+| core:data (IPTV + media integration, real SMB) | 11 |
+| core:common | 10 |
+| data:metadata (TMDB/OMDb/title cleaning) | 8 |
+| data:mediaservers (Jellyfin/Emby/Plex/Xtream VOD, real SMB) | 7 |
+| core:database (DAO + migrations 1→2, 2→3, 1→3) | 7 |
 | data:playlists | 7 |
-| core:data (integration: Room + HTTP + WorkManager) | 5 |
-| core:database (DAO + migration) | 5 |
+| core:player (incl. SMB DataSource) | 5 |
 | data:xtream | 5 |
 | data:xmltv | 4 |
-| core:player | 3 |
 | feature:epg | 3 |
 | feature:livetv | 3 |
-| core:datastore | 2 |
-| core:model | 2 |
+| core:datastore, core:model, core:designsystem | 2 each |
+
+### Reproducing the SMB tests
+
+Without the variable set, the real-server tests skip (they show as skipped, never as passed). To run them:
+
+1. Run any Samba server with a `media` share containing:
+   - `Movies/The Matrix (1999)/The.Matrix.1999.1080p.BluRay.mkv` (any bytes)
+   - `TV/Dark/Season 1/Dark.S01E01.720p.mkv`
+2. Export `MAGSTREM_SMB_TEST=host:port:share:user:password:<sha256 of the Matrix file>`.
+
+## Phase 3 — Media center
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| Schema v3 (media sources, per-profile watch progress, metadata cache), validated migrations | [IMPLEMENTED] [TESTED] | `MigrationTest`: 2→3 and the full 1→3 chain against exported schemas, plus FK cascade |
+| TMDB client: search, details with credits/similar/external ids/certification; v3 key or v4 bearer token | [IMPLEMENTED] [TESTED] | `MetadataClientsTest` (MockWebServer). **No real TMDB call was made here** (no key; host not allowed) |
+| OMDb ratings: IMDb, Rotten Tomatoes, Metacritic, shown only when OMDb returns them | [IMPLEMENTED] [TESTED] | Same. Invalid-key and not-found errors are typed |
+| 4-source ratings on details (IMDb / RT / Metacritic / TMDB users) + library rating | [IMPLEMENTED] [TESTED] | Integration test checks the exact order and that ratings without a source are absent |
+| Title cleaning for IPTV/scene names + conservative TMDB match scoring | [IMPLEMENTED] [TESTED] | Wrong-year and unrelated titles are refused; "no match" is cached for 2 days |
+| Metadata cache (details 7 d, ratings 3 d, matches 30 d) | [IMPLEMENTED] [TESTED] | Second details call makes zero HTTP requests |
+| Xtream Codes movies & series (categories, VOD info, series/seasons/episodes, both `episodes` JSON shapes) | [IMPLEMENTED] [TESTED] | Credentials only enter URLs at play time. No server-side search (panel limitation): search covers categories already opened |
+| Jellyfin & Emby (auto-detected): login, views, paging, seasons/episodes, search, latest, direct stream, progress reporting | [IMPLEMENTED] [TESTED] | Only the access token is stored; the password is never stored |
+| Plex: plex.tv/link PIN flow, server discovery, connection choice local→remote→relay, browse, direct play, timeline | [IMPLEMENTED] [TESTED] | The test proves an unreachable local address is skipped |
+| SMB/NAS shares (smbj, SMB2/3, NTLM/guest): browse, video detection, random-access playback | [IMPLEMENTED] [TESTED against real Samba] | Kerberos auth is not supported |
+| Media3 DataSource for custom protocols (seek = positional read) | [IMPLEMENTED] [TESTED] | `SeekableSourceDataSourceTest`: full, offset and bounded reads with short network reads; out-of-range errors |
+| Watch progress per profile; Continue Watching; 92 % = watched; resume ≥ 1 min | [IMPLEMENTED] [TESTED] | Integration test |
+| Cross-device sync with conflict resolution (newest update wins), offline queue + retry on launch | [IMPLEMENTED] [TESTED] | `ProgressMergeTest` + integration test (server down → queued → synced) |
+| VOD player: seek ±10/30 s, resume / start over, audio & subtitle tracks, saves every 10 s / on pause / on exit, next-episode countdown | [IMPLEMENTED] | Not run on a device |
+| Library browser (sources, libraries, paged poster grid, folder navigation for shares) | [IMPLEMENTED] | Not run |
+| Rich details (backdrop, artwork-derived ambient accent, ratings, cast/crew, seasons/episodes, similar titles → search) | [IMPLEMENTED] | Accent legibility tested (`AccentColorTest`: WCAG AA ≥ 4.5:1 on the background) |
+| Settings: media servers (add/remove), Plex link screen, metadata keys (masked, user-supplied) | [IMPLEMENTED] | |
+| Search includes movies & series from every source (8 s timeout per source) | [IMPLEMENTED] | |
+| Media-server tokens redacted from logs (`X-Plex-Token`, `api_key`, ...) | [IMPLEMENTED] [TESTED] | `RedactionTest` |
+
+### Phase 3 limitations (explicit)
+
+- **Direct play only.** Jellyfin/Emby/Plex files are streamed as-is. A codec the TV cannot decode fails
+  with a clear error; server-side transcoding negotiation is Phase 5.
+- **Trakt / Simkl scrobbling is not implemented.** Progress syncs with the media servers only. (Moved
+  to Phase 6, together with cloud sync.)
+- **External subtitle files** on shares (`.srt` next to `.mkv`) are not attached yet (Phase 5 subtitles).
+- **Plex/Jellyfin image URLs embed the server token.** They are cached by Coil in app-private storage
+  only; tokens are redacted from logs.
+- **Similar titles** come from TMDB and may not exist in your sources; selecting one searches for it.
 
 ## Phase 2 — Premium IPTV experience
 

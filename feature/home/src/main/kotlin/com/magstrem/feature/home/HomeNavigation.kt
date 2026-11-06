@@ -15,6 +15,7 @@ fun NavGraphBuilder.homeScreen(
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onPlayReminder: (com.magstrem.core.model.Reminder) -> Unit,
+    onResume: (com.magstrem.core.model.ResumeEntry) -> Unit,
 ) {
-    composable<HomeRoute> { HomeScreen(onPlay, onOpenCategory, onAddPlaylist, onSwitchProfile, onSearch, onGuide, onPlayReminder) }
+    composable<HomeRoute> { HomeScreen(onPlay, onOpenCategory, onAddPlaylist, onSwitchProfile, onSearch, onGuide, onPlayReminder, onResume) }
 }

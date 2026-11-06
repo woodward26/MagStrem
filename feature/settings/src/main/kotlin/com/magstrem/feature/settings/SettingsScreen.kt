@@ -37,6 +37,8 @@ fun SettingsScreen(
     onOpenProfiles: () -> Unit,
     onOpenHomeLayout: () -> Unit,
     onOpenHidden: () -> Unit,
+    onOpenMediaSources: () -> Unit,
+    onOpenMetadata: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -58,6 +60,10 @@ fun SettingsScreen(
             item { SettingRow("Profiles", null, onOpenProfiles, subtitle = "Add, rename or remove profiles. Each has its own favourites, history and home layout.") }
             item { SettingRow("Home screen layout", null, onOpenHomeLayout, subtitle = "Choose and order the rows on Home for this profile.") }
             item { SettingRow("Hidden channels", null, onOpenHidden, subtitle = "Restore channels you hid from lists.") }
+
+            item { SectionTitle("Movies & series", Modifier.padding(top = 24.dp)) }
+            item { SettingRow("Media servers", null, onOpenMediaSources, subtitle = "Jellyfin, Emby, Plex and network shares. Xtream accounts add their movies and series automatically.") }
+            item { SettingRow("Metadata keys", null, onOpenMetadata, subtitle = "Your own TMDB / OMDb keys for posters, cast and ratings.") }
 
             item { SectionTitle("Playlists", Modifier.padding(top = 24.dp)) }
             items(state.playlists, key = { "p${it.id}" }) { p ->

@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.magstrem.core.model.BufferProfile
 import com.magstrem.core.model.PlaybackRequest
+import com.magstrem.core.model.SeekableSourceOpener
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -42,9 +43,18 @@ import javax.inject.Inject
 class LivePlayerFactory @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val http: OkHttpClient,
+    private val openers: Set<@JvmSuppressWildcards SeekableSourceOpener>,
 ) {
     fun create(scope: CoroutineScope, profile: BufferProfile): LivePlayerController =
-        LivePlayerController(context, http, scope, profile)
+        LivePlayerController(context, http, scope, profile, openers)
+}
+
+/** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
+@dagger.Module
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+abstract class PlayerModule {
+    @dagger.multibindings.Multibinds
+    abstract fun seekableSourceOpeners(): Set<SeekableSourceOpener>
 }
 
 /**
@@ -64,6 +74,7 @@ class LivePlayerController internal constructor(
     http: OkHttpClient,
     private val scope: CoroutineScope,
     private val profile: BufferProfile,
+    private val openers: Set<SeekableSourceOpener> = emptySet(),
 ) {
     val player: ExoPlayer
     private val session: MediaSession
@@ -172,37 +183,58 @@ class LivePlayerController internal constructor(
 
     private fun prepare(request: PlaybackRequest) {
         tuneStartedAt = SystemClock.elapsedRealtime()
-        val dataSource = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent(request.userAgent ?: DEFAULT_UA)
-            .setDefaultRequestProperties(request.headers)
+        val dataSource: androidx.media3.datasource.DataSource.Factory =
+            if (openers.any { it.canOpen(request.url) }) androidx.media3.datasource.DataSource.Factory { SeekableSourceDataSource(openers) }
+            else OkHttpDataSource.Factory(okHttp)
+                .setUserAgent(request.userAgent ?: DEFAULT_UA)
+                .setDefaultRequestProperties(request.headers)
         val item = MediaItem.Builder()
             .setUri(request.url)
             .setMimeType(mimeHint(request.url))
-            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
+            .apply {
+                if (request.isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
+            }
             .build()
-        player.setMediaSource(DefaultMediaSourceFactory(dataSource).createMediaSource(item))
+        val source = DefaultMediaSourceFactory(dataSource).createMediaSource(item)
+        if (!request.isLive && request.startPositionMs > 0) player.setMediaSource(source, request.startPositionMs) else player.setMediaSource(source)
         player.prepare()
         player.playWhenReady = true
     }
 
+    private var stoppedAtMs: Long? = null
+
     /** Lifecycle ON_STOP: release network and decoders (TV apps must not play in the background). */
     fun suspendPlayback() {
         retryJob?.cancel()
+        stoppedAtMs = player.currentPosition.takeIf { current?.isLive == false }
         player.stop()
     }
 
-    /** Lifecycle ON_START: re-tune to the live edge. */
+    /** Lifecycle ON_START: re-tune to the live edge, or resume on-demand content where it stopped. */
     fun resumePlayback() {
-        current?.let(::play)
+        val c = current ?: return
+        play(if (c.isLive) c else c.copy(startPositionMs = stoppedAtMs ?: c.startPositionMs))
     }
 
     fun togglePause() {
         if (player.isPlaying) player.pause() else {
             // For live streams "resume" means "back to live" unless timeshift (Phase 5) is enabled.
-            if (player.isCurrentMediaItemLive) player.seekToDefaultPosition()
+            if (current?.isLive == true && player.isCurrentMediaItemLive) player.seekToDefaultPosition()
             player.play()
         }
     }
+
+    /** Current position / duration for on-demand content (ms); duration is null until known. */
+    val positionMs: Long get() = player.currentPosition.coerceAtLeast(0)
+    val durationMs: Long? get() = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+    val isPlaying: Boolean get() = player.isPlaying
+
+    fun seekTo(positionMs: Long) {
+        val d = durationMs
+        player.seekTo(if (d != null) positionMs.coerceIn(0, d) else positionMs.coerceAtLeast(0))
+    }
+
+    fun seekBy(deltaMs: Long) = seekTo(positionMs + deltaMs)
 
     fun selectAudio(option: TrackOption) = selectTrack(C.TRACK_TYPE_AUDIO, option)
 
@@ -242,6 +274,7 @@ class LivePlayerController internal constructor(
     private fun refreshPhase() {
         val phase = when {
             _state.value.phase == PlaybackPhase.ERROR && player.playbackState == Player.STATE_IDLE -> PlaybackPhase.ERROR
+            player.playbackState == Player.STATE_ENDED -> PlaybackPhase.ENDED
             player.playbackState == Player.STATE_BUFFERING -> if (tuneStartedAt != 0L) PlaybackPhase.LOADING else PlaybackPhase.BUFFERING
             player.isPlaying -> PlaybackPhase.PLAYING
             player.playbackState == Player.STATE_READY -> PlaybackPhase.PAUSED

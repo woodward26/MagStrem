@@ -36,6 +36,9 @@ dependencies {
     implementation(project(":feature:profiles"))
     implementation(project(":feature:epg"))
     implementation(project(":feature:search"))
+    implementation(project(":feature:library"))
+    implementation(project(":feature:details"))
+    implementation(project(":feature:vod"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

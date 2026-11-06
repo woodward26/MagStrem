@@ -41,6 +41,12 @@ import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.TvTextField
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ProgrammeHit
+import com.magstrem.core.model.MediaItem
+import com.magstrem.core.model.MediaType
+import com.magstrem.core.data.media.LibraryRepository
+import com.magstrem.core.designsystem.PosterCard
+import androidx.lifecycle.SavedStateHandle
+import androidx.compose.foundation.lazy.LazyRow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,10 +61,10 @@ import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
 
-@Serializable data object SearchRoute
+@Serializable data class SearchRoute(val query: String = "")
 
-fun NavGraphBuilder.searchScreen(onPlay: (Long) -> Unit) {
-    composable<SearchRoute> { SearchScreen(onPlay) }
+fun NavGraphBuilder.searchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit) {
+    composable<SearchRoute> { SearchScreen(onPlay, onOpenMedia) }
 }
 
 data class SearchUiState(
@@ -66,12 +72,15 @@ data class SearchUiState(
     val searching: Boolean = false,
     val channels: List<Channel> = emptyList(),
     val programmes: List<ProgrammeHit> = emptyList(),
+    val media: List<MediaItem> = emptyList(),
 )
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
+    savedState: SavedStateHandle,
     private val channels: ChannelRepository,
     private val epg: EpgRepository,
+    private val library: LibraryRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
@@ -83,15 +92,19 @@ class SearchViewModel @Inject constructor(
             // collectLatest cancels a running search when the user keeps typing.
             query.debounce(350).collectLatest { q ->
                 if (q.trim().length < 2) {
-                    _state.update { it.copy(searching = false, channels = emptyList(), programmes = emptyList()) }
+                    _state.update { it.copy(searching = false, channels = emptyList(), programmes = emptyList(), media = emptyList()) }
                     return@collectLatest
                 }
                 _state.update { it.copy(searching = true) }
                 val ch = runCatching { channels.search(q) }.getOrDefault(emptyList())
                 val pr = runCatching { epg.searchProgrammes(q) }.getOrDefault(emptyList())
-                _state.update { it.copy(searching = false, channels = ch, programmes = pr) }
+                _state.update { it.copy(channels = ch, programmes = pr) }
+                // Media servers can be slow; show live results first, then add on-demand titles.
+                val media = runCatching { library.search(q) }.getOrDefault(emptyList()).filter { it.type != MediaType.SEASON }
+                _state.update { it.copy(searching = false, media = media) }
             }
         }
+        savedState.get<String>("query")?.takeIf { it.isNotBlank() }?.let(::setQuery)
     }
 
     fun setQuery(q: String) {
@@ -101,7 +114,7 @@ class SearchViewModel @Inject constructor(
 }
 
 @Composable
-fun SearchScreen(onPlay: (Long) -> Unit, viewModel: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewModel: SearchViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val fieldFocus = remember { FocusRequester() }
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
@@ -122,8 +135,19 @@ fun SearchScreen(onPlay: (Long) -> Unit, viewModel: SearchViewModel = hiltViewMo
                     if (s.searching) LoadingSpinner(size = 28.dp)
                 }
             }
-            if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty()) {
+            if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.media.isEmpty()) {
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
+            }
+            if (s.media.isNotEmpty()) {
+                item { SectionTitle("Movies & series (${s.media.size})", Modifier.padding(top = 16.dp)) }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(s.media, key = { it.key.encode() }) { m ->
+                            PosterCard(m.displayTitle, m.posterUrl, onClick = { onOpenMedia(m) }, subtitle = m.seriesTitle ?: m.year?.toString(), width = 150.dp,
+                                progress = m.progress?.takeIf { !it.completed }?.fraction)
+                        }
+                    }
+                }
             }
             if (s.channels.isNotEmpty()) {
                 item { SectionTitle("Channels (${s.channels.size})", Modifier.padding(top = 16.dp)) }
