@@ -62,3 +62,14 @@ data class EpgMatch(
     val status: EpgMappingStatus,
     val reason: String,
 )
+
+/** A low-confidence channel → guide link waiting for the user's decision. */
+data class EpgSuggestion(
+    val playlistId: Long,
+    val remoteId: String,
+    val channelName: String,
+    val epgChannelId: String,
+    val epgDisplayName: String?,
+    val confidence: Double,
+    val reason: String,
+)

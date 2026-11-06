@@ -11,7 +11,6 @@ import com.magstrem.core.database.EpgMappingEntity
 import com.magstrem.core.database.EpgSourceEntity
 import com.magstrem.core.database.PlaylistDao
 import com.magstrem.core.database.ProgrammeEntity
-import com.magstrem.core.database.SuggestionRow
 import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.matching.ChannelDescriptor
@@ -20,6 +19,7 @@ import com.magstrem.core.model.EpgChannel
 import com.magstrem.core.model.EpgMappingStatus
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.EpgSource
+import com.magstrem.core.model.EpgSuggestion
 import com.magstrem.core.model.NowNext
 import com.magstrem.data.xmltv.XmltvParser
 import com.magstrem.data.xtream.XtreamClient
@@ -50,7 +50,9 @@ class EpgRepository @Inject constructor(
         list.map { EpgSource(it.id, it.name, it.url?.let(Redaction::url) ?: "Provider guide (Xtream)", it.enabled, it.lastRefreshedAt, it.lastError, it.playlistId) }
     }
 
-    fun observeSuggestions(): Flow<List<SuggestionRow>> = epgDao.observeSuggestions()
+    fun observeSuggestions(): Flow<List<EpgSuggestion>> = epgDao.observeSuggestions().map { rows ->
+        rows.map { EpgSuggestion(it.playlistId, it.remoteId, it.channelName, it.xmltvId, it.epgNames?.substringBefore('\n'), it.confidence, it.reason) }
+    }
 
     suspend fun addSource(name: String, url: String): Long = withContext(io) {
         epgDao.insertSource(EpgSourceEntity(name = name.trim().ifEmpty { "Guide" }, url = url.trim(), playlistId = null))

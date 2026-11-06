@@ -22,5 +22,6 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             packaging.resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*")
         }
         configureKotlinCompile()
+        configureRobolectricRepo()
     }
 }

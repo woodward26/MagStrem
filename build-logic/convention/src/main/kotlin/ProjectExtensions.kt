@@ -39,5 +39,8 @@ internal fun Project.configureRobolectricRepo() {
     val repo = providers.gradleProperty("robolectric.repoUrl")
     tasks.withType<Test>().configureEach {
         if (repo.isPresent) systemProperty("robolectric.dependency.repo.url", repo.get())
+        // AGP registers test resources for every module, so UI-only modules with no unit tests yet would
+        // otherwise fail the build. Coverage gaps are tracked in docs/STATUS.md instead.
+        failOnNoDiscoveredTests.set(false)
     }
 }

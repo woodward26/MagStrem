@@ -1,0 +1,191 @@
+# MagStrem AI — Phase 0: Architecture, Research & Plan
+
+Status date: 2026-11-06. Everything below marked as a finding was checked in this session; anything
+not checked says so.
+
+## 1. Architecture overview
+
+MagStrem AI is a local-first Android TV app. Clean Architecture + MVVM, split into modules by feature:
+
+- **Pure Kotlin/JVM modules** (`core:model`, `core:common`, `core:matching`, `data:playlists`,
+  `data:xmltv`, `data:xtream`) hold the domain model, parsers, matching algorithms and protocol
+  clients. They have no Android dependency and are unit-tested on the host JVM in milliseconds.
+- **Android core modules** handle the platform side: `core:database` (Room), `core:datastore`
+  (settings + Keystore-encrypted secrets), `core:data` (repositories, ingestion, WorkManager jobs),
+  `core:player` (Media3), `core:designsystem` (Compose for TV theme and components).
+- **Feature modules** (`feature:home`, `feature:livetv`, `feature:settings`) each own their routes
+  (type-safe Navigation), ViewModels and screens. They depend only on `core:*`.
+- **`app`** wires it together: Hilt graph, WorkManager config, Coil, navigation drawer, manifest.
+
+Key decisions:
+
+| Decision | Why |
+|---|---|
+| Streaming parsers that push entries to a sink, connected to Room by a bounded channel (`pipeBatched`) | 100k-channel playlists and 50 MB XMLTV files never sit in memory; the parser blocks when the DB writer is behind |
+| "Generation swap" refresh | Rows are written under a new generation and activated in one transaction. A failed or cancelled refresh leaves the previous list untouched |
+| Stable `remoteId` + separate `channel_pref` table | Favourites, hidden flags and history survive provider token rotation and refreshes |
+| Credentials never stored in Room | Xtream channels store `xtream:<streamId>`; the URL with credentials is built at play time from the encrypted SecretStore |
+| AES-256-GCM with an Android Keystore key | Replaces the deprecated `EncryptedSharedPreferences`; Robolectric tests use a fake cipher through the `SecretCipher` interface |
+| EPG matches carry confidence + status | `EXACT`/`AUTO` are applied, `SUGGESTED` waits for the user, `REJECTED` is never re-suggested, `CONFIRMED`/`MANUAL` are never overwritten |
+| One `LivePlayerController` per player screen | Decoders and network are released with the screen and on `ON_STOP` (TV apps must not play in the background) |
+
+## 2. Repository research findings
+
+All 11 GitHub repositories exist and were shallow-cloned and inspected (file inventory, license,
+languages, and targeted greps for the features the spec attributes to them). The two websites were
+fetched. Feature counts are "number of source files matching", a rough signal only.
+
+| # | Reference | Exists | License | Stack found | Spec claim vs. what is actually there |
+|---|---|---|---|---|---|
+| 1 | tivratv.com (TIVRA) | yes (website) | proprietary, closed | n/a | Site advertises a Sports Hub ("72 leagues, 13 sports") with scores matched to channels, Jellyfin/Emby libraries, Multi-View, web dashboard/mobile app, 2 simultaneous recordings, add-ons. **No source**, so architecture can only be inferred |
+| 2 | aradhyas8/Alder | yes | GPL-3.0 | Kotlin, Android TV | **Mismatch.** It is a Stremio add-on client (`Addon.kt`, `Stremio.kt`, `StreamsResolver.kt`, `WatchNext.kt`, `Qr.kt`). 0 matches for XSPF, `#EXTINF`, PLS, XMLTV or fuzzy matching. Useful: `DialogueAudioProcessor.kt` is a Media3 `BaseAudioProcessor`, which shows a PCM tap is viable for AI captions |
+| 3 | tubplayer.com | yes (website) | proprietary, free app | n/a | Site advertises EPG, metadata, Google Drive backup, parental controls and themes. **No 6-digit cloud sync is mentioned** on the homepage |
+| 4 | NoXqc/VesperTV | yes | GPL-3.0 | **Flutter/Dart** (502 .dart files) + Kotlin platform code | ESPN (57 files), Jellyfin/Plex, pairing and crypto code present. Kotlin side: `RecorderService`, `DisplayModes`, `SportsNotifications`. Not Compose, so only patterns carry over |
+| 5 | Davidona/StreamVault-IPTV | yes | **Source-Available Non-Commercial** | Kotlin (≈2k files) | `TvInputService` (TIF), Watch Next, numeric keys, stream variants, plugin system, Stalker/MAG and timeshift all present. **Its license forbids reuse in a commercial product** |
+| 6 | trenntl/SportioTV (OwnTV) | yes | GPL-3.0 | Kotlin (`tv.own.owntv`) | Fixture matching, QR pairing, language filtering and a local HTTP server are all present |
+| 7 | TheAceOfficials/SpatialPosters | yes | **AGPL-3.0** | **JS/TS web project**, not Android | Focal-point/saliency logic (127 files), palette extraction, quality badges. Algorithms are portable as ideas only |
+| 8 | homelessbrian/NuvioPlusIPTV | yes | GPL-3.0 | Kotlin | DVR/recording (168 files), timeshift, XMLTV present |
+| 9 | ysosrs123/NuvioTV-Fork | yes | GPL-3.0 | Kotlin | libmpv backend, audio passthrough, refresh rate via `preferredDisplayModeId` plus Media3 `VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS`, Jellyfin. dav1d is mentioned in 13 source files, but no dav1d dependency was found in the Gradle files |
+| 10 | ProdigyV21/ARVIO | yes | **Apache-2.0** (the only permissive one) | Kotlin + `androidx.tv` | Trakt (244 files), Simkl (138), Compose for TV catalog. Plus a JS/TS part |
+| 11 | deepaksp/OpenStrm | yes | **none** | **No source published**: README, screenshots and a release APK only | MultiView/Stremio claims cannot be inspected. The APK was not decompiled (no license grants that) |
+| 12 | Emrodev/IPVIO-Stream | yes | GPL-3.0 | Jetpack Compose, **but not Compose for TV** (0 `androidx.tv` imports) | Stalker API, OMDb, variants and MultiView logic present |
+| 13 | Stremio/stremio-shell | yes | GPL-3.0 | Qt/C++ + mpv desktop shell | **Mismatch.** Add-on manifest parsing is not in the shell; it lives in stremio-core / the published add-on protocol. Implement from the protocol spec, not from the shell |
+
+**Licensing conclusion (critical).** 8 references are GPL/AGPL, one forbids commercial use, one has
+no license, and two are closed. Copying code from any of them would force GPL/AGPL on MagStrem, or
+would infringe. **No reference code was copied.** All MagStrem code was written clean-room from
+documented formats (M3U conventions, XSPF, PLS, XMLTV DTD, Xtream `player_api.php`) and public
+platform APIs. ARVIO (Apache-2.0) could be reused with attribution, but nothing from it has been
+needed so far.
+
+## 3. Technical feasibility assessment
+
+| Spec item | Verdict | Notes / chosen approach |
+|---|---|---|
+| Compose for TV, no Leanback | Feasible, done | `androidx.tv:tv-material:1.1.0` |
+| M3U/M3U8/XSPF/PLS/TXT + encoding detection | Feasible, done | Streaming, BOM, strict UTF-8 check, Windows-1252 fallback |
+| Fuzzy EPG with confidence | Feasible, done | Logo signal is the file-name stem only; image similarity is deferred (cost vs. benefit) |
+| Xtream Codes | Feasible, done | Live TV only in Phase 1. VOD/series come in Phase 3 |
+| MAG / Stalker portals | Feasible with caveats | Only for portals the user is authorised to use. MAC spoofing for someone else's subscription is out of scope |
+| Sub-300 ms zap | **[ESTIMATE]** | Dominated by provider/CDN and GOP length. We measure (`Start NNNms` badge) and do not promise |
+| dav1d AV1 | Feasible, Phase 5 | Needs an NDK build of the Media3 AV1 extension (dav1d is BSD-2). NDK is not installed in this environment |
+| TrueHD / Atmos / DTS-HD passthrough | Device-dependent | Media3 passes these through when `AudioCapabilities` reports support; Diagnostics shows the live result. DTS:X has no separate Android encoding flag, so it is never advertised |
+| QMS / refresh-rate match | Device-dependent | The app can only request a rate (`Surface.setFrameRate` / display mode). Seamless-only is the Phase 1 default. QMS needs HDMI 2.1 hardware |
+| AI live captions | **[ESTIMATE]**, Phase 6 | PCM tap via a Media3 `AudioProcessor` inside `DefaultAudioSink`. **Impossible while passthrough is active**, because the audio is never decoded. On-device engines: whisper.cpp via NDK (MIT), or `SpeechRecognizer` with `EXTRA_AUDIO_SOURCE` (API 33+). External APIs only with explicit consent |
+| 8-stream MultiView | Mostly impractical | Most TV SoCs expose 2–4 decoder instances (`getMaxSupportedInstances`). Phase 6 gates on measured capability; 8 stays experimental |
+| TIF provider | Feasible, limited value | Google TV surfaces third-party TIF inputs inconsistently. Watch Next (`androidx.tvprovider`) is more valuable |
+| "Zero-key ESPN" sports data | **Rejected as specified** | Undocumented private endpoints break the "legitimate, documented sources" rule. A `SportsProvider` interface will sit over a licensed API (e.g. API-Sports, TheSportsDB) |
+| IMDb / RT / Metacritic ratings | Feasible via OMDb | OMDb's `Ratings` array legitimately carries all three (user supplies an OMDb key). The community score comes from TMDB |
+| Plex / Jellyfin / Emby | Feasible | Plex PIN flow (`plex.tv/link`); Jellyfin/Emby documented REST |
+| SMB/NAS | Feasible | Needs smbj (Apache-2.0) |
+| Phone ↔ TV provisioning | Feasible | Local-first: the TV hosts a LAN endpoint behind a QR code and a short-lived 6-digit code. Cloud relay is optional (Phase 6) |
+| DVR / timeshift | Feasible with caveats | MPEG-TS capture via a foreground service. Timeshift via a bounded on-disk cache `DataSource`. Provider ToS and connection limits apply |
+
+## 4. Project directory structure
+
+```
+magstrem-ai/
+├── build-logic/convention/      # Gradle convention plugins (android app/library/compose/feature, jvm, hilt)
+├── gradle/libs.versions.toml    # single version catalog
+├── app/                         # Application, MainActivity, nav host, manifest, resources
+├── core/
+│   ├── model/        (JVM)      # domain models
+│   ├── common/       (JVM)      # redaction, numeric entry, zapping, dispatcher qualifiers
+│   ├── matching/     (JVM)      # name normalisation, similarity, variants, EpgMatcher
+│   ├── database/                # Room entities/DAOs (generation swap)
+│   ├── datastore/               # settings + Keystore SecretStore
+│   ├── data/                    # repositories, ingestion pipeline, WorkManager jobs
+│   ├── player/                  # Media3 controller, diagnostics, video surface
+│   └── designsystem/            # theme, focus surfaces, glass panels, text fields
+├── data/
+│   ├── playlists/    (JVM)      # M3U/XSPF/PLS/TXT parsers + charset detection
+│   ├── xmltv/        (JVM)      # streaming XMLTV parser
+│   └── xtream/       (JVM)      # Xtream Codes client
+├── feature/
+│   ├── home/  livetv/  settings/
+└── docs/
+```
+
+Planned later: `feature:{epg,sports,movies,series,search,details,recordings,multiview,companion,profiles}`,
+`data:{metadata,media_servers,sports,recommendations,synchronization}`, `core:{security,extensions,navigation}`.
+
+## 5. Module dependency diagram
+
+```mermaid
+graph TD
+  app --> feature_home[feature:home] & feature_livetv[feature:livetv] & feature_settings[feature:settings]
+  app --> core_data & core_player & core_designsystem
+  feature_home --> core_data[core:data] & core_designsystem[core:designsystem]
+  feature_livetv --> core_data & core_player[core:player] & core_designsystem
+  feature_settings --> core_data & core_player & core_designsystem
+  core_data --> core_database[core:database] & core_datastore[core:datastore] & core_matching[core:matching]
+  core_data --> data_playlists[data:playlists] & data_xmltv[data:xmltv] & data_xtream[data:xtream]
+  data_playlists --> core_matching & core_common[core:common]
+  data_xmltv --> core_common
+  data_xtream --> core_common
+  core_matching --> core_model[core:model]
+  core_database --> core_model
+  core_datastore --> core_model
+  core_player --> core_model & core_common
+```
+
+Rules: features never depend on other features or on `core:database` directly (enforced: a leaked
+Room type, `SuggestionRow`, failed to compile in `feature:settings` and was replaced by the domain
+model `EpgSuggestion`).
+
+## 6. Development roadmap
+
+| Phase | Scope | State |
+|---|---|---|
+| 0 | Audit, research, architecture, toolchain | done (this doc) |
+| 1 | IPTV foundation: shell, design system, nav, D-pad, playlists (M3U family + Xtream), XMLTV, Room, Media3, groups, favourites, zapping, HUD, settings | **implemented; see STATUS.md** |
+| 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment | next |
+| 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | |
+| 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | |
+| 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR | |
+| 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
+| 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
+
+## 7. Dependency and version strategy
+
+- One catalog (`gradle/libs.versions.toml`). Every version was read from the live Maven metadata on
+  2026-11-06 and is the newest stable release.
+- The toolchain was forced by the libraries: `androidx.core 1.19.1` declares `minCompileSdk=37` and
+  `minAndroidGradlePluginVersion=9.1.0` (read from its AAR metadata), and AGP 9.5.1 requires Gradle
+  ≥ 9.6.0 (read from AGP's `VersionCheckPlugin`). Hence AGP 9.5.1, Gradle 9.6.1, compileSdk 37,
+  AGP built-in Kotlin with KGP 2.4.21, KSP 2.3.13, Hilt 2.60.1.
+- Retrofit is deliberately not used: Xtream needs tolerant, field-by-field JSON coercion and
+  streaming array decoding, which OkHttp + kotlinx.serialization do directly. That is one less
+  dependency.
+- `androidx.security:security-crypto` is not used (deprecated); see SecretStore.
+- Updates: bump via the catalog; CI (Phase 7) must run `test assembleRelease lintDebug`.
+
+## 8. Device compatibility considerations
+
+- `minSdk 26` (Android 8.0): needed for Watch Next, `java.time` and adaptive icons. This covers
+  practically all certified Android TV / Google TV devices in use.
+- Low-end devices (1–1.5 GB RAM, Amlogic S905X-class): streaming ingestion, crossfade disabled,
+  plain gradients instead of real-time blur, and a Low-latency vs. Stable buffer choice.
+- Decoder limits differ widely. The Diagnostics screen reports this device's real HW/SW decoders,
+  HDR types, refresh rates and passthrough encodings.
+- Cleartext HTTP is allowed (most IPTV providers are HTTP-only); user-installed CAs are not trusted.
+
+## 9. Risk assessment
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Reference code licenses (GPL/AGPL/NC) | high | high | Clean-room only; documented above |
+| Zap time target unattainable on slow providers | high | medium | Measure and show it; Low-latency profile; Phase 2 pre-resolution of neighbouring channels |
+| Bleeding-edge toolchain (AGP 9 / Kotlin 2.4) regressions | medium | medium | Catalog pins; one KSP incremental glitch already seen (fixed by clearing KSP caches) |
+| No physical TV or emulator in CI | certain (here) | high | Logic is JVM/Robolectric-tested; device test matrix is mandatory in Phase 7 |
+| Provider connection limits break MultiView/DVR | high | medium | Respect `max_connections` from the Xtream login; warn before opening extra streams |
+| Sports data licensing | medium | high | Licensed provider behind an interface; no scraping |
+| AI captions unavailable during passthrough | certain | low | Document it; captions force PCM decode when enabled |
+
+## 10. Initial implementation plan (Phase 1), as executed
+
+1. Toolchain + convention plugins + 15 modules. Done.
+2. JVM engine: parsers, XMLTV, Xtream, matcher, variants, redaction, numeric entry, zapper, with tests. Done.
+3. Room schema with generation swap; Keystore SecretStore; repositories; WorkManager refresh. Done, tested with Robolectric.
+4. Media3 live controller (buffer profiles, recovery, startup timing, tracks), diagnostics. Done, compiled; helpers tested.
+5. Compose for TV UI: home, channel browser, player HUD with numeric entry, settings, add source, EPG review, diagnostics. Done, compiled and linted; **not run on a device**.

@@ -1,0 +1,21 @@
+package com.magstrem.feature.livetv
+
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
+import kotlinx.serialization.Serializable
+
+/** -1 means "not specified" (navigation args must be non-null primitives to stay simple). */
+@Serializable
+data class LiveTvRoute(val playlistId: Long = -1, val categoryId: Long = -1)
+
+@Serializable
+data class PlayerRoute(val channelId: Long)
+
+fun NavGraphBuilder.liveTvScreens(
+    onPlay: (channelId: Long) -> Unit,
+    onAddPlaylist: () -> Unit,
+    onExitPlayer: () -> Unit,
+) {
+    composable<LiveTvRoute> { ChannelBrowserScreen(onPlay = onPlay, onAddPlaylist = onAddPlaylist) }
+    composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer) }
+}

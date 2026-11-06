@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320x180dp launcher banner (16:9). Vector so it stays sharp at every TV density. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#07090F" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#1A2032" android:pathData="M0,120 C80,90 160,150 320,110 L320,180 L0,180 Z" />
+    <!-- Play mark -->
+    <path android:fillColor="#FFB547" android:pathData="M44,62 L44,118 L92,90 Z" />
+    <!-- "M" glyph built from strokes -->
+    <path android:strokeColor="#F2F4F8" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M120,118 L120,62 L150,98 L180,62 L180,118" />
+    <path android:strokeColor="#5EC8FF" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M204,118 L276,118" />
+    <path android:strokeColor="#F2F4F8" android:strokeWidth="6" android:strokeLineCap="round"
+        android:pathData="M204,100 L256,100 M204,82 L276,82 M204,64 L240,64" />
+</vector>

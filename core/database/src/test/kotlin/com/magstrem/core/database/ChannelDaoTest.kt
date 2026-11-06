@@ -1,0 +1,71 @@
+package com.magstrem.core.database
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ChannelDaoTest {
+    private lateinit var db: MagStremDatabase
+    private val dao get() = db.channelDao()
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), MagStremDatabase::class.java).allowMainThreadQueries().build()
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun channel(playlistId: Long, gen: Long, remoteId: String, number: Int, categoryId: Long? = null) = ChannelEntity(
+        playlistId = playlistId, generation = gen, remoteId = remoteId, number = number, name = "Ch $remoteId",
+        categoryId = categoryId, logoUrl = null, streamUrl = "http://x/$remoteId", tvgId = null, tvgName = null,
+        variantKey = remoteId, qualityRank = 0, userAgent = null, referrer = null, headersJson = null, catchupDays = null, sortOrder = number,
+    )
+
+    @Test fun `only the active generation is visible and activation drops old rows`() = runBlocking {
+        val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
+        dao.insertChannels(listOf(channel(pl, 1, "a", 1), channel(pl, 1, "b", 2)))
+        dao.activateGeneration(pl, 1, 100)
+
+        // A refresh in progress (generation 2) must not leak into queries.
+        dao.insertChannels(listOf(channel(pl, 2, "a", 1)))
+        assertThat(dao.channelsOf(pl).map { it.remoteId }).containsExactly("a", "b").inOrder()
+
+        dao.activateGeneration(pl, 2, 200)
+        assertThat(dao.channelsOf(pl).map { it.remoteId }).containsExactly("a")
+        assertThat(db.playlistDao().observeAll().first().single().channelCount).isEqualTo(1)
+    }
+
+    @Test fun `favorites and hidden flags are keyed by stable id`() = runBlocking {
+        val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
+        dao.insertChannels(listOf(channel(pl, 1, "a", 1), channel(pl, 1, "b", 2)))
+        dao.activateGeneration(pl, 1, 100)
+        assertThat(dao.toggleFavorite(pl, "b", 5)).isTrue()
+        dao.upsertPref(ChannelPrefEntity(pl, "a", isHidden = true))
+        assertThat(dao.channelsOf(pl).map { it.remoteId }).containsExactly("b")
+        assertThat(dao.observeFavorites().first().single().remoteId).isEqualTo("b")
+        dao.markWatched(pl, "b", 10)
+        assertThat(dao.observeRecent(5).first().single().isFavorite).isTrue() // watch keeps favorite flag
+        assertThat(dao.toggleFavorite(pl, "b", 6)).isFalse()
+    }
+
+    @Test fun `deleting a playlist cascades`() = runBlocking {
+        val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
+        val cat = dao.insertCategory(CategoryEntity(playlistId = pl, generation = 1, remoteId = "News", name = "News", sortOrder = 0))
+        dao.insertChannels(listOf(channel(pl, 1, "a", 1, cat)))
+        dao.activateGeneration(pl, 1, 1)
+        dao.toggleFavorite(pl, "a", 1)
+        db.playlistDao().delete(pl)
+        assertThat(dao.channelsOf(pl)).isEmpty()
+        assertThat(dao.observeFavorites().first()).isEmpty()
+        assertThat(dao.observeCategories(pl).first()).isEmpty()
+    }
+}

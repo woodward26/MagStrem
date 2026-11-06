@@ -5,3 +5,8 @@ plugins {
 android {
     namespace = "com.magstrem.feature.settings"
 }
+
+dependencies {
+    implementation(project(":core:player"))
+    implementation(libs.androidx.media3.exoplayer)
+}
