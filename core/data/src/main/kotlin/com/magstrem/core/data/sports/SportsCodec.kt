@@ -1,5 +1,6 @@
 package com.magstrem.core.data.sports
 
+import com.magstrem.core.model.Broadcast
 import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.League
 import com.magstrem.core.model.MatchStatus
@@ -42,6 +43,7 @@ internal object SportsCodec {
                 put("home", team(f.home)); put("away", team(f.away))
                 f.clock?.let { put("clock", it) }; f.homeScore?.let { put("hs", it) }; f.awayScore?.let { put("as", it) }
                 f.venue?.let { put("venue", it) }; f.round?.let { put("round", it) }
+                put("bc", buildJsonArray { f.broadcasts.forEach { b -> add(buildJsonObject { put("n", b.name); b.region?.let { put("r", it) } }) } })
             })
         }
     }.toString()
@@ -54,6 +56,7 @@ internal object SportsCodec {
             home = team(o["home"]!!.jsonObject), away = team(o["away"]!!.jsonObject),
             startMillis = o.l("start")!!, status = MatchStatus.valueOf(o.s("status")!!), clock = o.s("clock"),
             homeScore = o.i("hs"), awayScore = o.i("as"), venue = o.s("venue"), round = o.s("round"),
+            broadcasts = (o["bc"] as? JsonArray)?.map { b -> b.jsonObject.let { Broadcast(it.s("n")!!, it.s("r")) } }.orEmpty(),
         )
     }
 

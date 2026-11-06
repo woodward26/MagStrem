@@ -70,4 +70,17 @@ class FixtureChannelMatcherTest {
         val none = FixtureChannelMatcher().match(f.copy(away = Team("a", "Real Betis")), emptyList(), listOf(g(9, "Real Madrid highlights")))
         assertThat(none).isEmpty()
     }
+
+    @Test fun `listed broadcasters are likely evidence, respecting region`() {
+        val f = fixture.copy(broadcasts = listOf(com.magstrem.core.model.Broadcast("NFL Net", "us"), com.magstrem.core.model.Broadcast("Prime Video")))
+        val chans = listOf(
+            SportsChannel(10, "US: NFL Net HD", 500, null),
+            SportsChannel(11, "UK: NFL Net", 501, null),     // wrong region
+            SportsChannel(12, "Prime Video FHD", 502, null),
+            SportsChannel(13, "US: NFL Network Classics", 503, null), // different channel
+        )
+        val r = FixtureChannelMatcher().match(f, chans, emptyList())
+        assertThat(r.map { it.channelId to it.evidence }).containsExactly(10L to MatchEvidence.LIKELY, 12L to MatchEvidence.LIKELY)
+        assertThat(r.first().reason).isEqualTo("Listed broadcaster: NFL Net (US)")
+    }
 }

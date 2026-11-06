@@ -4,7 +4,12 @@ package com.magstrem.core.model
 enum class SportsProviderId(val label: String) {
     FOOTBALL_DATA("football-data.org"),
     THESPORTSDB("TheSportsDB"),
+    /** Undocumented public JSON used by espn.com; may change without notice; terms restrict commercial reuse. */
+    ESPN("ESPN (unofficial)"),
 }
+
+/** A broadcaster the data source lists for a fixture, with its region when known ("us"). */
+data class Broadcast(val name: String, val region: String? = null)
 
 enum class Sport(val label: String) {
     SOCCER("Football"), AMERICAN_FOOTBALL("American football"), BASKETBALL("Basketball"), ICE_HOCKEY("Ice hockey"),
@@ -57,6 +62,7 @@ data class Fixture(
     val awayScore: Int? = null,
     val venue: String? = null,
     val round: String? = null,
+    val broadcasts: List<Broadcast> = emptyList(),
 ) {
     val title: String get() = "${home.name} vs ${away.name}"
     val scoreLine: String? get() = if (homeScore != null && awayScore != null) "$homeScore – $awayScore" else null
@@ -73,6 +79,8 @@ data class FixtureDetail(
     val stats: List<MatchStat> = emptyList(),
     val possessionHome: Int? = null,
     val downAndDistance: String? = null,
+    /** Team that has the ball (American football), when published. */
+    val ballPossession: String? = null,
 )
 
 data class StandingRow(
@@ -110,6 +118,7 @@ data class SportsSettings(
     /** Preferred feed countries/languages ("uk", "us", "ar"): matching channels are ranked first. */
     val preferredFeeds: List<String> = emptyList(),
     val overlayEnabled: Boolean = true,
+    val espnEnabled: Boolean = true,
 )
 
 data class ScoreAlert(val fixtureId: String, val title: String, val message: String)

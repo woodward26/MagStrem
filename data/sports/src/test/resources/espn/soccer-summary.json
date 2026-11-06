@@ -1,0 +1,391 @@
+{
+ "header": {
+  "id": "401879242",
+  "league": {
+   "id": "700",
+   "name": "English Premier League",
+   "slug": "eng.1"
+  },
+  "competitions": [
+   {
+    "id": "401879242",
+    "date": "2026-11-06T20:00Z",
+    "status": {
+     "displayClock": "46'",
+     "period": 2,
+     "type": {
+      "id": "26",
+      "name": "STATUS_SECOND_HALF",
+      "state": "in",
+      "completed": false,
+      "description": "Second Half",
+      "detail": "46'",
+      "shortDetail": "46'",
+      "statusPrimary": "46'"
+     },
+     "displayPeriod": "2nd"
+    },
+    "broadcasts": [
+     {
+      "type": {
+       "id": "1",
+       "shortName": "TV"
+      },
+      "market": {},
+      "media": {
+       "shortName": "USA Net"
+      },
+      "lang": "en",
+      "region": "us",
+      "isNational": false
+     },
+     {
+      "type": {
+       "id": "4",
+       "shortName": "STREAMING"
+      },
+      "market": {},
+      "media": {
+       "shortName": "Universo"
+      },
+      "lang": "en",
+      "region": "us",
+      "isNational": false
+     }
+    ],
+    "competitors": [
+     {
+      "id": "368",
+      "homeAway": "home",
+      "score": "0",
+      "team": {
+       "id": "368",
+       "abbreviation": "EVE",
+       "displayName": "Everton",
+       "shortDisplayName": "Everton",
+       "name": "Everton",
+       "location": "Everton",
+       "logo": null
+      }
+     },
+     {
+      "id": "388",
+      "homeAway": "away",
+      "score": "0",
+      "team": {
+       "id": "388",
+       "abbreviation": "COV",
+       "displayName": "Coventry City",
+       "shortDisplayName": "Coventry",
+       "name": "Coventry City",
+       "location": "Coventry City",
+       "logo": null
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "boxscore": {
+  "teams": [
+   {
+    "homeAway": "home",
+    "team": {
+     "id": "368",
+     "displayName": "Everton"
+    },
+    "statistics": [
+     {
+      "name": "foulsCommitted",
+      "label": "Fouls",
+      "displayValue": "5"
+     },
+     {
+      "name": "yellowCards",
+      "label": "Yellow Cards",
+      "displayValue": "0"
+     },
+     {
+      "name": "redCards",
+      "label": "Red Cards",
+      "displayValue": "0"
+     },
+     {
+      "name": "offsides",
+      "label": "Offsides",
+      "displayValue": "0"
+     },
+     {
+      "name": "wonCorners",
+      "label": "Corner Kicks",
+      "displayValue": "1"
+     },
+     {
+      "name": "saves",
+      "label": "Saves",
+      "displayValue": "2"
+     },
+     {
+      "name": "possessionPct",
+      "label": "Possession",
+      "displayValue": "51.6"
+     },
+     {
+      "name": "totalShots",
+      "label": "SHOTS",
+      "displayValue": "4"
+     },
+     {
+      "name": "shotsOnTarget",
+      "label": "ON GOAL",
+      "displayValue": "1"
+     },
+     {
+      "name": "shotPct",
+      "label": "On Target %",
+      "displayValue": "0.3"
+     },
+     {
+      "name": "penaltyKickGoals",
+      "label": "Penalty Goals",
+      "displayValue": "0"
+     },
+     {
+      "name": "penaltyKickShots",
+      "label": "Penalty Kicks Taken",
+      "displayValue": "0"
+     },
+     {
+      "name": "accuratePasses",
+      "label": "Accurate Passes",
+      "displayValue": "184"
+     },
+     {
+      "name": "totalPasses",
+      "label": "Passes",
+      "displayValue": "226"
+     },
+     {
+      "name": "passPct",
+      "label": "Pass Completion %",
+      "displayValue": "0.8"
+     },
+     {
+      "name": "accurateCrosses",
+      "label": "Accurate Crosses",
+      "displayValue": "1"
+     },
+     {
+      "name": "totalCrosses",
+      "label": "Crosses",
+      "displayValue": "8"
+     },
+     {
+      "name": "crossPct",
+      "label": "Cross %",
+      "displayValue": "0.1"
+     },
+     {
+      "name": "totalLongBalls",
+      "label": "Long Balls",
+      "displayValue": "19"
+     },
+     {
+      "name": "accurateLongBalls",
+      "label": "Accurate Long Balls",
+      "displayValue": "3"
+     },
+     {
+      "name": "longballPct",
+      "label": "Long Balls %",
+      "displayValue": "0.2"
+     },
+     {
+      "name": "blockedShots",
+      "label": "Blocked Shots",
+      "displayValue": "2"
+     },
+     {
+      "name": "effectiveTackles",
+      "label": "Effective Tackles",
+      "displayValue": "8"
+     },
+     {
+      "name": "totalTackles",
+      "label": "Tackles",
+      "displayValue": "13"
+     },
+     {
+      "name": "tacklePct",
+      "label": "Tackle %",
+      "displayValue": "0.6"
+     },
+     {
+      "name": "interceptions",
+      "label": "Interceptions",
+      "displayValue": "5"
+     },
+     {
+      "name": "effectiveClearance",
+      "label": "Effective Clearances",
+      "displayValue": "18"
+     },
+     {
+      "name": "totalClearance",
+      "label": "Clearances",
+      "displayValue": "18"
+     }
+    ]
+   },
+   {
+    "homeAway": "away",
+    "team": {
+     "id": "388",
+     "displayName": "Coventry City"
+    },
+    "statistics": [
+     {
+      "name": "foulsCommitted",
+      "label": "Fouls",
+      "displayValue": "4"
+     },
+     {
+      "name": "yellowCards",
+      "label": "Yellow Cards",
+      "displayValue": "0"
+     },
+     {
+      "name": "redCards",
+      "label": "Red Cards",
+      "displayValue": "0"
+     },
+     {
+      "name": "offsides",
+      "label": "Offsides",
+      "displayValue": "0"
+     },
+     {
+      "name": "wonCorners",
+      "label": "Corner Kicks",
+      "displayValue": "1"
+     },
+     {
+      "name": "saves",
+      "label": "Saves",
+      "displayValue": "1"
+     },
+     {
+      "name": "possessionPct",
+      "label": "Possession",
+      "displayValue": "48.4"
+     },
+     {
+      "name": "totalShots",
+      "label": "SHOTS",
+      "displayValue": "8"
+     },
+     {
+      "name": "shotsOnTarget",
+      "label": "ON GOAL",
+      "displayValue": "2"
+     },
+     {
+      "name": "shotPct",
+      "label": "On Target %",
+      "displayValue": "0.3"
+     },
+     {
+      "name": "penaltyKickGoals",
+      "label": "Penalty Goals",
+      "displayValue": "0"
+     },
+     {
+      "name": "penaltyKickShots",
+      "label": "Penalty Kicks Taken",
+      "displayValue": "0"
+     },
+     {
+      "name": "accuratePasses",
+      "label": "Accurate Passes",
+      "displayValue": "170"
+     },
+     {
+      "name": "totalPasses",
+      "label": "Passes",
+      "displayValue": "218"
+     },
+     {
+      "name": "passPct",
+      "label": "Pass Completion %",
+      "displayValue": "0.8"
+     },
+     {
+      "name": "accurateCrosses",
+      "label": "Accurate Crosses",
+      "displayValue": "1"
+     },
+     {
+      "name": "totalCrosses",
+      "label": "Crosses",
+      "displayValue": "6"
+     },
+     {
+      "name": "crossPct",
+      "label": "Cross %",
+      "displayValue": "0.2"
+     },
+     {
+      "name": "totalLongBalls",
+      "label": "Long Balls",
+      "displayValue": "29"
+     },
+     {
+      "name": "accurateLongBalls",
+      "label": "Accurate Long Balls",
+      "displayValue": "6"
+     },
+     {
+      "name": "longballPct",
+      "label": "Long Balls %",
+      "displayValue": "0.2"
+     },
+     {
+      "name": "blockedShots",
+      "label": "Blocked Shots",
+      "displayValue": "1"
+     },
+     {
+      "name": "effectiveTackles",
+      "label": "Effective Tackles",
+      "displayValue": "9"
+     },
+     {
+      "name": "totalTackles",
+      "label": "Tackles",
+      "displayValue": "11"
+     },
+     {
+      "name": "tacklePct",
+      "label": "Tackle %",
+      "displayValue": "0.8"
+     },
+     {
+      "name": "interceptions",
+      "label": "Interceptions",
+      "displayValue": "9"
+     },
+     {
+      "name": "effectiveClearance",
+      "label": "Effective Clearances",
+      "displayValue": "11"
+     },
+     {
+      "name": "totalClearance",
+      "label": "Clearances",
+      "displayValue": "11"
+     }
+    ]
+   }
+  ]
+ }
+}

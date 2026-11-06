@@ -26,7 +26,8 @@ data class FixtureChannelMatch(val channelId: Long, val confidence: Double, val 
  * Finds channels that are actually showing a fixture, from evidence only:
  *  - a guide programme airing at kick-off that names both teams (strong), one team plus the
  *    competition or a sports category (likely), or only the competition (possible);
- *  - an IPTV "event channel" whose name names both teams (strong).
+ *  - an IPTV "event channel" whose name names both teams (strong);
+ *  - a broadcaster the sports data lists for the fixture, matching the channel name and region (likely).
  * A channel is never suggested because of its brand alone ("Sports Network 1"): that would be a guess.
  * Channels from the viewer's preferred feeds (country/language prefixes) rank first among equals.
  */
@@ -61,11 +62,19 @@ class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()
                 l && !h && !a -> offer(FixtureChannelMatch(g.channelId, 0.5, MatchEvidence.POSSIBLE, "$label (competition only)"))
             }
         }
+        val broadcasters = fixture.broadcasts.mapNotNull { b ->
+            NameNormalizer.normalize(b.name).compact.takeIf { it.length >= 2 }?.let { it to b }
+        }
         for (c in channels) {
             val text = TeamForms.tokens(c.name)
             if (home.any { text.containsPhrase(it) } && away.any { text.containsPhrase(it) }) {
                 offer(FixtureChannelMatch(c.channelId, 0.9, MatchEvidence.STRONG, "Event channel: ${c.name}"))
             }
+            // The data source names this broadcaster for the fixture: evidence, not a brand guess.
+            val n = NameNormalizer.normalize(c.name)
+            broadcasters.firstOrNull { (compact, b) ->
+                compact == n.compact && (b.region == null || n.country == null || b.region.equals(n.country, ignoreCase = true))
+            }?.let { (_, b) -> offer(FixtureChannelMatch(c.channelId, 0.75, MatchEvidence.LIKELY, "Listed broadcaster: ${b.name}" + (b.region?.let { " (${it.uppercase()})" } ?: ""))) }
         }
 
         val byId = channels.associateBy { it.channelId }

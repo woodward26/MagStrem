@@ -40,6 +40,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val activeProfile = longPreferencesKey("active_profile_id")
         val sportsFeeds = stringPreferencesKey("sports_feeds")
         val sportsOverlay = booleanPreferencesKey("sports_overlay")
+        val espnEnabled = booleanPreferencesKey("sports_espn_enabled")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -73,6 +74,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 
     suspend fun setSportsFeeds(feeds: List<String>) = store.edit { it[Keys.sportsFeeds] = feeds.joinToString(",") { f -> f.trim().lowercase() } }
     suspend fun setSportsOverlay(enabled: Boolean) = store.edit { it[Keys.sportsOverlay] = enabled }
+
+    /** ESPN's unofficial feed: on by default (product decision), switchable per user/market. */
+    val espnEnabled: Flow<Boolean> = store.data.map { it[Keys.espnEnabled] ?: true }
+    suspend fun setEspnEnabled(enabled: Boolean) = store.edit { it[Keys.espnEnabled] = enabled }
 
     suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
     suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }

@@ -76,6 +76,8 @@ class SportsRepositoryTest {
                 val p = request.url.encodedPath
                 return when {
                     p == "/fd/matches" -> { fdCalls++; ok("""{"matches":[${fdMatch()}]}""") }
+                    p == "/espn/site/v2/sports/soccer/eng.1/scoreboard" -> ok("""{"events":[${espnArsenal()}]}""")
+                    p.startsWith("/espn/") -> ok("""{"events":[]}""")
                     p == "/fd/competitions/2021/standings" -> ok("""{"standings":[{"type":"TOTAL","table":[{"position":1,"team":{"id":57,"name":"Arsenal FC"},"playedGames":10,"won":8,"draw":1,"lost":1,"points":25}]}]}""")
                     p.endsWith("/eventsday.php") -> ok("""{"events":[${tsdbArsenal()},${tsdbNba()}]}""")
                     p.endsWith("/searchteams.php") -> ok("""{"teams":[{"idTeam":"133604","strTeam":"Arsenal","strTeamAlternate":"Gunners"}]}""")
@@ -107,7 +109,7 @@ class SportsRepositoryTest {
         epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
         sports = SportsRepository(
             context, http, secrets, settings, db.sportsDao(), db.epgDao(), playlists, channels, profiles,
-            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/")), Dispatchers.IO,
+            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/")), Dispatchers.IO,
         )
     }
 
@@ -118,6 +120,10 @@ class SportsRepositoryTest {
     private fun fdMatch() = """{"id":500,"utcDate":"${iso(kickoff)}","status":"IN_PLAY","competition":{"id":2021,"name":"Premier League"},
         "homeTeam":{"id":57,"name":"Arsenal FC","shortName":"Arsenal","tla":"ARS"},"awayTeam":{"id":61,"name":"Chelsea FC","shortName":"Chelsea","tla":"CHE"},
         "score":{"fullTime":{"home":1,"away":0}}}"""
+    private fun espnArsenal() = """{"id":"55","date":"${iso(kickoff).replace(":00Z", "Z")}","status":{"type":{"name":"STATUS_SECOND_HALF","state":"in","shortDetail":"63'"}},
+        "competitions":[{"broadcasts":[{"market":"national","names":["NBC"]}],"competitors":[
+          {"homeAway":"home","score":"1","team":{"id":"359","displayName":"Arsenal","abbreviation":"ARS"}},
+          {"homeAway":"away","score":"0","team":{"id":"363","displayName":"Chelsea","abbreviation":"CHE"}}]}]}"""
     private fun tsdbArsenal() = """{"idEvent":"999","strSport":"Soccer","idLeague":"4328","strLeague":"English Premier League","strHomeTeam":"Arsenal","strAwayTeam":"Chelsea",
         "idHomeTeam":"133604","idAwayTeam":"133610","intHomeScore":"1","intAwayScore":"0","strTimestamp":"${iso(kickoff).removeSuffix("Z")}","strStatus":"2H"}"""
     private fun tsdbNba() = """{"idEvent":"1000","strSport":"Basketball","idLeague":"4387","strLeague":"NBA","strHomeTeam":"Lakers","strAwayTeam":"Celtics",
@@ -125,6 +131,7 @@ class SportsRepositoryTest {
 
     @Test fun `providers merge, dedupe, cache and match to channels`() = runBlocking<Unit> {
         val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
+        sports.setEspnEnabled(false)
         assertThat(sports.isConfigured()).isFalse()
         assertThat(sports.fixtures(date, ZoneOffset.UTC)).isEmpty()
 
@@ -153,7 +160,19 @@ class SportsRepositoryTest {
         assertThat(where.none { it.channelName.contains("News") }).isTrue()
     }
 
+    @Test fun `espn is on by default and its copy of a match wins, keeping broadcasters`() = runBlocking<Unit> {
+        sports.setEspnEnabled(true)
+        sports.setKey(SportsProviderId.FOOTBALL_DATA, "fd")
+        val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
+        val list = sports.fixtures(date, ZoneOffset.UTC)
+        val match = list.single { it.home.name.startsWith("Arsenal") }
+        assertThat(match.id).startsWith("ESPN:")
+        assertThat(match.broadcasts.map { it.name }).containsExactly("NBC")
+        assertThat(match.clock).isEqualTo("63'")
+    }
+
     @Test fun `overlay detection, favourites across providers and kick-off reminders`() = runBlocking<Unit> {
+        sports.setEspnEnabled(false)
         sports.setKey(SportsProviderId.FOOTBALL_DATA, "fd")
         val pid = playlists.addM3u("P", server.url("/list.m3u").toString(), server.url("/guide.xml").toString(), null)
         playlists.refresh(pid)

@@ -167,4 +167,5 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
 
     fun clear(provider: SportsProviderId) = viewModelScope.launch { sports.setKey(provider, null) }
     fun toggleOverlay() = viewModelScope.launch { settings.setSportsOverlay(!state.value.settings.overlayEnabled) }
+    fun toggleEspn() = viewModelScope.launch { sports.setEspnEnabled(!state.value.settings.espnEnabled) }
 }

@@ -261,6 +261,7 @@ private fun Scoreboard(d: com.magstrem.core.model.FixtureDetail, modifier: Modif
                     color = if (f.status.isLive) MagColors.Live else MagColors.SurfaceRaised,
                 )
                 d.possessionHome?.let { Badge("Possession $it% – ${100 - it}%") }
+                d.ballPossession?.let { Badge("● $it") }
                 d.downAndDistance?.let { Badge(it) }
             }
         }

@@ -97,7 +97,7 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
             null -> LoadingSpinner(Modifier.align(Alignment.Center))
             false -> StateMessage(
                 "Set up sports data",
-                "Scores and fixtures come from football-data.org and/or TheSportsDB using your own key. TheSportsDB has a free public key you can enable in one step.",
+                "Scores and fixtures come from ESPN (unofficial, no key), football-data.org and/or TheSportsDB with your own key. Turn a source on in Sports settings.",
                 Modifier.align(Alignment.Center), actionLabel = "Sports settings", onAction = onOpenSettings,
             )
             true -> LazyColumn(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -198,6 +198,7 @@ fun FixtureScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, String) -
                 GlassPanel(Modifier.fillMaxWidth()) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(listOfNotNull(f.league.name, f.round).joinToString(" · "), color = MagColors.TextSecondary)
+                        if (f.broadcasts.isNotEmpty()) Text("TV: " + f.broadcasts.joinToString { it.name + (it.region?.let { r -> " (${r.uppercase()})" } ?: "") }, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                             TeamBlock(f.home, viewModel.isFavorite(f.home)) { viewModel.toggleFavorite(f.home) }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -248,6 +249,7 @@ fun FixtureScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, String) -
                     SectionTitle("Statistics")
                     d.possessionHome?.let { p -> StatBar("Possession", "$p%", "${100 - p}%", p / 100f) }
                     d.downAndDistance?.let { Text("Down & distance: $it") }
+                    d.ballPossession?.let { Text("Ball: $it") }
                     if (d.stats.isEmpty()) Text("Your sports data provider does not publish statistics for this match.", color = MagColors.TextSecondary)
                     d.stats.filterNot { it.name.contains("possession", true) }.forEach { st ->
                         val h = st.home.toFloatOrNull(); val a = st.away.toFloatOrNull()
@@ -319,9 +321,14 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Sports data", style = MaterialTheme.typography.displaySmall)
             Text(
-                "MagStrem uses documented sports APIs with your own keys. football-data.org (free plan: top football leagues, 10 requests/min, no live minute or statistics). " +
+                "Keyed sources: football-data.org (free plan: top football leagues, 10 requests/min, no live minute or statistics). " +
                     "TheSportsDB (many sports; free public key \"123\" with 30 requests/min; live scores need a premium key).",
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.width(1000.dp),
+            )
+            SettingRow(
+                "ESPN (unofficial feed)", if (s.settings.espnEnabled) "On" else "Off", viewModel::toggleEspn,
+                subtitle = "No key needed. Live clocks, stats, broadcasters, and down & distance for American football. " +
+                    "This is ESPN's undocumented website data: it can change or stop without notice, and ESPN's terms restrict commercial reuse.",
             )
             val w = Modifier.width(640.dp)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

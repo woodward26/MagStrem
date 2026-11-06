@@ -40,6 +40,7 @@ include(":data:xtream")
 include(":data:metadata")
 include(":data:mediaservers")
 include(":data:sports")
+include(":data:recording")
 
 include(":feature:home")
 include(":feature:livetv")
