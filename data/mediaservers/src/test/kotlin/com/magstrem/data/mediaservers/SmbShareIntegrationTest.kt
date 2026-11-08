@@ -45,8 +45,18 @@ class SmbShareIntegrationTest {
             val ep = client.children(client.children(client.items("TV", 0, 10).items.single()).single()).single()
             assertThat(ep.seasonNumber to ep.episodeNumber).isEqualTo(1 to 1)
 
+            // Sibling subtitle file next to the video (the fixture share has The.Matrix…en.srt).
+            val stream = client.stream(file)
+            assertThat(stream.subtitles.map { it.language to it.mimeType }).containsExactly("en" to "application/x-subrip")
+            val (_, subPath) = SmbMediaClient.parseUri(stream.subtitles.single().url)!!
+            s.open(subPath).use { sub ->
+                val b = ByteArray(sub.length.toInt())
+                assertThat(sub.read(0, b, 0, b.size)).isEqualTo(b.size)
+                assertThat(String(b)).contains("Wake up, Neo.")
+            }
+
             // Random-access read of the whole file, in odd-sized chunks, must reproduce it byte for byte.
-            val (_, path) = SmbMediaClient.parseUri(client.stream(file).url)!!
+            val (_, path) = SmbMediaClient.parseUri(stream.url)!!
             s.open(path).use { src ->
                 assertThat(src.length).isEqualTo(3_000_000)
                 val md = MessageDigest.getInstance("SHA-256")

@@ -1,14 +1,17 @@
 package com.magstrem.core.data.recording
 
+import android.Manifest
 import android.app.Notification
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.magstrem.core.data.R
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +58,10 @@ class RecordingService : Service() {
             val count = engine.active.value.size
             if (count != shown) {
                 shown = count
-                runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification(count)) }
+                // Updating the text needs the notification permission on Android 13+; the service runs either way.
+                if (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                    runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification(count)) }
+                }
             }
             val now = System.currentTimeMillis()
             if (count == 0 && (next == null || next - now > IDLE_GRACE_MS)) break

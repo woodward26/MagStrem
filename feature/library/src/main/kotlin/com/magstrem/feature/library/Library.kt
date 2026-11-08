@@ -220,8 +220,9 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
         items == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
         items.isEmpty() -> StateMessage("Nothing scheduled", "Upcoming episodes appear here for series in your Jellyfin or Emby library when the server has air dates for them.")
         else -> {
-            val day = java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault())
-            val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            val day = androidx.compose.runtime.remember(locale) { java.text.SimpleDateFormat("EEEE d MMMM", locale) }
+            val time = androidx.compose.runtime.remember(locale) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale) }
             val groups = items.groupBy { day.format(java.util.Date(it.premiereAt!!)) }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(12.dp)) {
                 groups.forEach { (label, list) ->

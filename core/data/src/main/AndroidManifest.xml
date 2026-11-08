@@ -3,6 +3,9 @@
     <!-- Programme reminders. Requested at runtime (API 33+) the first time a reminder is set. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Connection-aware stream version choice (Wi-Fi vs Ethernet throughput). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- DVR: foreground service while recording, exact wake-up alarms, re-arm after reboot. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

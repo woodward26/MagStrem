@@ -13,7 +13,7 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 107 JVM + Robolectric tests (real-SMB tests need MAGSTREM_SMB_TEST, see docs/STATUS.md)
+./gradlew test                 # 151 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
 ./gradlew :app:assembleDebug   # debug APK
 ./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
 ./gradlew lintDebug            # all Android modules
@@ -28,8 +28,9 @@ without changing the repo: put `robolectric.repoUrl=<mirror>` in `~/.gradle/grad
 
 ## Module map
 
-`core:{model,common,matching}` and `data:{playlists,xmltv,xtream}` are pure Kotlin/JVM.
-`core:{database,datastore,data,player,designsystem}`, `feature:{home,livetv,settings}` and `app`
+`core:{model,common,matching,playback}` and `data:{playlists,xmltv,xtream,metadata,mediaservers,sports,recording}`
+are pure Kotlin/JVM. `core:{database,datastore,data,player,designsystem}`, the `feature:*` modules
+(home, livetv, settings, profiles, epg incl. recordings, search, library, details, vod, sports) and `app`
 are Android. See the dependency diagram in the architecture doc.
 
 ## Remote control
@@ -42,13 +43,26 @@ are Android. See the dependency diagram in the architecture doc.
 | Menu | Audio tracks |
 | Guide | TV guide |
 | Play/Pause | Pause; resuming returns to the live edge |
+| Left / Right, ◀◀ / ▶▶ | With timeshift on: −/+10 s and −/+30 s |
 | Back | Close panel → hide info bar → leave the player |
+
+The info bar also has **Record** (the programme on air, or the next hour), **Boost** (+6/+12 dB) and,
+with timeshift, Pause / −30 s / +30 s / Go live.
+
+| Key | Movies, series, recordings |
+|---|---|
+| Left / Right (controls hidden), ◀◀ / ▶▶ | Scrub ±10 s / ±30 s with a thumbnail; seeks when you stop |
+| Play/Pause | Pause / resume |
+| Back | Close panel → hide controls → leave |
 
 In channel lists, long-press OK opens the channel menu (favourite, reorder, hide, assign guide,
 pick a version). In the TV guide: D-pad moves between programmes, OK plays an airing programme or
-opens details (set reminders there), Menu/Info opens details, Play/Pause jumps to now.
+opens details (set reminders, **Record** or **Record series** there), Menu/Info opens details, Play/Pause jumps to now.
+In the Versions panel, long-press a version to pin it for that channel.
 
 ## Licensing note
 
-The reference projects named in the brief are mostly GPL/AGPL or non-commercial. None of their code
-is used here; see the research section of the architecture doc.
+The reference projects named in the brief, and the two NuvioMobile forks used for Phase 5 ideas, are
+mostly GPL/AGPL or non-commercial. None of their code is used here; see the research section of the
+architecture doc. The ESPN sports feed is unofficial and undocumented. It can change without notice,
+and its use is subject to ESPN's terms. It can be switched off in Sports settings.

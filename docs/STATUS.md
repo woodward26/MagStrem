@@ -7,36 +7,41 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## Latest verification gate — Phase 4 (2026-11-06)
+## Latest verification gate — Phase 5 (2026-11-08)
 
-Run as separate steps: `test`, then `lintDebug`, then `:app:assembleRelease`. A single parallel run was killed by
-the container's memory limit; the steps were re-run, and the results are fresh. All three steps were
-**BUILD SUCCESSFUL**.
+Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`), then `lintDebug`, then
+`:app:assembleRelease`. All three steps were **BUILD SUCCESSFUL**. The SMB tests were forced to re-run
+(`--rerun`), because environment variables are not Gradle task inputs and an up-to-date task can hide
+a skipped run.
 
-- **107 tests, 0 failures, 0 skipped.** The real-Samba SMB tests ran.
-- **Lint on 15 Android library modules + app:** 0 errors.
-- **Release APK (R8):** 4.8 MB, unsigned.
-- **Still no TV hardware or emulator.** UI, playback, overlays and notifications are compiled and linted,
-  not run.
-- **No real call was made to football-data.org or TheSportsDB.** No keys were available and the hosts
-  are not allowed in this environment. Endpoint shapes were confirmed against each provider's published
-  documentation, then tested with MockWebServer.
+- **151 tests, 0 failures, 0 skipped.** The real-Samba SMB tests ran, and so did the live ESPN smoke test:
+  "ESPN live: 115 fixtures over 4 days; 12 live; detail stats=14".
+- **Lint on 15 Android library modules + app:** 0 errors. Lint found 3 real errors in this phase, all fixed:
+  - a missing notification-permission check in the recording service;
+  - `ACCESS_NETWORK_STATE` missing from `core:data`'s manifest;
+  - a non-observable `Locale` read in a composable.
+- **Release APK (R8):** 4.9 MB, unsigned. The merged manifest contains the recording service (dataSync), the
+  alarm and boot receivers, and their permissions.
+- **Still no TV hardware or emulator.** UI, playback, overlays, notifications, the recording service and
+  display-mode switching are compiled and linted, not run.
 
 | Module | Tests |
 |---|---|
-| core:matching (incl. fixture→channel matcher) | 21 |
-| core:data (IPTV, media, sports integration; real SMB) | 15 |
+| core:matching | 22 |
+| core:data (IPTV, media, sports, DVR engine with a real MPEG-TS stream, stream choice) | 21 |
+| data:recording (TS segmenter, HLS ring, packet aligner, recording planner; ffmpeg-made fixtures) | 12 |
+| core:playback (subtitle parse/shift/AutoSync, refresh-rate choice, gain, stall watchdog, throughput ranking, episode navigator) | 12 |
+| data:sports (football-data.org, TheSportsDB, ESPN incl. live smoke test) | 11 |
 | core:common | 10 |
-| core:database (DAO + migrations 1→2→3→4) | 8 |
+| core:database (DAO + migrations 1→…→5) | 9 |
+| core:player (gain processor, error classes, cache eligibility, subtitle loader) | 9 |
+| data:mediaservers (Jellyfin/Plex subtitles, transcode, upcoming; real SMB incl. sibling .srt) | 8 |
 | data:metadata | 8 |
-| data:mediaservers (real SMB) | 7 |
 | data:playlists | 7 |
-| data:sports (football-data.org, TheSportsDB, rate limiter) | 5 |
 | data:xtream | 5 |
-| core:player | 5 |
 | data:xmltv | 4 |
+| feature:livetv | 4 |
 | feature:epg | 3 |
-| feature:livetv | 3 |
 | core:datastore, core:model, core:designsystem | 2 each |
 
 ### Reproducing the SMB tests
@@ -45,8 +50,64 @@ Without the variable set, the real-server tests skip (they show as skipped, neve
 
 1. Run any Samba server with a `media` share containing:
    - `Movies/The Matrix (1999)/The.Matrix.1999.1080p.BluRay.mkv` (any bytes)
+   - `Movies/The Matrix (1999)/The.Matrix.1999.1080p.BluRay.en.srt` containing the line `Wake up, Neo.`
    - `TV/Dark/Season 1/Dark.S01E01.720p.mkv`
 2. Export `MAGSTREM_SMB_TEST=host:port:share:user:password:<sha256 of the Matrix file>`.
+
+## Phase 5 — Advanced playback, timeshift, DVR, unofficial ESPN feed
+
+At the user's explicit request, this phase adds ESPN's **unofficial** public JSON feed. It also brings in
+features suggested by two GPL-3.0 forks of NuvioMobile ([luqmanfadlli/NuvioMobile-Enhanced],
+[DavidVamaiotu/NuvioMobile-Reshaped]). Those features were rebuilt here from their descriptions only. No
+code from the forks was copied (see the architecture doc's research table).
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| ESPN provider (`site.api.espn.com`, 14 leagues): fixtures, live scores, clock, box-score stats, possession, down & distance, standings, broadcasters | [IMPLEMENTED] [TESTED] | Fixtures from trimmed real responses, plus a live smoke test against the real host (see the gate). Date ranges return HTTP 400 on every league, so single US-Eastern dates are queried. **Unofficial and undocumented:** it can change or disappear without notice, and its terms of use are ESPN's. It is on by default and can be switched off in Sports settings |
+| Broadcaster evidence in fixture→channel matching ("Listed broadcaster: X (US)" = LIKELY, region-aware) | [IMPLEMENTED] [TESTED] | |
+| ESPN preferred when providers report the same match; broadcasts merged | [IMPLEMENTED] [TESTED] | |
+| Timeshift: pause/rewind live TV, 15–120 min | [IMPLEMENTED] [TESTED] segmenter/ring | MPEG-TS is split at keyframes (H.264/HEVC NAL types, or RAI) into a rolling local HLS window; ffmpeg reads the produced playlist back. Playback switches to the local playlist so **only one upstream connection** stays open. It adds a few seconds of delay, so it is opt-in. HLS/DASH sources are reported as unsupported. Player integration [IMPLEMENTED], not run |
+| DVR: record a programme, record now, series recordings | [IMPLEMENTED] [TESTED] | Engine test: a real MPEG-TS clip served over HTTP is recorded to a file; the stream ends and is reconnected and appended until the padded window closes. Whole packets only (a cut packet would corrupt the joined file), with duration measured from PTS. HLS channels fail with a clear message |
+| Padding (start 0–10 min early, finish 0–60 min late), storage choice (internal / USB / SD), free-space guard | [IMPLEMENTED] [TESTED] padding | |
+| Conflict detection against the connection limit (default 1 per playlist) | [IMPLEMENTED] [TESTED] | Overlapping recordings are saved but flagged in the guide message and the Recordings list |
+| Series rules: every airing / same channel / any channel; repeats of an already scheduled episode skipped; re-applied after each guide refresh | [IMPLEMENTED] [TESTED] | |
+| Foreground recording service (dataSync), exact alarms, re-arm after reboot/update | [IMPLEMENTED] | Not run. Exact alarms need "Alarms & reminders" access on Android 12+; without it a background start can be refused. The user is notified, and the app starts due recordings when opened. Android 15 caps dataSync services at 6 h per 24 h: `onTimeout` closes files cleanly, so long recordings can end early there → [PARTIAL] |
+| Recordings screen (play, stop, cancel, delete, series rules, storage, padding); Record in guide details and the player | [IMPLEMENTED] | Recordings play through the VOD player (seek, pause, speed) |
+| Refresh-rate matching: Off / Seamless only / Always | [IMPLEMENTED] [TESTED] chooser | Exact-rate choice (23.976 ≠ 24) at the current resolution. Seamless uses Media3's `Surface.setFrameRate`; Always sets the window's `preferredDisplayModeId` and restores it on exit. Not run on a TV |
+| Subtitle style: size, background (none/outline/shadow/box/see-through box), colour, height | [IMPLEMENTED] | Applied to Media3's SubtitleView; overrides embedded styling |
+| External subtitles: Jellyfin/Emby (text streams as WebVTT), Plex sidecars, SMB sibling `.srt/.vtt/.ass` with language tags | [IMPLEMENTED] [TESTED] | The SMB sibling was verified on the real Samba share. Image subtitles (PGS/VobSub) stay with the container |
+| Subtitle timing: ±0.5 s, **sync by ear** (Heard it / Saw it), **AutoSync** | [IMPLEMENTED] [TESTED] algorithms | AutoSync aligns the external file to the text export of an embedded track (Jellyfin) by voting on cue-start differences. In the test it recovered a 2.3 s shift despite 20 % missing lines, jitter and extra cues, and it refuses unrelated files. No audio is analysed or sent anywhere. Shifts apply to external files only |
+| Playback speed 0.5–2× (on-demand; pitch kept) | [IMPLEMENTED] | |
+| Volume boost (+6 / +12 dB, soft knee, no wrap-around) | [IMPLEMENTED] [TESTED] | Media3 `BaseAudioProcessor` for PCM 16-bit/float; inactive for encoded passthrough (AC-3/E-AC-3/DTS to a receiver are never altered) |
+| Transcode fallback when the device cannot decode a file (Jellyfin/Emby HLS, Plex universal transcoder) | [IMPLEMENTED] [TESTED] URL building | Triggered once, on decoder/format errors only. **Not tried against a real server** → [PARTIAL]; Plex in particular may need a fuller client profile on some servers |
+| Stall auto-resume (stuck buffering 12 s → re-open at the same position, up to 3×) | [IMPLEMENTED] [TESTED] watchdog | |
+| VOD disk cache (progressive HTTP only; ≤ 2 GB, leaves 1 GB free; setting) | [IMPLEMENTED] [TESTED] eligibility | Media3 `SimpleCache` in the purgeable cache directory |
+| Seek previews while scrubbing (keyframe thumbnails) | [IMPLEMENTED] | MediaMetadataRetriever on a separate read: HTTP, local recordings, and SMB through a `MediaDataSource` adapter. **Disabled for Xtream** (a second connection can break one-stream accounts) and for HLS/DASH. Not run, so thumbnail speed on TV hardware is unknown |
+| Pinned stream versions (per profile and channel) and connection-aware version choice | [IMPLEMENTED] [TESTED] | Throughput is learned per network kind (Wi-Fi / Ethernet) from HLS/DASH and on-demand downloads only: continuous live TS arrives at the stream's own bitrate and would understate the link. A version the connection cannot carry is moved behind ones it can |
+| Private viewing (no Continue watching, recents, last channel or server watch history) | [IMPLEMENTED] | |
+| Episode navigator (find by number / s2e5 / title, newest-oldest, unwatched only, jump to up next) | [IMPLEMENTED] [TESTED] logic | Shown for seasons with more than 6 episodes |
+| Upcoming-episodes calendar | [IMPLEMENTED] [TESTED] Jellyfin client | Jellyfin/Emby `Shows/Upcoming` only. Plex, Xtream and SMB publish no air dates, so they contribute nothing; nothing is guessed |
+
+### Phase 5 limitations and BLOCKED items (explicit)
+
+- **dav1d / FFmpeg software decoders: [BLOCKED].** Media3 1.11.1 publishes no prebuilt decoder-extension
+  AARs (all 404 on Google Maven), and this environment has no NDK to build them. The player already
+  enables extension renderers and decoder fallback, so a locally built AAR would be picked up.
+- **Nothing here ran on a TV**, including:
+  - display-mode switching;
+  - the recording service under Doze;
+  - exact-alarm behaviour;
+  - seek-preview speed;
+  - subtitle rendering.
+- **Recording opens its own connection.** On a one-stream account, recording one channel while watching
+  another will fail on one side; the app warns but cannot prevent it.
+- **Recording supports raw MPEG-TS only.** HLS live channels need a segment downloader (not built).
+- **AutoSync needs a reference track the server can export as text** (Jellyfin/Emby). Elsewhere, use sync by
+  ear or the ±0.5 s steps.
+- **Embedded subtitle tracks cannot be time-shifted.**
+
+[luqmanfadlli/NuvioMobile-Enhanced]: https://github.com/luqmanfadlli/NuvioMobile-Enhanced
+[DavidVamaiotu/NuvioMobile-Reshaped]: https://github.com/DavidVamaiotu/NuvioMobile-Reshaped
 
 ## Phase 4 — Sports intelligence
 
@@ -69,8 +130,8 @@ Without the variable set, the real-server tests skip (they show as skipped, neve
 
 ### Phase 4 limitations (explicit)
 
-- **No ESPN or other undocumented feeds.** American-football down & distance needs a licensed provider
-  that publishes it; the overlay is ready for the field, and no supported source fills it today.
+- **No ESPN or other undocumented feeds in Phase 4.** Superseded in Phase 5: the user asked for ESPN's
+  unofficial feed, which now supplies down & distance and possession.
 - **Live data is only as fresh as the plan:**
   - Free football-data.org: delayed scores, no minute.
   - TheSportsDB free key: no live endpoint; scores come from the schedule.
@@ -163,6 +224,7 @@ Without the variable set, the real-server tests skip (they show as skipped, neve
 | `VectorRaster` (banner) | The TV banner must be 320×180 dp |
 | `MonochromeLauncherIcon` | A monochrome layer is provided in `mipmap-anydpi-v33` |
 | `GradleDependency` kxml2 | Test-only dependency |
+| `UsableSpace` (DVR free-space guard) | Recordings deliberately ignore clearable cache when deciding the disk is full; `allocateBytes` would evict the timeshift/VOD caches mid-recording |
 | Lifecycle lint jar "invalid APIs" (2 library modules) | A mismatch between AndroidX Lifecycle's bundled lint checks and lint in AGP 9.5; not project code |
 
 ## Must happen before Phase 3

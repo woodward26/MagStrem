@@ -49,6 +49,8 @@ fetched. Feature counts are "number of source files matching", a rough signal on
 | 10 | ProdigyV21/ARVIO | yes | **Apache-2.0** (the only permissive one) | Kotlin + `androidx.tv` | Trakt (244 files), Simkl (138), Compose for TV catalog. Plus a JS/TS part |
 | 11 | deepaksp/OpenStrm | yes | **none** | **No source published**: README, screenshots and a release APK only | MultiView/Stremio claims cannot be inspected. The APK was not decompiled (no license grants that) |
 | 12 | Emrodev/IPVIO-Stream | yes | GPL-3.0 | Jetpack Compose, **but not Compose for TV** (0 `androidx.tv` imports) | Stalker API, OMDb, variants and MultiView logic present |
+| 14 | luqmanfadlli/NuvioMobile-Enhanced (added in Phase 5) | yes | GPL-3.0 | Kotlin Multiplatform (Compose MP, mobile) | Feature list used as ideas: sync subtitles by ear, subtitle styling, stall auto-resume, private viewing, episode navigator, pinned sources. Reimplemented clean-room |
+| 15 | DavidVamaiotu/NuvioMobile-Reshaped (added in Phase 5) | yes | GPL-3.0 | Kotlin Multiplatform (Compose MP, mobile) | Ideas used: subtitle AutoSync, on-device seek previews, volume boost, VOD disk seek cache, connection-speed stream ranking, library calendar. Its AutoSync falls back to audio analysis; MagStrem's aligns cue timelines only, so no audio leaves the device or is analysed |
 | 13 | Stremio/stremio-shell | yes | GPL-3.0 | Qt/C++ + mpv desktop shell | **Mismatch.** Add-on manifest parsing is not in the shell; it lives in stremio-core / the published add-on protocol. Implement from the protocol spec, not from the shell |
 
 **Licensing conclusion (critical).** 8 references are GPL/AGPL, one forbids commercial use, one has
@@ -91,7 +93,8 @@ magstrem-ai/
 ├── core/
 │   ├── model/        (JVM)      # domain models
 │   ├── common/       (JVM)      # redaction, numeric entry, zapping, dispatcher qualifiers
-│   ├── matching/     (JVM)      # name normalisation, similarity, variants, EpgMatcher
+│   ├── matching/     (JVM)      # name normalisation, similarity, variants, EpgMatcher, fixture matcher
+│   ├── playback/     (JVM)      # subtitle parse/shift/AutoSync, refresh-rate choice, gain, stall watchdog, throughput ranking
 │   ├── database/                # Room entities/DAOs (generation swap)
 │   ├── datastore/               # settings + Keystore SecretStore
 │   ├── data/                    # repositories, ingestion pipeline, WorkManager jobs
@@ -103,13 +106,16 @@ magstrem-ai/
 │   ├── xtream/       (JVM)      # Xtream Codes client
 │   ├── metadata/     (JVM)      # TMDB, OMDb, title cleaning, match scoring
 │   ├── mediaservers/ (JVM)      # Jellyfin/Emby, Plex, Xtream VOD, SMB (smbj) behind MediaServerClient
-│   └── sports/       (JVM)      # football-data.org v4, TheSportsDB behind SportsProvider; rate limiting
+│   ├── sports/       (JVM)      # football-data.org v4, TheSportsDB, ESPN (unofficial) behind SportsProvider; rate limiting
+│   └── recording/    (JVM)      # TS segmenter, packet aligner, rolling HLS ring (timeshift), recording planner, series matcher
 ├── feature/
 │   ├── home/  livetv/  settings/  profiles/  epg/  search/  library/  details/  vod/  sports/
 └── docs/
 ```
 
-Planned later: `feature:{sports,movies,series,details,recordings,multiview,companion}`,
+The Recordings screen lives in `feature:epg` (recordings start from the guide).
+
+Planned later: `feature:{multiview,companion}`,
 `data:{metadata,media_servers,sports,recommendations,synchronization}`, `core:{security,extensions,navigation}`.
 
 ## 5. Module dependency diagram
@@ -133,7 +139,10 @@ graph TD
   core_matching --> core_model[core:model]
   core_database --> core_model
   core_datastore --> core_model
-  core_player --> core_model & core_common
+  core_player --> core_model & core_common & core_playback[core:playback]
+  core_data --> core_playback & data_recording[data:recording]
+  core_playback --> core_model
+  data_recording --> core_common
 ```
 
 Rules: features never depend on other features, on `core:matching`, or on `core:database` directly (enforced: a leaked
@@ -149,7 +158,7 @@ model `EpgSuggestion`).
 | 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment, reminders | **implemented; see STATUS.md** |
 | 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | **implemented; see STATUS.md** |
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | **implemented; see STATUS.md** |
-| 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR | |
+| 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR (+ ESPN feed, Nuvio-fork ideas) | **implemented except dav1d [BLOCKED]; see STATUS.md** |
 | 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
 | 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
 
@@ -244,3 +253,32 @@ model `EpgSuggestion`).
   then refreshes that fixture's detail every 30 s. It is non-focusable, so remote handling is untouched.
 - **Rate limits** are enforced client-side and shared across screens, because providers are long-lived
   per key.
+
+## Phase 5 design notes
+
+- **Timeshift keeps one upstream connection.** IPTV accounts often allow a single stream, so a recorder
+  beside normal playback would kill one of them. The live stream is downloaded once, split at keyframes
+  by `TsSegmenter` into a rolling `HlsRing` (an atomic `live.m3u8` in the cache directory), and the player
+  is switched onto that local playlist. If the ring fails, the player falls back to the upstream URL.
+- **The DVR is split into pure rules and Android plumbing.** `RecordingPlanner` (due, conflicts, next
+  wake, file names) and `SeriesMatcher` are JVM code with unit tests. `RecordingEngine` holds the job loop
+  and is tested end to end with a real TS clip over HTTP. `RecordingScheduler` (exact alarms, fallbacks)
+  and `RecordingService` (dataSync foreground service) host the engine. Jobs append whole TS packets
+  (`TsPacketAligner`) and reconnect until the padded window ends. A recording interrupted by process
+  death resumes into the same file on the next tick.
+- **Recordings are a reserved media source** (`MediaKey.RECORDINGS_SOURCE = -2`), so they reuse the VOD
+  player rather than a second player screen.
+- **Pure playback logic lives in `core:playback`** (JVM), which `core:player` and `core:data` depend on.
+  Android-specific pieces sit in `core:player`: `GainAudioProcessor`, `VodCache`, `SubtitleLoader`,
+  `SeekPreviews`, `DisplayModeEffect`.
+- **Subtitle time shifts** re-write external subtitle files as WebVTT in the cache and re-attach them at
+  the current position. Media3 has no per-track offset, and the files are small.
+- **Transcode fallback** is decided by error class (`PlaybackErrorKind.UNSUPPORTED_FORMAT`) and tried once.
+  Network errors keep the normal retry path.
+- **Version choice** (`StreamChoice`) is the order: pinned version → learned throughput → grouping order.
+  Throughput samples come only from bursty downloads (HLS/DASH, on-demand). This avoids the trap of paced
+  live TS reporting the stream bitrate as the link speed.
+- **ESPN** is unofficial. It is behind the same `SportsProvider` interface and rate limiter as the
+  documented providers, can be switched off, and is preferred in de-duplication because it carries the
+  richest live fields.
+
