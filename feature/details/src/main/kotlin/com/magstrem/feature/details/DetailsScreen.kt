@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import com.magstrem.core.designsystem.TvTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,12 +100,29 @@ fun DetailsScreen(
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(MagColors.Background, MagColors.Background.copy(alpha = 0.85f), Color.Transparent))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, (accent ?: MagColors.Background).copy(alpha = 0.18f), MagColors.Background))))
 
+            val episodeRow = androidx.compose.foundation.lazy.rememberLazyListState()
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
             LazyColumn(contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 48.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                 item { Header(item, s, playFocus, onPlay, viewModel::toggleWatched) }
                 if (s.seasons.isNotEmpty()) item { Seasons(s, viewModel::selectSeason) }
+                if (s.episodes.size > 6) item {
+                    // Episode navigator for long seasons (daily shows, anime): search, order, unwatched only, jump.
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TvTextField(s.episodeQuery, viewModel::setEpisodeQuery, "Find episode", Modifier.width(320.dp), placeholder = "12, s2e5 or a title", imeAction = androidx.compose.ui.text.input.ImeAction.Search)
+                        MagButton(s.episodeSort.label, viewModel::toggleEpisodeSort)
+                        MagButton(if (s.unwatchedOnly) "Unwatched only" else "All episodes", viewModel::toggleUnwatchedOnly)
+                        s.upNext?.let { next ->
+                            MagButton("Jump to ${next.displayTitle.substringBefore(" · ")}", {
+                                val i = s.visibleEpisodes.indexOfFirst { it.key == next.key }
+                                if (i >= 0) scope.launch { episodeRow.animateScrollToItem(i) }
+                            })
+                        }
+                    }
+                }
                 if (s.episodes.isNotEmpty()) item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                        items(s.episodes, key = { it.key.encode() }) { ep ->
+                    if (s.visibleEpisodes.isEmpty()) Text("No episodes match.", color = MagColors.TextSecondary)
+                    LazyRow(state = episodeRow, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(s.visibleEpisodes, key = { it.key.encode() }) { ep ->
                             LandscapeCard(
                                 title = ep.displayTitle, imageUrl = ep.posterUrl ?: ep.backdropUrl,
                                 subtitle = listOfNotNull(ep.runtimeMs?.let(::timeLabel), if (ep.progress?.completed == true) "Watched" else null).joinToString(" · "),

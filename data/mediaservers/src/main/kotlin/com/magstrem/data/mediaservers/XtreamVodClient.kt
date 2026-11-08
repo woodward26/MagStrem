@@ -23,6 +23,8 @@ class XtreamVodClient(
     private val sourceId: Long,
     private val creds: XtreamCredentials,
 ) : MediaServerClient {
+    override val allowsParallelReads: Boolean get() = false
+
 
     private val categoryCache = object : LinkedHashMap<String, List<MediaItem>>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?) = size > 6

@@ -19,6 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -113,10 +120,11 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                 lastKey = System.nanoTime()
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.seekBy(-30_000); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.seekBy(30_000); controls = true; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls) { viewModel.seekBy(-10_000); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls) { viewModel.seekBy(10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-30_000); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(30_000); controls = true; true }
+                    // While scrubbing, Left/Right keep moving the marker even though the controls are visible.
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(10_000); controls = true; true } else false
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO ->
                         if (!controls && panel == VodPanel.NONE) { controls = true; true } else false
                     else -> false
@@ -150,7 +158,19 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     if (it.seriesTitle != null) Text(it.seriesTitle!!, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
                     Text(it.displayTitle, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                ProgressLine(if (duration > 0) ui.positionMs.toFloat() / duration else 0f)
+                ui.scrubTargetMs?.let { target ->
+                    val fraction = if (duration > 0) (target.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val x = (maxWidth - 240.dp) * fraction
+                        Column(Modifier.offset(x = x).width(240.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ui.preview?.let { bmp ->
+                                Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.width(240.dp).height(135.dp).clip(RoundedCornerShape(8.dp)))
+                            }
+                            Text(formatTime(target), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+                ProgressLine(if (duration > 0) ((ui.scrubTargetMs ?: ui.positionMs).toFloat() / duration) else 0f)
                 Row(Modifier.fillMaxWidth()) {
                     Text(formatTime(ui.positionMs), style = MaterialTheme.typography.labelLarge)
                     Box(Modifier.weight(1f))

@@ -40,6 +40,8 @@ class MediaServerClientsTest {
                     p == "/Shows/ser1/Episodes" && q.queryParameter("seasonId") == "sea1" ->
                         ok("""{"Items":[{"Id":"ep1","Type":"Episode","Name":"Pilot","IndexNumber":1,"ParentIndexNumber":1,"SeriesId":"ser1","SeasonId":"sea1","SeriesName":"Show","RunTimeTicks":27000000000}]}""")
                     p == "/Users/u1/Items/m1" -> ok(JF_MATRIX_SOURCES)
+                    p == "/Shows/Upcoming" && q.queryParameter("UserId") == "u1" ->
+                        ok("""{"Items":[{"Id":"ep9","Type":"Episode","Name":"Return","IndexNumber":9,"ParentIndexNumber":2,"SeriesId":"ser1","SeriesName":"Show","PremiereDate":"2026-11-12T02:00:00.0000000Z"}]}""")
                     p.startsWith("/Sessions/Playing") -> code(204)
                     // ---- plex.tv ----
                     p == "/api/v2/pins" && request.method == "POST" -> ok("""{"id":42,"code":"ABCD","expiresAt":"2026-11-06T20:00:00Z"}""")
@@ -106,6 +108,10 @@ class MediaServerClientsTest {
         assertThat(hls.url).contains("/Videos/m1/master.m3u8?")
         assertThat(hls.url).contains("VideoCodec=h264")
         assertThat(hls.url).contains("AudioCodec=aac")
+
+        val upcoming = c.upcoming().single()
+        assertThat(upcoming.displayTitle).isEqualTo("S2 E9 · Return")
+        assertThat(upcoming.premiereAt).isEqualTo(java.time.Instant.parse("2026-11-12T02:00:00Z").toEpochMilli())
 
         requests.clear()
         c.report(matrix, PlaybackState.PROGRESS, 120_000, 8_160_000)

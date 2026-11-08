@@ -119,3 +119,36 @@ object PlaybackSpeeds {
     fun next(current: Float): Float = steps.firstOrNull { it > current + 0.01f } ?: steps.first()
     fun label(speed: Float): String = if (speed % 1f == 0f) "${speed.toInt()}×" else "${speed}×"
 }
+
+/**
+ * Episode navigator for long seasons: free-text or number search ("5", "e5", "s2e5", "pilot"),
+ * newest/oldest ordering and an unwatched-only filter.
+ */
+object EpisodeNavigator {
+    enum class Sort(val label: String) { OLDEST("Oldest first"), NEWEST("Newest first") }
+
+    private val numberQuery = Regex("""^(?:s(\d+)\s*)?e?p?\s*(\d+)$""", RegexOption.IGNORE_CASE)
+
+    fun apply(
+        episodes: List<com.magstrem.core.model.MediaItem>,
+        query: String = "",
+        sort: Sort = Sort.OLDEST,
+        unwatchedOnly: Boolean = false,
+    ): List<com.magstrem.core.model.MediaItem> {
+        val q = query.trim()
+        val number = numberQuery.matchEntire(q)
+        val filtered = episodes.filter { e ->
+            if (unwatchedOnly && (e.progress?.completed == true || e.serverCompleted)) return@filter false
+            when {
+                q.isEmpty() -> true
+                number != null -> {
+                    val season = number.groupValues[1].toIntOrNull()
+                    e.episodeNumber == number.groupValues[2].toInt() && (season == null || e.seasonNumber == season)
+                }
+                else -> e.title.contains(q, ignoreCase = true) || e.overview?.contains(q, ignoreCase = true) == true
+            }
+        }
+        val ordered = filtered.sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: 0 }))
+        return if (sort == Sort.NEWEST) ordered.reversed() else ordered
+    }
+}

@@ -40,6 +40,15 @@ interface MediaServerClient {
      * cannot transcode (SMB, Xtream).
      */
     fun transcode(item: MediaItem): StreamInfo? = null
+
+    /**
+     * Whether a second simultaneous read of a file is harmless (seek-preview thumbnails open one). False for
+     * IPTV accounts, where a second connection can count against a one-stream limit and stop playback.
+     */
+    val allowsParallelReads: Boolean get() = true
+
+    /** Episodes of followed series that have not aired yet (with [MediaItem.premiereAt]); empty when unsupported. */
+    fun upcoming(limit: Int = 40): List<MediaItem> = emptyList()
     /** Reports progress to the server. Sources without server-side state ignore it. */
     fun report(item: MediaItem, state: PlaybackState, positionMs: Long, durationMs: Long?) = Unit
 }

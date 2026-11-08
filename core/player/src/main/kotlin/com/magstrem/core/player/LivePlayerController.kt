@@ -251,6 +251,13 @@ class LivePlayerController internal constructor(
         }
     }
 
+    /** Thumbnail source for scrubbing the current on-demand item, or null when not possible. */
+    fun seekPreviews(): SeekPreviews? {
+        val c = current ?: return null
+        if (c.isLive || !SeekPreviews.supports(c.url)) return null
+        return SeekPreviews(c.url, c.headers, openers)
+    }
+
     /** Subtitle text for timing tools (AutoSync); blocking, call off the main thread. */
     fun loadSubtitleCues(sub: ExternalSubtitle): List<SubtitleCue> = subtitleLoader.cues(sub)
 

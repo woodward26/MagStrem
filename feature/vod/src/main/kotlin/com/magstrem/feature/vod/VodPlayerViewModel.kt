@@ -58,6 +58,10 @@ data class VodUiState(
     val notice: String? = null,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    /** Pending scrub position (seek happens when the remote goes quiet). */
+    val scrubTargetMs: Long? = null,
+    /** Keyframe thumbnail for [scrubTargetMs], when the source allows previews. */
+    val preview: android.graphics.Bitmap? = null,
 )
 
 /**
@@ -144,6 +148,8 @@ class VodPlayerViewModel @Inject constructor(
             )
         }
         _controller.value?.play(request)
+        previews?.close()
+        previews = if (runCatching { library.previewsAllowed(item) }.getOrDefault(false)) _controller.value?.seekPreviews() else null
         if (item.type == MediaType.EPISODE) viewModelScope.launch { _ui.update { it.copy(next = nextEpisode(item)) } }
     }
 
@@ -184,6 +190,34 @@ class VodPlayerViewModel @Inject constructor(
     }
 
     private var request: PlaybackRequest? = null
+    private var previews: com.magstrem.core.player.SeekPreviews? = null
+    private var scrubJob: kotlinx.coroutines.Job? = null
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Scrubbing: each press moves a target marker and shows the keyframe thumbnail there; the actual seek
+     * happens once presses stop for a moment, so holding Fast-forward does not re-buffer at every step.
+     */
+    fun scrub(deltaMs: Long) {
+        val c = _controller.value ?: return
+        val base = _ui.value.scrubTargetMs ?: c.positionMs
+        val target = (base + deltaMs).coerceIn(0, c.durationMs ?: Long.MAX_VALUE)
+        _ui.update { it.copy(scrubTargetMs = target) }
+        val p = previews
+        if (p != null && (previewJob?.isActive != true || target / com.magstrem.core.player.SeekPreviews.BUCKET_MS != base / com.magstrem.core.player.SeekPreviews.BUCKET_MS)) {
+            previewJob?.cancel()
+            previewJob = viewModelScope.launch {
+                val bmp = runCatching { p.frame(target) }.getOrNull() ?: return@launch
+                _ui.update { if (it.scrubTargetMs != null) it.copy(preview = bmp) else it }
+            }
+        }
+        scrubJob?.cancel()
+        scrubJob = viewModelScope.launch {
+            delay(SCRUB_COMMIT_MS)
+            c.seekTo(target)
+            _ui.update { it.copy(scrubTargetMs = null, preview = null) }
+        }
+    }
 
     /**
      * The device could not decode the file (codec/profile unsupported): ask the server for an H.264/AAC
@@ -271,8 +305,11 @@ class VodPlayerViewModel @Inject constructor(
             // viewModelScope is already cancelled here: persist on the application scope.
             appScope.launch { runCatching { progress.save(item, pos, dur, PlaybackState.STOPPED) } }
         }
+        previews?.close()
         gate.release()
         c?.release()
         _controller.value = null
     }
+
+    private companion object { const val SCRUB_COMMIT_MS = 900L }
 }

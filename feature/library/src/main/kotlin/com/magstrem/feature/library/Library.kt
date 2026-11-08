@@ -72,6 +72,9 @@ data class LibraryUiState(
     val nextOffset: Int? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Upcoming-episodes calendar; null until loaded. */
+    val calendar: List<MediaItem>? = null,
+    val showCalendar: Boolean = false,
 )
 
 @HiltViewModel
@@ -93,8 +96,16 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun showCalendar() {
+        _state.update { it.copy(showCalendar = true, sourceId = null, libraryId = null) }
+        viewModelScope.launch {
+            val list = runCatching { library.upcoming() }.getOrDefault(emptyList())
+            _state.update { it.copy(calendar = list) }
+        }
+    }
+
     fun selectSource(id: Long) {
-        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true) }
+        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.libraries(id) }
@@ -162,6 +173,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
             )
             else -> Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 28.dp, end = 24.dp)) {
                 LazyColumn(Modifier.width(280.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(6.dp)) {
+                    item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
                     items(sources, key = { "s${it.id}" }) { src ->
                         Pick("${src.name}", src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId) { viewModel.selectSource(src.id) }
                     }
@@ -172,6 +184,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                 Column(Modifier.weight(1f)) {
                     if (s.folders.isNotEmpty()) Text(s.folders.joinToString(" › ") { it.title }, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
                     when {
+                        s.showCalendar -> Calendar(s.calendar, onOpen)
                         s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
                         s.loading && s.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                         s.items.isEmpty() -> StateMessage("Empty", "Nothing playable here.")
@@ -193,6 +206,32 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Upcoming episodes grouped by day (Jellyfin/Emby "Upcoming"; other sources do not publish air dates). */
+@Composable
+private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
+    when {
+        items == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
+        items.isEmpty() -> StateMessage("Nothing scheduled", "Upcoming episodes appear here for series in your Jellyfin or Emby library when the server has air dates for them.")
+        else -> {
+            val day = java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault())
+            val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+            val groups = items.groupBy { day.format(java.util.Date(it.premiereAt!!)) }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(12.dp)) {
+                groups.forEach { (label, list) ->
+                    item(key = "d$label") { Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
+                    items(list, key = { "u" + it.key.encode() }) { ep ->
+                        Pick(
+                            listOfNotNull(ep.seriesTitle, ep.displayTitle).joinToString(" — "),
+                            time.format(java.util.Date(ep.premiereAt!!)),
+                            selected = false,
+                        ) { ep.seriesKey?.let { k -> onOpen(MediaItem(k, MediaType.SERIES, ep.seriesTitle ?: ep.title)) } }
                     }
                 }
             }

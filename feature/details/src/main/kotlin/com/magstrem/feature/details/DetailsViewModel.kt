@@ -27,7 +27,13 @@ data class DetailsUiState(
     /** First episode not yet finished, for the series "Play" button. */
     val upNext: MediaItem? = null,
     val error: String? = null,
-)
+    /** Episode navigator: search text, order and unwatched-only filter. */
+    val episodeQuery: String = "",
+    val episodeSort: com.magstrem.core.playback.EpisodeNavigator.Sort = com.magstrem.core.playback.EpisodeNavigator.Sort.OLDEST,
+    val unwatchedOnly: Boolean = false,
+) {
+    val visibleEpisodes: List<MediaItem> get() = com.magstrem.core.playback.EpisodeNavigator.apply(episodes, episodeQuery, episodeSort, unwatchedOnly)
+}
 
 @HiltViewModel
 class DetailsViewModel @Inject constructor(
@@ -60,6 +66,12 @@ class DetailsViewModel @Inject constructor(
             }
         }
     }
+
+    fun setEpisodeQuery(q: String) = _state.update { it.copy(episodeQuery = q) }
+    fun toggleEpisodeSort() = _state.update {
+        it.copy(episodeSort = if (it.episodeSort == com.magstrem.core.playback.EpisodeNavigator.Sort.OLDEST) com.magstrem.core.playback.EpisodeNavigator.Sort.NEWEST else com.magstrem.core.playback.EpisodeNavigator.Sort.OLDEST)
+    }
+    fun toggleUnwatchedOnly() = _state.update { it.copy(unwatchedOnly = !it.unwatchedOnly) }
 
     fun selectSeason(season: MediaItem) {
         _state.update { it.copy(season = season, episodes = emptyList()) }

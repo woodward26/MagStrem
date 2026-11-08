@@ -66,6 +66,8 @@ data class MediaItem(
     val serverPlayedAt: Long? = null,
     val serverCompleted: Boolean = false,
     val progress: WatchProgress? = null,
+    /** First air date (epoch ms) when the server knows it; used by the upcoming-episodes calendar. */
+    val premiereAt: Long? = null,
 ) {
     val isPlayable: Boolean get() = type == MediaType.MOVIE || type == MediaType.EPISODE || type == MediaType.VIDEO
 

@@ -107,3 +107,25 @@ class PlaybackLogicTest {
         assertThat(PlaybackSpeeds.label(1.5f)).isEqualTo("1.5×")
     }
 }
+
+class EpisodeNavigatorTest {
+    private fun ep(n: Int, title: String, watched: Boolean = false) = com.magstrem.core.model.MediaItem(
+        com.magstrem.core.model.MediaKey(1, "e$n"), com.magstrem.core.model.MediaType.EPISODE, title,
+        seasonNumber = 2, episodeNumber = n, serverCompleted = watched,
+    )
+    private val eps = listOf(ep(3, "The Heist"), ep(1, "Pilot", watched = true), ep(2, "Fallout"), ep(12, "Finale"))
+
+    @Test fun `search by number, season-episode or title`() {
+        assertThat(EpisodeNavigator.apply(eps, "12").map { it.title }).containsExactly("Finale")
+        assertThat(EpisodeNavigator.apply(eps, "e2").map { it.title }).containsExactly("Fallout")
+        assertThat(EpisodeNavigator.apply(eps, "S2E3").map { it.title }).containsExactly("The Heist")
+        assertThat(EpisodeNavigator.apply(eps, "s1e3")).isEmpty()
+        assertThat(EpisodeNavigator.apply(eps, "fall").map { it.title }).containsExactly("Fallout")
+    }
+
+    @Test fun `sorting and unwatched filter`() {
+        assertThat(EpisodeNavigator.apply(eps).map { it.episodeNumber }).containsExactly(1, 2, 3, 12).inOrder()
+        assertThat(EpisodeNavigator.apply(eps, sort = EpisodeNavigator.Sort.NEWEST).map { it.episodeNumber }).containsExactly(12, 3, 2, 1).inOrder()
+        assertThat(EpisodeNavigator.apply(eps, unwatchedOnly = true).map { it.episodeNumber }).containsExactly(2, 3, 12).inOrder()
+    }
+}

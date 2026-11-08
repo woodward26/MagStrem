@@ -53,6 +53,15 @@ class LibraryRepository @Inject constructor(
         progress.attach(sources.client(sourceId).recentlyAdded(limit))
     }
 
+    /** Calendar: upcoming episodes from every source that offers them, soonest first (slow sources skipped after 8 s). */
+    suspend fun upcoming(now: Long = System.currentTimeMillis()): List<MediaItem> = withContext(io) {
+        val all = sources.all()
+        coroutineScope {
+            all.map { s -> async { withTimeoutOrNull(8_000) { runCatching { sources.client(s.id).upcoming() }.getOrDefault(emptyList()) }.orEmpty() } }
+                .awaitAll().flatten()
+        }.filter { (it.premiereAt ?: 0) > now - 12 * 3_600_000L }.sortedBy { it.premiereAt }
+    }
+
     /** Searches every source in parallel; a slow or offline source is skipped after 8 s, not awaited forever. */
     suspend fun search(query: String): List<MediaItem> = withContext(io) {
         val all = sources.all()
@@ -87,6 +96,10 @@ class LibraryRepository @Inject constructor(
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
         PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = stream.subtitles)
     }
+
+    /** Seek-preview thumbnails need a second read of the file; not for single-connection IPTV accounts. */
+    suspend fun previewsAllowed(item: MediaItem): Boolean =
+        item.key.sourceId < 0 || runCatching { sources.client(item.key.sourceId).allowsParallelReads }.getOrDefault(false)
 
     /**
      * Server-side transcode of [item] starting at [positionMs], for files the device failed to decode.

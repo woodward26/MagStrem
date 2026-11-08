@@ -117,6 +117,12 @@ class JellyfinClient(
         mapOf("SearchTerm" to query, "Recursive" to "true", "IncludeItemTypes" to "Movie,Series,Episode", "Limit" to "$limit", "Fields" to FIELDS),
     ).arr("Items").mapNotNull { it.objOrNull()?.let(::toItem) }
 
+    /** Jellyfin/Emby "Upcoming": future episodes of series in the library (needs the server's guide data). */
+    override fun upcoming(limit: Int): List<MediaItem> = get(
+        "Shows/Upcoming",
+        mapOf("UserId" to uid, "Limit" to "$limit", "Fields" to "$FIELDS,PremiereDate", "EnableImageTypes" to "Primary,Backdrop,Thumb"),
+    ).arr("Items").mapNotNull { it.objOrNull()?.let(::toItem) }
+
     override fun recentlyAdded(limit: Int): List<MediaItem> {
         val el = http.call(request(url("Users/$uid/Items/Latest", mapOf("Limit" to "$limit", "Fields" to FIELDS))).build())
         return (el as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.objOrNull()?.let(::toItem) }
@@ -212,6 +218,7 @@ class JellyfinClient(
             key = MediaKey(sourceId, id),
             type = type,
             title = o.str("Name") ?: "Untitled",
+            premiereAt = o.str("PremiereDate")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() },
             year = o.int("ProductionYear"),
             overview = o.str("Overview"),
             posterUrl = poster,
