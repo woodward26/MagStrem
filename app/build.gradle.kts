@@ -64,5 +64,7 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // Leak detection in debug builds on real devices (never in release).
+    debugImplementation(libs.leakcanary.android)
     testImplementation(libs.androidx.work.testing)
 }
