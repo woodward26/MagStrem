@@ -24,4 +24,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.media3.test.utils.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

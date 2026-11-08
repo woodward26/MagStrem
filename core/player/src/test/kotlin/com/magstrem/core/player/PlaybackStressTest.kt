@@ -1,0 +1,159 @@
+package com.magstrem.core.player
+
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import com.magstrem.core.model.BufferProfile
+import com.magstrem.core.model.PlaybackRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import okio.Buffer
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Playback stress on the host: the real [LivePlayerController] and ExoPlayer pipeline (extractors, buffering,
+ * renderers over Robolectric's emulated MediaCodec) play a real H.264/AAC MPEG-TS clip from a local server.
+ * Decoding speed and display are not represented; the control logic (tuning, zapping, retries, lifecycle,
+ * release) is exercised for real.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PlaybackStressTest {
+    @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+
+    private val ts = javaClass.getResource("/ts/gop1s.ts")!!.readBytes()
+    private lateinit var server: MockWebServer
+    private lateinit var scope: CoroutineScope
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val requests = AtomicInteger()
+    @Volatile private var failuresLeft = 0
+
+    @Before fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests.incrementAndGet()
+                if (failuresLeft > 0) { failuresLeft--; return MockResponse.Builder().code(503).build() }
+                return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build()
+            }
+        }
+        server.start()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    }
+
+    @After fun tearDown() { scope.cancel(); server.close() }
+
+    private val http = OkHttpClient() // the app shares one client; so does this test
+    private fun controller() = LivePlayerController(context, http, scope, BufferProfile.BALANCED).also { lastController = it }
+    private fun request(ch: Long) = PlaybackRequest(ch, server.url("/ch$ch.ts").toString(), emptyMap(), null)
+    /**
+     * Advances Robolectric's clock in step with wall time while the real network and ExoPlayer threads work.
+     * (Media3's runMainLooperUntil fast-forwards time, which trips ExoPlayer's stuck-buffering detector before
+     * real network data can arrive.)
+     */
+    private fun until(timeoutMs: Long = 20_000, cond: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!cond()) {
+            if (System.currentTimeMillis() > end) throw java.util.concurrent.TimeoutException("condition not met in $timeoutMs ms; phase=" + lastPhase())
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
+            Thread.sleep(10)
+        }
+    }
+    private var lastController: LivePlayerController? = null
+    private fun lastPhase() = lastController?.state?.value?.let { "${it.phase} ${it.error}" }
+
+    @Test fun `tunes, renders a first frame and reports the stream`() {
+        val c = controller()
+        c.play(request(1))
+        until { c.state.value.phase == PlaybackPhase.PLAYING && c.player.currentPosition > 1_000 } // media time advancing
+        assertThat(c.player.videoFormat?.sampleMimeType).isEqualTo("video/avc")
+        assertThat(c.player.audioFormat?.sampleMimeType).isEqualTo("audio/mp4a-latm")
+        assertThat(c.state.value.audioTracks).isNotEmpty()
+        c.release()
+    }
+
+    @Test fun `zapping 60 times quickly ends on the last channel, playing`() {
+        val c = controller()
+        for (i in 1..60) {
+            c.play(request(i.toLong()))
+            shadowOf(Looper.getMainLooper()).idle() // no time to start: the next zap interrupts it
+        }
+        until { c.state.value.phase == PlaybackPhase.PLAYING && c.player.currentPosition > 500 }
+        assertThat(c.state.value.channelId).isEqualTo(60L)
+        assertThat(c.state.value.error).isNull()
+        c.release()
+    }
+
+    @Test fun `server errors are retried and playback recovers`() {
+        failuresLeft = 2
+        val c = controller()
+        c.play(request(7))
+        until { c.state.value.phase == PlaybackPhase.PLAYING }
+        // ExoPlayer's load-retry absorbs short outages; the controller's own retry covers fatal ones (next test).
+        assertThat(requests.get()).isAtLeast(3)
+        assertThat(c.state.value.error).isNull()
+        c.release()
+    }
+
+    @Test fun `persistent failure ends in a readable error, not a crash or a retry loop`() {
+        failuresLeft = Int.MAX_VALUE
+        val c = controller()
+        c.play(request(9))
+        until(60_000) { c.state.value.phase == PlaybackPhase.ERROR }
+        assertThat(c.state.value.error).isNotEmpty()
+        val count = requests.get()
+        repeat(300) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(2) }
+        assertThat(requests.get()).isEqualTo(count) // gave up: no hidden retry loop
+        c.release()
+    }
+
+    @Test fun `background and foreground release and re-acquire the stream`() {
+        val c = controller()
+        c.play(request(3))
+        until { c.state.value.phase == PlaybackPhase.PLAYING }
+        c.suspendPlayback()
+        until { c.player.playbackState == androidx.media3.common.Player.STATE_IDLE }
+        val before = requests.get()
+        c.resumePlayback()
+        until { c.state.value.phase == PlaybackPhase.PLAYING }
+        assertThat(requests.get()).isGreaterThan(before) // re-tuned, not resumed from a dead connection
+        c.release()
+    }
+
+    @Test fun `creating and releasing many players does not leak threads`() {
+        // Warm-up so lazily created shared threads (OkHttp, Media3) exist before counting.
+        controller().also { it.play(request(1)); until { it.state.value.phase == PlaybackPhase.PLAYING }; it.release() }
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(200)
+        val baseline = Thread.activeCount()
+        repeat(20) { i ->
+            val c = controller()
+            c.play(request(i.toLong()))
+            until { c.state.value.phase == PlaybackPhase.PLAYING }
+            c.release()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(500)
+        // Each player owns a playback thread; after release they must be gone (small slack for pools).
+        val leftover = Thread.getAllStackTraces().keys.map { it.name }.groupingBy { it.replace(Regex("\\d+"), "#") }.eachCount()
+        assertWithMessage("threads: %s", leftover).that(Thread.activeCount()).isAtMost(baseline + 4)
+    }
+}
