@@ -20,6 +20,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var okHttp: OkHttpClient
     @Inject lateinit var scheduler: RefreshScheduler
+    @Inject lateinit var captionProviders: com.magstrem.core.data.CaptionProviders
     @Inject lateinit var progress: com.magstrem.core.data.media.ProgressRepository
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
@@ -29,6 +30,10 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     override fun onCreate() {
         super.onCreate()
         scheduler.schedulePeriodic()
+        // On-device captions need Android's recogniser, which lives in the player layer.
+        captionProviders.onDevice = {
+            if (com.magstrem.core.player.OnDeviceSpeechTranscriber.isAvailable(this)) com.magstrem.core.player.OnDeviceSpeechTranscriber(this) else null
+        }
         // Positions saved while a media server was unreachable are pushed on the next launch.
         appScope.launch { runCatching { progress.syncPending() } }
     }

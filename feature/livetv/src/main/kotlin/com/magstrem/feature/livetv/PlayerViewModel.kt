@@ -75,6 +75,7 @@ class PlayerViewModel @Inject constructor(
     private val recordings: com.magstrem.core.data.recording.RecordingRepository,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
+    private val captionProviders: com.magstrem.core.data.CaptionProviders,
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) : ViewModel() {
     /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
@@ -149,6 +150,7 @@ class PlayerViewModel @Inject constructor(
             timeshiftMinutes = prefs.timeshiftMinutes
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
             _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode) }
+            captionDelay = prefs.captions.delaySeconds * 1_000L
             _controller.value = factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
             val channel = channels.channel(channelId)
             if (channel == null) {
@@ -405,6 +407,29 @@ class PlayerViewModel @Inject constructor(
     fun cycleAudioDecoder() { _controller.value?.let { c -> c.setAudioDecoder(nextDecoder(c.state.value.audioDecoder)) } }
     private fun nextDecoder(d: com.magstrem.core.player.DecoderChoice) =
         com.magstrem.core.player.DecoderChoice.entries[(d.ordinal + 1) % com.magstrem.core.player.DecoderChoice.entries.size]
+
+
+    /** AI live captions on/off. Explains instead of silently failing (no source, no consent, passthrough audio). */
+    fun toggleCaptions() {
+        val c = _controller.value ?: return
+        if (c.captions.status.value !is com.magstrem.core.player.CaptionEngine.Status.Off) { c.captions.stop(); return }
+        viewModelScope.launch {
+            val cfg = settings.current().captions
+            val provider = try { captionProviders.current() } catch (e: com.magstrem.core.data.CaptionConsentException) {
+                _notice.value = ("Allow sending audio to ${e.host} in Settings → AI live captions first"); return@launch
+            } catch (e: Exception) { _notice.value = (e.message ?: "Captions are not set up"); return@launch }
+            if (provider == null) { _notice.value = ("Choose a caption source in Settings → AI live captions"); return@launch }
+            c.captions.start(provider, cfg.language.ifBlank { null }, cfg.translateToEnglish) { c.positionMs }
+            _notice.value = (if (provider.remoteHost != null) "AI captions on (audio is sent to ${provider.remoteHost})" else "AI captions on (processed on this TV)")
+            kotlinx.coroutines.delay(5_000)
+            if (!c.decodedAudioSeen && c.captions.status.value !is com.magstrem.core.player.CaptionEngine.Status.Off) {
+                _notice.value = ("Captions can't hear Dolby/DTS passthrough audio; switch audio output to PCM or pick a stereo track")
+            }
+        }
+    }
+
+    val captionDelayMs: Long get() = captionDelay
+    private var captionDelay = 0L
 
     /** Volume boost for quiet channels: off → +6 dB → +12 dB. */
     fun cycleBoost() {

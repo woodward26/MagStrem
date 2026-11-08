@@ -93,6 +93,11 @@ class LivePlayerController internal constructor(
     val player: ExoPlayer
     private val appContext = context.applicationContext
     private val gain = GainAudioProcessor()
+    private val tap = AudioTapProcessor()
+    /** AI live captions for this player (idle until started). */
+    val captions = CaptionEngine(tap, scope)
+    /** False when audio has only gone out as encoded passthrough so far (captions cannot hear it). */
+    val decodedAudioSeen: Boolean get() = tap.sawPcm
     private val decoders = DecoderManager()
     /** FFmpeg was already tried for the current item after a decoder error (never loops). */
     private var ffmpegRetried = false
@@ -185,7 +190,7 @@ class LivePlayerController internal constructor(
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain).setDecoderManager(decoders)
+        val renderers = MagRenderersFactory(context, gain, tap).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
@@ -478,6 +483,7 @@ class LivePlayerController internal constructor(
     }
 
     fun release() {
+        captions.stop()
         retryJob?.cancel()
         watchdogJob?.cancel()
         runCatching { decoders.detach() }

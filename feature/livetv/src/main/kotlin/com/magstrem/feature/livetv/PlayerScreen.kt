@@ -159,6 +159,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     ) {
         controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
         com.magstrem.core.player.DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
+        controller?.let { com.magstrem.core.player.CaptionOverlay(it, viewModel.captionDelayMs, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) }
 
         when (player.phase) {
             PlaybackPhase.LOADING, PlaybackPhase.BUFFERING, PlaybackPhase.RECOVERING ->
@@ -214,6 +215,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
+                onCaptions = viewModel::toggleCaptions,
                 onBoost = viewModel::cycleBoost,
                 onRetry = viewModel::retry,
             )
@@ -387,6 +389,7 @@ private fun Hud(
     onRecord: () -> Unit,
     onBoost: () -> Unit,
     onMultiView: () -> Unit,
+    onCaptions: () -> Unit,
     onSeek: (Long) -> Unit,
     onTogglePause: () -> Unit,
     timeshiftActive: Boolean,
@@ -443,6 +446,7 @@ private fun Hud(
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", onBoost)
                     MagButton("Record", onRecord)
                     MagButton("MultiView", onMultiView)
+                    MagButton("AI captions", onCaptions)
                     MagButton("Stats", onStats)
                     MagButton("Guide", onGuide)
                     if (onScores != null) MagButton(if (scoresVisible) "Hide score" else "Show score", onScores)

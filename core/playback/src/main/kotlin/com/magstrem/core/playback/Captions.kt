@@ -1,0 +1,169 @@
+package com.magstrem.core.playback
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sqrt
+
+/** Mono 16 kHz PCM, the format every speech recogniser accepts. [startMs] is the media position of the first sample. */
+class AudioChunk(val samples: ShortArray, val startMs: Long) {
+    val durationMs: Long get() = samples.size * 1000L / SPEECH_RATE
+    companion object { const val SPEECH_RATE = 16_000 }
+}
+
+/** One recognised line, in media time. */
+data class CaptionSegment(val startMs: Long, val endMs: Long, val text: String)
+
+/**
+ * Extension point for live captions. Implementations: on-device Android recogniser, an OpenAI-compatible
+ * transcription endpoint (cloud; requires explicit consent), or others added later.
+ */
+interface TranscriptionProvider {
+    val name: String
+    /** Host that audio is sent to, or null for on-device providers (no audio leaves the TV). */
+    val remoteHost: String?
+    suspend fun transcribe(chunk: AudioChunk, language: String?, translateToEnglish: Boolean): List<CaptionSegment>
+}
+
+/**
+ * Downmixes interleaved PCM to mono and resamples to 16 kHz (linear interpolation after a box low-pass of
+ * the decimation width, enough for speech). Stateful across buffers so there are no clicks at boundaries.
+ */
+class SpeechResampler(private val inRate: Int, private val channels: Int) {
+    private val step = inRate.toDouble() / AudioChunk.SPEECH_RATE
+    private var pos = 0.0
+    private var prev = 0f
+    private val window = maxOf(1, (step).toInt())
+    private val history = FloatArray(window)
+    private var hIndex = 0
+    private var hSum = 0f
+    private var produced = ArrayList<Short>(4096)
+
+    /** Feeds interleaved 16-bit frames; returns the 16 kHz mono samples produced. */
+    fun feed16(pcm: ShortArray, frames: Int = pcm.size / channels): ShortArray {
+        produced.clear()
+        for (f in 0 until frames) {
+            var sum = 0f
+            for (c in 0 until channels) sum += pcm[f * channels + c]
+            push(sum / channels)
+        }
+        return ShortArray(produced.size) { produced[it] }
+    }
+
+    /** Same for float PCM in [-1, 1]. */
+    fun feedFloat(pcm: FloatArray, frames: Int = pcm.size / channels): ShortArray {
+        produced.clear()
+        for (f in 0 until frames) {
+            var sum = 0f
+            for (c in 0 until channels) sum += pcm[f * channels + c]
+            push(sum / channels * 32767f)
+        }
+        return ShortArray(produced.size) { produced[it] }
+    }
+
+    private fun push(sample: Float) {
+        // Moving-average low-pass over one output period avoids aliasing from 48 kHz down to 16 kHz.
+        hSum += sample - history[hIndex]
+        history[hIndex] = sample
+        hIndex = (hIndex + 1) % window
+        val filtered = hSum / window
+        // Emit every output sample whose time falls between prev and this input sample.
+        while (pos < 1.0) {
+            val v = prev + (filtered - prev) * pos.toFloat()
+            produced += v.toInt().coerceIn(-32768, 32767).toShort()
+            pos += step
+        }
+        pos -= 1.0
+        prev = filtered
+    }
+}
+
+/**
+ * Cuts the 16 kHz stream into chunks for recognition. A chunk closes after [maxMs], or earlier at a pause in
+ * speech once it holds [minMs]; chunks without speech energy are dropped so silence and music beds are never
+ * transcribed (or sent anywhere).
+ */
+class CaptionChunker(private val minMs: Long = 2_000, private val maxMs: Long = 6_000, private val silenceRms: Double = 300.0) {
+    private val buffer = ArrayList<Short>(AudioChunk.SPEECH_RATE * 6)
+    private var startMs = -1L
+    private var quietMs = 0L
+    private var voicedMs = 0L
+
+    /** [positionMs] = media time of the first sample in [samples]. */
+    fun add(samples: ShortArray, positionMs: Long): List<AudioChunk> {
+        val out = ArrayList<AudioChunk>()
+        if (startMs < 0) startMs = positionMs
+        // 20 ms frames for the voice/silence decision.
+        val frame = AudioChunk.SPEECH_RATE / 50
+        var i = 0
+        while (i < samples.size) {
+            val end = minOf(samples.size, i + frame)
+            var sq = 0.0
+            for (k in i until end) { buffer += samples[k]; sq += samples[k].toDouble() * samples[k] }
+            val rms = sqrt(sq / (end - i))
+            val ms = (end - i) * 1000L / AudioChunk.SPEECH_RATE
+            if (rms < silenceRms) quietMs += ms else { quietMs = 0; voicedMs += ms }
+            val dur = buffer.size * 1000L / AudioChunk.SPEECH_RATE
+            if (dur >= maxMs || (dur >= minMs && quietMs >= 300)) emit()?.let { out += it; startMs = positionMs + end * 1000L / AudioChunk.SPEECH_RATE }
+            i = end
+        }
+        return out
+    }
+
+    /** Discards buffered audio (seek, channel change). */
+    fun reset() { buffer.clear(); startMs = -1; quietMs = 0; voicedMs = 0 }
+
+    private fun emit(): AudioChunk? {
+        val chunk = if (voicedMs >= 300) AudioChunk(ShortArray(buffer.size) { buffer[it] }, startMs) else null
+        buffer.clear(); quietMs = 0; voicedMs = 0
+        return chunk
+    }
+}
+
+object WavEncoder {
+    /** 16-bit mono WAV at 16 kHz. */
+    fun encode(samples: ShortArray, rate: Int = AudioChunk.SPEECH_RATE): ByteArray {
+        val data = samples.size * 2
+        val b = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
+        b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        b.put("data".toByteArray()).putInt(data)
+        samples.forEach { b.putShort(it) }
+        return b.array()
+    }
+}
+
+/**
+ * Captions on screen. Segments arrive late (recognition takes time), so each is shown from its media time
+ * plus a user [delay][visibleAt]; at most [maxLines] recent lines, each for at least [minShowMs].
+ */
+class CaptionTimeline(private val maxLines: Int = 2, private val minShowMs: Long = 2_500, private val keepMs: Long = 60_000) {
+    private val segments = ArrayList<CaptionSegment>()
+
+    @Synchronized fun add(list: List<CaptionSegment>) {
+        list.filter { it.text.isNotBlank() }.forEach { s -> if (segments.none { it.startMs == s.startMs && it.text == s.text }) segments += s }
+        segments.sortBy { it.startMs }
+    }
+
+    @Synchronized fun visibleAt(positionMs: Long, delayMs: Long = 0): List<String> {
+        val t = positionMs - delayMs
+        segments.removeAll { it.endMs < t - keepMs }
+        return segments.filter { it.startMs <= t && t < maxOf(it.endMs, it.startMs + minShowMs) }.takeLast(maxLines).map { it.text.trim() }
+    }
+
+    @Synchronized fun clear() = segments.clear()
+
+    companion object {
+        /** Sentence-safe wrap for the overlay. */
+        fun wrap(text: String, width: Int = 42): List<String> {
+            val lines = ArrayList<String>()
+            val sb = StringBuilder()
+            for (word in text.split(Regex("\\s+"))) {
+                if (sb.isNotEmpty() && sb.length + 1 + word.length > width) { lines += sb.toString(); sb.clear() }
+                if (sb.isNotEmpty()) sb.append(' ')
+                sb.append(word)
+            }
+            if (sb.isNotEmpty()) lines += sb.toString()
+            return lines
+        }
+    }
+}

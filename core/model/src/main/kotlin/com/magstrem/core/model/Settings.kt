@@ -42,6 +42,26 @@ data class AppSettings(
     val privateViewing: Boolean = false,
     /** 3D-style depth effect on poster rows (off by default: performance first on TV hardware). */
     val posterDepth: Boolean = false,
+    val captions: CaptionSettings = CaptionSettings(),
+)
+
+enum class CaptionProviderKind(val label: String) { OFF("Off"), ON_DEVICE("On this TV"), CLOUD("Transcription service") }
+
+/**
+ * AI live captions. CLOUD sends audio to [cloudBaseUrl] (any OpenAI-compatible transcription API, including
+ * a Whisper server on your own network); it only runs when [consentHost] equals that URL's host, i.e. the
+ * user explicitly agreed to send audio to exactly that host. The API key lives in the SecretStore.
+ */
+data class CaptionSettings(
+    val provider: CaptionProviderKind = CaptionProviderKind.OFF,
+    val cloudBaseUrl: String = "",
+    val cloudModel: String = "whisper-1",
+    /** ISO 639-1 code, or empty for automatic detection. */
+    val language: String = "",
+    val translateToEnglish: Boolean = false,
+    /** Extra delay before showing a caption (lets slow recognition catch up), seconds. */
+    val delaySeconds: Int = 0,
+    val consentHost: String? = null,
 )
 
 enum class FrameRateMode(val label: String) {

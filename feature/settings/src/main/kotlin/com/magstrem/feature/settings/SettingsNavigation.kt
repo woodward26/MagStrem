@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object PlexLinkRoute
 @Serializable data object MetadataKeysRoute
 @Serializable data object LicensesRoute
+@Serializable data object CaptionSettingsRoute
 
 enum class SourceKind { M3U, XTREAM, EPG }
 
@@ -31,9 +32,11 @@ fun NavGraphBuilder.settingsScreens(
     onMetadataKeys: () -> Unit,
     onOpenSports: () -> Unit,
     onOpenLicenses: () -> Unit,
+    onOpenCaptions: () -> Unit,
     onBack: () -> Unit,
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions) }
+    composable<CaptionSettingsRoute> { CaptionSettingsScreen() }
     composable<LicensesRoute> { LicensesScreen() }
     composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys) }
     composable<AddServerRoute> { AddServerScreen(onDone = onBack) }

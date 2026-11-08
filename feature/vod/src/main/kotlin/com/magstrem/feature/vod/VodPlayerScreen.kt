@@ -134,6 +134,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
     ) {
         controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
         DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
+        controller?.let { com.magstrem.core.player.CaptionOverlay(it, viewModel.captionDelayMs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp)) }
 
         if (player.phase == PlaybackPhase.LOADING || player.phase == PlaybackPhase.BUFFERING || player.phase == PlaybackPhase.RECOVERING) {
             LoadingSpinner(Modifier.align(Alignment.Center))
@@ -187,6 +188,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
                     MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
+                    MagButton("AI captions", { viewModel.toggleCaptions() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
                 }
                 player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Text(it + (player.audioSummary?.let { a -> " • $a" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary) }

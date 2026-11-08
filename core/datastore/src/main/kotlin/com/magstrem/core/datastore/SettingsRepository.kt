@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.magstrem.core.model.AppSettings
 import com.magstrem.core.model.BufferProfile
+import com.magstrem.core.model.CaptionSettings
 import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.model.SubtitleStyle
 import com.magstrem.core.model.HomeLayoutDefaults
@@ -55,6 +56,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodDiskCache = booleanPreferencesKey("vod_disk_cache")
         val privateViewing = booleanPreferencesKey("private_viewing")
         val posterDepth = booleanPreferencesKey("poster_depth")
+        val capProvider = stringPreferencesKey("captions_provider")
+        val capUrl = stringPreferencesKey("captions_cloud_url")
+        val capModel = stringPreferencesKey("captions_cloud_model")
+        val capLang = stringPreferencesKey("captions_language")
+        val capTranslate = booleanPreferencesKey("captions_translate")
+        val capDelay = intPreferencesKey("captions_delay_s")
+        val capConsent = stringPreferencesKey("captions_consent_host")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -83,6 +91,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             vodDiskCache = p[Keys.vodDiskCache] ?: d.vodDiskCache,
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
+            captions = CaptionSettings(
+                provider = enumOr(p[Keys.capProvider], d.captions.provider),
+                cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
+                cloudModel = p[Keys.capModel] ?: d.captions.cloudModel,
+                language = p[Keys.capLang] ?: d.captions.language,
+                translateToEnglish = p[Keys.capTranslate] ?: d.captions.translateToEnglish,
+                delaySeconds = p[Keys.capDelay] ?: d.captions.delaySeconds,
+                consentHost = p[Keys.capConsent],
+            ),
         )
     }
 
@@ -125,6 +142,22 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setVodDiskCache(enabled: Boolean) = store.edit { it[Keys.vodDiskCache] = enabled }
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
+
+    /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
+    suspend fun setCaptions(c: CaptionSettings) = store.edit {
+        val oldUrl = it[Keys.capUrl].orEmpty()
+        it[Keys.capProvider] = c.provider.name
+        it[Keys.capUrl] = c.cloudBaseUrl.trim()
+        it[Keys.capModel] = c.cloudModel.trim()
+        it[Keys.capLang] = c.language.trim().lowercase()
+        it[Keys.capTranslate] = c.translateToEnglish
+        it[Keys.capDelay] = c.delaySeconds.coerceIn(0, 10)
+        val consent = if (oldUrl != c.cloudBaseUrl.trim()) null else c.consentHost
+        if (consent == null) it.remove(Keys.capConsent) else it[Keys.capConsent] = consent
+    }
+
+    /** Records explicit consent to send audio to [host] (only for the currently configured service). */
+    suspend fun grantCaptionConsent(host: String?) = store.edit { if (host == null) it.remove(Keys.capConsent) else it[Keys.capConsent] = host }
 
     /** Small keyed values that do not deserve their own schema (pinned versions, throughput estimates). */
     suspend fun keyed(name: String): String? = store.data.first()[stringPreferencesKey("kv_$name")]

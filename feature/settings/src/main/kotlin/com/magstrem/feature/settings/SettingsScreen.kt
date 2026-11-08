@@ -41,6 +41,7 @@ fun SettingsScreen(
     onOpenMetadata: () -> Unit,
     onOpenSports: () -> Unit,
     onOpenLicenses: () -> Unit,
+    onOpenCaptions: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -190,6 +191,7 @@ fun SettingsScreen(
                 )
             }
             item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
+            item { SettingRow("AI live captions", state.settings.captions.provider.label, onOpenCaptions, subtitle = "Generated captions for programmes without subtitles.") }
             item { SettingRow("Text size", state.settings.subtitleStyle.size.label, viewModel::cycleSubtitleSize) }
             item { SettingRow("Background", state.settings.subtitleStyle.background.label, viewModel::cycleSubtitleBackground) }
             item { SettingRow("Colour", state.settings.subtitleStyle.color.label, viewModel::cycleSubtitleColor) }

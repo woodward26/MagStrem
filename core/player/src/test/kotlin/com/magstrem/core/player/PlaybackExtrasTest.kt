@@ -72,3 +72,27 @@ class PlaybackExtrasTest {
         assertThat(loader.shifted(sub, 0)).isSameInstanceAs(sub)
     }
 }
+
+class AudioTapTest {
+    @Test fun `tap passes audio through unchanged and emits 16 kHz mono with media time`() {
+        val tap = AudioTapProcessor()
+        tap.configure(AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        tap.flush()
+        val got = ArrayList<Pair<Int, Long>>()
+        tap.sink = { s, t -> got += s.size to t }
+        tap.anchor(5_000)
+        val frames = 4_800 // 100 ms
+        repeat(3) {
+            val input = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder())
+            repeat(frames * 2) { i -> input.putShort((i % 100).toShort()) }
+            input.flip()
+            val copy = ByteArray(input.remaining()).also { input.duplicate().get(it) }
+            tap.queueInput(input)
+            val out = tap.output
+            assertThat(ByteArray(out.remaining()).also { out.get(it) }).isEqualTo(copy)
+        }
+        assertThat(got.map { it.second }).containsExactly(5_000L, 5_100L, 5_200L).inOrder()
+        assertThat(got.sumOf { it.first }).isIn(4_790..4_810) // 300 ms at 16 kHz
+        tap.sink = null
+    }
+}

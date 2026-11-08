@@ -311,6 +311,7 @@ private fun MagStremApp(
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onOpenSports = { nav.navigate(SportsSettingsRoute) },
                     onOpenLicenses = { nav.navigate(com.magstrem.feature.settings.LicensesRoute) },
+                    onOpenCaptions = { nav.navigate(com.magstrem.feature.settings.CaptionSettingsRoute) },
                     onBack = { nav.popBackStack() },
                 )
             }
