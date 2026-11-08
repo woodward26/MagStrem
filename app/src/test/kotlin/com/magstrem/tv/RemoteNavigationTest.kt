@@ -1,0 +1,91 @@
+package com.magstrem.tv
+
+import android.content.Context
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.input.key.Key
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * App-level smoke + remote-control test: the real MainActivity with the real Hilt graph (database, settings,
+ * repositories) on Robolectric, driven only with TV remote keys (D-pad, OK, Back). Proves the app starts,
+ * composes, moves focus with the D-pad and navigates between screens. Rendering speed and real focus visuals
+ * still need a TV.
+ */
+@OptIn(ExperimentalTestApi::class)
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = HiltTestApplication::class, qualifiers = "w960dp-h540dp-land-television")
+class RemoteNavigationTest {
+    private val hilt = HiltAndroidRule(this)
+    private val compose = createAndroidComposeRule<MainActivity>()
+    /** The app initialises WorkManager itself (Configuration.Provider); the test application does not. */
+    private val workManager = object : org.junit.rules.ExternalResource() {
+        override fun before() = WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
+    }
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
+
+    private fun press(key: Key) = compose.onRoot().performKeyInput { pressKey(key) }
+
+    /** Screens load asynchronously (database, settings): wait for the text instead of racing it. */
+    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun `first launch shows welcome, OK opens Add playlist, Back returns`() {
+        waitFor("Welcome to MagStrem AI")
+        compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
+        press(Key.DirectionCenter)
+        waitFor("Add M3U playlist")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Welcome to MagStrem AI")
+    }
+
+    @Test fun `drawer navigation with the D-pad reaches Settings and its rows take focus`() {
+        waitFor("Add playlist")
+        compose.onNodeWithText("Add playlist").requestFocus()
+        press(Key.DirectionLeft) // into the navigation drawer
+        compose.waitForIdle()
+        // Walk down the drawer until Settings has focus (order: Home, TV Guide, Live TV, Movies, Sports, Recordings, Search, Settings).
+        repeat(10) { press(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Settings").assertIsFocused()
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        compose.onNodeWithText("Phone & web setup").assertExists()
+        press(Key.DirectionRight) // from the drawer into the settings list
+        press(Key.DirectionDown)
+        compose.waitForIdle()
+        compose.onNodeWithText("Phone & web setup").assertExists()
+    }
+
+
+    @Test fun `D-pad reaches Recordings from the drawer and the screen explains itself`() {
+        waitFor("Add playlist")
+        compose.onNodeWithText("Add playlist").requestFocus()
+        press(Key.DirectionLeft)
+        compose.waitForIdle()
+        repeat(10) { press(Key.DirectionUp) } // top of the drawer: Home
+        compose.onNodeWithText("Home").assertIsFocused()
+        repeat(5) { press(Key.DirectionDown) } // Home, TV Guide, Live TV, Movies & Series, Sports, Recordings
+        compose.onNodeWithText("Recordings").assertIsFocused()
+        press(Key.DirectionCenter)
+        waitFor("Save recordings to") // first rows of the screen (the empty-state line is below the fold of a lazy list)
+        compose.onNodeWithText("Start early").assertExists()
+    }
+}
