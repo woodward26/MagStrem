@@ -13,7 +13,7 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 152 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
+./gradlew test                 # 184 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
 ./gradlew :app:assembleDebug   # debug APK
 ./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
 ./gradlew lintDebug            # all Android modules
@@ -28,7 +28,7 @@ without changing the repo: put `robolectric.repoUrl=<mirror>` in `~/.gradle/grad
 
 ## Module map
 
-`core:{model,common,matching,playback}` and `data:{playlists,xmltv,xtream,metadata,mediaservers,sports,recording}`
+`core:{model,common,matching,playback,recommendations}` and `data:{playlists,xmltv,xtream,metadata,mediaservers,sports,recording,addons,companion}`
 are pure Kotlin/JVM. `core:{database,datastore,data,player,designsystem}`, the `feature:*` modules
 (home, livetv, settings, profiles, epg incl. recordings, search, library, details, vod, sports) and `app`
 are Android. See the dependency diagram in the architecture doc.
@@ -46,7 +46,7 @@ are Android. See the dependency diagram in the architecture doc.
 | Left / Right, ◀◀ / ▶▶ | With timeshift on: −/+10 s and −/+30 s |
 | Back | Close panel → hide info bar → leave the player |
 
-The info bar also has **Record** (the programme on air, or the next hour), **Boost** (+6/+12 dB) and,
+The info bar also has **MultiView**, **AI captions**, **Record** (the programme on air, or the next hour), **Boost** (+6/+12 dB) and,
 with timeshift, Pause / −30 s / +30 s / Go live.
 
 | Key | Movies, series, recordings |
@@ -59,6 +59,12 @@ In channel lists, long-press OK opens the channel menu (favourite, reorder, hide
 pick a version). In the TV guide: D-pad moves between programmes, OK plays an airing programme or
 opens details (set reminders, **Record** or **Record series** there), Menu/Info opens details, Play/Pause jumps to now.
 In the Versions panel, long-press a version to pin it for that channel.
+
+## Phone & web setup
+
+Settings → **Phone & web setup** shows an address, a 6-digit code and a QR code. Open the address on a phone
+on the same network (or scan) to add playlists, guides, favourites and profiles. It works only while that
+screen is open, stays on your network, and needs no account.
 
 ## Licence
 

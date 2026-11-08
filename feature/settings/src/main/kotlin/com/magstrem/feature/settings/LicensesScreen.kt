@@ -30,7 +30,8 @@ internal val NOTICES = listOf(
     Notice("NextLib media3ext 1.11.1-0.17.0 (Anil Kumar Beesetti)", "GNU GPL v3.0. Connects FFmpeg decoders to Media3.", "GPL-3.0.txt"),
     Notice("FFmpeg 9.0.1 (libavcodec, libavutil, libswresample, libswscale)", "GNU LGPL v3.0 or later (built with --enable-version3, without GPL-only parts). Shipped as separate shared libraries; source at ffmpeg.org.", "LGPL-3.0.txt"),
     Notice("dav1d AV1 decoder", "Copyright © 2018-2025, VideoLAN and dav1d authors. BSD 2-Clause.", "dav1d-BSD-2-Clause.txt"),
-    Notice("AndroidX, Jetpack Compose, Media3, Room, WorkManager, Hilt/Dagger, OkHttp, Coil, kotlinx, smbj", "Apache License 2.0.", null),
+    Notice("aes-js (Richard Moore) and js-sha256 (Chen, Yi-Cyuan)", "MIT License. Served to your phone by Phone & web setup.", null),
+    Notice("AndroidX, Jetpack Compose, Media3, Room, WorkManager, Hilt/Dagger, OkHttp, Coil, kotlinx, smbj, ZXing", "Apache License 2.0.", null),
 )
 
 @Composable

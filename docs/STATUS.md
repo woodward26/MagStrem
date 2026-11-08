@@ -7,7 +7,40 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## Latest verification gate — Phase 5 (2026-11-08)
+## Latest verification gate — Phase 6 (2026-11-08)
+
+Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`; SMB and ESPN modules forced
+to re-run with `--rerun`), then `lintDebug`, then `:app:assembleRelease`. All three steps were **BUILD SUCCESSFUL**.
+
+- **184 tests, 0 failures, 0 skipped.** These include:
+  - real-Samba SMB;
+  - the live ESPN smoke test ("ESPN live: 115 fixtures over 4 days");
+  - a test that runs the companion page's own JavaScript crypto in Node.js against the TV-side Kotlin server.
+- **Lint, 15 Android library modules + app:** 0 errors. The remaining warnings are listed below.
+- **Release APK (R8):** 20.1 MB, unsigned. The companion page assets are packaged.
+- **Still no TV hardware or emulator.** Nothing in Phase 6 that draws on screen, decodes video or listens to audio
+  has been run on a device.
+
+| Module | Tests |
+|---|---|
+| core:data | 26 |
+| core:matching | 22 |
+| core:playback (+ MultiView planner/layouts/fallback, caption pipeline) | 22 |
+| core:common (+ poster analyser) | 13 |
+| data:recording | 12 |
+| core:player (+ audio tap) | 11 |
+| data:sports | 11 |
+| core:database (migrations 1→…→6) | 10 |
+| data:mediaservers (+ verified quality badges, Jellyfin upcoming) | 8 |
+| data:metadata (+ TMDB studio logo) | 8 |
+| data:playlists | 7 |
+| data:companion (pairing, crypto, server, Node interop) | 6 |
+| data:xtream | 5 |
+| data:xmltv, feature:livetv | 4 each |
+| data:addons, core:recommendations, feature:epg | 3 each |
+| core:datastore, core:model, core:designsystem | 2 each |
+
+## Previous gate — Phase 5 (2026-11-08)
 
 Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`), then `lintDebug`, then
 `:app:assembleRelease`. All three steps were **BUILD SUCCESSFUL**. The SMB tests were forced to re-run
@@ -109,6 +142,40 @@ code from the forks was copied (see the architecture doc's research table).
 
 [luqmanfadlli/NuvioMobile-Enhanced]: https://github.com/luqmanfadlli/NuvioMobile-Enhanced
 [DavidVamaiotu/NuvioMobile-Reshaped]: https://github.com/DavidVamaiotu/NuvioMobile-Reshaped
+
+## Phase 6 — Advanced features
+
+| Feature | Status | Evidence / notes |
+|---|---|---|
+| **Extension framework:** Stremio add-on protocol (manifest, catalog, meta, stream, subtitles) as a media source | [IMPLEMENTED] [TESTED] | Shapes follow the add-on SDK docs. Add-ons are **declarative only**: JSON that is never executed. Accepted: http(s) manifests and http(s) stream/subtitle URLs only (torrent/infoHash, usenet, archives, YouTube ids and external pages are ignored); request headers limited to a safe list. The user reviews a permission summary before installing. Configured manifest URLs are stored encrypted, not in Room. MagStrem bundles no add-ons |
+| Internal extension points: `SportsProvider`, `MediaServerClient`, `RecommendationProvider`, `TranscriptionProvider` | [IMPLEMENTED] | Compile-time modules (Hilt). No dynamic code loading |
+| **Local recommendations:** "Your usual at this time" (channels) and "Recommended for you" (titles) | [IMPLEMENTED] [TESTED] | Room v6 `watch_event` (validated migration). Computed from time of day, weekday/weekend, a 21-day recency half-life and genre taste. Every row shows its reason. Sessions under 30 s are not stored, and 2-minute zaps don't count. Kept 180 days. Private viewing records nothing. Clearing is in Settings. Nothing is uploaded; there is no external AI |
+| **MultiView** 2 / 4 / 8 (8 experimental) | [IMPLEMENTED] [TESTED] planner | The planner reads the hardware decoder instances, memory class/RAM, low-RAM flag, cores, thermal status, max decode height, learned bandwidth and the Xtream `max_connections`, then picks the window count and resolution cap and explains every limit. Layouts: side by side, PiP, 2×2, 1+3, 3×3. Per window: own player, resolution cap, muted except the sound window; swap with the main window; change channel; close. Runtime fallback: the player's FFmpeg retry, then lower resolution after 8 s of >15 % dropped frames, then close the window (never the main one). **Not run on hardware**: real decoder limits vary a lot between TVs |
+| **Poster compositing:** subject-aware badge/logo placement, contrast scrims, verified quality badges, studio logos, optional depth carousel | [IMPLEMENTED] [TESTED] analyser + badges | Saliency analysis on a 54×81 copy (gradient + saturation + centre prior), giving a focal box, the calmest corner for badges and the calmer band for the logo. The scrim is the minimum for WCAG 4.5:1 white text. 4K/HDR10/HDR10+/HLG/Dolby Vision/Atmos badges come **only** from the server's stream analysis (Jellyfin `MediaStreams`, Plex `Media/Stream`), never from titles. Studio logo: TMDB PNG logos only (vector/SVG logos are skipped: no SVG decoder). Depth effect is off by default |
+| **AI live captions** | [IMPLEMENTED] [TESTED] pipeline | Pass-through Media3 audio processor (decoded PCM only), then 16 kHz mono with speech-only chunks (silence is never transcribed or sent), then a provider, then a timed overlay with adjustable delay. Providers: Android's **on-device** recogniser (Android 13+ with an on-device recogniser on the TV; no audio leaves the TV), or any **OpenAI-compatible** endpoint (OpenAI, Groq, a Whisper server on your own network) with optional translation to English. **Consent:** the service only runs when the user has explicitly allowed sending audio to exactly that host; changing the address revokes it; enforced in one place and tested |
+| **Companion phone/web setup** | [IMPLEMENTED] [TESTED] | The TV runs a small HTTP server **only while its screen is open**. Pairing: a 6-digit code (5 min, single device, rotates after 5 wrong tries) or a QR code (adds a one-time 128-bit secret). Keys: DH (RFC 3526 group 14) plus HKDF with the code. Messages: AES-256-CTR with HMAC-SHA256 and replay counters. Limits: per-address and global rate limits; sessions expire after 30 min idle or 8 h. Requests whose `Host` is not the TV's address are refused (anti DNS-rebinding). Strict CSP, all text inserted as `textContent`. The page can add playlists, Xtream accounts and guides, toggle favourites, manage profiles and change a few settings; **it can never read back stored URLs, passwords or tokens** (tested) |
+
+### Phase 6 limitations (explicit)
+
+- **No cloud sync and no companion account.** Everything works on the local network; the TV stays fully usable
+  without the companion. Cloud sync remains optional and unbuilt.
+- **Companion pairing by typed code** resists passive Wi-Fi sniffing and remote guessing. An attacker
+  actively intercepting LAN traffic during the pairing minute could still brute-force a 6-digit code
+  offline. **Scanning the QR code removes that risk.** A PAKE would fix it for typed codes too; not done.
+- **The browser-side crypto** is aes-js + js-sha256 (MIT), bundled because WebCrypto is unavailable on plain-HTTP
+  pages. Its interoperability with the TV is tested (Node.js); it has not been audited.
+- **AI captions:**
+  - Timing is approximate: media time is estimated at the audio processor, which runs ahead of the speaker by about the
+    AudioTrack buffer (250 ms compensation), and recognition adds 1–6 s; hence the delay setting.
+  - No captions while audio goes to a receiver as Dolby/DTS passthrough (no PCM to listen to); the user is told.
+  - Whether a TV has an on-device recogniser is up to its manufacturer. Local Whisper on the TV itself is not
+    included (needs NDK models).
+- **MultiView** opens one upstream connection per window. On accounts that report `max_connections`, the planner
+  respects it; M3U providers do not report limits.
+- **Not done from the spec's Phase 6 wishlist:**
+  - channel-group management from the companion;
+  - a cloud recommendation provider (the interface exists);
+  - TIF / Watch Next launcher integration (spec section 19).
 
 ## FFmpeg / dav1d software decoders (NextLib) — MagStrem is now GPL-3.0
 

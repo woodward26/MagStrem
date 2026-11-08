@@ -1,7 +1,7 @@
 package com.magstrem.feature.epg
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.provider.Settings
 import android.text.format.Formatter
@@ -143,7 +143,7 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
                             Modifier.weight(1f), color = MagColors.Warning,
                         )
                         MagButton("Allow", {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri())
                             runCatching { context.startActivity(intent) }
                         })
                     }

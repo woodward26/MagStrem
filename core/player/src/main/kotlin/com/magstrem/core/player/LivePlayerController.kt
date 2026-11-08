@@ -5,6 +5,7 @@ package com.magstrem.core.player
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -383,7 +384,7 @@ class LivePlayerController internal constructor(
             .setMimeType(mimeHint(request.url))
             .setSubtitleConfigurations(
                 sideloaded.map { sub ->
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(sub.url))
+                    MediaItem.SubtitleConfiguration.Builder(sub.url.toUri())
                         .setMimeType(sub.mimeType).setLanguage(sub.language).setLabel(sub.label).build()
                 },
             )

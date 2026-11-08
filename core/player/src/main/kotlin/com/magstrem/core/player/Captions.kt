@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -209,7 +210,7 @@ class OnDeviceSpeechTranscriber(private val context: Context) : TranscriptionPro
 
 /** Draws the current AI captions over the video (polled from the engine's timeline). */
 @androidx.compose.runtime.Composable
-fun CaptionOverlay(controller: LivePlayerController, delayMs: Long, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+fun CaptionOverlay(controller: LivePlayerController, delayMs: Long, modifier: Modifier = Modifier) {
     val status by controller.captions.status.collectAsState()
     var lines by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(emptyList<String>()) }
     androidx.compose.runtime.LaunchedEffect(controller, delayMs, status) {

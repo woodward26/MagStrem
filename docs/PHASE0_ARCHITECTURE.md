@@ -103,7 +103,8 @@ magstrem-ai/
 │   ├── model/        (JVM)      # domain models
 │   ├── common/       (JVM)      # redaction, numeric entry, zapping, dispatcher qualifiers
 │   ├── matching/     (JVM)      # name normalisation, similarity, variants, EpgMatcher, fixture matcher
-│   ├── playback/     (JVM)      # subtitle parse/shift/AutoSync, refresh-rate choice, gain, stall watchdog, throughput ranking
+│   ├── playback/     (JVM)      # subtitles, refresh-rate choice, gain, stall watchdog, throughput ranking, MultiView planner, caption pipeline
+│   ├── recommendations/ (JVM)   # local recommender (time of day, recency, taste) + RecommendationProvider
 │   ├── database/                # Room entities/DAOs (generation swap)
 │   ├── datastore/               # settings + Keystore SecretStore
 │   ├── data/                    # repositories, ingestion pipeline, WorkManager jobs
@@ -116,7 +117,9 @@ magstrem-ai/
 │   ├── metadata/     (JVM)      # TMDB, OMDb, title cleaning, match scoring
 │   ├── mediaservers/ (JVM)      # Jellyfin/Emby, Plex, Xtream VOD, SMB (smbj) behind MediaServerClient
 │   ├── sports/       (JVM)      # football-data.org v4, TheSportsDB, ESPN (unofficial) behind SportsProvider; rate limiting
-│   └── recording/    (JVM)      # TS segmenter, packet aligner, rolling HLS ring (timeshift), recording planner, series matcher
+│   ├── recording/    (JVM)      # TS segmenter, packet aligner, rolling HLS ring (timeshift), recording planner, series matcher
+│   ├── addons/       (JVM)      # Stremio add-on protocol client (declarative, no code execution)
+│   └── companion/    (JVM)      # LAN pairing (DH + HKDF), encrypted RPC, mini HTTP server, dashboard page
 ├── feature/
 │   ├── home/  livetv/  settings/  profiles/  epg/  search/  library/  details/  vod/  sports/
 └── docs/
@@ -168,7 +171,7 @@ model `EpgSuggestion`).
 | 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | **implemented; see STATUS.md** |
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | **implemented; see STATUS.md** |
 | 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR (+ ESPN feed, Nuvio-fork ideas) | **implemented (dav1d/FFmpeg via NextLib); see STATUS.md** |
-| 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
+| 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | **implemented; see STATUS.md (not device verified)** |
 | 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
 
 ## 7. Dependency and version strategy
@@ -295,3 +298,24 @@ model `EpgSuggestion`).
   the controller switches only the failing track type (audio or video) to FFmpeg, once. On-demand items
   can then still fall back to server transcoding. Keep `nextlib` in the version catalog in lock-step with
   `media3`: its version string encodes the Media3 version it was compiled against.
+
+## Phase 6 design notes
+
+- **Add-ons reuse `MediaServerClient`.** An installed add-on is a media source. Its catalogues become
+  libraries, and streams/subtitles are gathered from every installed add-on that declares them for the
+  item's type and id prefix, as Stremio does. Only declarative JSON crosses the boundary.
+- **Recommendations are a pure function of local history.** `core:recommendations` has no Android or
+  network code. The app only stores sessions (`watch_event`) and resolves keys back to channels and titles.
+- **MultiView plans before it opens anything.** `MultiViewPlanner` is pure and takes a `DeviceProfile` read
+  from MediaCodecList/ActivityManager/PowerManager. `MultiViewFallback` is a small state machine fed once
+  a second with each window's frame counters and error state.
+- **Poster analysis runs off the main thread on a tiny copy.** The result is cached per URL; the artwork
+  itself is in Coil's disk cache.
+- **Captions tap PCM before the gain stage.** The tap (`AudioTapProcessor`) sits first in the audio
+  processor chain, so captions hear the original level, and it costs nothing when off. Providers sit
+  behind `TranscriptionProvider`. The consent check lives in exactly one place, `CaptionProviders.current()`.
+- **Companion crypto without WebCrypto.** Plain-HTTP pages cannot use `crypto.subtle`, and a TV cannot
+  hold a certificate a phone trusts. The page therefore ships two widely used, unaudited MIT libraries (aes-js, js-sha256)
+  and BigInt DH. Kotlin and JS implement the same derivation byte for byte; a test proves it by running
+  the page's JS in Node against the Kotlin server.
+

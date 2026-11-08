@@ -5,6 +5,7 @@ import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.LruCache
+import androidx.core.graphics.scale
 import com.magstrem.core.model.SeekableSource
 import com.magstrem.core.model.SeekableSourceOpener
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ class SeekPreviews(
             val us = bucket * 1000
             val bmp = runCatching {
                 if (Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, WIDTH, HEIGHT)
-                else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { Bitmap.createScaledBitmap(it, WIDTH, HEIGHT, true) }
+                else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.scale(WIDTH, HEIGHT)
             }.getOrNull()
             bmp?.also { cache.put(bucket, it) }
         }

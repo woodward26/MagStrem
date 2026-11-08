@@ -20,6 +20,7 @@ dependencies {
     implementation(libs.nextlib.media3ext)
     api(libs.androidx.media3.ui)
     implementation(libs.okhttp)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
