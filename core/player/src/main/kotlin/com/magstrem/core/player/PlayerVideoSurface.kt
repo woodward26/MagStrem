@@ -29,7 +29,7 @@ import com.magstrem.core.playback.DisplayModeChooser
  * (MagStrem draws its own Compose HUD). Keeps the screen on while attached.
  */
 @Composable
-fun PlayerVideoSurface(player: Player, modifier: Modifier = Modifier, subtitleStyle: SubtitleStyle = SubtitleStyle()) {
+fun PlayerVideoSurface(player: Player, modifier: Modifier = Modifier, subtitleStyle: SubtitleStyle = SubtitleStyle(), overlay: Boolean = false) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -40,6 +40,8 @@ fun PlayerVideoSurface(player: Player, modifier: Modifier = Modifier, subtitleSt
                 keepScreenOn = true
                 isFocusable = false
                 isFocusableInTouchMode = false
+                // A picture-in-picture window's surface must sit above the main one.
+                if (overlay) (videoSurfaceView as? android.view.SurfaceView)?.setZOrderMediaOverlay(true)
                 this.player = player
             }
         },

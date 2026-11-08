@@ -181,6 +181,7 @@ private fun MagStremApp(
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
+        destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
         destination?.hasRoute<VodPlayerRoute>() == true
     val scope = rememberCoroutineScope()
     var alert by remember { mutableStateOf<Reminder?>(null) }
@@ -280,6 +281,9 @@ private fun MagStremApp(
                     onExitPlayer = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onOpenGuide = { nav.navigate(GuideRoute()) { launchSingleTop = true } },
                     onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
+                    // MultiView replaces the full-screen player (frees its decoder and connection).
+                    onMultiView = { id -> nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(id)) { popUpTo<PlayerRoute> { inclusive = true } } },
+                    onExitMultiView = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                 )
                 epgScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },

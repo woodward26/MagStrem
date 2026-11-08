@@ -78,7 +78,7 @@ private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS }
  * Info show the HUD, Menu opens audio tracks, Play/Pause toggles. Back closes HUD/panels first, then exits.
  */
 @Composable
-fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long) -> Unit = {}, viewModel: PlayerViewModel = hiltViewModel()) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -213,6 +213,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                 timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
+                onMultiView = { ui.channel?.let { onMultiView(it.id) } },
                 onBoost = viewModel::cycleBoost,
                 onRetry = viewModel::retry,
             )
@@ -385,6 +386,7 @@ private fun Hud(
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
     onBoost: () -> Unit,
+    onMultiView: () -> Unit,
     onSeek: (Long) -> Unit,
     onTogglePause: () -> Unit,
     timeshiftActive: Boolean,
@@ -440,6 +442,7 @@ private fun Hud(
                     if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", onBoost)
                     MagButton("Record", onRecord)
+                    MagButton("MultiView", onMultiView)
                     MagButton("Stats", onStats)
                     MagButton("Guide", onGuide)
                     if (onScores != null) MagButton(if (scoresVisible) "Hide score" else "Show score", onScores)

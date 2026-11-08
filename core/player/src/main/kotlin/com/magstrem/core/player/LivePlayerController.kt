@@ -279,6 +279,22 @@ class LivePlayerController internal constructor(
         DecoderChoice.FFMPEG -> DecoderMode.FFMPEG
     }
 
+    /** MultiView: cap the video rendition (HLS/DASH pick a smaller variant; decoders get a hint). */
+    fun setMaxVideoHeight(height: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(height * 16 / 9, height).build()
+    }
+
+    /** MultiView: only the focused window is audible. */
+    fun setMuted(muted: Boolean) { player.volume = if (muted) 0f else 1f }
+
+    /** Cumulative (rendered, dropped) video frames of the current decoder, for MultiView's smoothness check. */
+    fun videoFrameCounters(): Pair<Int, Int> {
+        val c = player.videoDecoderCounters ?: return 0 to 0
+        c.ensureUpdated()
+        return c.renderedOutputBufferCount to c.droppedBufferCount
+    }
+
     /** Volume boost in dB (0 = off). Affects decoded audio only; passthrough audio is never altered. */
     fun setVolumeBoostDb(db: Int) {
         gain.gain = Gain.dbToLinear(db.toFloat())

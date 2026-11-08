@@ -131,5 +131,13 @@ class ChannelRepository @Inject constructor(
         return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent)
     }
 
+    /** Simultaneous streams the account allows (Xtream `max_connections`); null for M3U or when unknown. */
+    suspend fun connectionLimit(playlistId: Long): Int? = withContext(io) {
+        val playlist = playlistDao.get(playlistId) ?: return@withContext null
+        if (playlist.type != com.magstrem.core.model.PlaylistSourceType.XTREAM.name) return@withContext null
+        val creds = secrets.xtreamCredentials(playlistId) ?: return@withContext null
+        runCatching { xtream.authenticate(creds).maxConnections }.getOrNull()?.takeIf { it > 0 }
+    }
+
     private fun escapeLike(q: String) = q.replace("%", "").replace("_", " ")
 }
