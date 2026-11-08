@@ -28,6 +28,9 @@ import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.model.SeekableSourceOpener
 import com.magstrem.core.playback.Gain
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import com.magstrem.core.playback.StallWatchdog
 import com.magstrem.core.playback.SubtitleCue
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -90,6 +93,9 @@ class LivePlayerController internal constructor(
     val player: ExoPlayer
     private val appContext = context.applicationContext
     private val gain = GainAudioProcessor()
+    private val decoders = DecoderManager()
+    /** FFmpeg was already tried for the current item after a decoder error (never loops). */
+    private var ffmpegRetried = false
     private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
     private val watchdog = StallWatchdog()
     private var watchdogJob: Job? = null
@@ -150,6 +156,7 @@ class LivePlayerController internal constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             val request = current ?: return
+            if (tryFfmpeg(error, request)) return
             when (error.errorCode) {
                 PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     Log.i(TAG, "behind live window, re-syncing")
@@ -178,7 +185,7 @@ class LivePlayerController internal constructor(
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain)
+        val renderers = MagRenderersFactory(context, gain).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
@@ -189,6 +196,7 @@ class LivePlayerController internal constructor(
         player.setVideoChangeFrameRateStrategy(
             if (options.frameRateMode == FrameRateMode.SEAMLESS) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF,
         )
+        decoders.attach(player)
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
@@ -215,6 +223,60 @@ class LivePlayerController internal constructor(
                 prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition))
             }
         }
+    }
+
+    /**
+     * A decoder could not start or failed mid-stream (a codec/profile the TV lacks, or a buggy hardware
+     * decoder): switch that track type to FFmpeg once and re-open at the same position, before reporting
+     * the error (on-demand sources may then still fall back to server transcoding).
+     */
+    private fun tryFfmpeg(error: PlaybackException, request: PlaybackRequest): Boolean {
+        if (ffmpegRetried || errorKind(error.errorCode) != PlaybackErrorKind.UNSUPPORTED_FORMAT || !ffmpegAvailable) return false
+        val mime = (error as? androidx.media3.exoplayer.ExoPlaybackException)
+            ?.takeIf { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER }?.rendererFormat?.sampleMimeType
+        val audio = mime != null && MimeTypes.isAudio(mime)
+        if (mime != null && !FfmpegLibrary.supportsFormat(mime)) return false
+        ffmpegRetried = true
+        if (audio) decoders.selectAudioDecoder(DecoderMode.FFMPEG) else decoders.selectVideoDecoder(DecoderMode.FFMPEG)
+        Log.i(TAG, "decoder error (${error.errorCodeName}) for ${mime ?: "unknown format"}; retrying with FFmpeg")
+        _state.update {
+            it.copy(
+                phase = PlaybackPhase.RECOVERING, error = null,
+                audioDecoder = if (audio) DecoderChoice.FFMPEG else it.audioDecoder,
+                videoDecoder = if (audio) it.videoDecoder else DecoderChoice.FFMPEG,
+                decoderNotice = "This TV could not decode the ${if (audio) "audio" else "video"}; using the FFmpeg software decoder",
+            )
+        }
+        prepare(if (request.isLive) request else request.copy(startPositionMs = player.currentPosition.coerceAtLeast(0)))
+        return true
+    }
+
+    /** Whether the bundled FFmpeg libraries loaded on this device. */
+    val ffmpegAvailable: Boolean by lazy { runCatching { FfmpegLibrary.isAvailable() }.getOrDefault(false) }
+
+    /** Manual decoder choice from the player (e.g. a hardware decoder that shows artefacts on one channel). */
+    fun setVideoDecoder(choice: DecoderChoice) {
+        decoders.selectVideoDecoder(choice.toMode())
+        _state.update { it.copy(videoDecoder = choice) }
+        reopenHere()
+    }
+
+    fun setAudioDecoder(choice: DecoderChoice) {
+        decoders.selectAudioDecoder(choice.toMode())
+        _state.update { it.copy(audioDecoder = choice) }
+        reopenHere()
+    }
+
+    private fun reopenHere() {
+        val c = current ?: return
+        if (player.playbackState == Player.STATE_IDLE && player.playerError == null) return
+        prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition.coerceAtLeast(0)), keepSubtitles = true)
+    }
+
+    private fun DecoderChoice.toMode() = when (this) {
+        DecoderChoice.AUTO -> DecoderMode.AUTO
+        DecoderChoice.HARDWARE -> DecoderMode.HARDWARE
+        DecoderChoice.FFMPEG -> DecoderMode.FFMPEG
     }
 
     /** Volume boost in dB (0 = off). Affects decoded audio only; passthrough audio is never altered. */
@@ -263,12 +325,14 @@ class LivePlayerController internal constructor(
 
     fun play(request: PlaybackRequest) {
         retryJob?.cancel()
+        ffmpegRetried = false
         current = request
         sideloaded = request.subtitles.filter { !it.embeddedCopy }
         _state.update {
             PlayerState(
                 phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled,
                 volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed,
+                videoDecoder = it.videoDecoder, audioDecoder = it.audioDecoder,
             )
         }
         if (request.isLive && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
@@ -400,6 +464,7 @@ class LivePlayerController internal constructor(
     fun release() {
         retryJob?.cancel()
         watchdogJob?.cancel()
+        runCatching { decoders.detach() }
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)
         session.release()

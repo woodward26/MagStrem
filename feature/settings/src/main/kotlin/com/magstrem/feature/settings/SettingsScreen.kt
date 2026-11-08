@@ -40,6 +40,7 @@ fun SettingsScreen(
     onOpenMediaSources: () -> Unit,
     onOpenMetadata: () -> Unit,
     onOpenSports: () -> Unit,
+    onOpenLicenses: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -192,6 +193,7 @@ fun SettingsScreen(
             item {
                 SettingRow("Decoder & audio diagnostics", null, onOpenDiagnostics, subtitle = "Hardware decoders, HDR, refresh rates and audio passthrough reported by this TV.")
             }
+            item { SettingRow("Open-source licences", "GPL-3.0", onOpenLicenses, subtitle = "MagStrem AI is free software under the GNU GPL v3; it includes FFmpeg (LGPL) and dav1d (BSD).") }
         }
     }
 }

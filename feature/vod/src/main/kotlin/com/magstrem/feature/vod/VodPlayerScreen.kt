@@ -186,6 +186,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     if (ui.externalSubtitles) MagButton("Subtitle timing", { panel = VodPanel.TIMING })
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
+                    MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
                 }
                 player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Text(it + (player.audioSummary?.let { a -> " • $a" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary) }

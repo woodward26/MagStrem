@@ -12,7 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.exoplayer.DefaultRenderersFactory
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.magstrem.core.model.ExternalSubtitle
@@ -57,8 +57,11 @@ class GainAudioProcessor : BaseAudioProcessor() {
     }
 }
 
-/** Default renderers with the [GainAudioProcessor] in the audio chain (speed changes still keep pitch). */
-internal class MagRenderersFactory(context: Context, private val gain: GainAudioProcessor) : DefaultRenderersFactory(context) {
+/**
+ * NextLib's renderers (FFmpeg audio/video + dav1d AV1 next to the platform decoders) with the
+ * [GainAudioProcessor] in the audio chain (speed changes still keep pitch).
+ */
+internal class MagRenderersFactory(context: Context, private val gain: GainAudioProcessor) : NextRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)

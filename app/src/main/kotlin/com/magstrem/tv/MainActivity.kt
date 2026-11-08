@@ -305,6 +305,7 @@ private fun MagStremApp(
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onOpenSports = { nav.navigate(SportsSettingsRoute) },
+                    onOpenLicenses = { nav.navigate(com.magstrem.feature.settings.LicensesRoute) },
                     onBack = { nav.popBackStack() },
                 )
             }

@@ -77,12 +77,14 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                         subtitle = "Reported by the connected audio device. Changes when you connect a different receiver or soundbar.",
                     )
                 }
+                item { SectionTitle("Software decoders (FFmpeg)") }
                 item {
-                    Text(
-                        "AV1 software decoding (dav1d) and frame-rate switching beyond seamless changes are planned for Phase 5.",
-                        style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                    SettingRow(
+                        "FFmpeg", s.caps.ffmpegVersion?.let { "Loaded · $it" } ?: "Not available on this device", {},
+                        subtitle = "Used automatically for formats the TV cannot decode, or after a hardware decoder error. Software decoding of 4K or high-bitrate video is usually too slow for TV processors.",
                     )
                 }
+                if (s.caps.ffmpegFormats.isNotEmpty()) item { SettingRow("Formats", s.caps.ffmpegFormats.joinToString(), {}) }
             }
         }
     }

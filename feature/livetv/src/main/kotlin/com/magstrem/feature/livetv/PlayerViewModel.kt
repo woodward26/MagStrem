@@ -154,6 +154,9 @@ class PlayerViewModel @Inject constructor(
 
     private fun observePlayback() {
         viewModelScope.launch {
+            playerState.distinctUntilChangedBy { it.decoderNotice }.collect { s -> s.decoderNotice?.let { _notice.value = it } }
+        }
+        viewModelScope.launch {
             playerState.distinctUntilChangedBy { it.phase }.collect { s ->
                 if (s.phase == PlaybackPhase.ERROR && autoFailover) failover()
             }
@@ -384,6 +387,11 @@ class PlayerViewModel @Inject constructor(
     fun selectAudio(option: TrackOption) = _controller.value?.selectAudio(option)
     fun selectSubtitle(option: TrackOption?) = _controller.value?.selectSubtitle(option)
     fun togglePause() = _controller.value?.togglePause()
+
+    fun cycleVideoDecoder() { _controller.value?.let { c -> c.setVideoDecoder(nextDecoder(c.state.value.videoDecoder)) } }
+    fun cycleAudioDecoder() { _controller.value?.let { c -> c.setAudioDecoder(nextDecoder(c.state.value.audioDecoder)) } }
+    private fun nextDecoder(d: com.magstrem.core.player.DecoderChoice) =
+        com.magstrem.core.player.DecoderChoice.entries[(d.ordinal + 1) % com.magstrem.core.player.DecoderChoice.entries.size]
 
     /** Volume boost for quiet channels: off → +6 dB → +12 dB. */
     fun cycleBoost() {

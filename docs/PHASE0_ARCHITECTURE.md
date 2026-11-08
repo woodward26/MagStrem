@@ -60,6 +60,15 @@ documented formats (M3U conventions, XSPF, PLS, XMLTV DTD, Xtream `player_api.ph
 platform APIs. ARVIO (Apache-2.0) could be reused with attribution, but nothing from it has been
 needed so far.
 
+**Update (Phase 5): MagStrem AI is licensed GPL-3.0.** The user chose GPL-3.0 in order to ship the
+NextLib FFmpeg/dav1d decoders (`nextlib-media3ext`, GPL-3.0 wrapper; FFmpeg built as LGPL-3.0; dav1d is
+BSD-2).
+- GPL-3.0 is compatible with GPL-3.0 references. Code from them could now be reused, with attribution
+  and licence notices.
+- AGPL-3.0 code (SpatialPosters) would add the AGPL network-use clause. StreamVault's non-commercial
+  licence stays incompatible.
+- So far nothing has been copied from any reference; the clean-room record above still holds.
+
 ## 3. Technical feasibility assessment
 
 | Spec item | Verdict | Notes / chosen approach |
@@ -70,7 +79,7 @@ needed so far.
 | Xtream Codes | Feasible, done | Live TV only in Phase 1. VOD/series come in Phase 3 |
 | MAG / Stalker portals | Feasible with caveats | Only for portals the user is authorised to use. MAC spoofing for someone else's subscription is out of scope |
 | Sub-300 ms zap | **[ESTIMATE]** | Dominated by provider/CDN and GOP length. We measure (`Start NNNms` badge) and do not promise |
-| dav1d AV1 | Feasible, Phase 5 | Needs an NDK build of the Media3 AV1 extension (dav1d is BSD-2). NDK is not installed in this environment |
+| dav1d AV1 | Done in Phase 5 via NextLib (prebuilt FFmpeg 9.0.1 + dav1d for Media3 1.11.1) | No NDK needed. Cost: GPL-3.0 for the app, plus ~15 MB of native libraries |
 | TrueHD / Atmos / DTS-HD passthrough | Device-dependent | Media3 passes these through when `AudioCapabilities` reports support; Diagnostics shows the live result. DTS:X has no separate Android encoding flag, so it is never advertised |
 | QMS / refresh-rate match | Device-dependent | The app can only request a rate (`Surface.setFrameRate` / display mode). Seamless-only is the Phase 1 default. QMS needs HDMI 2.1 hardware |
 | AI live captions | **[ESTIMATE]**, Phase 6 | PCM tap via a Media3 `AudioProcessor` inside `DefaultAudioSink`. **Impossible while passthrough is active**, because the audio is never decoded. On-device engines: whisper.cpp via NDK (MIT), or `SpeechRecognizer` with `EXTRA_AUDIO_SOURCE` (API 33+). External APIs only with explicit consent |
@@ -158,7 +167,7 @@ model `EpgSuggestion`).
 | 2 | Full-grid EPG, variant switcher UI, stream health probe, multiple profiles, search, customisable home rows, manual EPG assignment, reminders | **implemented; see STATUS.md** |
 | 3 | TMDB/OMDb metadata, VOD/series, posters, Continue Watching for VOD, Jellyfin/Emby/Plex, SMB | **implemented; see STATUS.md** |
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | **implemented; see STATUS.md** |
-| 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR (+ ESPN feed, Nuvio-fork ideas) | **implemented except dav1d [BLOCKED]; see STATUS.md** |
+| 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR (+ ESPN feed, Nuvio-fork ideas) | **implemented (dav1d/FFmpeg via NextLib); see STATUS.md** |
 | 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | |
 | 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
 
@@ -281,4 +290,8 @@ model `EpgSuggestion`).
 - **ESPN** is unofficial. It is behind the same `SportsProvider` interface and rate limiter as the
   documented providers, can be switched off, and is preferred in de-duplication because it carries the
   richest live fields.
-
+- **Software decoders** come from NextLib's `NextRenderersFactory`, which `MagRenderersFactory` extends
+  so that the gain processor stays in the audio sink. The policy is hardware first. After a decoder error,
+  the controller switches only the failing track type (audio or video) to FFmpeg, once. On-demand items
+  can then still fall back to server transcoding. Keep `nextlib` in the version catalog in lock-step with
+  `media3`: its version string encodes the Media3 version it was compiled against.

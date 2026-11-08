@@ -121,6 +121,9 @@ class VodPlayerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            playerState.distinctUntilChangedBy { it.decoderNotice }.collect { s -> s.decoderNotice?.let { n -> _ui.update { it.copy(notice = n) } } }
+        }
+        viewModelScope.launch {
             playerState.distinctUntilChangedBy { it.phase }.collect { s ->
                 when (s.phase) {
                     PlaybackPhase.PLAYING -> if (!started) { started = true; save(PlaybackState.STARTED) }
@@ -232,6 +235,12 @@ class VodPlayerViewModel @Inject constructor(
             _ui.update { it.copy(transcoded = true, notice = "This device can't decode the original file; playing a version converted by the server") }
             _controller.value?.play(fallback)
         }
+    }
+
+    fun cycleVideoDecoder() {
+        val c = _controller.value ?: return
+        val all = com.magstrem.core.player.DecoderChoice.entries
+        c.setVideoDecoder(all[(c.state.value.videoDecoder.ordinal + 1) % all.size])
     }
 
     fun cycleSpeed() { _controller.value?.let { c -> c.setSpeed(PlaybackSpeeds.next(c.state.value.speed)) } }

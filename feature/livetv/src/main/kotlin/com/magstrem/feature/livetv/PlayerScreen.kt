@@ -242,7 +242,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                     },
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
-                Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus)
+                Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder)
                 Panel.NONE -> Unit
             }
         }
@@ -321,14 +321,19 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
 
 /** Live statistics for the current stream; every value is measured by the player, nothing is estimated. */
 @Composable
-private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: FocusRequester) {
+private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: FocusRequester, onCycleVideoDecoder: () -> Unit, onCycleAudioDecoder: () -> Unit) {
     var buffered by remember { mutableLongStateOf(bufferedMs()) }
     LaunchedEffect(Unit) {
         while (true) { buffered = bufferedMs(); kotlinx.coroutines.delay(1_000) }
     }
-    GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp).focusRequester(focus).focusable()) {
+    GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Stream statistics", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+            // Decoder switch: for a hardware decoder that misbehaves on one channel.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagButton("Video: ${player.videoDecoder.label}", onCycleVideoDecoder, Modifier.focusRequester(focus))
+                MagButton("Audio: ${player.audioDecoder.label}", onCycleAudioDecoder)
+            }
             StatRow("Video", player.video?.summary?.ifEmpty { null } ?: "—")
             StatRow("Audio", player.audioSummary ?: "—")
             StatRow("Bitrate (declared)", player.video?.bitrate?.let { "${it / 1000} kbps" } ?: "not signalled")

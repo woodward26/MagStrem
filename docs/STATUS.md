@@ -14,6 +14,8 @@ Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=
 (`--rerun`), because environment variables are not Gradle task inputs and an up-to-date task can hide
 a skipped run.
 
+- **Update after the FFmpeg integration (same day):** 152 tests, 0 failures, 0 skipped; lint 0 errors; release
+  APK **20.0 MB** (was 4.9 MB; the FFmpeg native libraries for two ABIs account for the difference).
 - **151 tests, 0 failures, 0 skipped.** The real-Samba SMB tests ran, and so did the live ESPN smoke test:
   "ESPN live: 115 fixtures over 4 days; 12 live; detail stats=14".
 - **Lint on 15 Android library modules + app:** 0 errors. Lint found 3 real errors in this phase, all fixed:
@@ -90,9 +92,8 @@ code from the forks was copied (see the architecture doc's research table).
 
 ### Phase 5 limitations and BLOCKED items (explicit)
 
-- **dav1d / FFmpeg software decoders: [BLOCKED].** Media3 1.11.1 publishes no prebuilt decoder-extension
-  AARs (all 404 on Google Maven), and this environment has no NDK to build them. The player already
-  enables extension renderers and decoder fallback, so a locally built AAR would be picked up.
+- **dav1d / FFmpeg software decoders:** see "FFmpeg / dav1d" below: integrated through NextLib, not
+  device-verified.
 - **Nothing here ran on a TV**, including:
   - display-mode switching;
   - the recording service under Doze;
@@ -108,6 +109,37 @@ code from the forks was copied (see the architecture doc's research table).
 
 [luqmanfadlli/NuvioMobile-Enhanced]: https://github.com/luqmanfadlli/NuvioMobile-Enhanced
 [DavidVamaiotu/NuvioMobile-Reshaped]: https://github.com/DavidVamaiotu/NuvioMobile-Reshaped
+
+## FFmpeg / dav1d software decoders (NextLib) — MagStrem is now GPL-3.0
+
+The user chose to license MagStrem AI under **GPL-3.0** (`LICENSE`) in order to ship
+`io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.17.0`. NextLib's Media3 wrapper is GPL-3.0, so GPL-3.0
+applies to every distributed build, and anyone who distributes the APK must offer the complete source code.
+
+| Item | Status | Evidence / notes |
+|---|---|---|
+| NextLib renderers (FFmpeg audio/video, dav1d AV1) next to the platform decoders | [IMPLEMENTED] [TESTED] wiring | Built for Media3 **1.11.1**, the same version as the app. `MagRenderersFactory` now extends `NextRenderersFactory`, keeping the volume-boost audio sink. Extension mode ON: hardware first, FFmpeg for formats the TV lacks |
+| Automatic FFmpeg retry on a decoder error (once per item, audio or video side), before server transcoding | [IMPLEMENTED] | Uses the failing renderer's MIME type and `FfmpegLibrary.supportsFormat` |
+| Manual decoder switch (Auto / Hardware / FFmpeg): live Stats panel, VOD controls | [IMPLEMENTED] [TESTED] state | Through NextLib's `DecoderManager` |
+| Diagnostics: FFmpeg version and its software formats | [IMPLEMENTED] | |
+| Safe when the native libraries cannot load | [TESTED] | Robolectric: the host JVM cannot load bionic `.so` files. The player still builds, FFmpeg reports unavailable, and decoder switching works |
+| Release APK packaging | [TESTED] | Native libs for arm64-v8a and armeabi-v7a only (TVs are ARM; x86 dropped, about 20 MB saved). After R8, the JNI entry points and every class and method the native code calls back by name (`growOutputBuffer`, `SimpleDecoderOutputBuffer`, `VideoDecoderOutputBuffer`) were checked with dexdump and are intact |
+| Licence notices: Settings → Open-source licences (GPL-3.0, LGPL-3.0 and BSD-2 texts bundled) | [IMPLEMENTED] | |
+| Actual software decoding of AV1/HEVC/AC3 on a TV | **not verified** | Needs an ARM device; this environment has none. Performance is the open question: 1080p AV1 via dav1d is usually fine on recent arm64 TVs, but 4K software decode generally is not |
+
+**What is in the native build.** Read from the configure string inside `libavcodec.so`:
+- FFmpeg **9.0.1** built with `--enable-version3`, without `--enable-gpl`, so the FFmpeg licence is
+  **LGPL-3.0**.
+- dav1d linked in (BSD-2-Clause).
+- No libavformat is shipped, so the mbedTLS mentioned in the configure flags does not end up in the APK.
+- Decoders: H.264, HEVC, MPEG-2, VP8, VP9, AV1 (dav1d); AAC, AC3, E-AC3, DTS, TrueHD, MP3, Opus, Vorbis,
+  FLAC, ALAC, AMR, PCM μ/A-law.
+
+**Not included in this NextLib release:** the FFmpeg subtitle path (PGS/VobSub/ASS) described in NextLib's
+README on `main` is absent from the 0.17.0 artifact's classes.
+
+**Patents.** Software decoders for HEVC, AC-3/E-AC-3 and DTS can carry patent-licensing obligations in some
+countries. This is the distributor's responsibility; it is noted here, not resolved.
 
 ## Phase 4 — Sports intelligence
 

@@ -12,6 +12,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import javax.inject.Inject
 
 data class DecoderEntry(val mime: String, val label: String, val decoders: List<String>, val hasHardware: Boolean)
@@ -21,6 +22,9 @@ data class DeviceCapabilities(
     val passthrough: List<String>,
     val hdrTypes: List<String>,
     val refreshRates: List<Float>,
+    /** Bundled FFmpeg version when its libraries loaded, and the formats it can decode in software. */
+    val ffmpegVersion: String? = null,
+    val ffmpegFormats: List<String> = emptyList(),
 )
 
 /** Reads real decoder/display/audio-output capabilities of the running device for the diagnostics screen. */
@@ -37,7 +41,9 @@ class CodecDiagnostics @Inject constructor(@param:ApplicationContext private val
         val display = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).let {
             @Suppress("DEPRECATION") it.defaultDisplay
         }
-        return DeviceCapabilities(video, passthrough, hdrTypes(display), display.supportedModes.map { it.refreshRate }.distinct().sorted())
+        val ffmpeg = runCatching { if (FfmpegLibrary.isAvailable()) FfmpegLibrary.getVersion() else null }.getOrNull()
+        val ffmpegFormats = if (ffmpeg == null) emptyList() else SOFTWARE.filter { (mime, _) -> runCatching { FfmpegLibrary.supportsFormat(mime) }.getOrDefault(false) }.map { it.second }
+        return DeviceCapabilities(video, passthrough, hdrTypes(display), display.supportedModes.map { it.refreshRate }.distinct().sorted(), ffmpeg, ffmpegFormats)
     }
 
     private fun isHardware(info: android.media.MediaCodecInfo): Boolean =
@@ -60,6 +66,11 @@ class CodecDiagnostics @Inject constructor(@param:ApplicationContext private val
         val VIDEO = listOf(
             "video/avc" to "H.264", "video/hevc" to "HEVC", "video/av01" to "AV1", "video/x-vnd.on2.vp9" to "VP9",
             "video/dolby-vision" to "Dolby Vision", "video/mpeg2" to "MPEG-2",
+        )
+        val SOFTWARE = listOf(
+            "video/av01" to "AV1 (dav1d)", "video/hevc" to "HEVC", "video/avc" to "H.264", "video/x-vnd.on2.vp9" to "VP9", "video/mpeg2" to "MPEG-2",
+            "audio/ac3" to "Dolby Digital", "audio/eac3" to "Dolby Digital+", "audio/vnd.dts" to "DTS", "audio/true-hd" to "Dolby TrueHD",
+            "audio/opus" to "Opus", "audio/flac" to "FLAC",
         )
         val PASSTHROUGH = listOf(
             C.ENCODING_AC3 to "Dolby Digital", C.ENCODING_E_AC3 to "Dolby Digital+", C.ENCODING_E_AC3_JOC to "Dolby Atmos (DD+ JOC)",

@@ -13,7 +13,7 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 151 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
+./gradlew test                 # 152 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
 ./gradlew :app:assembleDebug   # debug APK
 ./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
 ./gradlew lintDebug            # all Android modules
@@ -60,7 +60,15 @@ pick a version). In the TV guide: D-pad moves between programmes, OK plays an ai
 opens details (set reminders, **Record** or **Record series** there), Menu/Info opens details, Play/Pause jumps to now.
 In the Versions panel, long-press a version to pin it for that channel.
 
-## Licensing note
+## Licence
+
+MagStrem AI is free software under the **GNU General Public License v3.0** (see `LICENSE`). It bundles
+the NextLib FFmpeg decoders for Media3 (GPL-3.0 wrapper), FFmpeg 9.0.1 (LGPL-3.0 build) and dav1d (BSD-2);
+their notices are under Settings → Open-source licences. Anyone distributing the APK must also offer
+its complete source code. Software HEVC/AC-3/DTS decoding may carry patent-licensing obligations in
+some countries.
+
+## Licensing note (reference projects)
 
 The reference projects named in the brief, and the two NuvioMobile forks used for Phase 5 ideas, are
 mostly GPL/AGPL or non-commercial. None of their code is used here; see the research section of the

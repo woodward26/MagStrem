@@ -2,6 +2,13 @@ package com.magstrem.core.player
 
 enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING, ERROR, ENDED }
 
+/**
+ * Which decoders play the stream. AUTO: the TV's hardware decoders, FFmpeg only for formats the TV lacks.
+ * HARDWARE: platform decoders only. FFMPEG: software decoding (FFmpeg, dav1d for AV1) even when hardware exists;
+ * useful when a hardware decoder glitches on a stream, at the cost of CPU (4K software decoding is too slow on most TVs).
+ */
+enum class DecoderChoice(val label: String) { AUTO("Auto"), HARDWARE("Hardware"), FFMPEG("FFmpeg") }
+
 /** Why playback failed: UNSUPPORTED_FORMAT lets on-demand sources fall back to server transcoding. */
 enum class PlaybackErrorKind { UNSUPPORTED_FORMAT, NETWORK, OTHER }
 
@@ -60,4 +67,8 @@ data class PlayerState(
     val subtitleOffsetMs: Long = 0,
     /** Times the stall watchdog had to re-open the stream during this session. */
     val stallRecoveries: Int = 0,
+    val videoDecoder: DecoderChoice = DecoderChoice.AUTO,
+    val audioDecoder: DecoderChoice = DecoderChoice.AUTO,
+    /** Set when playback was rescued by switching to FFmpeg after a decoder error. */
+    val decoderNotice: String? = null,
 )
