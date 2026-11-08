@@ -157,7 +157,8 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize()) }
+        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
+        com.magstrem.core.player.DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
 
         when (player.phase) {
             PlaybackPhase.LOADING, PlaybackPhase.BUFFERING, PlaybackPhase.RECOVERING ->
@@ -212,6 +213,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                 timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
+                onBoost = viewModel::cycleBoost,
                 onRetry = viewModel::retry,
             )
         }
@@ -239,7 +241,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                         panel = Panel.NONE
                     },
                 )
-                Panel.VERSIONS -> VersionsPanel(ui, panelFocus) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
+                Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
                 Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus)
                 Panel.NONE -> Unit
             }
@@ -284,19 +286,31 @@ private fun Scoreboard(d: com.magstrem.core.model.FixtureDetail, modifier: Modif
 }
 
 @Composable
-private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onSelect: (com.magstrem.core.model.Channel) -> Unit) {
+private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.magstrem.core.model.Channel) -> Unit, onSelect: (com.magstrem.core.model.Channel) -> Unit) {
     GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
         Column {
-            Text("Versions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 16.dp))
+            Text("Versions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp))
+            Text(
+                (ui.throughputKbps?.let { "Your ${ui.networkKind ?: "connection"}: about ${"%.1f".format(it / 1000.0)} Mbit/s. " } ?: "") +
+                    "Long-press OK (or Menu) on a version to pin it for this channel.",
+                style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 12.dp),
+            )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(ui.variants, key = { it.id }) { v ->
                     ListItem(
                         selected = v.id == ui.channel?.id,
                         onClick = { onSelect(v) },
+                        onLongClick = { onPin(v) },
                         modifier = if (v == ui.variants.first()) Modifier.focusRequester(focus) else Modifier,
                         headlineContent = { Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
-                            Text(listOfNotNull("Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label).joinToString(" · "))
+                            val tooFast = ui.throughputKbps?.let { k -> com.magstrem.core.playback.ThroughputRanking.requiredKbps(v.quality) > k * 0.8 } == true
+                            Text(
+                                listOfNotNull(
+                                    "📌 Pinned".takeIf { v.remoteId == ui.pinnedRemoteId }, "Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label,
+                                    "may exceed your connection".takeIf { tooFast },
+                                ).joinToString(" · "),
+                            )
                         },
                     )
                 }
@@ -365,6 +379,7 @@ private fun Hud(
     behindLiveMs: () -> Long,
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
+    onBoost: () -> Unit,
     onSeek: (Long) -> Unit,
     onTogglePause: () -> Unit,
     timeshiftActive: Boolean,
@@ -418,6 +433,7 @@ private fun Hud(
                     MagButton("Audio (${player.audioTracks.size})", onAudio, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", onSubtitles, enabled = player.textTracks.isNotEmpty())
                     if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
+                    MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", onBoost)
                     MagButton("Record", onRecord)
                     MagButton("Stats", onStats)
                     MagButton("Guide", onGuide)

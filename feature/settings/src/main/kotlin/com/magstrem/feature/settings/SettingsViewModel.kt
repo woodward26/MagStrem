@@ -90,6 +90,37 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setTimeshiftMinutes(options[(i + 1) % options.size])
     }
 
+    fun cycleFrameRateMode() = viewModelScope.launch {
+        val all = com.magstrem.core.model.FrameRateMode.entries
+        settingsRepo.setFrameRateMode(all[(state.value.settings.frameRateMode.ordinal + 1) % all.size])
+    }
+
+    private fun <E : Enum<E>> next(values: List<E>, current: E) = values[(current.ordinal + 1) % values.size]
+
+    fun cycleSubtitleSize() = viewModelScope.launch {
+        val st = state.value.settings.subtitleStyle
+        settingsRepo.setSubtitleStyle(st.copy(size = next(com.magstrem.core.model.SubtitleSize.entries, st.size)))
+    }
+
+    fun cycleSubtitleBackground() = viewModelScope.launch {
+        val st = state.value.settings.subtitleStyle
+        settingsRepo.setSubtitleStyle(st.copy(background = next(com.magstrem.core.model.SubtitleBackground.entries, st.background)))
+    }
+
+    fun cycleSubtitleColor() = viewModelScope.launch {
+        val st = state.value.settings.subtitleStyle
+        settingsRepo.setSubtitleStyle(st.copy(color = next(com.magstrem.core.model.SubtitleColor.entries, st.color)))
+    }
+
+    fun cycleSubtitlePosition() = viewModelScope.launch {
+        val st = state.value.settings.subtitleStyle
+        val steps = listOf(2, 8, 14, 20)
+        settingsRepo.setSubtitleStyle(st.copy(bottomPaddingPercent = steps.firstOrNull { it > st.bottomPaddingPercent } ?: steps.first()))
+    }
+
+    fun toggleVodDiskCache() = viewModelScope.launch { settingsRepo.setVodDiskCache(!state.value.settings.vodDiskCache) }
+    fun togglePrivateViewing() = viewModelScope.launch { settingsRepo.setPrivateViewing(!state.value.settings.privateViewing) }
+
     fun toggleGroupVariants() = viewModelScope.launch { settingsRepo.setGroupVariants(!state.value.settings.groupVariants) }
     fun toggleAutoFailover() = viewModelScope.launch { settingsRepo.setAutoFailover(!state.value.settings.autoFailover) }
     fun toggleAutoPlay() = viewModelScope.launch { settingsRepo.setAutoPlayLast(!state.value.settings.autoPlayLastChannel) }

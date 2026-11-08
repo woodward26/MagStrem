@@ -1,0 +1,121 @@
+package com.magstrem.core.playback
+
+import com.magstrem.core.model.StreamQuality
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.tanh
+
+/** A display mode as Android reports it (Display.Mode), reduced to what the chooser needs. */
+data class DisplayMode(val id: Int, val width: Int, val height: Int, val refreshHz: Float)
+
+/**
+ * Refresh-rate matching: picks a mode at the current resolution whose refresh rate is a whole multiple of
+ * the video frame rate (24p film on a 24/48 Hz mode, 25/50 fps broadcast on 50 Hz, 29.97 on 59.94 Hz).
+ * 23.976 and 24 are different rates (0.1 %); a mismatch shows as a judder every ~40 s, so the tolerance is
+ * tight. Returns null when the current mode already fits or nothing better exists.
+ */
+object DisplayModeChooser {
+    private const val TOLERANCE = 0.0005
+
+    fun fits(refreshHz: Float, fps: Float): Boolean {
+        if (fps <= 0f || refreshHz <= 0f) return false
+        val ratio = refreshHz / fps
+        val k = ratio.roundToInt()
+        return k >= 1 && abs(ratio - k) / k < TOLERANCE
+    }
+
+    fun choose(modes: List<DisplayMode>, current: DisplayMode, videoFps: Float): DisplayMode? {
+        if (videoFps < 10f || fits(current.refreshHz, videoFps)) return null
+        return modes
+            .filter { it.width == current.width && it.height == current.height && fits(it.refreshHz, videoFps) }
+            .minByOrNull { (it.refreshHz / videoFps).roundToInt() } // the exact rate before its multiples
+    }
+}
+
+/** Volume boost for quiet streams: linear gain with a soft knee so peaks round off instead of clipping. */
+object Gain {
+    fun dbToLinear(db: Float): Float = Math.pow(10.0, db / 20.0).toFloat()
+
+    /** Identity below 0.8 full scale, then compresses smoothly towards (never past) 1.0. */
+    fun softClip(x: Float): Float {
+        val a = abs(x)
+        if (a <= KNEE) return x
+        return sign(x) * (KNEE + (1f - KNEE) * tanh((a - KNEE) / (1f - KNEE)))
+    }
+
+    fun pcm16(sample: Short, gain: Float): Short =
+        (softClip(sample / 32768f * gain) * 32767f).roundToInt().coerceIn(-32768, 32767).toShort()
+
+    fun float(sample: Float, gain: Float): Float = softClip(sample * gain)
+
+    private const val KNEE = 0.8f
+}
+
+/**
+ * Detects playback that is stuck buffering although nothing failed (a stalled CDN connection, a server that
+ * stopped sending). After [stallMs] the player should re-open the stream at the same position; at most
+ * [maxRecoveries] times until playback runs normally again.
+ */
+class StallWatchdog(private val stallMs: Long = 12_000, private val maxRecoveries: Int = 3) {
+    private var bufferingSince: Long? = null
+    var recoveries = 0
+        private set
+
+    fun onBuffering(now: Long) { if (bufferingSince == null) bufferingSince = now }
+
+    fun onPlaying() {
+        bufferingSince = null
+        recoveries = 0
+    }
+
+    fun onIdle() { bufferingSince = null }
+
+    /** True once per stall period; the caller then re-prepares the source. */
+    fun shouldRecover(now: Long): Boolean {
+        val since = bufferingSince ?: return false
+        if (now - since < stallMs || recoveries >= maxRecoveries) return false
+        recoveries++
+        bufferingSince = now
+        return true
+    }
+}
+
+/**
+ * Connection-aware version choice. The player's bandwidth estimates are averaged per network kind
+ * (Wi-Fi and Ethernet differ a lot on the same TV); versions the connection cannot sustain are moved
+ * behind the ones it can, so "4K" is not auto-picked on a 6 Mbit/s link.
+ */
+object ThroughputRanking {
+    /** Typical IPTV bitrates in kbit/s; conservative because IPTV peaks well above the average. */
+    fun requiredKbps(q: StreamQuality): Long = when (q) {
+        StreamQuality.UNKNOWN -> 0
+        StreamQuality.SD -> 2_500
+        StreamQuality.HD -> 5_000
+        StreamQuality.FHD -> 9_000
+        StreamQuality.UHD -> 25_000
+    }
+
+    /** Exponentially weighted average; new samples move it by [alpha]. */
+    fun ewma(previous: Long?, sampleKbps: Long, alpha: Double = 0.3): Long =
+        if (previous == null) sampleKbps else (previous + alpha * (sampleKbps - previous)).toLong()
+
+    /**
+     * Indices of [qualities] in preferred order: affordable versions best-first, then the rest
+     * cheapest-first. Without an estimate the order is simply best-first.
+     */
+    fun order(qualities: List<StreamQuality>, estimateKbps: Long?, headroom: Double = 0.8): List<Int> {
+        val idx = qualities.indices
+        if (estimateKbps == null || estimateKbps <= 0) return idx.sortedByDescending { qualities[it].rank }
+        val budget = estimateKbps * headroom
+        val (ok, tooBig) = idx.partition { requiredKbps(qualities[it]) <= budget }
+        return ok.sortedByDescending { qualities[it].rank } + tooBig.sortedBy { qualities[it].rank }
+    }
+}
+
+/** Playback speeds offered for on-demand content (pitch is preserved by the player). */
+object PlaybackSpeeds {
+    val steps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    fun next(current: Float): Float = steps.firstOrNull { it > current + 0.01f } ?: steps.first()
+    fun label(speed: Float): String = if (speed % 1f == 0f) "${speed.toInt()}×" else "${speed}×"
+}

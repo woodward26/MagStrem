@@ -11,6 +11,7 @@ android {
 dependencies {
     api(project(":core:model"))
     implementation(project(":core:common"))
+    api(project(":core:playback"))
     api(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.exoplayer.dash)

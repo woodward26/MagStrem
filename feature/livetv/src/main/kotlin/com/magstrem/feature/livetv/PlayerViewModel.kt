@@ -52,6 +52,13 @@ data class LiveUiState(
     val showStreamInfo: Boolean = true,
     /** Increments on every tune so the UI can show the zap banner. */
     val tuneCount: Int = 0,
+    val subtitleStyle: com.magstrem.core.model.SubtitleStyle = com.magstrem.core.model.SubtitleStyle(),
+    val frameRateMode: com.magstrem.core.model.FrameRateMode = com.magstrem.core.model.FrameRateMode.SEAMLESS,
+    /** Pinned version (remote id) for the current logical channel, if any. */
+    val pinnedRemoteId: String? = null,
+    /** Learned throughput for the current network kind (kbit/s), null until measured. */
+    val throughputKbps: Long? = null,
+    val networkKind: String? = null,
 )
 
 @HiltViewModel
@@ -66,6 +73,7 @@ class PlayerViewModel @Inject constructor(
     private val sports: SportsRepository,
     private val timeshift: TimeshiftSession,
     private val recordings: com.magstrem.core.data.recording.RecordingRepository,
+    private val streamChoice: com.magstrem.core.data.StreamChoice,
 ) : ViewModel() {
     private val _notice = MutableStateFlow<String?>(null)
     /** Short confirmation shown over the player (e.g. after pressing Record). */
@@ -129,7 +137,8 @@ class PlayerViewModel @Inject constructor(
             autoFailover = prefs.autoFailover
             timeshiftMinutes = prefs.timeshiftMinutes
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
-            _controller.value = factory.create(viewModelScope, prefs.bufferProfile)
+            _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode) }
+            _controller.value = factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
             val channel = channels.channel(channelId)
             if (channel == null) {
                 _ui.update { it.copy(message = "This channel is no longer available.") }
@@ -140,6 +149,7 @@ class PlayerViewModel @Inject constructor(
             tune(channel, userInitiated = true)
         }
         observePlayback()
+        sampleThroughput()
     }
 
     private fun observePlayback() {
@@ -168,7 +178,35 @@ class PlayerViewModel @Inject constructor(
         if (zapList.isEmpty()) return
         val current = zapList.getOrNull(currentLogicalIndex())
         val target = ChannelZapper.step(zapList, current, delta) ?: return
-        tune(target.primary, userInitiated = true)
+        if (target.variants.size <= 1) { tune(target.primary, userInitiated = true); return }
+        // Pinned version, else the best one the connection can carry.
+        viewModelScope.launch { tune(runCatching { streamChoice.choose(target) }.getOrDefault(target.primary), userInitiated = true) }
+    }
+
+    /** Learns link throughput from segmented streams (HLS/DASH downloads burst at link speed). */
+    private fun sampleThroughput() = viewModelScope.launch {
+        while (true) {
+            delay(30_000)
+            val s = playerState.value
+            val url = lastRequestUrl ?: continue
+            val path = url.substringBefore('?').lowercase()
+            if (s.phase == PlaybackPhase.PLAYING && (path.endsWith(".m3u8") || path.endsWith(".mpd"))) s.bandwidthKbps?.let { streamChoice.recordThroughput(it) }
+        }
+    }
+
+    private var lastRequestUrl: String? = null
+
+    /** Pins (or unpins) a version so this channel always opens with it. */
+    fun togglePin(variant: Channel) = viewModelScope.launch {
+        val pinned = streamChoice.pinnedRemoteId(variant) == variant.remoteId
+        streamChoice.setPinned(variant, !pinned)
+        refreshVersionInfo(variant)
+    }
+
+    private suspend fun refreshVersionInfo(channel: Channel) {
+        val pinned = streamChoice.pinnedRemoteId(channel)
+        val estimate = streamChoice.estimateKbps()
+        _ui.update { it.copy(pinnedRemoteId = pinned, throughputKbps = estimate, networkKind = streamChoice.networkKind()) }
     }
 
     private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null) {
@@ -183,11 +221,13 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             _controller.value?.play(request)
+            lastRequestUrl = request.url
             startTimeshift(request)
             val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))
             _ui.update { if (it.channel?.id == channel.id) it.copy(variants = variants) else it }
+            if (variants.size > 1) launch { runCatching { refreshVersionInfo(channel) } }
             launch { channels.markWatched(channel) }
-            launch { settings.setLastChannel(channel.id) }
+            launch { if (!settings.current().privateViewing) settings.setLastChannel(channel.id) }
             launch { prefetchNeighbours() }
         }
         watchScores(channel)
@@ -344,6 +384,12 @@ class PlayerViewModel @Inject constructor(
     fun selectAudio(option: TrackOption) = _controller.value?.selectAudio(option)
     fun selectSubtitle(option: TrackOption?) = _controller.value?.selectSubtitle(option)
     fun togglePause() = _controller.value?.togglePause()
+
+    /** Volume boost for quiet channels: off → +6 dB → +12 dB. */
+    fun cycleBoost() {
+        val c = _controller.value ?: return
+        c.setVolumeBoostDb(when (c.state.value.volumeBoostDb) { 0 -> 6; 6 -> 12; else -> 0 })
+    }
 
     fun onStart() = _controller.value?.resumePlayback()
     fun onStop() {

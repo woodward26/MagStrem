@@ -85,7 +85,19 @@ class LibraryRepository @Inject constructor(
         val stream = sources.client(item.key.sourceId).stream(item)
         val resume = if (fromStart) null else (item.progress ?: progress.resolve(item))
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
-        PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = false, startPositionMs = start)
+        PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = stream.subtitles)
+    }
+
+    /**
+     * Server-side transcode of [item] starting at [positionMs], for files the device failed to decode.
+     * Null when the source cannot transcode (SMB shares, Xtream, local recordings).
+     */
+    suspend fun transcode(item: MediaItem, positionMs: Long): PlaybackRequest? {
+        if (item.key.sourceId < 0) return null
+        return guarded(item.key.sourceId) {
+            val stream = sources.client(item.key.sourceId).transcode(item) ?: return@guarded null
+            PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = false, startPositionMs = positionMs)
+        }
     }
 
     /** Runs a source call off the main thread and records/clears the source's last error. */

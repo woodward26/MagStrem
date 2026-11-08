@@ -2,6 +2,9 @@ package com.magstrem.core.player
 
 enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING, ERROR, ENDED }
 
+/** Why playback failed: UNSUPPORTED_FORMAT lets on-demand sources fall back to server transcoding. */
+enum class PlaybackErrorKind { UNSUPPORTED_FORMAT, NETWORK, OTHER }
+
 /** One selectable audio or subtitle track. [groupIndex]/[trackIndex] address it in the current Tracks. */
 data class TrackOption(
     val groupIndex: Int,
@@ -51,4 +54,10 @@ data class PlayerState(
     val droppedFrames: Int = 0,
     val rebufferCount: Int = 0,
     val bandwidthKbps: Long? = null,
+    val errorKind: PlaybackErrorKind? = null,
+    val volumeBoostDb: Int = 0,
+    val speed: Float = 1f,
+    val subtitleOffsetMs: Long = 0,
+    /** Times the stall watchdog had to re-open the stream during this session. */
+    val stallRecoveries: Int = 0,
 )

@@ -65,6 +65,7 @@ class ProgressRepository @Inject constructor(
      */
     suspend fun save(item: MediaItem, positionMs: Long, durationMs: Long?, state: PlaybackState) = withContext(io) {
         if (item.key.sourceId < 0) return@withContext // local recordings have no media source row
+        if (profiles.isPrivateViewing()) return@withContext // nothing recorded locally or on the server
         val pid = profiles.activeId()
         val duration = durationMs ?: item.runtimeMs ?: 0
         val completed = duration > 0 && positionMs >= duration * WatchProgress.COMPLETE_AT

@@ -39,6 +39,7 @@ class MediaServerClientsTest {
                     p == "/Shows/ser1/Seasons" -> ok("""{"Items":[{"Id":"sea1","Type":"Season","Name":"Season 1","IndexNumber":1,"SeriesId":"ser1","SeriesName":"Show"}]}""")
                     p == "/Shows/ser1/Episodes" && q.queryParameter("seasonId") == "sea1" ->
                         ok("""{"Items":[{"Id":"ep1","Type":"Episode","Name":"Pilot","IndexNumber":1,"ParentIndexNumber":1,"SeriesId":"ser1","SeasonId":"sea1","SeriesName":"Show","RunTimeTicks":27000000000}]}""")
+                    p == "/Users/u1/Items/m1" -> ok(JF_MATRIX_SOURCES)
                     p.startsWith("/Sessions/Playing") -> code(204)
                     // ---- plex.tv ----
                     p == "/api/v2/pins" && request.method == "POST" -> ok("""{"id":42,"code":"ABCD","expiresAt":"2026-11-06T20:00:00Z"}""")
@@ -97,6 +98,14 @@ class MediaServerClientsTest {
         val stream = c.stream(matrix)
         assertThat(stream.url).contains("/Videos/m1/stream?static=true&api_key=tok123")
         assertThat(stream.toString()).doesNotContain("tok123")
+        // Text subtitles only (PGS skipped); the embedded one is marked as an AutoSync reference.
+        assertThat(stream.subtitles.map { it.label to it.embeddedCopy }).containsExactly("French" to true, "English - SRT - External" to false).inOrder()
+        assertThat(stream.subtitles[1].url).contains("/Videos/m1/ms1/Subtitles/3/Stream.vtt?api_key=tok123")
+        assertThat(stream.subtitles[1].toString()).doesNotContain("tok123")
+        val hls = c.transcode(matrix)
+        assertThat(hls.url).contains("/Videos/m1/master.m3u8?")
+        assertThat(hls.url).contains("VideoCodec=h264")
+        assertThat(hls.url).contains("AudioCodec=aac")
 
         requests.clear()
         c.report(matrix, PlaybackState.PROGRESS, 120_000, 8_160_000)
@@ -137,6 +146,11 @@ class MediaServerClientsTest {
         val stream = c.stream(movie)
         assertThat(stream.url).contains("/plex/library/parts/555/file.mkv?X-Plex-Token=serverToken")
         assertThat(stream.durationMs).isEqualTo(8_160_000)
+        assertThat(stream.subtitles.map { it.label to it.mimeType }).containsExactly("English (SRT External)" to "application/x-subrip")
+        assertThat(stream.subtitles.single().url).contains("/plex/library/streams/77?X-Plex-Token=serverToken")
+        val hls = c.transcode(movie)
+        assertThat(hls.url).contains("/plex/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F101")
+        assertThat(hls.url).contains("protocol=hls")
 
         requests.clear()
         c.report(movie, PlaybackState.PAUSED, 1_000, 8_160_000)
@@ -201,6 +215,25 @@ class MediaServerClientsTest {
             "thumb":"/library/metadata/101/thumb/1","duration":8160000,"viewOffset":300000,"Genre":[{"tag":"Action"}],
             "Guid":[{"id":"imdb://tt0133093"},{"id":"tmdb://603"}]}]}}"""
         const val PLEX_MOVIE_DETAIL = """{"MediaContainer":{"Metadata":[{"ratingKey":"101","type":"movie","title":"The Matrix","duration":8160000,
-            "Media":[{"Part":[{"key":"/library/parts/555/file.mkv"}]}]}]}}"""
+            "Media":[{"Part":[{"key":"/library/parts/555/file.mkv","Stream":[
+              {"streamType":1,"codec":"h264"},
+              {"streamType":3,"codec":"subrip","displayTitle":"English (SubRip)","languageCode":"eng"},
+              {"streamType":3,"codec":"srt","key":"/library/streams/77","displayTitle":"English (SRT External)","languageCode":"eng"}]}]}]}]}}"""
+        const val JF_MATRIX_SOURCES = """{"Id":"m1","Name":"The Matrix","Type":"Movie","MediaSources":[{"Id":"ms1","MediaStreams":[
+            {"Type":"Video","Index":0},
+            {"Type":"Subtitle","Index":2,"Language":"fre","DisplayTitle":"French","IsExternal":false,"IsTextSubtitleStream":true},
+            {"Type":"Subtitle","Index":3,"Language":"eng","DisplayTitle":"English - SRT - External","IsExternal":true,"IsTextSubtitleStream":true},
+            {"Type":"Subtitle","Index":4,"Language":"eng","DisplayTitle":"English - PGS","IsExternal":false,"IsTextSubtitleStream":false}]}]}"""
+    }
+
+    @Test fun `smb finds sibling subtitle files with language tags`() {
+        val found = SmbMediaClient.siblingSubtitles(
+            "Movies\\Heat (1995).mkv",
+            listOf("Movies\\Heat (1995).mkv", "Movies\\Heat (1995).srt", "Movies\\Heat (1995).en.srt", "Movies\\heat (1995).eng.forced.vtt",
+                "Movies\\Heat (1995) extras.srt", "Movies\\Heat (1995).nfo", "Movies\\Other.srt"),
+        )
+        assertThat(found).containsExactly(
+            "Movies\\Heat (1995).en.srt" to "en", "Movies\\Heat (1995).srt" to null, "Movies\\heat (1995).eng.forced.vtt" to "eng",
+        ).inOrder()
     }
 }

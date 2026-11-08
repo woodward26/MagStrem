@@ -157,6 +157,29 @@ fun SettingsScreen(
                     subtitle = "Keeps the last minutes of the channel on this device so you can pause and rewind. Works with direct MPEG-TS streams; uses the cache folder and leaves 1 GB free.",
                 )
             }
+            item {
+                SettingRow(
+                    "Match refresh rate to video", state.settings.frameRateMode.label, viewModel::cycleFrameRateMode,
+                    subtitle = "Plays 24p films and 25/50 fps broadcasts at their own rate to avoid judder. \"Always\" may blank the screen for a moment when playback starts.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Keep movies on disk while watching", if (state.settings.vodDiskCache) "On" else "Off", viewModel::toggleVodDiskCache,
+                    subtitle = "Seeking back and resuming are instant. Up to 2 GB of cache, always leaving 1 GB free.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Private viewing", if (state.settings.privateViewing) "On" else "Off", viewModel::togglePrivateViewing,
+                    subtitle = "While on, nothing is added to Continue watching, recent channels or your media servers' watch history.",
+                )
+            }
+            item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
+            item { SettingRow("Text size", state.settings.subtitleStyle.size.label, viewModel::cycleSubtitleSize) }
+            item { SettingRow("Background", state.settings.subtitleStyle.background.label, viewModel::cycleSubtitleBackground) }
+            item { SettingRow("Colour", state.settings.subtitleStyle.color.label, viewModel::cycleSubtitleColor) }
+            item { SettingRow("Height above the bottom", "${state.settings.subtitleStyle.bottomPaddingPercent} %", viewModel::cycleSubtitlePosition) }
             item { SettingRow("Channel number entry timeout", "${state.settings.numericEntryTimeoutMs} ms", viewModel::cycleNumericTimeout) }
             item { SettingRow("Show stream details in info bar", if (state.settings.showStreamInfo) "On" else "Off", viewModel::toggleStreamInfo) }
             item {

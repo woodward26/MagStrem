@@ -1,0 +1,109 @@
+package com.magstrem.core.playback
+
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.model.StreamQuality
+import org.junit.Test
+import kotlin.random.Random
+
+class SubtitlesTest {
+    private val srt = "﻿1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Hello</i> there\r\n\r\n2\r\n00:00:04,250 --> 00:00:06,000\r\nTwo\r\nlines\r\n\r\n3\r\n00:00:07,000 --> 00:00:06,000\r\nbroken\r\n"
+    private val vtt = "WEBVTT\n\nNOTE comment\n\n00:01.000 --> 00:03.500 align:start position:10%\nHello\n\nintro\n01:00:04.250 --> 01:00:06.000\n{\\an8}Top\n"
+
+    @Test fun `parses srt and vtt quirks`() {
+        val s = SubtitleParser.parse(srt)
+        assertThat(s).containsExactly(SubtitleCue(1_000, 3_500, "Hello there"), SubtitleCue(4_250, 6_000, "Two\nlines")).inOrder()
+        val v = SubtitleParser.parse(vtt)
+        assertThat(v.map { it.startMs }).containsExactly(1_000L, 3_604_250L).inOrder()
+        assertThat(v[1].text).isEqualTo("Top")
+    }
+
+    @Test fun `shifted webvtt round-trips`() {
+        val cues = SubtitleParser.parse(srt)
+        val out = SubtitleWriter.webVtt(cues, offsetMs = -1_500)
+        assertThat(out).startsWith("WEBVTT")
+        // The first cue now starts before 0 and is clamped; the second moves by 1.5 s.
+        assertThat(SubtitleParser.parse(out)).containsExactly(SubtitleCue(0, 2_000, "Hello there"), SubtitleCue(2_750, 4_500, "Two\nlines")).inOrder()
+    }
+
+    @Test fun `auto sync finds the offset between two timelines despite noise`() {
+        val rnd = Random(7)
+        var t = 5_000L
+        val reference = (0 until 300).map { i -> t += 1_500 + rnd.nextLong(4_000); SubtitleCue(t, t + 1_200, "line $i") }
+        // Target: same dialogue 2.3 s late, timing jitter ±80 ms, 20 % of lines missing, plus 30 extra cues.
+        val target = reference.filter { rnd.nextDouble() > 0.2 }.map { it.copy(startMs = it.startMs + 2_300 + rnd.nextLong(-80, 80)) } +
+            (0 until 30).map { SubtitleCue(rnd.nextLong(600_000), 0, "sign") }
+        val r = SubtitleSync.autoOffset(reference, target.sortedBy { it.startMs })!!
+        assertThat(r.offsetMs).isIn(-2_400L..-2_200L)
+        assertThat(r.confidence).isGreaterThan(0.6)
+    }
+
+    @Test fun `auto sync refuses unrelated subtitles`() {
+        val rnd = Random(3)
+        val a = (0 until 200).map { SubtitleCue(rnd.nextLong(3_600_000), 0, "a") }.sortedBy { it.startMs }
+        val b = (0 until 200).map { SubtitleCue(rnd.nextLong(3_600_000), 0, "b") }.sortedBy { it.startMs }
+        assertThat(SubtitleSync.autoOffset(a, b)).isNull()
+    }
+
+    @Test fun `sync by ear`() {
+        assertThat(SubtitleSync.byEar(heardAtMs = 10_000, sawAtMs = 12_500)).isEqualTo(-2_500)
+    }
+}
+
+class PlaybackLogicTest {
+    private val modes = listOf(
+        DisplayMode(1, 3840, 2160, 60f), DisplayMode(2, 3840, 2160, 59.94f), DisplayMode(3, 3840, 2160, 50f),
+        DisplayMode(4, 3840, 2160, 24f), DisplayMode(5, 3840, 2160, 23.976f), DisplayMode(6, 1920, 1080, 25f),
+    )
+
+    @Test fun `refresh rate matching picks exact rates and keeps fitting modes`() {
+        val current = modes[0]
+        assertThat(DisplayModeChooser.choose(modes, current, 23.976f)?.id).isEqualTo(5)
+        assertThat(DisplayModeChooser.choose(modes, current, 24f)?.id).isEqualTo(4)
+        assertThat(DisplayModeChooser.choose(modes, current, 25f)?.id).isEqualTo(3) // 50 Hz, same resolution
+        assertThat(DisplayModeChooser.choose(modes, current, 29.97f)?.id).isEqualTo(2)
+        assertThat(DisplayModeChooser.choose(modes, current, 30f)).isNull() // 60 Hz already fits
+        assertThat(DisplayModeChooser.choose(modes, current, 0f)).isNull()
+        assertThat(DisplayModeChooser.fits(60f, 59.94f)).isFalse()
+    }
+
+    @Test fun `gain boosts quiet audio and rounds off peaks without wrapping`() {
+        val g = Gain.dbToLinear(6f)
+        assertThat(g).isWithin(0.01f).of(1.995f)
+        assertThat(Gain.pcm16(1_000, g).toInt()).isIn(1_990..2_000)
+        val loud = Gain.pcm16(30_000, g)
+        assertThat(loud.toInt()).isIn(29_000..32_767)
+        assertThat(Gain.pcm16((-32768).toShort(), 4f).toInt()).isAtLeast(-32768)
+        assertThat(Gain.float(0.5f, 1f)).isEqualTo(0.5f)
+        // Monotonic: louder input never comes out quieter.
+        var prev = -1f
+        for (i in 0..100) { val y = Gain.softClip(i / 25f); assertThat(y).isAtLeast(prev); assertThat(y).isAtMost(1f); prev = y }
+    }
+
+    @Test fun `stall watchdog recovers a few times then gives up until playback resumes`() {
+        val w = StallWatchdog(stallMs = 10_000, maxRecoveries = 2)
+        w.onBuffering(0)
+        assertThat(w.shouldRecover(9_999)).isFalse()
+        assertThat(w.shouldRecover(10_000)).isTrue()
+        assertThat(w.shouldRecover(15_000)).isFalse()
+        assertThat(w.shouldRecover(20_000)).isTrue()
+        assertThat(w.shouldRecover(40_000)).isFalse() // limit reached
+        w.onPlaying()
+        w.onBuffering(50_000)
+        assertThat(w.shouldRecover(60_000)).isTrue()
+    }
+
+    @Test fun `throughput ranking demotes versions the connection cannot carry`() {
+        val q = listOf(StreamQuality.UHD, StreamQuality.HD, StreamQuality.FHD, StreamQuality.SD)
+        assertThat(ThroughputRanking.order(q, null)).containsExactly(0, 2, 1, 3).inOrder()
+        assertThat(ThroughputRanking.order(q, 8_000)).containsExactly(1, 3, 2, 0).inOrder() // 6.4 Mbit/s budget: HD first
+        assertThat(ThroughputRanking.order(q, 40_000)).containsExactly(0, 2, 1, 3).inOrder()
+        assertThat(ThroughputRanking.ewma(null, 10_000)).isEqualTo(10_000)
+        assertThat(ThroughputRanking.ewma(10_000, 20_000)).isEqualTo(13_000)
+    }
+
+    @Test fun `speed steps cycle`() {
+        assertThat(PlaybackSpeeds.next(1f)).isEqualTo(1.25f)
+        assertThat(PlaybackSpeeds.next(2f)).isEqualTo(0.5f)
+        assertThat(PlaybackSpeeds.label(1.5f)).isEqualTo("1.5×")
+    }
+}

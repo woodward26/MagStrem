@@ -23,8 +23,13 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.magstrem.core.model.BufferProfile
+import com.magstrem.core.model.ExternalSubtitle
+import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.model.SeekableSourceOpener
+import com.magstrem.core.playback.Gain
+import com.magstrem.core.playback.StallWatchdog
+import com.magstrem.core.playback.SubtitleCue
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,10 +49,14 @@ class LivePlayerFactory @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val http: OkHttpClient,
     private val openers: Set<@JvmSuppressWildcards SeekableSourceOpener>,
+    private val vodCache: VodCache,
 ) {
-    fun create(scope: CoroutineScope, profile: BufferProfile): LivePlayerController =
-        LivePlayerController(context, http, scope, profile, openers)
+    fun create(scope: CoroutineScope, profile: BufferProfile, options: PlayerOptions = PlayerOptions()): LivePlayerController =
+        LivePlayerController(context, http, scope, profile, openers, options, if (options.vodDiskCache) vodCache else null)
 }
+
+/** Per-screen player options taken from the app settings. */
+data class PlayerOptions(val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS, val vodDiskCache: Boolean = true)
 
 /** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
 @dagger.Module
@@ -75,8 +84,17 @@ class LivePlayerController internal constructor(
     private val scope: CoroutineScope,
     private val profile: BufferProfile,
     private val openers: Set<SeekableSourceOpener> = emptySet(),
+    private val options: PlayerOptions = PlayerOptions(),
+    private val vodCache: VodCache? = null,
 ) {
     val player: ExoPlayer
+    private val appContext = context.applicationContext
+    private val gain = GainAudioProcessor()
+    private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
+    private val watchdog = StallWatchdog()
+    private var watchdogJob: Job? = null
+    /** External subtitles as currently sideloaded (possibly time-shifted copies). */
+    private var sideloaded: List<ExternalSubtitle> = emptyList()
     private val session: MediaSession
     private val okHttp = http
     private val _state = MutableStateFlow(PlayerState())
@@ -160,37 +178,123 @@ class LivePlayerController internal constructor(
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = DefaultRenderersFactory(context)
+        val renderers = MagRenderersFactory(context, gain)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
             .build()
-        player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+        // ALWAYS is applied by DisplayModeEffect at the window level; ExoPlayer's own switching stays off then.
+        player.setVideoChangeFrameRateStrategy(
+            if (options.frameRateMode == FrameRateMode.SEAMLESS) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF,
+        )
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
+        watchdogJob = scope.launch { watchStalls() }
     }
+
+    /**
+     * Stall auto-resume: a stream stuck in BUFFERING without an error (dead CDN connection, server stopped
+     * sending) is re-opened at the same position after 12 s, up to three times until it plays again.
+     */
+    private suspend fun watchStalls() {
+        while (true) {
+            delay(1_000)
+            val now = SystemClock.elapsedRealtime()
+            when {
+                player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && retryJob?.isActive != true -> watchdog.onBuffering(now)
+                player.isPlaying -> watchdog.onPlaying()
+                else -> watchdog.onIdle()
+            }
+            if (watchdog.shouldRecover(now)) {
+                val c = current ?: continue
+                Log.i(TAG, "stalled while buffering; re-opening (attempt ${watchdog.recoveries})")
+                _state.update { it.copy(stallRecoveries = it.stallRecoveries + 1) }
+                prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition))
+            }
+        }
+    }
+
+    /** Volume boost in dB (0 = off). Affects decoded audio only; passthrough audio is never altered. */
+    fun setVolumeBoostDb(db: Int) {
+        gain.gain = Gain.dbToLinear(db.toFloat())
+        _state.update { it.copy(volumeBoostDb = db) }
+    }
+
+    /** Playback speed for on-demand content; pitch is preserved. */
+    fun setSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+        _state.update { it.copy(speed = speed) }
+    }
+
+    /**
+     * Moves the external subtitles by [offsetMs] (positive = later). The files are re-written shifted and
+     * re-attached at the current position, so this causes a short rebuffer. Embedded tracks cannot be moved.
+     */
+    fun setSubtitleOffset(offsetMs: Long) {
+        val c = current ?: return
+        val originals = c.subtitles.filter { !it.embeddedCopy }
+        if (originals.isEmpty()) return
+        scope.launch {
+            val shifted = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { originals.map { subtitleLoader.shifted(it, offsetMs) } }
+            }.getOrElse { e ->
+                Log.w(TAG, "subtitle shift failed: ${e.javaClass.simpleName}")
+                return@launch
+            }
+            if (current !== c) return@launch
+            sideloaded = shifted
+            _state.update { it.copy(subtitleOffsetMs = offsetMs) }
+            prepare(c.copy(startPositionMs = player.currentPosition), keepSubtitles = true)
+        }
+    }
+
+    /** Subtitle text for timing tools (AutoSync); blocking, call off the main thread. */
+    fun loadSubtitleCues(sub: ExternalSubtitle): List<SubtitleCue> = subtitleLoader.cues(sub)
 
     fun play(request: PlaybackRequest) {
         retryJob?.cancel()
         current = request
-        _state.update { PlayerState(phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled) }
+        sideloaded = request.subtitles.filter { !it.embeddedCopy }
+        _state.update {
+            PlayerState(
+                phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled,
+                volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed,
+            )
+        }
+        if (request.isLive && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
         hadFirstFrame = false
         prepare(request)
     }
 
-    private fun prepare(request: PlaybackRequest) {
+    private fun prepare(request: PlaybackRequest, keepSubtitles: Boolean = false) {
         tuneStartedAt = SystemClock.elapsedRealtime()
-        val dataSource: androidx.media3.datasource.DataSource.Factory =
-            if (openers.any { it.canOpen(request.url) }) androidx.media3.datasource.DataSource.Factory { SeekableSourceDataSource(openers) }
-            else OkHttpDataSource.Factory(okHttp)
-                .setUserAgent(request.userAgent ?: DEFAULT_UA)
-                .setDefaultRequestProperties(request.headers)
+        val http = OkHttpDataSource.Factory(okHttp)
+            .setUserAgent(request.userAgent ?: DEFAULT_UA)
+            .setDefaultRequestProperties(request.headers)
+        val cache = vodCache?.cache?.takeIf { !request.isLive && isProgressiveHttp(request.url) }
+        // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
+        val upstream: androidx.media3.datasource.DataSource.Factory = when {
+            openers.any { it.canOpen(request.url) } -> androidx.media3.datasource.DataSource.Factory { SeekableSourceDataSource(openers) }
+            cache != null -> androidx.media3.datasource.cache.CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(http)
+                .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            else -> http
+        }
+        val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(appContext, upstream)
+        if (!keepSubtitles) sideloaded = request.subtitles.filter { !it.embeddedCopy }
         val item = MediaItem.Builder()
             .setUri(request.url)
             .setMimeType(mimeHint(request.url))
+            .setSubtitleConfigurations(
+                sideloaded.map { sub ->
+                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(sub.url))
+                        .setMimeType(sub.mimeType).setLanguage(sub.language).setLabel(sub.label).build()
+                },
+            )
             .apply {
                 if (request.isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
             }
@@ -288,6 +392,7 @@ class LivePlayerController internal constructor(
 
     fun release() {
         retryJob?.cancel()
+        watchdogJob?.cancel()
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)
         session.release()
@@ -296,7 +401,7 @@ class LivePlayerController internal constructor(
 
     private fun fail(error: PlaybackException) {
         Log.w(TAG, "playback failed: ${error.errorCodeName}")
-        _state.update { it.copy(phase = PlaybackPhase.ERROR, error = userMessage(error)) }
+        _state.update { it.copy(phase = PlaybackPhase.ERROR, error = userMessage(error), errorKind = errorKind(error.errorCode)) }
     }
 
     private fun refreshPhase() {
@@ -355,6 +460,23 @@ class LivePlayerController internal constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
         )
+
+        internal fun errorKind(code: Int): PlaybackErrorKind = when (code) {
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            -> PlaybackErrorKind.UNSUPPORTED_FORMAT
+            in RETRYABLE -> PlaybackErrorKind.NETWORK
+            else -> PlaybackErrorKind.OTHER
+        }
+
+        /** Plain progressive files over HTTP (cacheable); HLS/DASH manage their own segments. */
+        internal fun isProgressiveHttp(url: String): Boolean {
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+            val path = url.substringBefore('?').lowercase()
+            return !path.endsWith(".m3u8") && !path.endsWith(".mpd") && !path.endsWith(".ism") && !path.contains("/manifest")
+        }
 
         internal fun mimeHint(url: String): String? {
             val path = url.substringBefore('?').lowercase(Locale.ROOT)

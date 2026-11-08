@@ -77,6 +77,36 @@ data class PlaybackRequest(
     val isLive: Boolean = true,
     /** Where on-demand playback starts (resume position). Ignored for live streams. */
     val startPositionMs: Long = 0,
+    /** Subtitle files offered next to the video (server sidecars, SMB siblings). */
+    val subtitles: List<ExternalSubtitle> = emptyList(),
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys})"
+}
+
+/**
+ * A subtitle file the player can load next to the video. [embeddedCopy] marks a text export of a track
+ * that is inside the video file (Jellyfin can serve those): it is not shown as an extra track, but it is
+ * in sync by definition, so AutoSync uses it as the reference timeline. Never log [url]: it can hold a token.
+ */
+data class ExternalSubtitle(
+    val url: String,
+    val mimeType: String,
+    val language: String?,
+    val label: String,
+    val embeddedCopy: Boolean = false,
+) {
+    override fun toString() = "ExternalSubtitle(label=$label, language=$language, embeddedCopy=$embeddedCopy)"
+
+    companion object {
+        const val MIME_SRT = "application/x-subrip"
+        const val MIME_VTT = "text/vtt"
+        const val MIME_SSA = "text/x-ssa"
+
+        fun mimeForExtension(ext: String): String? = when (ext.lowercase()) {
+            "srt" -> MIME_SRT
+            "vtt", "webvtt" -> MIME_VTT
+            "ass", "ssa" -> MIME_SSA
+            else -> null
+        }
+    }
 }

@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.magstrem.core.model.AppSettings
 import com.magstrem.core.model.BufferProfile
+import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.SubtitleStyle
 import com.magstrem.core.model.HomeLayoutDefaults
 import com.magstrem.core.model.HomeRowSetting
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,6 +47,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val recordingStorage = stringPreferencesKey("recording_storage_id")
         val recordingPre = intPreferencesKey("recording_pre_padding_min")
         val recordingPost = intPreferencesKey("recording_post_padding_min")
+        val frameRateMode = stringPreferencesKey("frame_rate_mode")
+        val subSize = stringPreferencesKey("subtitle_size")
+        val subBackground = stringPreferencesKey("subtitle_background")
+        val subColor = stringPreferencesKey("subtitle_color")
+        val subPadding = intPreferencesKey("subtitle_bottom_padding")
+        val vodDiskCache = booleanPreferencesKey("vod_disk_cache")
+        val privateViewing = booleanPreferencesKey("private_viewing")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -63,6 +72,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
             recordingPrePaddingMinutes = p[Keys.recordingPre] ?: d.recordingPrePaddingMinutes,
             recordingPostPaddingMinutes = p[Keys.recordingPost] ?: d.recordingPostPaddingMinutes,
+            frameRateMode = enumOr(p[Keys.frameRateMode], d.frameRateMode),
+            subtitleStyle = SubtitleStyle(
+                size = enumOr(p[Keys.subSize], d.subtitleStyle.size),
+                background = enumOr(p[Keys.subBackground], d.subtitleStyle.background),
+                color = enumOr(p[Keys.subColor], d.subtitleStyle.color),
+                bottomPaddingPercent = p[Keys.subPadding] ?: d.subtitleStyle.bottomPaddingPercent,
+            ),
+            vodDiskCache = p[Keys.vodDiskCache] ?: d.vodDiskCache,
+            privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
         )
     }
 
@@ -94,6 +112,23 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         it[Keys.recordingPre] = preMinutes.coerceIn(0, 30)
         it[Keys.recordingPost] = postMinutes.coerceIn(0, 120)
     }
+
+    suspend fun setFrameRateMode(mode: FrameRateMode) = store.edit { it[Keys.frameRateMode] = mode.name }
+    suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
+        it[Keys.subSize] = style.size.name
+        it[Keys.subBackground] = style.background.name
+        it[Keys.subColor] = style.color.name
+        it[Keys.subPadding] = style.bottomPaddingPercent.coerceIn(0, 30)
+    }
+    suspend fun setVodDiskCache(enabled: Boolean) = store.edit { it[Keys.vodDiskCache] = enabled }
+    suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
+
+    /** Small keyed values that do not deserve their own schema (pinned versions, throughput estimates). */
+    suspend fun keyed(name: String): String? = store.data.first()[stringPreferencesKey("kv_$name")]
+    suspend fun setKeyed(name: String, value: String?) = store.edit { if (value == null) it.remove(stringPreferencesKey("kv_$name")) else it[stringPreferencesKey("kv_$name")] = value }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
     suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
     suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }

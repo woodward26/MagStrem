@@ -33,7 +33,34 @@ data class AppSettings(
     /** DVR padding: start this many minutes early / stop this many minutes late (guides are often off). */
     val recordingPrePaddingMinutes: Int = 1,
     val recordingPostPaddingMinutes: Int = 5,
+    /** Switch the TV's refresh rate to match the video (avoids judder on 24p/25p content). */
+    val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    /** Keep recently streamed parts of movies on disk so seeking back is instant (progressive files only). */
+    val vodDiskCache: Boolean = true,
+    /** Nothing is added to watch history, progress or recent channels while on. */
+    val privateViewing: Boolean = false,
 )
+
+enum class FrameRateMode(val label: String) {
+    OFF("Off"),
+    /** Only when the TV can switch without blanking (Android 11+ seamless switching). */
+    SEAMLESS("Seamless only"),
+    /** Always switch at playback start; most TVs blank for a second or two. */
+    ALWAYS("Always"),
+}
+
+data class SubtitleStyle(
+    val size: SubtitleSize = SubtitleSize.MEDIUM,
+    val background: SubtitleBackground = SubtitleBackground.SHADOW,
+    val color: SubtitleColor = SubtitleColor.WHITE,
+    /** Raise subtitles above the bottom edge (percent of the screen height). */
+    val bottomPaddingPercent: Int = 8,
+)
+
+enum class SubtitleSize(val label: String, val fraction: Float) { SMALL("Small", 0.045f), MEDIUM("Medium", 0.055f), LARGE("Large", 0.068f), XLARGE("Extra large", 0.082f) }
+enum class SubtitleBackground(val label: String) { NONE("None"), OUTLINE("Outline"), SHADOW("Drop shadow"), BOX("Dark box"), SEMI_BOX("See-through box") }
+enum class SubtitleColor(val label: String, val argb: Long) { WHITE("White", 0xFFFFFFFF), YELLOW("Yellow", 0xFFFFEB3B), CYAN("Cyan", 0xFF80DEEA), GREEN("Green", 0xFFB9F6CA) }
 
 /** Where the timeshift buffer and recordings are written. */
 data class StorageLocation(val id: String, val label: String, val path: String, val freeBytes: Long, val totalBytes: Long, val removable: Boolean)

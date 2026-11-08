@@ -1,5 +1,6 @@
 package com.magstrem.data.mediaservers
 
+import com.magstrem.core.model.ExternalSubtitle
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.MediaLibrary
@@ -124,6 +125,47 @@ class JellyfinClient(
     override fun stream(item: MediaItem): StreamInfo {
         val t = token ?: throw MediaServerException("Not signed in", MediaServerException.Kind.AUTH)
         val u = url("Videos/${item.key.itemId}/stream", mapOf("static" to "true", "api_key" to t, "DeviceId" to deviceId))
+        // Subtitles are a bonus: a server that refuses the detail call still plays the file.
+        val subs = runCatching { subtitles(item.key.itemId, t) }.getOrDefault(emptyList())
+        return StreamInfo(u.toString(), durationMs = item.runtimeMs, subtitles = subs)
+    }
+
+    /**
+     * Text subtitle streams as WebVTT (the server converts SRT/ASS). External files are offered as extra
+     * tracks; embedded text tracks become AutoSync references. Image subtitles (PGS/VobSub) cannot be
+     * converted to text and are left to the player's own handling of the container.
+     */
+    internal fun subtitles(itemId: String, t: String): List<ExternalSubtitle> {
+        val source = get("Users/$uid/Items/$itemId", mapOf("Fields" to "MediaSources,MediaStreams")).arr("MediaSources").firstOrNull()?.objOrNull()
+            ?: return emptyList()
+        val sourceId = source.str("Id") ?: itemId
+        return source.arr("MediaStreams").mapNotNull { it.objOrNull() }
+            .filter { it.str("Type") == "Subtitle" && it.bool("IsTextSubtitleStream") == true }
+            .mapNotNull { s ->
+                val index = s.int("Index") ?: return@mapNotNull null
+                val external = s.bool("IsExternal") == true
+                ExternalSubtitle(
+                    url = url("Videos/$itemId/$sourceId/Subtitles/$index/Stream.vtt", mapOf("api_key" to t)).toString(),
+                    mimeType = ExternalSubtitle.MIME_VTT,
+                    language = s.str("Language"),
+                    label = s.str("DisplayTitle") ?: s.str("Title") ?: s.str("Language") ?: "Subtitle $index",
+                    embeddedCopy = !external,
+                )
+            }
+    }
+
+    /** Jellyfin/Emby dynamic HLS: H.264 + AAC that every Android TV decodes; seeking restarts the encode. */
+    override fun transcode(item: MediaItem): StreamInfo {
+        val t = token ?: throw MediaServerException("Not signed in", MediaServerException.Kind.AUTH)
+        val u = url(
+            "Videos/${item.key.itemId}/master.m3u8",
+            mapOf(
+                "MediaSourceId" to item.key.itemId, "api_key" to t, "DeviceId" to deviceId,
+                "PlaySessionId" to java.util.UUID.randomUUID().toString().replace("-", ""),
+                "VideoCodec" to "h264", "AudioCodec" to "aac", "TranscodingMaxAudioChannels" to "6",
+                "MaxStreamingBitrate" to "20000000", "SegmentContainer" to "ts", "BreakOnNonKeyFrames" to "true",
+            ),
+        )
         return StreamInfo(u.toString(), durationMs = item.runtimeMs)
     }
 

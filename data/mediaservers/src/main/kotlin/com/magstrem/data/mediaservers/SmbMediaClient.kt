@@ -1,5 +1,6 @@
 package com.magstrem.data.mediaservers
 
+import com.magstrem.core.model.ExternalSubtitle
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.MediaLibrary
@@ -41,7 +42,13 @@ class SmbMediaClient(
     /** Shares have no index: searches the current library tree is out of scope; returns nothing rather than walking the NAS. */
     override fun search(query: String, limit: Int): List<MediaItem> = emptyList()
 
-    override fun stream(item: MediaItem): StreamInfo = StreamInfo(uri(sourceId, item.key.itemId))
+    override fun stream(item: MediaItem): StreamInfo {
+        val path = item.key.itemId
+        val siblings = runCatching { share.list(path.substringBeforeLast('\\', "")) }.getOrDefault(emptyList())
+        return StreamInfo(uri(sourceId, path), subtitles = siblingSubtitles(path, siblings.filter { !it.isDirectory }.map { it.path }).map { (p, lang) ->
+            ExternalSubtitle(uri(sourceId, p), ExternalSubtitle.mimeForExtension(p.substringAfterLast('.'))!!, lang, lang?.uppercase() ?: p.substringAfterLast('\\'))
+        })
+    }
 
     private fun entries(path: String): List<MediaItem> =
         share.list(path).filter { it.isDirectory || isVideo(it.name) }
@@ -68,6 +75,25 @@ class SmbMediaClient(
         fun isVideo(name: String) = name.substringAfterLast('.', "").lowercase() in videoExtensions
 
         /** Custom scheme understood by the player: `smb://<sourceId>/<share-relative path with forward slashes>`. */
+        /**
+         * Subtitle files next to a video: `Movie.srt`, `Movie.en.srt`, `Movie.eng.forced.vtt`. Returns each
+         * path with the language tag found after the video's base name, if any.
+         */
+        fun siblingSubtitles(videoPath: String, siblingPaths: List<String>): List<Pair<String, String?>> {
+            val base = videoPath.substringAfterLast('\\').substringBeforeLast('.').lowercase()
+            return siblingPaths.mapNotNull { p ->
+                val name = p.substringAfterLast('\\')
+                val ext = name.substringAfterLast('.', "")
+                if (ExternalSubtitle.mimeForExtension(ext) == null) return@mapNotNull null
+                val stem = name.dropLast(ext.length + 1)
+                if (!stem.lowercase().startsWith(base)) return@mapNotNull null
+                val rest = stem.drop(base.length)
+                if (rest.isNotEmpty() && rest[0] != '.' && rest[0] != '_' && rest[0] != '-') return@mapNotNull null
+                val lang = rest.split('.', '_', '-').firstOrNull { it.length in 2..3 && it.all(Char::isLetter) }?.lowercase()
+                p to lang
+            }.sortedBy { it.first }
+        }
+
         fun uri(sourceId: Long, path: String) = "smb://$sourceId/" + path.replace('\\', '/').split('/').joinToString("/") { java.net.URLEncoder.encode(it, Charsets.UTF_8).replace("+", "%20") }
 
         fun parseUri(uri: String): Pair<Long, String>? {

@@ -1,13 +1,19 @@
 package com.magstrem.data.mediaservers
 
+import com.magstrem.core.model.ExternalSubtitle
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaLibrary
 
 data class MediaPage(val items: List<MediaItem>, val total: Int, val nextOffset: Int?)
 
 /** What the player needs to open an item. Never log [url]: it can carry a token. */
-data class StreamInfo(val url: String, val headers: Map<String, String> = emptyMap(), val durationMs: Long? = null) {
-    override fun toString() = "StreamInfo(url=<redacted>, durationMs=$durationMs)"
+data class StreamInfo(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val durationMs: Long? = null,
+    val subtitles: List<ExternalSubtitle> = emptyList(),
+) {
+    override fun toString() = "StreamInfo(url=<redacted>, durationMs=$durationMs, subtitles=${subtitles.size})"
 }
 
 enum class PlaybackState { STARTED, PROGRESS, PAUSED, STOPPED }
@@ -29,6 +35,11 @@ interface MediaServerClient {
     fun search(query: String, limit: Int = 40): List<MediaItem>
     fun recentlyAdded(limit: Int = 20): List<MediaItem> = emptyList()
     fun stream(item: MediaItem): StreamInfo
+    /**
+     * A server-transcoded stream (H.264/AAC HLS) for files this device cannot decode; null when the source
+     * cannot transcode (SMB, Xtream).
+     */
+    fun transcode(item: MediaItem): StreamInfo? = null
     /** Reports progress to the server. Sources without server-side state ignore it. */
     fun report(item: MediaItem, state: PlaybackState, positionMs: Long, durationMs: Long?) = Unit
 }

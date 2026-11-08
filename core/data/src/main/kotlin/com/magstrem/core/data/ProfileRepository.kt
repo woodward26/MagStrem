@@ -58,4 +58,7 @@ class ProfileRepository @Inject constructor(
     suspend fun switchTo(id: Long) = settings.setActiveProfile(id)
 
     private fun ProfileEntity.toModel() = Profile(id, name, colorIndex)
+
+    /** Private viewing: no watch history, progress or recent channels are written while it is on. */
+    suspend fun isPrivateViewing(): Boolean = settings.current().privateViewing
 }

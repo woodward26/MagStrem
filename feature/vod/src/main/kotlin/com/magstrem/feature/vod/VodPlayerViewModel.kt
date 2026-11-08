@@ -10,6 +10,13 @@ import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.MediaType
+import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.PlaybackRequest
+import com.magstrem.core.model.SubtitleStyle
+import com.magstrem.core.playback.PlaybackSpeeds
+import com.magstrem.core.playback.SubtitleSync
+import com.magstrem.core.player.PlaybackErrorKind
+import com.magstrem.core.player.PlayerOptions
 import com.magstrem.core.player.LivePlayerController
 import com.magstrem.core.player.LivePlayerFactory
 import com.magstrem.core.player.PlaybackPhase
@@ -40,6 +47,17 @@ data class VodUiState(
     val next: MediaItem? = null,
     /** Seconds left before the next episode starts automatically; null when not counting down. */
     val nextCountdown: Int? = null,
+    /** True while a server-transcoded fallback is playing. */
+    val transcoded: Boolean = false,
+    /** External subtitles exist, so timing tools apply. */
+    val externalSubtitles: Boolean = false,
+    /** AutoSync is possible: an in-sync text copy of an embedded track is available as reference. */
+    val canAutoSync: Boolean = false,
+    /** Position marked with "Heard it" for sync-by-ear, waiting for "Saw it". */
+    val heardAtMs: Long? = null,
+    val notice: String? = null,
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
 )
 
 /**
@@ -54,6 +72,7 @@ class VodPlayerViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val factory: LivePlayerFactory,
     private val gate: PlaybackGate,
+    private val streamChoice: com.magstrem.core.data.StreamChoice,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
@@ -70,7 +89,9 @@ class VodPlayerViewModel @Inject constructor(
         val key = savedState.get<String>("key")?.let(MediaKey::decode)
         val fromStart = savedState.get<Boolean>("fromStart") ?: false
         viewModelScope.launch {
-            _controller.value = factory.create(viewModelScope, settings.current().bufferProfile)
+            val s = settings.current()
+            _ui.update { it.copy(subtitleStyle = s.subtitleStyle, frameRateMode = s.frameRateMode) }
+            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, s.vodDiskCache))
             if (key == null) { _ui.update { it.copy(error = "Unknown item") }; return@launch }
             runCatching { library.item(key) }.onSuccess { play(it, fromStart) }.onFailure { e -> _ui.update { it.copy(error = e.message ?: "Cannot open this item") } }
         }
@@ -79,6 +100,14 @@ class VodPlayerViewModel @Inject constructor(
                 delay(1_000)
                 val c = _controller.value ?: continue
                 _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs) }
+            }
+        }
+        viewModelScope.launch {
+            // Progressive downloads fill the buffer at link speed: a fair throughput sample for version choice.
+            while (true) {
+                delay(30_000)
+                val st = playerState.value
+                if (st.phase == PlaybackPhase.PLAYING && request?.url?.startsWith("http") == true) st.bandwidthKbps?.let { runCatching { streamChoice.recordThroughput(it) } }
             }
         }
         viewModelScope.launch {
@@ -93,6 +122,7 @@ class VodPlayerViewModel @Inject constructor(
                     PlaybackPhase.PLAYING -> if (!started) { started = true; save(PlaybackState.STARTED) }
                     PlaybackPhase.PAUSED -> save(PlaybackState.PAUSED)
                     PlaybackPhase.ENDED -> onEnded()
+                    PlaybackPhase.ERROR -> if (s.errorKind == PlaybackErrorKind.UNSUPPORTED_FORMAT) transcodeFallback()
                     else -> Unit
                 }
             }
@@ -101,10 +131,17 @@ class VodPlayerViewModel @Inject constructor(
 
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
         started = false
-        _ui.update { VodUiState(item = item) }
+        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode) }
         val request = runCatching { library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }
             return
+        }
+        this.request = request
+        _ui.update {
+            it.copy(
+                externalSubtitles = request.subtitles.any { s -> !s.embeddedCopy },
+                canAutoSync = request.subtitles.any { s -> s.embeddedCopy } && request.subtitles.any { s -> !s.embeddedCopy },
+            )
         }
         _controller.value?.play(request)
         if (item.type == MediaType.EPISODE) viewModelScope.launch { _ui.update { it.copy(next = nextEpisode(item)) } }
@@ -145,6 +182,72 @@ class VodPlayerViewModel @Inject constructor(
         if (position <= 0 && state != PlaybackState.STOPPED) return
         runCatching { progress.save(item, position, c.durationMs ?: item.runtimeMs, state) }
     }
+
+    private var request: PlaybackRequest? = null
+
+    /**
+     * The device could not decode the file (codec/profile unsupported): ask the server for an H.264/AAC
+     * transcode once, from the current position. Sources that cannot transcode keep the error.
+     */
+    private fun transcodeFallback() {
+        val item = _ui.value.item ?: return
+        if (_ui.value.transcoded) return
+        val position = _controller.value?.positionMs ?: 0
+        viewModelScope.launch {
+            val fallback = runCatching { library.transcode(item, position) }.getOrNull() ?: return@launch
+            _ui.update { it.copy(transcoded = true, notice = "This device can't decode the original file; playing a version converted by the server") }
+            _controller.value?.play(fallback)
+        }
+    }
+
+    fun cycleSpeed() { _controller.value?.let { c -> c.setSpeed(PlaybackSpeeds.next(c.state.value.speed)) } }
+
+    /** Volume boost steps: off → +6 dB → +12 dB. */
+    fun cycleBoost() {
+        val c = _controller.value ?: return
+        c.setVolumeBoostDb(when (c.state.value.volumeBoostDb) { 0 -> 6; 6 -> 12; else -> 0 })
+    }
+
+    fun nudgeSubtitles(deltaMs: Long) {
+        val c = _controller.value ?: return
+        c.setSubtitleOffset(c.state.value.subtitleOffsetMs + deltaMs)
+    }
+
+    fun resetSubtitleTiming() = _controller.value?.setSubtitleOffset(0)
+
+    /** Sync by ear, step 1: the viewer heard a line of dialogue. */
+    fun markHeard() = _ui.update { it.copy(heardAtMs = _controller.value?.positionMs, notice = "Now press \"Saw it\" when that line's subtitle appears") }
+
+    /** Step 2: its subtitle appeared; shift by the difference. */
+    fun markSaw() {
+        val c = _controller.value ?: return
+        val heard = _ui.value.heardAtMs ?: return
+        val delta = SubtitleSync.byEar(heard, c.positionMs)
+        c.setSubtitleOffset(c.state.value.subtitleOffsetMs + delta)
+        _ui.update { it.copy(heardAtMs = null, notice = "Subtitles moved ${"%+.1f".format(delta / 1000.0)} s") }
+    }
+
+    /** AutoSync: align the external subtitles to the timeline of an embedded track exported by the server. */
+    fun autoSync() {
+        val c = _controller.value ?: return
+        val subs = request?.subtitles ?: return
+        val reference = subs.firstOrNull { it.embeddedCopy } ?: return
+        val target = subs.firstOrNull { !it.embeddedCopy } ?: return
+        _ui.update { it.copy(notice = "Matching subtitle timing…") }
+        viewModelScope.launch {
+            val result = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SubtitleSync.autoOffset(c.loadSubtitleCues(reference), c.loadSubtitleCues(target)) }
+            }.getOrNull()
+            if (result == null) {
+                _ui.update { it.copy(notice = "Could not match the subtitles to the video; use Heard it / Saw it instead") }
+                return@launch
+            }
+            c.setSubtitleOffset(result.offsetMs)
+            _ui.update { it.copy(notice = "Subtitles synced (${"%+.1f".format(result.offsetMs / 1000.0)} s, ${result.matchedCues} lines matched)") }
+        }
+    }
+
+    fun clearNotice() = _ui.update { it.copy(notice = null) }
 
     fun togglePause() = _controller.value?.togglePause()
     fun seekBy(ms: Long) = _controller.value?.seekBy(ms)

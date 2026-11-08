@@ -1,0 +1,74 @@
+@file:androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+
+package com.magstrem.core.player
+
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.util.UnstableApi
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.model.ExternalSubtitle
+import com.magstrem.core.playback.SubtitleParser
+import okhttp3.OkHttpClient
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class PlaybackExtrasTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun run(p: GainAudioProcessor, samples: ShortArray): ShortArray {
+        val input = ByteBuffer.allocateDirect(samples.size * 2).order(ByteOrder.nativeOrder())
+        samples.forEach { input.putShort(it) }
+        input.flip()
+        p.queueInput(input)
+        val out = p.output
+        return ShortArray(out.remaining() / 2) { out.getShort() }
+    }
+
+    @Test fun `gain processor boosts pcm16 and is inactive for encoded audio`() {
+        val p = GainAudioProcessor()
+        assertThat(p.configure(AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))).isEqualTo(AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        p.flush()
+        assertThat(run(p, shortArrayOf(1000, -1000, 0))).isEqualTo(shortArrayOf(1000, -1000, 0)) // 0 dB passes through
+        p.gain = 2f
+        val boosted = run(p, shortArrayOf(1000, -1000, 30000))
+        assertThat(boosted[0].toInt()).isEqualTo(2000)
+        assertThat(boosted[1].toInt()).isEqualTo(-2000)
+        assertThat(boosted[2].toInt()).isIn(29_000..32_767) // soft-clipped, not wrapped
+
+        val ac3 = GainAudioProcessor()
+        assertThat(ac3.configure(AudioFormat(48_000, 6, C.ENCODING_AC3))).isEqualTo(AudioFormat.NOT_SET)
+    }
+
+    @Test fun `decoder errors are classified for transcode fallback`() {
+        assertThat(LivePlayerController.errorKind(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)).isEqualTo(PlaybackErrorKind.UNSUPPORTED_FORMAT)
+        assertThat(LivePlayerController.errorKind(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)).isEqualTo(PlaybackErrorKind.UNSUPPORTED_FORMAT)
+        assertThat(LivePlayerController.errorKind(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)).isEqualTo(PlaybackErrorKind.NETWORK)
+        assertThat(LivePlayerController.errorKind(PlaybackException.ERROR_CODE_DRM_UNSPECIFIED)).isEqualTo(PlaybackErrorKind.OTHER)
+    }
+
+    @Test fun `only progressive http files use the disk cache`() {
+        assertThat(LivePlayerController.isProgressiveHttp("https://jf/Videos/1/stream?static=true&api_key=x")).isTrue()
+        assertThat(LivePlayerController.isProgressiveHttp("http://x/movie/u/p/5.mkv")).isTrue()
+        assertThat(LivePlayerController.isProgressiveHttp("http://x/master.m3u8?a=1")).isFalse()
+        assertThat(LivePlayerController.isProgressiveHttp("smb://3/Movies/a.mkv")).isFalse()
+        assertThat(LivePlayerController.isProgressiveHttp("file:///data/rec.ts")).isFalse()
+    }
+
+    @Test fun `subtitle loader decodes legacy encodings and writes shifted webvtt`() {
+        val srt = File(tmp.root, "film.en.srt")
+        srt.writeBytes("1\n00:00:05,000 --> 00:00:06,000\nCafé\n".toByteArray(charset("windows-1252")))
+        val loader = SubtitleLoader(OkHttpClient(), emptySet(), File(tmp.root, "cache"))
+        val sub = ExternalSubtitle(srt.toURI().toString(), ExternalSubtitle.MIME_SRT, "en", "English")
+        assertThat(loader.cues(sub).single().text).isEqualTo("Café")
+        val shifted = loader.shifted(sub, -2_000)
+        assertThat(shifted.mimeType).isEqualTo(ExternalSubtitle.MIME_VTT)
+        val cue = SubtitleParser.parse(File(java.net.URI(shifted.url)).readText()).single()
+        assertThat(cue.startMs).isEqualTo(3_000)
+        assertThat(loader.shifted(sub, 0)).isSameInstanceAs(sub)
+    }
+}

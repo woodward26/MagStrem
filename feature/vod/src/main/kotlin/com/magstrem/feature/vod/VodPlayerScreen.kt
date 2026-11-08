@@ -53,7 +53,9 @@ import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.ProgressLine
 import com.magstrem.core.player.PlaybackPhase
+import com.magstrem.core.player.DisplayModeEffect
 import com.magstrem.core.player.PlayerVideoSurface
+import com.magstrem.core.playback.PlaybackSpeeds
 import com.magstrem.core.player.TrackOption
 import kotlinx.serialization.Serializable
 
@@ -63,7 +65,7 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit) {
     composable<VodPlayerRoute> { VodPlayerScreen(onExit) }
 }
 
-private enum class VodPanel { NONE, AUDIO, SUBTITLES }
+private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING }
 
 fun formatTime(ms: Long): String {
     val s = ms / 1000
@@ -122,7 +124,8 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
             }
             .focusRequester(rootFocus).focusable(),
     ) {
-        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize()) }
+        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
+        DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
 
         if (player.phase == PlaybackPhase.LOADING || player.phase == PlaybackPhase.BUFFERING || player.phase == PlaybackPhase.RECOVERING) {
             LoadingSpinner(Modifier.align(Alignment.Center))
@@ -160,13 +163,37 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     MagButton("Start over", { viewModel.restart() })
                     MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", { panel = VodPanel.SUBTITLES }, enabled = player.textTracks.isNotEmpty())
+                    if (ui.externalSubtitles) MagButton("Subtitle timing", { panel = VodPanel.TIMING })
+                    MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
+                    MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
                 }
                 player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Text(it + (player.audioSummary?.let { a -> " • $a" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary) }
             }
         }
 
-        if (panel != VodPanel.NONE) {
+        if (panel == VodPanel.TIMING) {
+            GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Subtitle timing", style = MaterialTheme.typography.titleLarge)
+                    Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s · applies to external subtitle files", color = MagColors.TextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MagButton("−0.5 s", { viewModel.nudgeSubtitles(-500) }, Modifier.focusRequester(panelFocus))
+                        MagButton("+0.5 s", { viewModel.nudgeSubtitles(500) })
+                        MagButton("Reset", { viewModel.resetSubtitleTiming() })
+                    }
+                    Text("Sync by ear: press Heard it when you hear a line, then Saw it when its subtitle shows.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MagButton(if (ui.heardAtMs == null) "Heard it" else "Heard ✓", { viewModel.markHeard() })
+                        MagButton("Saw it", { viewModel.markSaw() }, enabled = ui.heardAtMs != null)
+                    }
+                    if (ui.canAutoSync) {
+                        Text("Auto-sync lines the file up with the subtitle track inside the video.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                        MagButton("Auto-sync", { viewModel.autoSync() })
+                    }
+                }
+            }
+        } else if (panel != VodPanel.NONE) {
             Tracks(
                 if (panel == VodPanel.AUDIO) player.audioTracks else player.textTracks,
                 allowOff = panel == VodPanel.SUBTITLES, offSelected = !player.subtitlesEnabled, focus = panelFocus,
@@ -175,6 +202,11 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                 if (panel == VodPanel.AUDIO) o?.let(viewModel::selectAudio) else viewModel.selectSubtitle(o)
                 panel = VodPanel.NONE
             }
+        }
+
+        ui.notice?.let { msg ->
+            LaunchedEffect(msg) { kotlinx.coroutines.delay(5_000); viewModel.clearNotice() }
+            GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
         }
 
         ui.nextCountdown?.let { s ->

@@ -88,8 +88,10 @@ class ChannelRepository @Inject constructor(
     suspend fun setHidden(channel: Channel, hidden: Boolean) =
         withContext(io) { channelDao.setHidden(profiles.activeId(), channel.playlistId, channel.remoteId, hidden) }
 
-    suspend fun markWatched(channel: Channel) =
-        withContext(io) { channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis()) }
+    suspend fun markWatched(channel: Channel) = withContext(io) {
+        if (profiles.isPrivateViewing()) return@withContext
+        channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis())
+    }
 
     /** Moves a favourite one place up (delta = -1) or down (+1) in the profile's favourites order. */
     suspend fun moveFavorite(channel: Channel, delta: Int) = withContext(io) {

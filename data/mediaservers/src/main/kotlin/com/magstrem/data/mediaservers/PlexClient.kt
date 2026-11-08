@@ -1,5 +1,6 @@
 package com.magstrem.data.mediaservers
 
+import com.magstrem.core.model.ExternalSubtitle
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.MediaLibrary
@@ -113,10 +114,39 @@ class PlexServerClient(
 
     override fun stream(item: MediaItem): StreamInfo {
         val meta = get("library/metadata/${item.key.itemId}").arr("Metadata").firstOrNull()?.objOrNull()
-        val part = meta?.arr("Media")?.firstOrNull()?.objOrNull()?.arr("Part")?.firstOrNull()?.objOrNull()?.str("key")
-            ?: throw MediaServerException("No playable file for this item", MediaServerException.Kind.NOT_FOUND)
-        // Direct play of the original file; Plex transcoding decisions are Phase 5.
-        return StreamInfo(url(part, mapOf("X-Plex-Token" to token)).toString(), durationMs = meta.long("duration"))
+        val partObj = meta?.arr("Media")?.firstOrNull()?.objOrNull()?.arr("Part")?.firstOrNull()?.objOrNull()
+        val part = partObj?.str("key") ?: throw MediaServerException("No playable file for this item", MediaServerException.Kind.NOT_FOUND)
+        // Direct play of the original file; [transcode] is the fallback when the device cannot decode it.
+        return StreamInfo(url(part, mapOf("X-Plex-Token" to token)).toString(), durationMs = meta.long("duration"), subtitles = subtitles(partObj))
+    }
+
+    /** Sidecar subtitle files Plex found next to the video (streamType 3 with a downloadable key). */
+    private fun subtitles(part: JsonObject): List<ExternalSubtitle> = part.arr("Stream").mapNotNull { it.objOrNull() }
+        .filter { it.int("streamType") == 3 }
+        .mapNotNull { s ->
+            val key = s.str("key") ?: return@mapNotNull null // embedded tracks have no key
+            val mime = ExternalSubtitle.mimeForExtension(s.str("codec") ?: s.str("format") ?: "") ?: return@mapNotNull null
+            ExternalSubtitle(
+                url = url(key, mapOf("X-Plex-Token" to token)).toString(), mimeType = mime,
+                language = s.str("languageCode") ?: s.str("languageTag"),
+                label = s.str("displayTitle") ?: s.str("language") ?: "Subtitle",
+            )
+        }
+
+    /** Plex universal transcoder to HLS (H.264/AAC); the profile extra tells Plex what this client accepts. */
+    override fun transcode(item: MediaItem): StreamInfo {
+        val u = url(
+            "video/:/transcode/universal/start.m3u8",
+            mapOf(
+                "path" to "/library/metadata/${item.key.itemId}", "mediaIndex" to "0", "partIndex" to "0",
+                "protocol" to "hls", "fastSeek" to "1", "directPlay" to "0", "directStream" to "1", "directStreamAudio" to "0",
+                "videoQuality" to "100", "maxVideoBitrate" to "20000", "subtitles" to "none",
+                "session" to java.util.UUID.randomUUID().toString(),
+                "X-Plex-Token" to token, "X-Plex-Client-Identifier" to clientId, "X-Plex-Product" to "MagStrem AI", "X-Plex-Platform" to "Android",
+                "X-Plex-Client-Profile-Extra" to "add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)",
+            ),
+        )
+        return StreamInfo(u.toString(), durationMs = item.runtimeMs)
     }
 
     override fun report(item: MediaItem, state: PlaybackState, positionMs: Long, durationMs: Long?) {
