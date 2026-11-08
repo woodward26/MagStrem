@@ -49,6 +49,7 @@ data class HomeUiState(
     val resume: List<ResumeEntry> = emptyList(),
     val forYouNow: List<com.magstrem.core.data.RecommendedChannel> = emptyList(),
     val forYouMedia: List<com.magstrem.core.data.RecommendedMedia> = emptyList(),
+    val posterDepth: Boolean = false,
 )
 
 private data class Lists(val recent: List<Channel>, val favorites: List<Channel>, val categories: List<ChannelCategory>, val reminders: List<Reminder>)
@@ -59,7 +60,7 @@ class HomeViewModel @Inject constructor(
     channels: ChannelRepository,
     private val profiles: ProfileRepository,
     reminders: ReminderRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val epg: EpgRepository,
     scheduler: RefreshScheduler,
     progress: ProgressRepository,
@@ -106,5 +107,6 @@ class HomeViewModel @Inject constructor(
     }.combine(onNow) { s, n -> s.copy(onNow = n) }
         .combine(resume) { s, r -> s.copy(resume = r) }
         .combine(recs) { s, r -> s.copy(forYouNow = r.first, forYouMedia = r.second) }
+        .combine(settings.settings) { s, a -> s.copy(posterDepth = a.posterDepth) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

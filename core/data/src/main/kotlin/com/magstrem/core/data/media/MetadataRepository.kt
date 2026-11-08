@@ -106,6 +106,8 @@ class MetadataRepository @Inject constructor(
                 tagline = d.tagline,
                 releaseDate = d.releaseDate,
                 metadataSource = "TMDB",
+                studioName = d.studioName,
+                studioLogoUrl = d.studioLogoUrl,
             )
         } catch (e: MetadataException) {
             Log.w(TAG, "metadata unavailable: ${e.kind}")

@@ -54,6 +54,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val subPadding = intPreferencesKey("subtitle_bottom_padding")
         val vodDiskCache = booleanPreferencesKey("vod_disk_cache")
         val privateViewing = booleanPreferencesKey("private_viewing")
+        val posterDepth = booleanPreferencesKey("poster_depth")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -81,6 +82,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ),
             vodDiskCache = p[Keys.vodDiskCache] ?: d.vodDiskCache,
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
+            posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
         )
     }
 
@@ -122,6 +124,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     }
     suspend fun setVodDiskCache(enabled: Boolean) = store.edit { it[Keys.vodDiskCache] = enabled }
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
+    suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
 
     /** Small keyed values that do not deserve their own schema (pinned versions, throughput estimates). */
     suspend fun keyed(name: String): String? = store.data.first()[stringPreferencesKey("kv_$name")]

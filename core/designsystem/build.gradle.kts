@@ -14,4 +14,5 @@ dependencies {
     api(libs.androidx.compose.material.icons.core)
     api(libs.coil.compose)
     implementation(libs.androidx.palette.ktx)
+    implementation(project(":core:common"))
 }

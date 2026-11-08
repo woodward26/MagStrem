@@ -52,6 +52,8 @@ class MetadataClientsTest {
         assertThat(best.posterUrl).isEqualTo("https://img/w342/m.jpg")
 
         val d = tmdb().details(603, isTv = false)
+        assertThat(d.studioName).isEqualTo("Village Roadshow Pictures") // first company that has a logo
+        assertThat(d.studioLogoUrl).endsWith("/w300/vrp.png")
         assertThat(d.title).isEqualTo("The Matrix")
         assertThat(d.year).isEqualTo(1999)
         assertThat(d.runtimeMinutes).isEqualTo(136)
@@ -98,6 +100,7 @@ class MetadataClientsTest {
         const val MOVIE = """{"id":603,"title":"The Matrix","release_date":"1999-03-30","runtime":136,"overview":"A hacker...","tagline":"Free your mind",
             "genres":[{"id":28,"name":"Action"},{"id":878,"name":"Science Fiction"}],"poster_path":"/m.jpg","backdrop_path":"/b.jpg",
             "vote_average":8.2,"vote_count":25000,"external_ids":{"imdb_id":"tt0133093"},
+            "production_companies":[{"id":1,"name":"Groucho II","logo_path":null},{"id":79,"name":"Village Roadshow Pictures","logo_path":"/vrp.png"}],
             "release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"certification":""},{"certification":"R"}]}]},
             "credits":{"cast":[{"id":6384,"name":"Keanu Reeves","character":"Neo","profile_path":"/k.jpg"},{"id":530,"name":"Carrie-Anne Moss","character":"Trinity"}],
               "crew":[{"id":1,"name":"Lana Wachowski","job":"Director","department":"Directing"},{"id":2,"name":"Lilly Wachowski","job":"Director","department":"Directing"},

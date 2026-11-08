@@ -46,6 +46,11 @@ class TmdbClient(
         return null
     }
 
+    private fun studio(o: kotlinx.serialization.json.JsonObject, isTv: Boolean): kotlinx.serialization.json.JsonObject? {
+        val list = o[if (isTv) "networks" else "production_companies"]?.jsonArray.orEmpty().map { it.jsonObject }
+        return list.firstOrNull { it.str("logo_path") != null } ?: list.firstOrNull()
+    }
+
     fun details(tmdbId: Long, isTv: Boolean): TmdbDetails {
         val append = if (isTv) "credits,similar,external_ids,content_ratings" else "credits,similar,external_ids,release_dates"
         val o = get("${if (isTv) "tv" else "movie"}/$tmdbId") { addQueryParameter("append_to_response", append) }.jsonObject
@@ -76,6 +81,9 @@ class TmdbClient(
             writers = crew.filter { it.str("department") == "Writing" }.distinctBy { it.str("name") }.take(4)
                 .map { CreditDto(it.str("name") ?: "", it.str("job"), image("w185", it.str("profile_path")), it.long("id")) },
             similar = o["similar"]?.jsonObject?.get("results")?.jsonArray.orEmpty().take(20).mapNotNull { title(it.jsonObject, isTv) },
+            studioName = studio(o, isTv)?.str("name"),
+            // SVG logos would need an SVG decoder; TMDB's PNG logos are used, SVG-only ones are skipped.
+            studioLogoUrl = studio(o, isTv)?.str("logo_path")?.takeIf { it.endsWith(".png", ignoreCase = true) }?.let { image("w300", it) },
         )
     }
 

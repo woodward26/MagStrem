@@ -183,6 +183,12 @@ fun SettingsScreen(
                     subtitle = "Recommendations are computed on this TV from what this profile watched (kept 180 days, never uploaded). Clearing resets them.",
                 )
             }
+            item {
+                SettingRow(
+                    "Poster depth effect", if (state.settings.posterDepth) "On" else "Off", viewModel::togglePosterDepth,
+                    subtitle = "Tilts posters beside the focused one in recommendation rows. Off keeps scrolling smoothest on slower TVs.",
+                )
+            }
             item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
             item { SettingRow("Text size", state.settings.subtitleStyle.size.label, viewModel::cycleSubtitleSize) }
             item { SettingRow("Background", state.settings.subtitleStyle.background.label, viewModel::cycleSubtitleBackground) }

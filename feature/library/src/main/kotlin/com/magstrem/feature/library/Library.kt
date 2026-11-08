@@ -196,12 +196,13 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         ) {
                             itemsIndexed(s.items, key = { _, it -> it.key.encode() }) { index, item ->
                                 if (index >= s.items.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
-                                PosterCard(
+                                com.magstrem.core.designsystem.ComposedPoster(
                                     title = item.title,
                                     imageUrl = item.posterUrl,
-                                    subtitle = when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() },
+                                    badges = item.quality?.badges.orEmpty().take(1),
+                                    rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+                                    subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
                                     progress = item.progress?.takeIf { !it.completed }?.fraction,
-                                    badge = if (item.progress?.completed == true) "Watched" else null,
                                     onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else onOpen(item) },
                                 )
                             }

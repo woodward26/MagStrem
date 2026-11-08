@@ -1,0 +1,157 @@
+package com.magstrem.core.designsystem
+
+import android.util.LruCache
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.magstrem.core.common.artwork.Corner
+import com.magstrem.core.common.artwork.PosterAnalyzer
+import com.magstrem.core.common.artwork.PosterLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Analysed layouts per artwork URL (cheap to recompute; the artwork itself is in Coil's disk cache). */
+private val layoutCache = LruCache<String, PosterLayout>(300)
+
+/** Subject-aware layout for a poster, from a 54×81 software copy analysed off the main thread. */
+@Composable
+fun rememberPosterLayout(url: String?): PosterLayout? {
+    val context = LocalContext.current
+    var layout by remember(url) { mutableStateOf(url?.let { layoutCache.get(it) }) }
+    LaunchedEffect(url) {
+        if (url == null || layout != null) return@LaunchedEffect
+        val request = ImageRequest.Builder(context).data(url).size(54, 81).allowHardware(false).build()
+        val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
+        layout = withContext(Dispatchers.Default) {
+            val w = bitmap.width; val h = bitmap.height
+            if (w < 8 || h < 8) return@withContext null
+            val px = IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+            PosterAnalyzer.analyze(px, w, h)
+        }?.also { layoutCache.put(url, it) }
+    }
+    return layout
+}
+
+/**
+ * Poster with overlays placed by [PosterAnalyzer]: verified quality badges and the rating go to the calmest
+ * corner, the studio logo to the calmer band, each over the minimum scrim needed for legibility. Without an
+ * analysis yet, overlays wait (no layout jump onto the subject).
+ *
+ * [depth]: optional 3D-style carousel effect (rotation/scale by distance from the focused tile); off by
+ * default because performance comes first on TV hardware.
+ */
+@Composable
+fun ComposedPoster(
+    title: String,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badges: List<String> = emptyList(),
+    rating: String? = null,
+    studioLogoUrl: String? = null,
+    subtitle: String? = null,
+    progress: Float? = null,
+    width: Dp = 170.dp,
+    depth: Float = 0f,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val layout = rememberPosterLayout(imageUrl)
+    Column(
+        modifier.width(width).graphicsLayer {
+            // depth in [-1, 1]: tiles left/right of the focused one turn slightly away, like a deck.
+            rotationY = -depth * 18f
+            val s = 1f - 0.08f * kotlin.math.abs(depth)
+            scaleX = s; scaleY = s
+            cameraDistance = 12f * density
+        },
+    ) {
+        MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
+                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                if (layout != null) {
+                    val chips = buildList { rating?.let { add("★ $it") }; addAll(badges) }
+                    if (chips.isNotEmpty()) Column(
+                        Modifier.align(layout.badgeCorner.alignment()).padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = if (layout.badgeCorner == Corner.TOP_START || layout.badgeCorner == Corner.BOTTOM_START) Alignment.Start else Alignment.End,
+                    ) {
+                        chips.take(3).forEach { chip -> Chip(chip, layout.badgeScrimAlpha) }
+                    }
+                    studioLogoUrl?.let { logo ->
+                        Box(
+                            Modifier.align(if (layout.logoAtTop) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
+                                .background(scrim(layout.logoScrimAlpha, layout.logoAtTop)).padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.width(width * 0.55f).height(22.dp))
+                        }
+                    }
+                }
+                if (progress != null && progress > 0f) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).padding(8.dp)) {
+                        ProgressLine(progress)
+                    }
+                }
+            }
+        }
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Chip(text: String, scrimAlpha: Float) {
+    // Chips always get a backing; its strength follows the analysed contrast need (min 0.45 for small text).
+    val alpha = maxOf(0.45f, scrimAlpha)
+    Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = alpha)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+    }
+}
+
+private fun scrim(alpha: Float, top: Boolean): Brush {
+    val strong = Color.Black.copy(alpha = alpha.coerceAtLeast(0.15f))
+    return Brush.verticalGradient(if (top) listOf(strong, Color.Transparent) else listOf(Color.Transparent, strong))
+}
+
+private fun Corner.alignment(): Alignment = when (this) {
+    Corner.TOP_START -> Alignment.TopStart
+    Corner.TOP_END -> Alignment.TopEnd
+    Corner.BOTTOM_START -> Alignment.BottomStart
+    Corner.BOTTOM_END -> Alignment.BottomEnd
+}
+

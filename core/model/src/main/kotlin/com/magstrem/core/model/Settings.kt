@@ -40,6 +40,8 @@ data class AppSettings(
     val vodDiskCache: Boolean = true,
     /** Nothing is added to watch history, progress or recent channels while on. */
     val privateViewing: Boolean = false,
+    /** 3D-style depth effect on poster rows (off by default: performance first on TV hardware). */
+    val posterDepth: Boolean = false,
 )
 
 enum class FrameRateMode(val label: String) {

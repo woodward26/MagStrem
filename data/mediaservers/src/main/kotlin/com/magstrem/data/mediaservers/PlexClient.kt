@@ -172,6 +172,7 @@ class PlexServerClient(
             key = MediaKey(sourceId, key),
             type = type,
             title = m.str("title") ?: "Untitled",
+            quality = QualityInfo.plex(m.arr("Media").firstOrNull()?.objOrNull()),
             year = m.int("year"),
             overview = m.str("summary"),
             posterUrl = image(m.str("thumb") ?: m.str("grandparentThumb") ?: m.str("parentThumb")),

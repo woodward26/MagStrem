@@ -146,7 +146,12 @@ fun DetailsScreen(
 private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester, onPlay: (MediaItem, Boolean) -> Unit, onToggleWatched: (MediaItem) -> Unit) {
     val d = s.details
     Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-        PosterCard(item.title, item.posterUrl, onClick = {}, width = 240.dp)
+        com.magstrem.core.designsystem.ComposedPoster(
+            item.title, item.posterUrl, onClick = {}, width = 240.dp,
+            badges = item.quality?.badges.orEmpty(),
+            rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+            studioLogoUrl = d?.studioLogoUrl,
+        )
         Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item.seriesTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary) }
             Text(item.title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

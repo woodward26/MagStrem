@@ -27,6 +27,9 @@ data class TmdbDetails(
     val directors: List<CreditDto>,
     val writers: List<CreditDto>,
     val similar: List<TitleDto>,
+    /** First production company (movies) or network (TV) and its logo, when TMDB has a raster logo. */
+    val studioName: String? = null,
+    val studioLogoUrl: String? = null,
 )
 
 @Serializable

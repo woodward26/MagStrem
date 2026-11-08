@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +92,7 @@ fun HomeScreen(
                     when (row) {
                         HomeRow.RESUME_MEDIA -> if (state.resume.isNotEmpty()) item(key = row.name) { ResumeRow(row.title, state.resume, onResume) }
                         HomeRow.FOR_YOU_NOW -> if (state.forYouNow.isNotEmpty()) item(key = row.name) { ForYouChannels(row.title, state.forYouNow, onPlay) }
-                        HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) item(key = row.name) { ForYouMedia(row.title, state.forYouMedia, onOpenMedia) }
+                        HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) item(key = row.name) { ForYouMedia(row.title, state.forYouMedia, state.posterDepth, onOpenMedia) }
                         HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.recent, onPlay) }
                         HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) item(key = row.name) { OnNowRow(row.title, state.onNow, onPlay) }
                         HomeRow.FAVORITES -> if (state.favorites.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.favorites, onPlay) }
@@ -190,12 +192,19 @@ private fun ForYouChannels(title: String, recs: List<com.magstrem.core.data.Reco
 }
 
 @Composable
-private fun ForYouMedia(title: String, recs: List<com.magstrem.core.data.RecommendedMedia>, onOpen: (com.magstrem.core.model.MediaItem) -> Unit) {
+private fun ForYouMedia(title: String, recs: List<com.magstrem.core.data.RecommendedMedia>, depth: Boolean, onOpen: (com.magstrem.core.model.MediaItem) -> Unit) {
+    var focusedIndex by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(-1) }
     Column {
         SectionTitle(title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
-            items(recs, key = { it.item.key.encode() }) { r ->
-                com.magstrem.core.designsystem.PosterCard(title = r.item.title, imageUrl = r.item.posterUrl, subtitle = r.reason, onClick = { onOpen(r.item) })
+            items(recs.size, key = { recs[it].item.key.encode() }) { i ->
+                val r = recs[i]
+                com.magstrem.core.designsystem.ComposedPoster(
+                    title = r.item.title, imageUrl = r.item.posterUrl, subtitle = r.reason, onClick = { onOpen(r.item) },
+                    rating = r.item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+                    depth = if (depth && focusedIndex >= 0) (i - focusedIndex).coerceIn(-1, 1).toFloat() else 0f,
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedIndex = i },
+                )
             }
         }
     }

@@ -109,7 +109,7 @@ class JellyfinClient(
         else -> get("Users/$uid/Items", mapOf("ParentId" to item.key.itemId, "Fields" to FIELDS, "SortBy" to "SortName")).arr("Items").mapNotNull { it.objOrNull()?.let(::toItem) }
     }
 
-    override fun item(itemId: String): MediaItem = toItem(get("Users/$uid/Items/$itemId", mapOf("Fields" to FIELDS)))
+    override fun item(itemId: String): MediaItem = toItem(get("Users/$uid/Items/$itemId", mapOf("Fields" to "$FIELDS,MediaSources,MediaStreams")))
         ?: throw MediaServerException("Unknown item", MediaServerException.Kind.MALFORMED)
 
     override fun search(query: String, limit: Int): List<MediaItem> = get(
@@ -219,6 +219,7 @@ class JellyfinClient(
             type = type,
             title = o.str("Name") ?: "Untitled",
             premiereAt = o.str("PremiereDate")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() },
+            quality = QualityInfo.jellyfin(o.arr("MediaSources").firstOrNull()?.objOrNull()?.arr("MediaStreams").orEmpty().mapNotNull { it.objOrNull() }),
             year = o.int("ProductionYear"),
             overview = o.str("Overview"),
             posterUrl = poster,

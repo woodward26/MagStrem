@@ -11,6 +11,14 @@ enum class MediaSourceType(val label: String) {
     ADDON("Add-on"),
 }
 
+/** Verified technical badges: only set from a media server's stream analysis of the actual file. */
+data class MediaQuality(val uhd: Boolean = false, val hdr: HdrFormat? = null, val atmos: Boolean = false) {
+    val badges: List<String> get() = listOfNotNull("4K".takeIf { uhd }, hdr?.label, "Dolby Atmos".takeIf { atmos })
+    val isEmpty: Boolean get() = badges.isEmpty()
+}
+
+enum class HdrFormat(val label: String) { DOLBY_VISION("Dolby Vision"), HDR10_PLUS("HDR10+"), HDR10("HDR10"), HLG("HLG") }
+
 /** What an add-on would add, shown before installing it. */
 data class AddonPreview(val manifestUrl: String, val name: String, val version: String, val description: String?, val permissions: List<String>, val adult: Boolean)
 
@@ -73,6 +81,8 @@ data class MediaItem(
     val progress: WatchProgress? = null,
     /** First air date (epoch ms) when the server knows it; used by the upcoming-episodes calendar. */
     val premiereAt: Long? = null,
+    /** Technical quality read from the file's own media info (never guessed from the title). */
+    val quality: MediaQuality? = null,
 ) {
     val isPlayable: Boolean get() = type == MediaType.MOVIE || type == MediaType.EPISODE || type == MediaType.VIDEO
 
@@ -136,6 +146,8 @@ data class MediaDetails(
     val tagline: String? = null,
     val releaseDate: String? = null,
     val metadataSource: String? = null,
+    val studioName: String? = null,
+    val studioLogoUrl: String? = null,
 )
 
 /** A title known from the metadata provider (may or may not exist in the user's libraries). */
