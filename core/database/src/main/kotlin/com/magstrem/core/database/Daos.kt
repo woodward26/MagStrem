@@ -142,6 +142,10 @@ interface ChannelDao {
     @Query("SELECT * FROM channel WHERE id = :id")
     suspend fun get(id: Long): ChannelEntity?
 
+    /** Channel in the playlist's active generation by its stable remote id (DVR jobs survive refreshes this way). */
+    @Query("SELECT c.* FROM channel c WHERE c.playlistId = :playlistId AND c.remoteId = :remoteId AND $ACTIVE_CHANNEL LIMIT 1")
+    suspend fun getByRemoteId(playlistId: Long, remoteId: String): ChannelEntity?
+
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND c.variantKey = :variantKey AND $ACTIVE_CHANNEL ORDER BY c.qualityRank DESC, c.sortOrder")
     suspend fun variants(playlistId: Long, variantKey: String, profileId: Long): List<ChannelRow>
 
@@ -315,6 +319,9 @@ interface EpgDao {
            WHERE m.playlistId = :playlistId AND m.remoteId = :remoteId AND p.startMillis = :start LIMIT 1""",
     )
     suspend fun programmeTag(playlistId: Long, remoteId: String, start: Long): ProgrammeTagRow?
+
+    @Query("SELECT c.name FROM channel c WHERE c.playlistId = :playlistId AND c.remoteId = :remoteId AND $ACTIVE_CHANNEL LIMIT 1")
+    suspend fun channelName(playlistId: Long, remoteId: String): String?
 
     /** Programmes overlapping [from, to) for a set of channels (≤ 900 ids per call: SQLite variable limit). */
     @Query(

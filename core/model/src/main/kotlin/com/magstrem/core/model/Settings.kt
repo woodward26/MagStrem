@@ -30,6 +30,9 @@ data class AppSettings(
     val autoFailover: Boolean = true,
     /** Timeshift ring buffer length in minutes; 0 disables pause/rewind of live TV. */
     val timeshiftMinutes: Int = 0,
+    /** DVR padding: start this many minutes early / stop this many minutes late (guides are often off). */
+    val recordingPrePaddingMinutes: Int = 1,
+    val recordingPostPaddingMinutes: Int = 5,
 )
 
 /** Where the timeshift buffer and recordings are written. */

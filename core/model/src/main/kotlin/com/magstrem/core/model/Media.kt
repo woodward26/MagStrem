@@ -25,6 +25,11 @@ data class MediaKey(val sourceId: Long, val itemId: String) {
     fun encode(): String = "$sourceId:$itemId"
 
     companion object {
+        /** Reserved source id for local DVR recordings (real media sources have positive ids). */
+        const val RECORDINGS_SOURCE = -2L
+
+        fun recording(id: Long) = MediaKey(RECORDINGS_SOURCE, id.toString())
+
         fun decode(raw: String): MediaKey? {
             val i = raw.indexOf(':')
             if (i <= 0) return null

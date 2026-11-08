@@ -2,9 +2,11 @@ package com.magstrem.core.data.media
 
 import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
+import com.magstrem.core.database.RecordingDao
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.MediaLibrary
+import com.magstrem.core.model.MediaType
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.model.WatchProgress
 import com.magstrem.data.mediaservers.MediaPage
@@ -14,6 +16,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,6 +25,7 @@ import javax.inject.Singleton
 class LibraryRepository @Inject constructor(
     private val sources: MediaSourceRepository,
     private val progress: ProgressRepository,
+    private val recordings: RecordingDao,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     suspend fun libraries(sourceId: Long): List<MediaLibrary> = guarded(sourceId) { sources.client(sourceId).libraries() }
@@ -35,7 +39,12 @@ class LibraryRepository @Inject constructor(
         progress.attach(sources.client(item.key.sourceId).children(item))
     }
 
-    suspend fun item(key: MediaKey): MediaItem = guarded(key.sourceId) {
+    suspend fun item(key: MediaKey): MediaItem {
+        if (key.sourceId == MediaKey.RECORDINGS_SOURCE) return recordingItem(key)
+        return remoteItem(key)
+    }
+
+    private suspend fun remoteItem(key: MediaKey): MediaItem = guarded(key.sourceId) {
         val item = sources.client(key.sourceId).item(key.itemId)
         item.copy(progress = progress.resolve(item))
     }
@@ -54,7 +63,25 @@ class LibraryRepository @Inject constructor(
     }
 
     /** Builds a player request, starting at the resume position unless [fromStart]. */
-    suspend fun playback(item: MediaItem, fromStart: Boolean): PlaybackRequest = guarded(item.key.sourceId) {
+    suspend fun playback(item: MediaItem, fromStart: Boolean): PlaybackRequest {
+        if (item.key.sourceId == MediaKey.RECORDINGS_SOURCE) {
+            val file = withContext(io) { recordings.get(item.key.itemId.toLong())?.filePath?.let(::File) }
+                ?.takeIf { it.isFile } ?: throw IllegalStateException("The recording file is missing (storage removed?)")
+            return PlaybackRequest(channelId = -1, url = file.toURI().toString(), headers = emptyMap(), userAgent = null, isLive = false)
+        }
+        return remotePlayback(item, fromStart)
+    }
+
+    /** A DVR recording presented as a playable video. */
+    private suspend fun recordingItem(key: MediaKey): MediaItem = withContext(io) {
+        val r = recordings.get(key.itemId.toLong()) ?: throw IllegalStateException("Recording was deleted")
+        MediaItem(
+            key = key, type = MediaType.VIDEO, title = listOfNotNull(r.title, r.episode).joinToString(" · "),
+            overview = listOfNotNull(r.channelName, r.description).joinToString(" — "), runtimeMs = r.recordedMs.takeIf { it > 0 },
+        )
+    }
+
+    private suspend fun remotePlayback(item: MediaItem, fromStart: Boolean): PlaybackRequest = guarded(item.key.sourceId) {
         val stream = sources.client(item.key.sourceId).stream(item)
         val resume = if (fromStart) null else (item.progress ?: progress.resolve(item))
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0

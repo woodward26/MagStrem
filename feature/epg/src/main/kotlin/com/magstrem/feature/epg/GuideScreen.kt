@@ -63,6 +63,8 @@ import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.StateMessage
 import com.magstrem.core.model.LogicalChannel
+import com.magstrem.core.model.Recording
+import com.magstrem.core.model.RecordingState
 import java.text.DateFormat
 import java.util.Date
 
@@ -145,6 +147,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                                     viewStart = s.viewStart,
                                     focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
                                     reminderStarts = s.reminders.filter { it.remoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
+                                    recordStarts = s.recordings.filter { it.channelRemoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
                                 )
                             }
                         }
@@ -158,8 +161,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
             val row = s.rows.getOrNull(s.focusRow)
             if (row != null && slot.programme != null) {
                 ProgrammeDetails(slot, row, viewModel.reminderFor(slot.programme!!, row.primary.remoteId) != null, detailsFocus, timeFmt,
+                    recording = viewModel.recordingFor(slot.programme!!, row.primary.remoteId),
                     onWatch = { onPlay(row.primary.id) },
                     onReminder = { viewModel.toggleReminder(row, slot.programme!!) },
+                    onRecord = { viewModel.toggleRecording(row, slot.programme!!) },
+                    onRecordSeries = { viewModel.recordSeries(row, slot.programme!!) },
                     onClose = viewModel::hideDetails,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
@@ -224,6 +230,7 @@ private fun GuideRow(
     viewStart: Long,
     focusedAnchor: Long?,
     reminderStarts: Set<Long>,
+    recordStarts: Set<Long> = emptySet(),
 ) {
     val c = lc.primary
     val accent = LocalMagAccent.current.color
@@ -271,6 +278,7 @@ private fun GuideRow(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(p.startMillis)), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                                 if (p.startMillis in reminderStarts) Text("⏰", style = MaterialTheme.typography.labelMedium)
+                                if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.labelMedium, color = MagColors.Live)
                                 if (p.isLive) Text("LIVE", style = MaterialTheme.typography.labelMedium, color = MagColors.Live)
                             }
                         }
@@ -304,8 +312,11 @@ private fun ProgrammeDetails(
     hasReminder: Boolean,
     focus: FocusRequester,
     fmt: DateFormat,
+    recording: Recording?,
     onWatch: () -> Unit,
     onReminder: () -> Unit,
+    onRecord: () -> Unit,
+    onRecordSeries: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
@@ -338,8 +349,20 @@ private fun ProgrammeDetails(
                     }, Modifier.focusRequester(focus))
                     else -> MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
                 }
+                if (p.stopMillis > now) {
+                    MagButton(
+                        when (recording?.state) {
+                            RecordingState.RECORDING -> "Stop recording"
+                            RecordingState.SCHEDULED -> "Cancel recording"
+                            else -> "Record"
+                        },
+                        onRecord,
+                    )
+                    if (recording == null) MagButton("Record series", onRecordSeries)
+                }
                 MagButton("Close", onClose)
             }
+            recording?.let { Text(if (it.state == RecordingState.RECORDING) "● Recording now" else "● Recording scheduled", color = MagColors.Live, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

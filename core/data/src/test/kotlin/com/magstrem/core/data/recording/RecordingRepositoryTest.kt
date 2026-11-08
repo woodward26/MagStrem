@@ -1,0 +1,216 @@
+package com.magstrem.core.data.recording
+
+import android.content.Context
+import android.util.Xml
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.data.ChannelRepository
+import com.magstrem.core.data.EpgRepository
+import com.magstrem.core.data.HttpFetcher
+import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.ProfileRepository
+import com.magstrem.core.database.MagStremDatabase
+import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.Channel
+import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.RecordingState
+import com.magstrem.core.model.ScheduleResult
+import com.magstrem.data.playlists.PlaylistParser
+import com.magstrem.data.xmltv.XmltvParser
+import com.magstrem.data.xtream.XtreamClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import okio.Buffer
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+private class Secrets : SecretStore {
+    val map = HashMap<String, String>()
+    override suspend fun put(key: String, value: String) { map[key] = value }
+    override suspend fun get(key: String) = map[key]
+    override suspend fun remove(key: String) { map.remove(key) }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RecordingRepositoryTest {
+    private lateinit var context: Context
+    private lateinit var db: MagStremDatabase
+    private lateinit var server: MockWebServer
+    private lateinit var playlists: PlaylistRepository
+    private lateinit var channels: ChannelRepository
+    private lateinit var epg: EpgRepository
+    private lateinit var engine: RecordingEngine
+    private lateinit var repo: RecordingRepository
+    private val ts = javaClass.getResource("/ts/gop1s.ts")!!.readBytes()
+    private val now = System.currentTimeMillis()
+    @Volatile private var liveRequests = 0
+
+    @Before fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java)
+            .addCallback(MagStremDatabase.SEED_DEFAULT_PROFILE).allowMainThreadQueries().build()
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                "/list.m3u" -> MockResponse.Builder().body(playlist()).build()
+                "/guide.xml" -> MockResponse.Builder().body(guide()).build()
+                "/live.ts" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build() }
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+        server.start()
+        val http = OkHttpClient()
+        val secrets = Secrets()
+        val xtream = XtreamClient(http)
+        val settings = SettingsRepository(context)
+        val profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
+        playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
+        channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
+        epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
+        val storage = StorageLocations(context)
+        engine = RecordingEngine(db.recordingDao(), channels, http, storage, Dispatchers.IO).apply { retryDelayMs = 20; progressIntervalMs = 0 }
+        repo = RecordingRepository(db.recordingDao(), db.epgDao(), settings, storage, RecordingScheduler(context, db.recordingDao()), engine, Dispatchers.IO)
+    }
+
+    @After fun tearDown() {
+        db.close()
+        server.close()
+    }
+
+    private fun playlist() = """#EXTM3U
+#EXTINF:-1 tvg-id="One.uk" group-title="UK",One HD
+${server.url("/live.ts")}
+#EXTINF:-1 tvg-id="Two.uk" group-title="UK",Two HD
+${server.url("/live.ts")}
+#EXTINF:-1 tvg-id="Hls.uk" group-title="UK",Hls Channel
+${server.url("/hls/index.m3u8")}
+"""
+
+    private fun xt(ms: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+    private fun prog(ch: String, startH: Int, title: String, ep: String?, new: Boolean) =
+        """<programme start="${xt(now + startH * HOUR)}" stop="${xt(now + startH * HOUR + HOUR)}" channel="$ch"><title>$title</title>""" +
+            (ep?.let { """<episode-num system="onscreen">$it</episode-num>""" } ?: "") + (if (new) "<new/>" else "") + "</programme>"
+
+    private fun guide() = """<tv>
+        <channel id="One.uk"><display-name>One HD</display-name></channel>
+        <channel id="Two.uk"><display-name>Two HD</display-name></channel>
+        ${prog("One.uk", 1, "Space Patrol", "S1 E1", true)}
+        ${prog("One.uk", 3, "Space Patrol (R)", "S1 E1", false)}
+        ${prog("Two.uk", 5, "Space Patrol", "S1 E2", true)}
+        ${prog("Two.uk", 6, "Space Patrolling Today", null, true)}
+        ${prog("One.uk", 2, "Quiz Night", null, true)}
+    </tv>"""
+
+    private suspend fun load(): List<Channel> {
+        val pid = playlists.addM3u("P", server.url("/list.m3u").toString(), server.url("/guide.xml").toString(), null)
+        playlists.refresh(pid)
+        epg.refreshAll()
+        return channels.zapList(pid)
+    }
+
+    @Test fun `scheduling applies padding, detects conflicts, and stop cancels`() = runBlocking {
+        val (one, two) = load()
+        val a = repo.schedule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol")) as ScheduleResult.Scheduled
+        assertThat(a.recording.prePaddingMs).isEqualTo(60_000)
+        assertThat(a.recording.postPaddingMs).isEqualTo(5 * 60_000)
+        assertThat(a.conflicts).isEmpty()
+        assertThat(repo.schedule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol"))).isInstanceOf(ScheduleResult.AlreadyScheduled::class.java)
+
+        // Overlaps on the same playlist (one connection by default): saved but flagged.
+        val b = repo.schedule(two, EpgProgramme("Two.uk", now + 90 * 60_000, now + 3 * HOUR, "Film")) as ScheduleResult.Scheduled
+        assertThat(b.conflicts.map { it.id }).containsExactly(a.recording.id)
+        assertThat(repo.conflictingIds()).containsExactly(a.recording.id, b.recording.id)
+        repo.maxConcurrentPerPlaylist = { 2 }
+        assertThat(repo.conflictingIds()).isEmpty()
+
+        assertThat(repo.schedule(one, EpgProgramme("One.uk", now - 2 * HOUR, now - HOUR, "Old"))).isInstanceOf(ScheduleResult.Rejected::class.java)
+
+        repo.stop(b.recording.id)
+        assertThat(db.recordingDao().get(b.recording.id)!!.state).isEqualTo("CANCELLED")
+        repo.delete(a.recording.id)
+        assertThat(db.recordingDao().get(a.recording.id)).isNull()
+    }
+
+    @Test fun `series rule schedules every new episode once, on any channel`() = runBlocking {
+        val (one) = load()
+        val first = EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol", episodeNumber = "S1 E1", isNew = true)
+        val rule = repo.addSeriesRule(one, first, anyChannel = true, newOnly = false)
+        val pending = db.recordingDao().pending()
+        // E1 at +1h (picked), the E1 repeat at +3h skipped, E2 at +5h on channel Two; "Space Patrolling Today" and "Quiz Night" never match.
+        assertThat(pending.map { it.title to it.channelName }).containsExactly("Space Patrol" to "One HD", "Space Patrol" to "Two HD")
+        assertThat(pending.all { it.seriesRuleId == rule.id }).isTrue()
+
+        // Re-applying after a guide refresh adds nothing new.
+        assertThat(repo.applySeriesRules()).isEqualTo(0)
+        repo.removeSeriesRule(rule.id)
+        assertThat(db.recordingDao().pending()).isEmpty()
+    }
+
+    @Test fun `engine records the stream to a file, reconnecting until the window ends`() = runBlocking {
+        val (one) = load()
+        val result = repo.recordNow(one, "Live test", minutes = 1) as ScheduleResult.Scheduled
+        val id = result.recording.id
+        var offset = 0L
+        engine.clock = { System.currentTimeMillis() + offset }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            engine.tick(scope)
+            assertThat(engine.active.value).containsExactly(id)
+            withTimeout(10_000) { while (liveRequests < 2) delay(10) } // stream ended once → reconnected
+            offset = 2 * 60_000 // window over
+            withTimeout(10_000) { while (engine.active.value.isNotEmpty()) delay(10) }
+        } finally {
+            scope.cancel()
+        }
+        val row = db.recordingDao().get(id)!!
+        assertThat(row.state).isEqualTo(RecordingState.COMPLETED.name)
+        val file = File(row.filePath!!)
+        assertThat(file.length()).isEqualTo(row.bytes)
+        assertThat(row.bytes % 188).isEqualTo(0)
+        // First connection delivered the whole 12 s clip; the reconnect was cut when the window ended.
+        assertThat(row.bytes).isGreaterThan(ts.size.toLong())
+        assertThat(row.recordedMs).isAtLeast(11_500) // measured from PTS, not wall time
+        assertThat(file.name).endsWith("One HD - Live test.ts")
+        repo.delete(id)
+        assertThat(file.exists()).isFalse()
+    }
+
+    @Test fun `HLS channels fail with a clear reason`() = runBlocking {
+        val hls = load().first { it.name == "Hls Channel" }
+        val id = (repo.recordNow(hls, null, minutes = 1) as ScheduleResult.Scheduled).recording.id
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            engine.tick(scope)
+            withTimeout(10_000) { while (engine.active.value.isNotEmpty()) delay(10) }
+        } finally {
+            scope.cancel()
+        }
+        val row = db.recordingDao().get(id)!!
+        assertThat(row.state).isEqualTo(RecordingState.FAILED.name)
+        assertThat(row.error).isEqualTo(RecordingEngine.UNSUPPORTED)
+    }
+
+    private companion object { const val HOUR = 3_600_000L }
+}

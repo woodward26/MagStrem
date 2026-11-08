@@ -43,6 +43,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val espnEnabled = booleanPreferencesKey("sports_espn_enabled")
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val recordingStorage = stringPreferencesKey("recording_storage_id")
+        val recordingPre = intPreferencesKey("recording_pre_padding_min")
+        val recordingPost = intPreferencesKey("recording_post_padding_min")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -59,6 +61,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             groupVariants = p[Keys.groupVariants] ?: d.groupVariants,
             autoFailover = p[Keys.autoFailover] ?: d.autoFailover,
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
+            recordingPrePaddingMinutes = p[Keys.recordingPre] ?: d.recordingPrePaddingMinutes,
+            recordingPostPaddingMinutes = p[Keys.recordingPost] ?: d.recordingPostPaddingMinutes,
         )
     }
 
@@ -86,6 +90,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 
     val recordingStorageId: Flow<String?> = store.data.map { it[Keys.recordingStorage] }
     suspend fun setRecordingStorage(id: String) = store.edit { it[Keys.recordingStorage] = id }
+    suspend fun setRecordingPadding(preMinutes: Int, postMinutes: Int) = store.edit {
+        it[Keys.recordingPre] = preMinutes.coerceIn(0, 30)
+        it[Keys.recordingPost] = postMinutes.coerceIn(0, 120)
+    }
 
     suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
     suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }

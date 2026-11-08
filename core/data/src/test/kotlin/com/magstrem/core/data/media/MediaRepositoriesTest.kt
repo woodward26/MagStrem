@@ -84,7 +84,7 @@ class MediaRepositoriesTest {
         val profiles = ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO)
         sources = MediaSourceRepository(db.mediaSourceDao(), db.playlistDao(), secrets, http, XtreamClient(http), MediaEndpoints(server.url("/plextv/")), Dispatchers.IO)
         progress = ProgressRepository(db.watchProgressDao(), profiles, sources, Dispatchers.IO)
-        library = LibraryRepository(sources, progress, Dispatchers.IO)
+        library = LibraryRepository(sources, progress, db.recordingDao(), Dispatchers.IO)
         metadata = MetadataRepository(http, secrets, db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
     }
 

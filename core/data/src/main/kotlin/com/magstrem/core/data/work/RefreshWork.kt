@@ -17,6 +17,7 @@ import androidx.work.workDataOf
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.data.RefreshOutcome
+import com.magstrem.core.data.recording.RecordingRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -54,9 +55,12 @@ class EpgRefreshWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val epg: EpgRepository,
+    private val recordings: RecordingRepository,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val results = epg.refreshAll()
+        // New guide data may contain new airings for series recordings.
+        runCatching { recordings.applySeriesRules() }
         return if (results.isNotEmpty() && results.all { it.error != null } && runAttemptCount < 3) Result.retry() else Result.success()
     }
 }

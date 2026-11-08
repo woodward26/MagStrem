@@ -3,6 +3,7 @@ package com.magstrem.core.data
 import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.database.ChannelDao
+import com.magstrem.core.database.ChannelEntity
 import com.magstrem.core.database.PlaylistDao
 import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.matching.LogicalChannels
@@ -105,6 +106,16 @@ class ChannelRepository @Inject constructor(
     /** Resolves a channel to a playable request, injecting credentials for Xtream at the last moment. */
     suspend fun playbackRequest(channelId: Long): PlaybackRequest = withContext(io) {
         val ch = channelDao.get(channelId) ?: throw PlaybackUnavailableException("Channel no longer exists (playlist was refreshed)")
+        requestFor(ch)
+    }
+
+    /** Same as [playbackRequest] but by the channel's stable remote id (used by the DVR). */
+    suspend fun playbackRequest(playlistId: Long, remoteId: String): PlaybackRequest = withContext(io) {
+        val ch = channelDao.getByRemoteId(playlistId, remoteId) ?: throw PlaybackUnavailableException("Channel is no longer in the playlist")
+        requestFor(ch)
+    }
+
+    private suspend fun requestFor(ch: ChannelEntity): PlaybackRequest {
         val playlist = playlistDao.get(ch.playlistId) ?: throw PlaybackUnavailableException("Playlist was removed")
         val url = if (ch.streamUrl.startsWith(PlaylistRepository.XTREAM_SCHEME)) {
             val creds = secrets.xtreamCredentials(ch.playlistId) ?: throw PlaybackUnavailableException("Xtream login missing; edit the playlist")
@@ -115,7 +126,7 @@ class ChannelRepository @Inject constructor(
             ch.headersJson?.let { putAll(Json.decodeFromString(headerJson, it)) }
             ch.referrer?.let { put("Referer", it) }
         }
-        PlaybackRequest(channelId, url, headers, ch.userAgent ?: playlist.userAgent)
+        return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent)
     }
 
     private fun escapeLike(q: String) = q.replace("%", "").replace("_", " ")

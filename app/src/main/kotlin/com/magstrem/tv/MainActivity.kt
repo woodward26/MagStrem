@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -58,9 +59,11 @@ import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.designsystem.GlassPanel
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagStremTheme
+import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.Reminder
 import com.magstrem.feature.epg.AssignGuideRoute
 import com.magstrem.feature.epg.GuideRoute
+import com.magstrem.feature.epg.RecordingsRoute
 import com.magstrem.feature.epg.epgScreens
 import com.magstrem.feature.home.HomeRoute
 import com.magstrem.feature.home.homeScreen
@@ -102,6 +105,7 @@ import com.magstrem.feature.settings.SourceKind
 import com.magstrem.feature.settings.settingsScreens
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -115,12 +119,18 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var channels: ChannelRepository
     @Inject lateinit var reminders: ReminderRepository
     @Inject lateinit var scoreAlerts: ScoreAlertMonitor
+    @Inject lateinit var recordingScheduler: com.magstrem.core.data.recording.RecordingScheduler
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
 
     // Score polling only while the app is visible.
-    override fun onStart() { super.onStart(); scoreAlerts.start() }
+    override fun onStart() {
+        super.onStart()
+        scoreAlerts.start()
+        // In the foreground Android always allows the recording service: start anything the alarm could not.
+        lifecycleScope.launch { runCatching { recordingScheduler.sync() } }
+    }
     override fun onStop() { scoreAlerts.stop(); super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +160,7 @@ private val topLevel = listOf(
     TopLevel("Live TV", Icons.AutoMirrored.Filled.List, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
     TopLevel("Movies & Series", Icons.Filled.PlayArrow, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
     TopLevel("Sports", Icons.Filled.Star, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
+    TopLevel("Recordings", Icons.Filled.CheckCircle, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
     TopLevel("Search", Icons.Filled.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
     TopLevel("Settings", Icons.Filled.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
 )
@@ -271,6 +282,7 @@ private fun MagStremApp(
                 )
                 epgScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
+                    onPlayRecording = { nav.navigate(VodPlayerRoute(MediaKey.recording(it).encode(), fromStart = false)) },
                     onBack = { nav.popBackStack() },
                 )
                 searchScreen(

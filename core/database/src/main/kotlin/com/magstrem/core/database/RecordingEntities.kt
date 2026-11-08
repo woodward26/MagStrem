@@ -80,6 +80,9 @@ interface RecordingDao {
     @Query("UPDATE recording SET bytes = :bytes, recordedMs = :recordedMs WHERE id = :id")
     suspend fun progress(id: Long, bytes: Long, recordedMs: Long)
 
+    @Query("DELETE FROM recording WHERE seriesRuleId = :ruleId AND state = 'SCHEDULED'")
+    suspend fun deleteScheduledForRule(ruleId: Long)
+
     @Insert suspend fun insertRule(r: SeriesRuleEntity): Long
     @Query("DELETE FROM series_rule WHERE id = :id") suspend fun deleteRule(id: Long)
     @Query("SELECT * FROM series_rule ORDER BY title") suspend fun rules(): List<SeriesRuleEntity>

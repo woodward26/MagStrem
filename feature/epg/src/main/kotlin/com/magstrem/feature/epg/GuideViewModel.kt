@@ -7,12 +7,16 @@ import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.data.ReminderRepository
+import com.magstrem.core.data.recording.RecordingRepository
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.ChannelCategory
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.Playlist
+import com.magstrem.core.model.Recording
+import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.Reminder
+import com.magstrem.core.model.ScheduleResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +47,7 @@ data class GuideUiState(
     val focusAnchor: Long = 0,
     val details: GuideSlot? = null,
     val reminders: List<Reminder> = emptyList(),
+    val recordings: List<Recording> = emptyList(),
     val message: String? = null,
 )
 
@@ -53,6 +58,7 @@ class GuideViewModel @Inject constructor(
     private val channels: ChannelRepository,
     private val epg: EpgRepository,
     private val reminders: ReminderRepository,
+    private val recorder: RecordingRepository,
     private val settings: SettingsRepository,
 ) : ViewModel() {
 
@@ -100,6 +106,9 @@ class GuideViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
+        viewModelScope.launch {
+            recorder.observe().collect { r -> _state.update { it.copy(recordings = r.filter { x -> x.state == RecordingState.SCHEDULED || x.state == RecordingState.RECORDING }) } }
+        }
     }
 
     fun cyclePlaylist() {
@@ -186,6 +195,35 @@ class GuideViewModel @Inject constructor(
             val added = reminders.add(row.primary, programme)
             if (added == null) _state.update { it.copy(message = "This programme has already started.") }
         }
+    }
+
+    fun recordingFor(programme: EpgProgramme, remoteId: String): Recording? =
+        _state.value.recordings.firstOrNull { it.channelRemoteId == remoteId && it.startMillis == programme.startMillis && it.playlistId == _state.value.playlistId }
+
+    /** Record / cancel one airing. A running recording is stopped and kept. */
+    fun toggleRecording(row: LogicalChannel, programme: EpgProgramme) = viewModelScope.launch {
+        val existing = recordingFor(programme, row.primary.remoteId)
+        if (existing != null) {
+            recorder.stop(existing.id)
+            return@launch
+        }
+        _state.update { it.copy(message = describe(recorder.schedule(row.primary, programme))) }
+    }
+
+    fun recordSeries(row: LogicalChannel, programme: EpgProgramme) = viewModelScope.launch {
+        val rule = recorder.addSeriesRule(row.primary, programme, anyChannel = false, newOnly = false)
+        val count = recorder.observe().first().count { it.seriesRuleId == rule.id && it.state == RecordingState.SCHEDULED }
+        _state.update { it.copy(message = "Series recording on: $count airing(s) in the current guide") }
+    }
+
+    private suspend fun describe(r: ScheduleResult): String = when (r) {
+        is ScheduleResult.Scheduled -> when {
+            r.conflicts.isNotEmpty() -> "Scheduled, but it overlaps \"${r.conflicts.first().title}\": your provider may allow only one stream at a time"
+            !recorder.canWakeReliably() -> "Scheduled. Allow \"Alarms & reminders\" for MagStrem so it can start while the TV sleeps"
+            else -> "Recording scheduled"
+        }
+        is ScheduleResult.AlreadyScheduled -> "Already scheduled"
+        is ScheduleResult.Rejected -> r.reason
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }

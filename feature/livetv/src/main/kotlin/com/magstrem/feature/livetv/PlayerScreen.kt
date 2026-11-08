@@ -85,6 +85,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
     val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
     val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -210,8 +211,14 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                 onTogglePause = { viewModel.togglePause() },
                 timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
+                onRecord = viewModel::recordCurrent,
                 onRetry = viewModel::retry,
             )
+        }
+
+        notice?.let { msg ->
+            LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); viewModel.clearNotice() }
+            GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
         }
 
         AnimatedVisibility(
@@ -357,6 +364,7 @@ private fun Hud(
     timeshift: com.magstrem.core.data.recording.TimeshiftState,
     behindLiveMs: () -> Long,
     onGoLive: () -> Unit,
+    onRecord: () -> Unit,
     onSeek: (Long) -> Unit,
     onTogglePause: () -> Unit,
     timeshiftActive: Boolean,
@@ -410,6 +418,7 @@ private fun Hud(
                     MagButton("Audio (${player.audioTracks.size})", onAudio, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", onSubtitles, enabled = player.textTracks.isNotEmpty())
                     if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
+                    MagButton("Record", onRecord)
                     MagButton("Stats", onStats)
                     MagButton("Guide", onGuide)
                     if (onScores != null) MagButton(if (scoresVisible) "Hide score" else "Show score", onScores)

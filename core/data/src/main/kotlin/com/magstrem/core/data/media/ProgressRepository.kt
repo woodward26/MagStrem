@@ -64,6 +64,7 @@ class ProgressRepository @Inject constructor(
      * Completion is decided here so every source behaves the same.
      */
     suspend fun save(item: MediaItem, positionMs: Long, durationMs: Long?, state: PlaybackState) = withContext(io) {
+        if (item.key.sourceId < 0) return@withContext // local recordings have no media source row
         val pid = profiles.activeId()
         val duration = durationMs ?: item.runtimeMs ?: 0
         val completed = duration > 0 && positionMs >= duration * WatchProgress.COMPLETE_AT

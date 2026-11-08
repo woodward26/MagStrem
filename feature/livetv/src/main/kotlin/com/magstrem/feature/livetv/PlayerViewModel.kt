@@ -65,7 +65,28 @@ class PlayerViewModel @Inject constructor(
     private val gate: PlaybackGate,
     private val sports: SportsRepository,
     private val timeshift: TimeshiftSession,
+    private val recordings: com.magstrem.core.data.recording.RecordingRepository,
 ) : ViewModel() {
+    private val _notice = MutableStateFlow<String?>(null)
+    /** Short confirmation shown over the player (e.g. after pressing Record). */
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+    fun clearNotice() { _notice.value = null }
+
+    /** Records the programme on air (from now, keeping the guide's end time) or the next hour without a guide. */
+    fun recordCurrent() {
+        val ch = _ui.value.channel ?: return
+        val programme = _ui.value.nowNext.now
+        viewModelScope.launch {
+            val result = if (programme != null) recordings.schedule(ch, programme) else recordings.recordNow(ch, null, minutes = 60)
+            _notice.value = when (result) {
+                is com.magstrem.core.model.ScheduleResult.Scheduled ->
+                    "Recording \"${result.recording.title}\". It uses a second connection: if your provider allows only one stream, playback or the recording may stop."
+                is com.magstrem.core.model.ScheduleResult.AlreadyScheduled -> "Already recording"
+                is com.magstrem.core.model.ScheduleResult.Rejected -> result.reason
+            }
+        }
+    }
+
     val timeshiftState: StateFlow<TimeshiftState> = timeshift.state
     private var timeshiftMinutes = 0
     private var timeshiftSwitched = false
