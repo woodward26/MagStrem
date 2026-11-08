@@ -12,6 +12,7 @@ dependencies {
     api(project(":core:common"))
     implementation(project(":core:matching"))
     api(project(":core:playback"))
+    api(project(":core:recommendations"))
     implementation(project(":core:database"))
     api(project(":core:datastore"))
     implementation(project(":data:playlists"))

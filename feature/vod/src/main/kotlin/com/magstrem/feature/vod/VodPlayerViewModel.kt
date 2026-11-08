@@ -77,6 +77,7 @@ class VodPlayerViewModel @Inject constructor(
     private val factory: LivePlayerFactory,
     private val gate: PlaybackGate,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
+    private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
@@ -103,6 +104,7 @@ class VodPlayerViewModel @Inject constructor(
             while (true) {
                 delay(1_000)
                 val c = _controller.value ?: continue
+                if (c.isPlaying) playedMs += 1_000
                 _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs) }
             }
         }
@@ -137,6 +139,8 @@ class VodPlayerViewModel @Inject constructor(
     }
 
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
+        flushHistory()
+        sessionStart = System.currentTimeMillis()
         started = false
         _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode) }
         val request = runCatching { library.playback(item, fromStart) }.getOrElse { e ->
@@ -193,6 +197,16 @@ class VodPlayerViewModel @Inject constructor(
     }
 
     private var request: PlaybackRequest? = null
+    /** Time actually spent playing the current item (for local recommendations). */
+    private var playedMs = 0L
+    private var sessionStart = 0L
+
+    private fun flushHistory() {
+        val item = _ui.value.item ?: return
+        val played = playedMs
+        playedMs = 0
+        if (played > 0) appScope.launch { runCatching { watchHistory.recordMedia(item, sessionStart, played) } }
+    }
     private var previews: com.magstrem.core.player.SeekPreviews? = null
     private var scrubJob: kotlinx.coroutines.Job? = null
     private var previewJob: kotlinx.coroutines.Job? = null
@@ -301,11 +315,13 @@ class VodPlayerViewModel @Inject constructor(
 
     fun onStart() = _controller.value?.resumePlayback()
     fun onStop() {
+        flushHistory()
         viewModelScope.launch { save(PlaybackState.STOPPED) }
         _controller.value?.suspendPlayback()
     }
 
     override fun onCleared() {
+        flushHistory()
         val item = _ui.value.item
         val c = _controller.value
         if (item != null && c != null) {

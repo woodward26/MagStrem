@@ -76,9 +76,17 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v5 validates`() {
+    @Test fun `v5 to v6 adds watch history`() {
+        helper.createDatabase(DB6, 5).use { db -> db.execSQL("INSERT INTO profile (id, name, colorIndex, createdAt) VALUES (1, 'Main', 0, 0)") }
+        helper.runMigrationsAndValidate(DB6, 6, true, MIGRATION_5_6).use { db ->
+            db.execSQL("INSERT INTO watch_event (profileId, kind, itemKey, title, categories, startedAt, durationMs) VALUES (1, 'CHANNEL', '3:c', 'C', 'News', 0, 60000)")
+            db.query("SELECT COUNT(*) FROM watch_event").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v6 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
     }
 
     private companion object {
@@ -87,5 +95,6 @@ class MigrationTest {
         const val DB_CHAIN = "migration-test-chain"
         const val DB4 = "migration-test-4"
         const val DB5 = "migration-test-5"
+        const val DB6 = "migration-test-6"
     }
 }

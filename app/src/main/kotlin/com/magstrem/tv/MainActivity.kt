@@ -256,6 +256,7 @@ private fun MagStremApp(
                     onGuide = { nav.navigateTopLevel(GuideRoute()) },
                     onPlayReminder = { openLink(ChannelLink(it.playlistId, it.remoteId)) },
                     onResume = { nav.navigate(VodPlayerRoute(it.key.encode())) },
+                    onOpenMedia = { nav.navigate(DetailsRoute(it.key.encode())) },
                 )
                 libraryScreen(
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },

@@ -69,6 +69,8 @@ data class Profile(val id: Long, val name: String, val colorIndex: Int)
 
 enum class HomeRow(val title: String) {
     RESUME_MEDIA("Continue watching"),
+    FOR_YOU_NOW("Your usual at this time"),
+    FOR_YOU_MEDIA("Recommended for you"),
     CONTINUE_WATCHING("Recent channels"),
     ON_NOW("On now"),
     FAVORITES("Favorite channels"),

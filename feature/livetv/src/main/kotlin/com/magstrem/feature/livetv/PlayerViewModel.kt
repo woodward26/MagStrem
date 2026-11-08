@@ -74,7 +74,18 @@ class PlayerViewModel @Inject constructor(
     private val timeshift: TimeshiftSession,
     private val recordings: com.magstrem.core.data.recording.RecordingRepository,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
+    private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
+    @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) : ViewModel() {
+    /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
+    private var session: Pair<Channel, Long>? = null
+
+    private fun flushSession() {
+        val (ch, started) = session ?: return
+        session = null
+        val duration = System.currentTimeMillis() - started
+        appScope.launch { runCatching { watchHistory.recordChannel(ch, started, duration) } }
+    }
     private val _notice = MutableStateFlow<String?>(null)
     /** Short confirmation shown over the player (e.g. after pressing Record). */
     val notice: StateFlow<String?> = _notice.asStateFlow()
@@ -214,6 +225,8 @@ class PlayerViewModel @Inject constructor(
 
     private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null) {
         tuneJob?.cancel()
+        flushSession()
+        session = channel to System.currentTimeMillis()
         if (userInitiated) triedVariants.clear()
         triedVariants += channel.id
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
@@ -399,8 +412,12 @@ class PlayerViewModel @Inject constructor(
         c.setVolumeBoostDb(when (c.state.value.volumeBoostDb) { 0 -> 6; 6 -> 12; else -> 0 })
     }
 
-    fun onStart() = _controller.value?.resumePlayback()
+    fun onStart() {
+        _ui.value.channel?.let { if (session == null) session = it to System.currentTimeMillis() }
+        _controller.value?.resumePlayback()
+    }
     fun onStop() {
+        flushSession()
         timeshift.stop()
         timeshiftSwitched = false
         _controller.value?.timeshiftActive = false
@@ -408,6 +425,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        flushSession()
         timeshift.stop()
         gate.release()
         _controller.value?.release()

@@ -36,7 +36,12 @@ class SettingsViewModel @Inject constructor(
     private val epg: EpgRepository,
     private val settingsRepo: SettingsRepository,
     private val scheduler: RefreshScheduler,
+    private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
 ) : ViewModel() {
+    private val _historyCleared = MutableStateFlow(false)
+    val historyCleared: StateFlow<Boolean> = _historyCleared
+
+    fun clearHistory() = viewModelScope.launch { watchHistory.clear(); _historyCleared.value = true }
     private val pendingDelete = MutableStateFlow<String?>(null)
 
     val state: StateFlow<SettingsUiState> = combine(

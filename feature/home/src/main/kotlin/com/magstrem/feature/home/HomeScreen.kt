@@ -53,6 +53,7 @@ fun HomeScreen(
     onGuide: () -> Unit,
     onPlayReminder: (Reminder) -> Unit,
     onResume: (ResumeEntry) -> Unit,
+    onOpenMedia: (com.magstrem.core.model.MediaItem) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -88,6 +89,8 @@ fun HomeScreen(
                 enabled.forEach { row ->
                     when (row) {
                         HomeRow.RESUME_MEDIA -> if (state.resume.isNotEmpty()) item(key = row.name) { ResumeRow(row.title, state.resume, onResume) }
+                        HomeRow.FOR_YOU_NOW -> if (state.forYouNow.isNotEmpty()) item(key = row.name) { ForYouChannels(row.title, state.forYouNow, onPlay) }
+                        HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) item(key = row.name) { ForYouMedia(row.title, state.forYouMedia, onOpenMedia) }
                         HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.recent, onPlay) }
                         HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) item(key = row.name) { OnNowRow(row.title, state.onNow, onPlay) }
                         HomeRow.FAVORITES -> if (state.favorites.isNotEmpty()) item(key = row.name) { ChannelRow(row.title, state.favorites, onPlay) }
@@ -160,6 +163,39 @@ private fun ReminderRow(title: String, reminders: List<Reminder>, onPlay: (Remin
                         Text("${r.channelName} · ${fmt.format(Date(r.startMillis))}", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Recommendations always show why they are there (computed on this TV from your own history). */
+@Composable
+private fun ForYouChannels(title: String, recs: List<com.magstrem.core.data.RecommendedChannel>, onPlay: (Long) -> Unit) {
+    Column {
+        SectionTitle(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
+            items(recs, key = { it.channel.id }) { r ->
+                MagFocusSurface(onClick = { onPlay(r.channel.id) }, modifier = Modifier.size(width = 300.dp, height = 140.dp)) {
+                    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ChannelLogo(r.channel.logoUrl, r.channel.name, size = 56.dp)
+                            Text(r.channel.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(r.reason, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForYouMedia(title: String, recs: List<com.magstrem.core.data.RecommendedMedia>, onOpen: (com.magstrem.core.model.MediaItem) -> Unit) {
+    Column {
+        SectionTitle(title)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp)) {
+            items(recs, key = { it.item.key.encode() }) { r ->
+                com.magstrem.core.designsystem.PosterCard(title = r.item.title, imageUrl = r.item.posterUrl, subtitle = r.reason, onClick = { onOpen(r.item) })
             }
         }
     }

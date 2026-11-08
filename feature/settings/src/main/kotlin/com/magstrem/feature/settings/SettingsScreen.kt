@@ -176,6 +176,13 @@ fun SettingsScreen(
                     subtitle = "While on, nothing is added to Continue watching, recent channels or your media servers' watch history.",
                 )
             }
+            item {
+                val cleared by viewModel.historyCleared.collectAsStateWithLifecycle()
+                SettingRow(
+                    "Clear viewing history", if (cleared) "Cleared" else null, viewModel::clearHistory,
+                    subtitle = "Recommendations are computed on this TV from what this profile watched (kept 180 days, never uploaded). Clearing resets them.",
+                )
+            }
             item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
             item { SettingRow("Text size", state.settings.subtitleStyle.size.label, viewModel::cycleSubtitleSize) }
             item { SettingRow("Background", state.settings.subtitleStyle.background.label, viewModel::cycleSubtitleBackground) }

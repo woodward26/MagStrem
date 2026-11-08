@@ -47,6 +47,8 @@ data class HomeUiState(
     val categories: List<ChannelCategory> = emptyList(),
     val refreshing: Boolean = false,
     val resume: List<ResumeEntry> = emptyList(),
+    val forYouNow: List<com.magstrem.core.data.RecommendedChannel> = emptyList(),
+    val forYouMedia: List<com.magstrem.core.data.RecommendedMedia> = emptyList(),
 )
 
 private data class Lists(val recent: List<Channel>, val favorites: List<Channel>, val categories: List<ChannelCategory>, val reminders: List<Reminder>)
@@ -55,13 +57,15 @@ private data class Lists(val recent: List<Channel>, val favorites: List<Channel>
 class HomeViewModel @Inject constructor(
     playlists: PlaylistRepository,
     channels: ChannelRepository,
-    profiles: ProfileRepository,
+    private val profiles: ProfileRepository,
     reminders: ReminderRepository,
     settings: SettingsRepository,
     private val epg: EpgRepository,
     scheduler: RefreshScheduler,
     progress: ProgressRepository,
+    private val recommendations: com.magstrem.core.data.RecommendationRepository,
 ) : ViewModel() {
+    private val recs = MutableStateFlow<Pair<List<com.magstrem.core.data.RecommendedChannel>, List<com.magstrem.core.data.RecommendedMedia>>>(emptyList<com.magstrem.core.data.RecommendedChannel>() to emptyList())
     private val resume = progress.observeContinueWatching()
     private val playlistFlow = playlists.observe()
     private val categories = playlistFlow.map { it.firstOrNull()?.id }.flatMapLatest { id ->
@@ -72,6 +76,17 @@ class HomeViewModel @Inject constructor(
     private val onNow = MutableStateFlow<List<OnNowItem>>(emptyList())
 
     init {
+        // Local recommendations; time-of-day ones change with the clock, so refresh every 15 minutes.
+        viewModelScope.launch {
+            profiles.activeProfileId.collectLatest {
+                while (true) {
+                    val ch = runCatching { recommendations.channelsForNow() }.getOrDefault(emptyList())
+                    val media = runCatching { recommendations.media() }.getOrDefault(emptyList())
+                    recs.value = ch to media
+                    delay(15 * 60_000L)
+                }
+            }
+        }
         // "On now" for the profile's favourite and recent channels, refreshed every minute.
         viewModelScope.launch {
             lists.collectLatest { l ->
@@ -90,5 +105,6 @@ class HomeViewModel @Inject constructor(
         HomeUiState(false, prof, lay, pl, l.recent, l.favorites, emptyList(), l.reminders, l.categories, refreshing)
     }.combine(onNow) { s, n -> s.copy(onNow = n) }
         .combine(resume) { s, r -> s.copy(resume = r) }
+        .combine(recs) { s, r -> s.copy(forYouNow = r.first, forYouMedia = r.second) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

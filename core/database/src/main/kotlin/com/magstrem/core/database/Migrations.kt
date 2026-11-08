@@ -85,3 +85,16 @@ internal val V5_STATEMENTS: List<String> = listOf(
     "CREATE TABLE IF NOT EXISTS `series_rule` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, `title` TEXT NOT NULL, `channelRemoteId` TEXT, `newOnly` INTEGER NOT NULL, `prePaddingMs` INTEGER NOT NULL, `postPaddingMs` INTEGER NOT NULL, `storageId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
     "CREATE INDEX IF NOT EXISTS `index_series_rule_playlistId` ON `series_rule` (`playlistId`)",
 )
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        V6_STATEMENTS.forEach(db::execSQL)
+    }
+}
+
+// Exact createSql (table then indices) from the exported v6 schema.
+internal val V6_STATEMENTS: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `watch_event` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `profileId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `itemKey` TEXT NOT NULL, `title` TEXT NOT NULL, `categories` TEXT NOT NULL, `startedAt` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_watch_event_profileId_startedAt` ON `watch_event` (`profileId`, `startedAt`)",
+    "CREATE INDEX IF NOT EXISTS `index_watch_event_profileId_kind_itemKey` ON `watch_event` (`profileId`, `kind`, `itemKey`)",
+)
