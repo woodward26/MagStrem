@@ -28,7 +28,12 @@ data class AppSettings(
     val groupVariants: Boolean = true,
     /** On a playback error, automatically try the channel's next version. */
     val autoFailover: Boolean = true,
+    /** Timeshift ring buffer length in minutes; 0 disables pause/rewind of live TV. */
+    val timeshiftMinutes: Int = 0,
 )
+
+/** Where the timeshift buffer and recordings are written. */
+data class StorageLocation(val id: String, val label: String, val path: String, val freeBytes: Long, val totalBytes: Long, val removable: Boolean)
 
 data class Profile(val id: Long, val name: String, val colorIndex: Int)
 

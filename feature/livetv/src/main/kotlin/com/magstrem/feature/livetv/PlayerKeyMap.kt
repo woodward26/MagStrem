@@ -11,21 +11,25 @@ sealed interface PlayerKeyAction {
     data object OpenGuide : PlayerKeyAction
     data object ShowHud : PlayerKeyAction
     data object ConfirmOrShowHud : PlayerKeyAction
+    data class Seek(val deltaMs: Long) : PlayerKeyAction
 }
 
 /**
  * Remote-control mapping for the live player, as a pure function of the Android key code so it is
  * unit-testable. When an overlay (info bar or side panel) is open, D-pad and OK keys are left to
  * normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
+ * With a timeshift buffer active, Left/Right seek 10 s instead of opening the info bar.
  */
 object PlayerKeyMap {
-    fun map(keyCode: Int, overlayOpen: Boolean): PlayerKeyAction? {
+    fun map(keyCode: Int, overlayOpen: Boolean, timeshift: Boolean = false): PlayerKeyAction? {
         digit(keyCode)?.let { return PlayerKeyAction.Digit(it) }
         when (keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> return PlayerKeyAction.ChannelUp
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> return PlayerKeyAction.ChannelDown
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> return PlayerKeyAction.TogglePause
             KeyEvent.KEYCODE_MENU -> return PlayerKeyAction.OpenAudio
+            KeyEvent.KEYCODE_MEDIA_REWIND -> return PlayerKeyAction.Seek(-30_000)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return PlayerKeyAction.Seek(30_000)
             KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_TV_INPUT -> return PlayerKeyAction.OpenGuide
         }
         if (overlayOpen) return null
@@ -33,7 +37,9 @@ object PlayerKeyMap {
             KeyEvent.KEYCODE_DPAD_UP -> PlayerKeyAction.ChannelUp
             KeyEvent.KEYCODE_DPAD_DOWN -> PlayerKeyAction.ChannelDown
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> PlayerKeyAction.ConfirmOrShowHud
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.ShowHud
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (timeshift) PlayerKeyAction.Seek(10_000) else PlayerKeyAction.ShowHud
+            KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
             else -> null
         }
     }

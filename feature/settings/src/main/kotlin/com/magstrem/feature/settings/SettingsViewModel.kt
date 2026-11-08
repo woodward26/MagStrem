@@ -84,6 +84,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleStreamInfo() = viewModelScope.launch { settingsRepo.setShowStreamInfo(!state.value.settings.showStreamInfo) }
+    fun cycleTimeshift() = viewModelScope.launch {
+        val options = listOf(0, 15, 30, 60, 120)
+        val i = options.indexOf(state.value.settings.timeshiftMinutes)
+        settingsRepo.setTimeshiftMinutes(options[(i + 1) % options.size])
+    }
+
     fun toggleGroupVariants() = viewModelScope.launch { settingsRepo.setGroupVariants(!state.value.settings.groupVariants) }
     fun toggleAutoFailover() = viewModelScope.launch { settingsRepo.setAutoFailover(!state.value.settings.autoFailover) }
     fun toggleAutoPlay() = viewModelScope.launch { settingsRepo.setAutoPlayLast(!state.value.settings.autoPlayLastChannel) }

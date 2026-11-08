@@ -68,3 +68,20 @@ internal val V4_STATEMENTS: List<String> = listOf(
     "CREATE INDEX IF NOT EXISTS `index_match_reminder_startMillis` ON `match_reminder` (`startMillis`)",
     "CREATE TABLE IF NOT EXISTS `sports_cache` (`cacheKey` TEXT NOT NULL, `json` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`cacheKey`))",
 )
+
+/** v4 → v5: DVR (recordings, series rules). Additive only. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        V5_STATEMENTS.forEach(db::execSQL)
+    }
+}
+
+// Exact createSql (tables then indices) from the exported v5 schema.
+internal val V5_STATEMENTS: List<String> = listOf(
+    "CREATE TABLE IF NOT EXISTS `recording` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, `channelRemoteId` TEXT NOT NULL, `channelName` TEXT NOT NULL, `title` TEXT NOT NULL, `episode` TEXT, `description` TEXT, `startMillis` INTEGER NOT NULL, `stopMillis` INTEGER NOT NULL, `prePaddingMs` INTEGER NOT NULL, `postPaddingMs` INTEGER NOT NULL, `state` TEXT NOT NULL, `filePath` TEXT, `storageId` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `recordedMs` INTEGER NOT NULL, `error` TEXT, `seriesRuleId` INTEGER, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_recording_playlistId` ON `recording` (`playlistId`)",
+    "CREATE INDEX IF NOT EXISTS `index_recording_state_startMillis` ON `recording` (`state`, `startMillis`)",
+    "CREATE INDEX IF NOT EXISTS `index_recording_seriesRuleId` ON `recording` (`seriesRuleId`)",
+    "CREATE TABLE IF NOT EXISTS `series_rule` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, `title` TEXT NOT NULL, `channelRemoteId` TEXT, `newOnly` INTEGER NOT NULL, `prePaddingMs` INTEGER NOT NULL, `postPaddingMs` INTEGER NOT NULL, `storageId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+    "CREATE INDEX IF NOT EXISTS `index_series_rule_playlistId` ON `series_rule` (`playlistId`)",
+)

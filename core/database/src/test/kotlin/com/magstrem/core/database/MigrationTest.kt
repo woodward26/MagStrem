@@ -68,9 +68,17 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v4 validates`() {
+    @Test fun `v4 to v5 adds dvr tables`() {
+        helper.createDatabase(DB5, 4).use { db -> db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (3, 'P', 'M3U_URL', 24, 1, 0)") }
+        helper.runMigrationsAndValidate(DB5, 5, true, MIGRATION_4_5).use { db ->
+            db.execSQL("INSERT INTO recording (playlistId, channelRemoteId, channelName, title, startMillis, stopMillis, prePaddingMs, postPaddingMs, state, storageId, bytes, recordedMs, createdAt) VALUES (3, 'c', 'C', 'T', 1, 2, 0, 0, 'SCHEDULED', 'internal', 0, 0, 0)")
+            db.query("SELECT COUNT(*) FROM recording").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v5 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).close()
     }
 
     private companion object {
@@ -78,5 +86,6 @@ class MigrationTest {
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB4 = "migration-test-4"
+        const val DB5 = "migration-test-5"
     }
 }

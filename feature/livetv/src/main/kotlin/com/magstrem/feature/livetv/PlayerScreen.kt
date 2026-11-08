@@ -84,6 +84,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
     val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
+    val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -137,7 +138,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInteraction = System.nanoTime()
-                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE)
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
                     ?: return@onPreviewKeyEvent false
                 when (action) {
                     is PlayerKeyAction.Digit -> return@onPreviewKeyEvent viewModel.onDigit(action.value)
@@ -148,6 +149,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                     PlayerKeyAction.OpenGuide -> onOpenGuide()
                     PlayerKeyAction.ShowHud -> hudVisible = true
                     PlayerKeyAction.ConfirmOrShowHud -> if (!viewModel.confirmNumeric()) hudVisible = true
+                    is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
                 }
                 true
             }
@@ -201,6 +203,12 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, viewModel: PlayerV
                 onGuide = onOpenGuide,
                 onScores = if (scoreboard != null) viewModel::toggleScores else null,
                 scoresVisible = scoresVisible,
+                timeshift = timeshiftState,
+                behindLiveMs = viewModel::behindLiveMs,
+                onGoLive = viewModel::goLive,
+                onSeek = viewModel::seekBy,
+                onTogglePause = { viewModel.togglePause() },
+                timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
                 onRetry = viewModel::retry,
             )
@@ -346,6 +354,12 @@ private fun Hud(
     onGuide: () -> Unit,
     onScores: (() -> Unit)?,
     scoresVisible: Boolean,
+    timeshift: com.magstrem.core.data.recording.TimeshiftState,
+    behindLiveMs: () -> Long,
+    onGoLive: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onTogglePause: () -> Unit,
+    timeshiftActive: Boolean,
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -366,6 +380,16 @@ private fun Hud(
                 }
                 if (channel.isFavorite) Icon(Icons.Filled.Favorite, contentDescription = "Favorite", tint = LocalMagAccent.current.color)
             }
+            if (timeshiftActive && timeshift is com.magstrem.core.data.recording.TimeshiftState.Buffering) {
+                var behind by remember { mutableLongStateOf(behindLiveMs()) }
+                LaunchedEffect(Unit) { while (true) { behind = behindLiveMs(); kotlinx.coroutines.delay(1_000) } }
+                val buffered = timeshift.bufferedMs
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (behind < 3_000) "LIVE" else "−${behind / 60_000}:${"%02d".format((behind / 1_000) % 60)}", style = MaterialTheme.typography.labelLarge, color = if (behind < 3_000) MagColors.Live else LocalMagAccent.current.color)
+                    ProgressLine(if (buffered > 0) 1f - (behind.toFloat() / buffered).coerceIn(0f, 1f) else 1f, Modifier.weight(1f))
+                    Text("${buffered / 60_000} min buffered", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                }
+            }
             ProgrammeLine("Now", ui.nowNext.now, now, showProgress = true)
             ProgrammeLine("Next", ui.nowNext.next, now, showProgress = false)
             if (ui.nowNext.now == null && ui.nowNext.next == null) {
@@ -377,6 +401,12 @@ private fun Hud(
             if (interactive) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
                     MagButton(if (channel.isFavorite) "Unfavorite" else "Favorite", onFavorite, Modifier.focusRequester(hudFocus))
+                    if (timeshiftActive) {
+                        MagButton(if (player.phase == PlaybackPhase.PAUSED) "Play" else "Pause", onTogglePause)
+                        MagButton("−30 s", { onSeek(-30_000) })
+                        MagButton("+30 s", { onSeek(30_000) })
+                        MagButton("Go live", onGoLive)
+                    }
                     MagButton("Audio (${player.audioTracks.size})", onAudio, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", onSubtitles, enabled = player.textTracks.isNotEmpty())
                     if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)

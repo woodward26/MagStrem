@@ -22,8 +22,9 @@ const val DEFAULT_PROFILE_ID = 1L
         ProfileEntity::class, ReminderEntity::class, StreamHealthEntity::class,
         MediaSourceEntity::class, WatchProgressEntity::class, MetadataCacheEntity::class,
         FavoriteTeamEntity::class, MatchReminderEntity::class, SportsCacheEntity::class,
+        RecordingEntity::class, SeriesRuleEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -37,6 +38,7 @@ abstract class MagStremDatabase : RoomDatabase() {
     abstract fun watchProgressDao(): WatchProgressDao
     abstract fun metadataCacheDao(): MetadataCacheDao
     abstract fun sportsDao(): SportsDao
+    abstract fun recordingDao(): RecordingDao
 
     companion object {
         /** Fresh installs get the default profile; upgrades get it from [MIGRATION_1_2]. */
@@ -50,7 +52,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }
@@ -73,4 +75,5 @@ object DatabaseModule {
     @Provides fun watchProgressDao(db: MagStremDatabase) = db.watchProgressDao()
     @Provides fun metadataCacheDao(db: MagStremDatabase) = db.metadataCacheDao()
     @Provides fun sportsDao(db: MagStremDatabase) = db.sportsDao()
+    @Provides fun recordingDao(db: MagStremDatabase) = db.recordingDao()
 }

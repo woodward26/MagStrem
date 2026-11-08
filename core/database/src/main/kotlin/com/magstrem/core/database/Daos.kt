@@ -299,6 +299,23 @@ interface EpgDao {
     )
     suspend fun programmesAround(from: Long, to: Long): List<ProgrammeAroundRow>
 
+    /** Future programmes whose title matches, for series recording rules (LIKE is a coarse pre-filter; exact matching happens in code). */
+    @Query(
+        """SELECT m.playlistId, m.remoteId, p.title, p.subTitle, p.description, p.categories, p.startMillis, p.stopMillis
+           FROM programme p
+           JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
+           JOIN epg_mapping m ON m.sourceId = p.sourceId AND m.xmltvId = p.channelId AND m.status IN $ACTIVE_STATUSES
+           WHERE m.playlistId = :playlistId AND p.startMillis > :after AND p.title LIKE '%' || :titleFragment || '%'""",
+    )
+    suspend fun upcomingByTitle(playlistId: Long, titleFragment: String, after: Long): List<ProgrammeAroundRow>
+
+    @Query(
+        """SELECT p.episode, p.isNew FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
+           JOIN epg_mapping m ON m.sourceId = p.sourceId AND m.xmltvId = p.channelId
+           WHERE m.playlistId = :playlistId AND m.remoteId = :remoteId AND p.startMillis = :start LIMIT 1""",
+    )
+    suspend fun programmeTag(playlistId: Long, remoteId: String, start: Long): ProgrammeTagRow?
+
     /** Programmes overlapping [from, to) for a set of channels (≤ 900 ids per call: SQLite variable limit). */
     @Query(
         """SELECT m.remoteId AS remoteId, p.channelId, p.startMillis, p.stopMillis, p.title, p.subTitle, p.description,

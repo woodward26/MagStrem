@@ -41,6 +41,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val sportsFeeds = stringPreferencesKey("sports_feeds")
         val sportsOverlay = booleanPreferencesKey("sports_overlay")
         val espnEnabled = booleanPreferencesKey("sports_espn_enabled")
+        val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
+        val recordingStorage = stringPreferencesKey("recording_storage_id")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -56,6 +58,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             autoPlayLastChannel = p[Keys.autoPlayLast] ?: d.autoPlayLastChannel,
             groupVariants = p[Keys.groupVariants] ?: d.groupVariants,
             autoFailover = p[Keys.autoFailover] ?: d.autoFailover,
+            timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
         )
     }
 
@@ -78,6 +81,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** ESPN's unofficial feed: on by default (product decision), switchable per user/market. */
     val espnEnabled: Flow<Boolean> = store.data.map { it[Keys.espnEnabled] ?: true }
     suspend fun setEspnEnabled(enabled: Boolean) = store.edit { it[Keys.espnEnabled] = enabled }
+
+    suspend fun setTimeshiftMinutes(minutes: Int) = store.edit { it[Keys.timeshiftMinutes] = minutes.coerceIn(0, 120) }
+
+    val recordingStorageId: Flow<String?> = store.data.map { it[Keys.recordingStorage] }
+    suspend fun setRecordingStorage(id: String) = store.edit { it[Keys.recordingStorage] = id }
 
     suspend fun setActiveProfile(id: Long) = store.edit { it[Keys.activeProfile] = id }
     suspend fun setGroupVariants(enabled: Boolean) = store.edit { it[Keys.groupVariants] = enabled }

@@ -151,6 +151,12 @@ fun SettingsScreen(
                     subtitle = "If a stream fails, switch to the channel's next version automatically.",
                 )
             }
+            item {
+                SettingRow(
+                    "Pause & rewind live TV (timeshift)", state.settings.timeshiftMinutes.let { if (it == 0) "Off" else "$it min" }, viewModel::cycleTimeshift,
+                    subtitle = "Keeps the last minutes of the channel on this device so you can pause and rewind. Works with direct MPEG-TS streams; uses the cache folder and leaves 1 GB free.",
+                )
+            }
             item { SettingRow("Channel number entry timeout", "${state.settings.numericEntryTimeoutMs} ms", viewModel::cycleNumericTimeout) }
             item { SettingRow("Show stream details in info bar", if (state.settings.showStreamInfo) "On" else "Off", viewModel::toggleStreamInfo) }
             item {

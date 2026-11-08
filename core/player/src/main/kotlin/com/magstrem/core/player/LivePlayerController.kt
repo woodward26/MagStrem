@@ -216,12 +216,40 @@ class LivePlayerController internal constructor(
         play(if (c.isLive) c else c.copy(startPositionMs = stoppedAtMs ?: c.startPositionMs))
     }
 
+    /** When true, live playback comes from the timeshift buffer and pause/rewind keep the position. */
+    var timeshiftActive: Boolean = false
+
     fun togglePause() {
         if (player.isPlaying) player.pause() else {
-            // For live streams "resume" means "back to live" unless timeshift (Phase 5) is enabled.
-            if (current?.isLive == true && player.isCurrentMediaItemLive) player.seekToDefaultPosition()
+            // Without a timeshift buffer, "resume" on a live stream means "back to live".
+            if (current?.isLive == true && !timeshiftActive && player.isCurrentMediaItemLive) player.seekToDefaultPosition()
             player.play()
         }
+    }
+
+    /** Jumps to the live edge (timeshift) and resumes. */
+    fun goLive() {
+        player.seekToDefaultPosition()
+        player.play()
+    }
+
+    /** How far behind the live edge playback is (ms), 0 when at the edge or not live. */
+    val behindLiveMs: Long
+        get() {
+            val window = player.currentTimeline.takeIf { !it.isEmpty }?.getWindow(player.currentMediaItemIndex, androidx.media3.common.Timeline.Window()) ?: return 0
+            if (!window.isLive()) return 0
+            val edge = window.defaultPositionMs.takeIf { it != C.TIME_UNSET } ?: return 0
+            return (edge - player.currentPosition).coerceAtLeast(0)
+        }
+
+    /**
+     * Switches the media source without a visible restart: used to move live playback from the upstream
+     * stream onto the timeshift buffer once it has enough data. Starts at the buffer's live edge.
+     */
+    fun switchSource(request: PlaybackRequest) {
+        retryJob?.cancel()
+        current = request
+        prepare(request)
     }
 
     /** Current position / duration for on-demand content (ms); duration is null until known. */

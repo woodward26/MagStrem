@@ -94,3 +94,5 @@ data class ProgrammeAroundRow(
     val startMillis: Long,
     val stopMillis: Long,
 )
+
+data class ProgrammeTagRow(val episode: String?, val isNew: Boolean)

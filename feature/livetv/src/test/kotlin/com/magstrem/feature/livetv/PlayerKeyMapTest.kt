@@ -23,4 +23,10 @@ class PlayerKeyMapTest {
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_GUIDE, overlayOpen = false)).isEqualTo(PlayerKeyAction.OpenGuide)
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_BACK, overlayOpen = false)).isNull() // BackHandler owns Back
     }
+
+    @Test fun `timeshift turns left and right into seeks and media keys seek everywhere`() {
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_LEFT, overlayOpen = false, timeshift = true)).isEqualTo(PlayerKeyAction.Seek(-10_000))
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_RIGHT, overlayOpen = false, timeshift = false)).isEqualTo(PlayerKeyAction.ShowHud)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_MEDIA_REWIND, overlayOpen = true)).isEqualTo(PlayerKeyAction.Seek(-30_000))
+    }
 }

@@ -11,6 +11,8 @@ import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.StreamHealthRepository
 import com.magstrem.core.data.sports.SportsRepository
+import com.magstrem.core.data.recording.TimeshiftSession
+import com.magstrem.core.data.recording.TimeshiftState
 import com.magstrem.core.model.FixtureDetail
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.Channel
@@ -62,7 +64,11 @@ class PlayerViewModel @Inject constructor(
     private val factory: LivePlayerFactory,
     private val gate: PlaybackGate,
     private val sports: SportsRepository,
+    private val timeshift: TimeshiftSession,
 ) : ViewModel() {
+    val timeshiftState: StateFlow<TimeshiftState> = timeshift.state
+    private var timeshiftMinutes = 0
+    private var timeshiftSwitched = false
     private val _scoreboard = MutableStateFlow<FixtureDetail?>(null)
     /** Live score for the match the guide says is on this channel; null when none or disabled. */
     val scoreboard: StateFlow<FixtureDetail?> = _scoreboard.asStateFlow()
@@ -100,6 +106,7 @@ class PlayerViewModel @Inject constructor(
             val prefs = settings.current()
             numericTimeoutMs = prefs.numericEntryTimeoutMs
             autoFailover = prefs.autoFailover
+            timeshiftMinutes = prefs.timeshiftMinutes
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
             _controller.value = factory.create(viewModelScope, prefs.bufferProfile)
             val channel = channels.channel(channelId)
@@ -155,6 +162,7 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             _controller.value?.play(request)
+            startTimeshift(request)
             val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))
             _ui.update { if (it.channel?.id == channel.id) it.copy(variants = variants) else it }
             launch { channels.markWatched(channel) }
@@ -172,6 +180,42 @@ class PlayerViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Timeshift: the buffer fills on its own connection from the first second; once it holds a few seconds
+     * the player is moved onto the local playlist, so pause/rewind work and only one upstream connection
+     * remains. Nothing happens when the setting is 0 or the stream is not MPEG-TS.
+     */
+    private fun startTimeshift(request: PlaybackRequest) {
+        timeshift.stop()
+        timeshiftSwitched = false
+        _controller.value?.timeshiftActive = false
+        if (timeshiftMinutes <= 0) return
+        timeshift.start(viewModelScope, request, timeshiftMinutes)
+        viewModelScope.launch {
+            timeshift.state.collect { s ->
+                if (s is TimeshiftState.Buffering && !timeshiftSwitched && playerState.value.phase == PlaybackPhase.PLAYING) {
+                    timeshift.playableRequest(request)?.let { local ->
+                        timeshiftSwitched = true
+                        _controller.value?.timeshiftActive = true
+                        _controller.value?.switchSource(local)
+                    }
+                }
+                if (s is TimeshiftState.Failed && timeshiftSwitched) {
+                    // Buffer died under us: go back to the upstream stream.
+                    timeshiftSwitched = false
+                    _controller.value?.timeshiftActive = false
+                    _controller.value?.switchSource(request)
+                    _ui.update { it.copy(notice = "Timeshift stopped (${s.message}); back to the live stream") }
+                }
+            }
+        }
+    }
+
+    fun seekBy(deltaMs: Long) { if (timeshiftSwitched) _controller.value?.seekBy(deltaMs) }
+    fun goLive() = _controller.value?.goLive()
+    fun behindLiveMs(): Long = if (timeshiftSwitched) _controller.value?.behindLiveMs ?: 0 else 0
+    val timeshiftActive: Boolean get() = timeshiftSwitched
 
     /** Automatic failover to the next untried version of the same logical channel. */
     private fun failover() {
@@ -281,9 +325,15 @@ class PlayerViewModel @Inject constructor(
     fun togglePause() = _controller.value?.togglePause()
 
     fun onStart() = _controller.value?.resumePlayback()
-    fun onStop() = _controller.value?.suspendPlayback()
+    fun onStop() {
+        timeshift.stop()
+        timeshiftSwitched = false
+        _controller.value?.timeshiftActive = false
+        _controller.value?.suspendPlayback()
+    }
 
     override fun onCleared() {
+        timeshift.stop()
         gate.release()
         _controller.value?.release()
         _controller.value = null
