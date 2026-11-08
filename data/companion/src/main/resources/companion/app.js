@@ -1,0 +1,168 @@
+/* MagStrem companion page (GPL-3.0). All text from the TV is inserted with textContent, never as HTML. */
+(function () {
+  'use strict';
+  var C = window.MagCrypto;
+  var session = null; // { sid, keys, n }  (memory only: reloading the page means pairing again)
+  var main = document.getElementById('main');
+  var statusEl = document.getElementById('status');
+
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'text') e.textContent = attrs[k];
+      else if (k === 'onclick') e.addEventListener('click', attrs[k]);
+      else e.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+  function status(msg, error) { statusEl.textContent = msg || ''; statusEl.className = error ? 'error' : ''; }
+  function field(label, id, type, placeholder) {
+    return el('div', {}, [el('label', { for: id, text: label }), el('input', { id: id, type: type || 'text', placeholder: placeholder || '', autocomplete: 'off' })]);
+  }
+  function val(id) { return document.getElementById(id).value.trim(); }
+
+  async function post(path, body) {
+    var r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+    var data = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    return data;
+  }
+
+  async function pair(code, qr) {
+    status('Pairing…');
+    var mine = C.keyPair();
+    var start = await post('/api/pair/start', { a: mine.pub.toString(16) });
+    var keys = C.deriveKeys(mine, start.b, code, qr);
+    var proof = C.hex(C.hmac(keys.mac, C.utf8('client|' + start.hid)));
+    var done = await post('/api/pair/finish', { hid: start.hid, proof: proof, qr: qr ? 'true' : 'false' });
+    // The TV proves it derived the same keys (stops a fake TV on the network).
+    if (C.hex(C.hmac(keys.mac, C.utf8('server|' + start.hid))) !== done.proof) throw new Error('The TV could not be verified');
+    session = { sid: done.sid, keys: keys, n: 0 };
+    history.replaceState(null, '', '/'); // drop the one-time QR secret from the address bar
+    status('Connected to your TV');
+    showDashboard('playlists');
+  }
+
+  async function rpc(method, params) {
+    session.n += 1;
+    var reply = await post('/api/rpc', C.seal(session.keys, session.sid, session.n, JSON.stringify({ method: method, params: params || {} })));
+    var data = JSON.parse(C.open(session.keys, session.sid, reply));
+    if (!data.ok) throw new Error(data.error);
+    return data.result;
+  }
+
+  async function act(fn, okMsg) {
+    try { status('Working…'); await fn(); status(okMsg || 'Done'); }
+    catch (e) {
+      status(e.message, true);
+      if (/Session expired|pair again/.test(e.message)) { session = null; showPairing(); }
+    }
+  }
+
+  function showPairing(prefill) {
+    main.textContent = '';
+    main.appendChild(el('div', { class: 'panel' }, [
+      el('p', { text: 'Enter the 6-digit code shown on your TV (Settings → Phone & web setup).' }),
+      el('input', { id: 'code', class: 'code', inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', value: prefill || '' }),
+      el('button', { text: 'Connect', onclick: function () { act(function () { return pair(val('code'), null); }, 'Connected'); } }),
+    ]));
+  }
+
+  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['settings', 'Settings']];
+
+  async function showDashboard(tab) {
+    main.textContent = '';
+    main.appendChild(el('div', { class: 'tabs' }, tabs.map(function (t) {
+      return el('button', { text: t[1], class: t[0] === tab ? 'on' : '', onclick: function () { showDashboard(t[0]); } });
+    })));
+    var body = el('div', {});
+    main.appendChild(body);
+    try { await views[tab](body, await rpc('status')); } catch (e) { status(e.message, true); }
+  }
+
+  var views = {
+    playlists: function (body, s) {
+      body.appendChild(el('h2', { text: 'Your playlists' }));
+      body.appendChild(el('div', { class: 'panel' }, s.playlists.length ? s.playlists.map(function (p) {
+        return el('div', { class: 'row' }, [
+          el('div', {}, [el('div', { text: p.name }), el('div', { class: 'muted', text: p.type + (p.lastError ? ' · ' + p.lastError : '') })]),
+          el('div', {}, [
+            el('button', { class: 'secondary', text: 'Refresh', onclick: function () { act(function () { return rpc('playlist.refresh', { id: p.id }); }, 'Refreshing on the TV'); } }),
+            el('button', { class: 'danger', text: 'Remove', onclick: function () { if (confirm('Remove ' + p.name + '?')) act(async function () { await rpc('playlist.delete', { id: p.id }); showDashboard('playlists'); }, 'Removed'); } }),
+          ]),
+        ]);
+      }) : [el('p', { class: 'muted', text: 'No playlists yet.' })]));
+      body.appendChild(el('h2', { text: 'Add an M3U playlist' }));
+      body.appendChild(el('div', { class: 'panel' }, [
+        field('Name', 'm3uName'), field('Playlist URL', 'm3uUrl', 'url', 'https://…'), field('Guide (XMLTV) URL, optional', 'm3uEpg', 'url'),
+        el('button', { text: 'Add playlist', onclick: function () { act(async function () { await rpc('playlist.addM3u', { name: val('m3uName'), url: val('m3uUrl'), epgUrl: val('m3uEpg') }); showDashboard('playlists'); }, 'Added; the TV is loading it'); } }),
+      ]));
+      body.appendChild(el('h2', { text: 'Add an Xtream Codes account' }));
+      body.appendChild(el('div', { class: 'panel' }, [
+        field('Name', 'xName'), field('Server address', 'xServer', 'url', 'http://provider.example:8080'), field('User name', 'xUser'), field('Password', 'xPass', 'password'),
+        el('button', { text: 'Add account', onclick: function () { act(async function () { await rpc('playlist.addXtream', { name: val('xName'), server: val('xServer'), username: val('xUser'), password: val('xPass') }); showDashboard('playlists'); }, 'Added; the TV is loading it'); } }),
+      ]));
+    },
+    guide: function (body, s) {
+      body.appendChild(el('h2', { text: 'Guide sources' }));
+      body.appendChild(el('div', { class: 'panel' }, s.epgSources.length ? s.epgSources.map(function (g) {
+        return el('div', { class: 'row' }, [el('div', { text: g.name }), el('button', { class: 'danger', text: 'Remove', onclick: function () { act(async function () { await rpc('epg.delete', { id: g.id }); showDashboard('guide'); }); } })]);
+      }) : [el('p', { class: 'muted', text: 'No separate guide sources.' })]));
+      body.appendChild(el('div', { class: 'panel' }, [
+        field('Name', 'epgName'), field('XMLTV URL', 'epgUrl', 'url'),
+        el('button', { text: 'Add guide', onclick: function () { act(async function () { await rpc('epg.add', { name: val('epgName'), url: val('epgUrl') }); showDashboard('guide'); }, 'Added; the TV is loading it'); } }),
+      ]));
+    },
+    favourites: function (body) {
+      body.appendChild(el('h2', { text: 'Favourite channels (current profile)' }));
+      var results = el('div', { class: 'panel' });
+      async function search() {
+        var list = await rpc('channels.search', { query: val('chq') });
+        results.textContent = '';
+        if (!list.length) results.appendChild(el('p', { class: 'muted', text: 'No channels match.' }));
+        list.forEach(function (c) {
+          results.appendChild(el('div', { class: 'row' }, [
+            el('div', { text: c.number + '  ' + c.name }),
+            el('button', { class: c.favorite ? 'secondary' : '', text: c.favorite ? '★ Favourite' : '☆ Add', onclick: function () { act(async function () { await rpc('channels.favorite', { id: c.id }); await search(); }); } }),
+          ]));
+        });
+      }
+      body.appendChild(el('div', { class: 'panel' }, [field('Search channels', 'chq', 'search', 'e.g. news'), el('button', { text: 'Search', onclick: function () { act(search, ' '); } })]));
+      body.appendChild(results);
+    },
+    profiles: function (body, s) {
+      body.appendChild(el('h2', { text: 'Profiles' }));
+      body.appendChild(el('div', { class: 'panel' }, s.profiles.map(function (p) {
+        var id = 'pn' + p.id;
+        return el('div', { class: 'row' }, [
+          el('input', { id: id, value: p.name }),
+          el('div', {}, [
+            el('button', { class: 'secondary', text: 'Rename', onclick: function () { act(async function () { await rpc('profile.rename', { id: p.id, name: val(id) }); showDashboard('profiles'); }); } }),
+            p.active ? el('span', { class: 'muted', text: 'Active' }) : el('button', { text: 'Use', onclick: function () { act(async function () { await rpc('profile.switch', { id: p.id }); showDashboard('profiles'); }); } }),
+          ]),
+        ]);
+      })));
+      body.appendChild(el('div', { class: 'panel' }, [field('New profile name', 'newProfile'), el('button', { text: 'Add profile', onclick: function () { act(async function () { await rpc('profile.add', { name: val('newProfile') }); showDashboard('profiles'); }); } })]));
+    },
+    settings: function (body, s) {
+      body.appendChild(el('h2', { text: 'Settings' }));
+      var panel = el('div', { class: 'panel' });
+      s.settings.forEach(function (opt) {
+        var sel = el('select', { id: 'set_' + opt.key }, opt.options.map(function (o) {
+          var e = el('option', { value: o.value, text: o.label }); if (o.value === opt.value) e.selected = true; return e;
+        }));
+        sel.addEventListener('change', function () { act(function () { return rpc('settings.set', { key: opt.key, value: sel.value }); }, 'Saved on the TV'); });
+        panel.appendChild(el('div', {}, [el('label', { for: 'set_' + opt.key, text: opt.label }), sel]));
+      });
+      body.appendChild(panel);
+    },
+  };
+
+  // QR link: #c=<code>&k=<one-time secret>. Both expire within minutes and pair a single device.
+  var frag = new URLSearchParams(location.hash.slice(1));
+  if (frag.get('c') && frag.get('k')) {
+    showPairing(frag.get('c'));
+    act(function () { return pair(frag.get('c'), frag.get('k')); }, 'Connected');
+  } else showPairing('');
+})();
