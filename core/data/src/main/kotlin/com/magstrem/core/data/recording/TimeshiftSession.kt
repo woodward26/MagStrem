@@ -5,6 +5,7 @@ import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.common.Redaction
 import com.magstrem.core.data.di.DEFAULT_USER_AGENT
+import com.magstrem.core.data.forStreaming
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.data.recording.HlsRing
 import com.magstrem.data.recording.StreamRecorder
@@ -40,10 +41,11 @@ sealed interface TimeshiftState {
  * connection stays open upstream.
  */
 class TimeshiftSession @Inject constructor(
-    private val http: OkHttpClient,
+    baseHttp: OkHttpClient,
     private val storage: StorageLocations,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
+    private val http = baseHttp.forStreaming() // the timeshift download runs for hours
     private val _state = MutableStateFlow<TimeshiftState>(TimeshiftState.Off)
     val state: StateFlow<TimeshiftState> = _state.asStateFlow()
     private var job: Job? = null

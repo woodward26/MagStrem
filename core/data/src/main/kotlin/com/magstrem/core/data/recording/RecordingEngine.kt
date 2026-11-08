@@ -6,6 +6,7 @@ import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.common.Redaction
 import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.di.DEFAULT_USER_AGENT
+import com.magstrem.core.data.forStreaming
 import com.magstrem.core.database.RecordingDao
 import com.magstrem.core.database.RecordingEntity
 import com.magstrem.core.model.RecordingState
@@ -52,10 +53,11 @@ import javax.inject.Singleton
 class RecordingEngine @Inject constructor(
     private val dao: RecordingDao,
     private val channels: ChannelRepository,
-    private val http: OkHttpClient,
+    baseHttp: OkHttpClient,
     private val storage: StorageLocations,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
+    private val http = baseHttp.forStreaming() // a recording is one call lasting the whole programme
     internal var clock: () -> Long = System::currentTimeMillis
     internal var retryDelayMs = 5_000L
     internal var progressIntervalMs = 5_000L

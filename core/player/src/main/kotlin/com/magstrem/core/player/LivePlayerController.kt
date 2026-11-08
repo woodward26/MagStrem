@@ -108,7 +108,9 @@ class LivePlayerController internal constructor(
     /** External subtitles as currently sideloaded (possibly time-shifted copies). */
     private var sideloaded: List<ExternalSubtitle> = emptyList()
     private val session: MediaSession
-    private val okHttp = http
+    // Live playback is one HTTP call for as long as the channel plays: no total-call timeout (the app-wide
+    // client caps calls at 10 minutes), but a 30 s read timeout so stalls are detected and retried.
+    private val okHttp = http.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
