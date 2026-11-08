@@ -8,10 +8,14 @@ import com.magstrem.core.database.MediaSourceDao
 import com.magstrem.core.database.MediaSourceEntity
 import com.magstrem.core.database.PlaylistDao
 import com.magstrem.core.datastore.SecretStore
+import com.magstrem.core.model.AddonPreview
 import com.magstrem.core.model.MediaSourceInfo
 import com.magstrem.core.model.MediaSourceType
 import com.magstrem.core.model.PlaylistSourceType
 import com.magstrem.core.model.PlexLinkCode
+import com.magstrem.data.addons.AddonException
+import com.magstrem.data.addons.AddonManifests
+import com.magstrem.data.addons.StremioAddonClient
 import com.magstrem.data.mediaservers.JellyfinClient
 import com.magstrem.data.mediaservers.JellyfinFlavor
 import com.magstrem.data.mediaservers.MediaServerClient
@@ -108,6 +112,35 @@ class MediaSourceRepository @Inject constructor(
         throw MediaServerException("Linked, but none of your Plex servers could be reached from this TV", MediaServerException.Kind.UNREACHABLE)
     }
 
+    /** Fetches and validates an add-on manifest so the user can review what it provides before installing. */
+    suspend fun previewAddon(input: String): AddonPreview = withContext(io) {
+        val (url, m) = StremioAddonClient.fetchManifest(http, input)
+        AddonPreview(url, m.name, m.version, m.description, AddonManifests.permissions(m).summary, m.adult)
+    }
+
+    /**
+     * Installs an add-on. The manifest URL often embeds the user's add-on configuration (sometimes tokens),
+     * so it is kept in the SecretStore; Room only stores the host for display and the add-on id.
+     */
+    suspend fun addAddon(input: String): Long = withContext(io) {
+        val (url, m) = StremioAddonClient.fetchManifest(http, input)
+        if (dao.getAll().any { it.type == MediaSourceType.ADDON.name && it.userId == m.id }) throw AddonException("${m.name} is already installed")
+        val host = url.toHttpUrl().let { "${it.scheme}://${it.host}" }
+        val id = dao.insert(MediaSourceEntity(type = MediaSourceType.ADDON.name, name = m.name, baseUrl = host, userId = m.id, playlistId = null, createdAt = System.currentTimeMillis()))
+        secrets.put(addonKey(id), url)
+        synchronized(clients) { clients.entries.removeAll { it.value is StremioAddonClient } } // peers lists rebuild with the new add-on
+        id
+    }
+
+    private suspend fun addonClient(id: Long): StremioAddonClient {
+        synchronized(clients) { clients[id] as? StremioAddonClient }?.let { return it }
+        val url = secrets.get(addonKey(id)) ?: throw needsLogin()
+        val (_, m) = StremioAddonClient.fetchManifest(http, url)
+        val c = StremioAddonClient(http, id, url, m) { synchronized(clients) { clients.values.filterIsInstance<StremioAddonClient>() } }
+        synchronized(clients) { clients[id] = c }
+        return c
+    }
+
     suspend fun addSmb(name: String, url: String, username: String?, password: String?): Long = withContext(io) {
         val (target, root) = SmbTarget.parse(url, username, password)
         SmbShare(target).use { it.list(root) } // validates host, credentials and path before saving
@@ -122,7 +155,7 @@ class MediaSourceRepository @Inject constructor(
         synchronized(clients) { clients.remove(id) }
         synchronized(shares) { shares.remove(id) }?.close()
         dao.delete(id)
-        listOf(tokenKey(id), userKey(id), passwordKey(id)).forEach { secrets.remove(it) }
+        listOf(tokenKey(id), userKey(id), passwordKey(id), addonKey(id)).forEach { secrets.remove(it) }
     }
 
     suspend fun setError(id: Long, error: String?) = withContext(io) { dao.setError(id, error?.let(Redaction::text)) }
@@ -138,6 +171,11 @@ class MediaSourceRepository @Inject constructor(
             )
             MediaSourceType.PLEX -> PlexServerClient(http, id, e.baseUrl!!, secrets.get(tokenKey(id)) ?: throw needsLogin(), deviceId())
             MediaSourceType.XTREAM -> XtreamVodClient(xtream, id, secrets.xtreamCredentials(e.playlistId ?: -1) ?: throw needsLogin())
+            MediaSourceType.ADDON -> {
+                // Streams/subtitles come from every installed add-on: load the others too.
+                dao.getAll().filter { it.type == MediaSourceType.ADDON.name && it.id != id }.forEach { runCatching { addonClient(it.id) } }
+                return@withContext addonClient(id)
+            }
             MediaSourceType.SMB -> {
                 val (target, root) = SmbTarget.parse(e.baseUrl!!, secrets.get(userKey(id)), secrets.get(passwordKey(id)))
                 SmbMediaClient(share(id, target), id, root, target.share)
@@ -164,6 +202,7 @@ class MediaSourceRepository @Inject constructor(
     private companion object {
         const val DEVICE_KEY = "device:id"
         fun tokenKey(id: Long) = "media:$id:token"
+        fun addonKey(id: Long) = "media:$id:addon"
         fun userKey(id: Long) = "media:$id:user"
         fun passwordKey(id: Long) = "media:$id:password"
     }

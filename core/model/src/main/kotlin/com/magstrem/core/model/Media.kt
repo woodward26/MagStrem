@@ -7,7 +7,12 @@ enum class MediaSourceType(val label: String) {
     EMBY("Emby"),
     PLEX("Plex"),
     SMB("Network share"),
+    /** Stremio-protocol add-on (declarative JSON; no code runs on the TV). */
+    ADDON("Add-on"),
 }
+
+/** What an add-on would add, shown before installing it. */
+data class AddonPreview(val manifestUrl: String, val name: String, val version: String, val description: String?, val permissions: List<String>, val adult: Boolean)
 
 data class MediaSourceInfo(
     val id: Long,

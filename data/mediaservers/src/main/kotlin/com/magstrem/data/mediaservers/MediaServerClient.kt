@@ -12,6 +12,8 @@ data class StreamInfo(
     val headers: Map<String, String> = emptyMap(),
     val durationMs: Long? = null,
     val subtitles: List<ExternalSubtitle> = emptyList(),
+    /** A live channel (e.g. an add-on `tv` item): played at the live edge, no resume. */
+    val isLive: Boolean = false,
 ) {
     override fun toString() = "StreamInfo(url=<redacted>, durationMs=$durationMs, subtitles=${subtitles.size})"
 }

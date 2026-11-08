@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class MediaServerKind { JELLYFIN, SMB }
+enum class MediaServerKind { JELLYFIN, SMB, ADDON }
 
 // ---------- Media sources list ----------
 
@@ -103,6 +103,7 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                     MagButton("Add Jellyfin / Emby", { onAdd(MediaServerKind.JELLYFIN) })
                     MagButton("Link Plex", onPlex)
                     MagButton("Add network share (SMB)", { onAdd(MediaServerKind.SMB) })
+                    MagButton("Add add-on", { onAdd(MediaServerKind.ADDON) })
                     MagButton("Metadata keys", onMetadata)
                 }
             }
@@ -121,6 +122,8 @@ data class AddServerState(
     val busy: Boolean = false,
     val error: String? = null,
     val done: Boolean = false,
+    /** Add-ons: reviewed manifest, shown before installing. */
+    val preview: com.magstrem.core.model.AddonPreview? = null,
 )
 
 @HiltViewModel
@@ -128,7 +131,17 @@ class AddServerViewModel @Inject constructor(savedState: SavedStateHandle, priva
     private val _state = MutableStateFlow(AddServerState(runCatching { MediaServerKind.valueOf(savedState.get<String>("kind").orEmpty()) }.getOrDefault(MediaServerKind.JELLYFIN)))
     val state: StateFlow<AddServerState> = _state.asStateFlow()
 
-    fun update(f: AddServerState.() -> AddServerState) = _state.update { it.f().copy(error = null) }
+    fun update(f: AddServerState.() -> AddServerState) = _state.update { it.f().copy(error = null, preview = if (it.f().url != it.url) null else it.preview) }
+
+    /** Step 1 for add-ons: fetch and validate the manifest, then show what it provides. */
+    private fun preview(url: String) {
+        _state.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            runCatching { repo.previewAddon(url) }
+                .onSuccess { p -> _state.update { it.copy(busy = false, preview = p) } }
+                .onFailure { e -> _state.update { it.copy(busy = false, error = Redaction.text(e.message ?: "Could not read the add-on")) } }
+        }
+    }
 
     fun submit() {
         val s = _state.value
@@ -137,6 +150,7 @@ class AddServerViewModel @Inject constructor(savedState: SavedStateHandle, priva
             s.url.isBlank() -> "Enter the address"
             s.kind == MediaServerKind.JELLYFIN && s.user.isBlank() -> "Enter your user name"
             s.kind == MediaServerKind.SMB && !s.url.trim().let { it.startsWith("smb://") || it.startsWith("\\\\") } -> "Use smb://host/share (optionally /folder)"
+            s.kind == MediaServerKind.ADDON && s.preview == null -> { preview(s.url); return }
             else -> null
         }
         if (problem != null) { _state.update { it.copy(error = problem) }; return }
@@ -146,6 +160,7 @@ class AddServerViewModel @Inject constructor(savedState: SavedStateHandle, priva
                 when (s.kind) {
                     MediaServerKind.JELLYFIN -> repo.addJellyfin(s.name, s.url, s.user, s.password)
                     MediaServerKind.SMB -> repo.addSmb(s.name, s.url, s.user.ifBlank { null }, s.password.ifBlank { null })
+                    MediaServerKind.ADDON -> repo.addAddon(s.preview!!.manifestUrl)
                 }
             }.onSuccess { _state.update { it.copy(busy = false, done = true) } }
                 .onFailure { e -> _state.update { it.copy(busy = false, error = Redaction.text(e.message ?: "Could not connect")) } }
@@ -158,22 +173,42 @@ fun AddServerScreen(onDone: () -> Unit, viewModel: AddServerViewModel = hiltView
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(s.done) { if (s.done) onDone() }
     val jf = s.kind == MediaServerKind.JELLYFIN
+    val addon = s.kind == MediaServerKind.ADDON
     AmbientBackground {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (jf) "Add Jellyfin or Emby" else "Add network share", style = MaterialTheme.typography.displaySmall)
+            Text(if (jf) "Add Jellyfin or Emby" else if (addon) "Add an add-on" else "Add network share", style = MaterialTheme.typography.displaySmall)
             Text(
-                if (jf) "The server type is detected automatically. Your password is sent once to sign in; only the resulting access token is stored (encrypted)."
-                else "SMB 2/3 shares on a NAS or computer. Leave the user empty for guest access. Video files are listed by folder.",
+                when {
+                    jf -> "The server type is detected automatically. Your password is sent once to sign in; only the resulting access token is stored (encrypted)."
+                    addon -> "Paste the address of an add-on that uses the Stremio add-on protocol (https://…/manifest.json or stremio://…). Add-ons only describe catalogues, video links and subtitles; they cannot run code on this TV. MagStrem provides no add-ons or content: only add sources you are entitled to use."
+                    else -> "SMB 2/3 shares on a NAS or computer. Leave the user empty for guest access. Video files are listed by folder."
+                },
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
             )
             val w = Modifier.width(720.dp)
-            TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", w)
-            TvTextField(s.url, { v -> viewModel.update { copy(url = v) } }, if (jf) "Server address" else "Share address", w, placeholder = if (jf) "http://192.168.1.10:8096" else "smb://nas.local/media", keyboardType = KeyboardType.Uri)
-            TvTextField(s.user, { v -> viewModel.update { copy(user = v) } }, if (jf) "User name" else "User (optional)", w)
-            TvTextField(s.password, { v -> viewModel.update { copy(password = v) } }, "Password", w, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::submit)
+            if (!addon) TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", w)
+            TvTextField(
+                s.url, { v -> viewModel.update { copy(url = v) } }, if (jf) "Server address" else if (addon) "Add-on address" else "Share address", w,
+                placeholder = if (jf) "http://192.168.1.10:8096" else if (addon) "https://example.org/manifest.json" else "smb://nas.local/media", keyboardType = KeyboardType.Uri,
+                imeAction = if (addon) ImeAction.Done else ImeAction.Next, onImeAction = { if (addon) viewModel.submit() },
+            )
+            if (!addon) {
+                TvTextField(s.user, { v -> viewModel.update { copy(user = v) } }, if (jf) "User name" else "User (optional)", w)
+                TvTextField(s.password, { v -> viewModel.update { copy(password = v) } }, "Password", w, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::submit)
+            }
+            s.preview?.let { p ->
+                GlassPanel(w) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${p.name} ${p.version}", style = MaterialTheme.typography.titleLarge)
+                        p.description?.let { Text(it, color = MagColors.TextSecondary) }
+                        p.permissions.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                        if (p.adult) Text("This add-on declares adult content.", color = MagColors.Warning)
+                    }
+                }
+            }
             s.error?.let { Text(it, color = MagColors.Live, style = MaterialTheme.typography.bodyLarge) }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagButton("Connect", viewModel::submit, enabled = !s.busy)
+                MagButton(if (addon) (if (s.preview == null) "Check add-on" else "Install") else "Connect", viewModel::submit, enabled = !s.busy)
                 MagButton("Cancel", onDone, enabled = !s.busy)
                 if (s.busy) LoadingSpinner(size = 28.dp)
             }

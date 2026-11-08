@@ -94,7 +94,7 @@ class LibraryRepository @Inject constructor(
         val stream = sources.client(item.key.sourceId).stream(item)
         val resume = if (fromStart) null else (item.progress ?: progress.resolve(item))
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
-        PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = stream.subtitles)
+        PlaybackRequest(channelId = -1, url = stream.url, headers = stream.headers, userAgent = null, isLive = stream.isLive, startPositionMs = if (stream.isLive) 0 else start, subtitles = stream.subtitles)
     }
 
     /** Seek-preview thumbnails need a second read of the file; not for single-connection IPTV accounts. */

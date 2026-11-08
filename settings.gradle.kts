@@ -42,6 +42,7 @@ include(":data:metadata")
 include(":data:mediaservers")
 include(":data:sports")
 include(":data:recording")
+include(":data:addons")
 
 include(":feature:home")
 include(":feature:livetv")

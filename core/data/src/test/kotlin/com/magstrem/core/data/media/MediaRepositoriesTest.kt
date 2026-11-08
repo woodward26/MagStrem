@@ -74,6 +74,9 @@ class MediaRepositoriesTest {
                     "/plextv/pins/7" -> if (pinPolls++ == 0) ok("""{"id":7}""") else ok("""{"id":7,"authToken":"acct"}""")
                     "/plextv/resources" -> ok("""[{"name":"Den","provides":"server","clientIdentifier":"mach9","accessToken":"stok",
                         "connections":[{"uri":"http://10.255.255.1:1","local":true,"relay":false},{"uri":"${server.url("/pms")}","local":false,"relay":false}]}]""")
+                    "/addon/cfg-SECRET/manifest.json" -> ok("""{"id":"org.example.pd","version":"1.0.0","name":"Public Domain","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"pd","name":"Classics"}]}""")
+                    "/addon/cfg-SECRET/catalog/movie/pd.json" -> ok("""{"metas":[{"id":"pd1","type":"movie","name":"The General"}]}""")
+                    "/addon/cfg-SECRET/stream/movie/pd1.json" -> ok("""{"streams":[{"url":"https://cdn.example/general.mp4"}]}""")
                     "/pms/identity" -> ok("""{"MediaContainer":{"machineIdentifier":"mach9"}}""")
                     else -> MockResponse.Builder().code(404).build()
                 }
@@ -185,5 +188,27 @@ class MediaRepositoriesTest {
             "ProviderIds":{"Tmdb":"603","Imdb":"tt0133093"},"UserData":{"PlaybackPositionTicks":6000000000,"LastPlayedDate":"2026-11-01T10:00:00Z"}}"""
         const val TMDB_MATRIX = """{"id":603,"title":"The Matrix","release_date":"1999-03-30","runtime":136,"tagline":"Free your mind","vote_average":8.2,"vote_count":100,
             "genres":[{"name":"Action"}],"external_ids":{"imdb_id":"tt0133093"},"credits":{"cast":[{"id":1,"name":"Keanu Reeves","character":"Neo"}],"crew":[]},"similar":{"results":[]}}"""
+    }
+
+    @Test fun `add-on install keeps the configured url secret and plays through the library`() = runBlocking {
+        val input = server.url("/addon/cfg-SECRET/").toString()
+        val preview = sources.previewAddon(input)
+        assertThat(preview.name).isEqualTo("Public Domain")
+        assertThat(preview.permissions.first()).contains("1 catalogue")
+        val id = sources.addAddon(input)
+        val info = sources.all().single { it.id == id }
+        assertThat(info.type).isEqualTo(com.magstrem.core.model.MediaSourceType.ADDON)
+        assertThat(info.address).doesNotContain("SECRET") // only the host is stored in Room
+        assertThat(secrets.map.values.any { it.contains("cfg-SECRET/manifest.json") }).isTrue()
+        assertThat(runCatching { sources.addAddon(input) }.exceptionOrNull()?.message).contains("already installed")
+
+        val lib = library.libraries(id).single()
+        val film = library.page(id, lib.id, 0).items.single()
+        val req = library.playback(film, fromStart = true)
+        assertThat(req.url).isEqualTo("https://cdn.example/general.mp4")
+        assertThat(req.isLive).isFalse()
+
+        sources.delete(id)
+        assertThat(secrets.map.keys).doesNotContain("media:$id:addon")
     }
 }

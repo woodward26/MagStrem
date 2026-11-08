@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":data:xtream"))
     implementation(project(":data:metadata"))
     api(project(":data:mediaservers"))
+    implementation(project(":data:addons"))
     implementation(project(":data:sports"))
     api(project(":data:recording"))
     implementation(libs.okhttp)
