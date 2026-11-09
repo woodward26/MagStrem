@@ -96,3 +96,18 @@ class AudioTapTest {
         tap.sink = null
     }
 }
+
+class SubtitleLimitTest {
+    @Test fun `oversized subtitle downloads are refused, even without a content length`() {
+        val server = mockwebserver3.MockWebServer().apply { start() }
+        val big = okio.Buffer().write(ByteArray(9 * 1024 * 1024) { 'a'.code.toByte() })
+        server.enqueue(mockwebserver3.MockResponse.Builder().chunkedBody(big, 64 * 1024).build()) // no Content-Length
+        server.enqueue(mockwebserver3.MockResponse.Builder().body("1\n00:00:01,000 --> 00:00:02,000\nok\n").build())
+        val loader = SubtitleLoader(OkHttpClient(), emptySet(), File(System.getProperty("java.io.tmpdir"), "subs-limit"))
+        fun sub() = ExternalSubtitle(server.url("/s.srt").toString(), ExternalSubtitle.MIME_SRT, null, "x")
+        val e = runCatching { loader.text(sub()) }.exceptionOrNull()
+        assertThat(e).hasMessageThat().contains("too large")
+        assertThat(loader.cues(sub()).single().text).isEqualTo("ok")
+        server.close()
+    }
+}

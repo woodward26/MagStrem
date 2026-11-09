@@ -119,4 +119,12 @@ class AddonsTest {
         assertThat(e.message).contains("no playable web stream")
         assertThat(paths).contains("/subs/subtitles/movie/ex1.json")
     }
+
+    @Test fun `oversized add-on responses are refused while reading`() {
+        val big = MockWebServer().apply { start() }
+        big.enqueue(MockResponse.Builder().chunkedBody(okio.Buffer().write(ByteArray(9 * 1024 * 1024) { ' '.code.toByte() }), 64 * 1024).build())
+        val e = assertThrows(AddonException::class.java) { StremioAddonClient.fetchManifest(http, big.url("/manifest.json").toString()) }
+        assertThat(e.message).contains("too large")
+        big.close()
+    }
 }

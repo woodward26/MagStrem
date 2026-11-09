@@ -124,7 +124,7 @@ class SubtitleLoader(
         if (url.startsWith("file:")) return decode(File(java.net.URI(url)).readBytes())
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
-            return decode(r.body.bytes())
+            return decode(readLimited(r.body, MAX_BYTES))
         }
     }
 
@@ -144,5 +144,15 @@ class SubtitleLoader(
         return runCatching { decoder.decode(ByteBuffer.wrap(bytes)).toString() }.getOrElse { String(bytes, charset("windows-1252")) }
     }
 
-    private companion object { const val MAX_BYTES = 8L * 1024 * 1024 }
+    private companion object {
+        const val MAX_BYTES = 8L * 1024 * 1024
+
+        /** Reads at most [max] bytes; a larger (or lying) response is rejected before it can exhaust memory. */
+        fun readLimited(body: okhttp3.ResponseBody, max: Long): ByteArray {
+            if (body.contentLength() > max) throw java.io.IOException("Subtitle file too large")
+            val source = body.source()
+            if (source.request(max + 1)) throw java.io.IOException("Subtitle file too large")
+            return source.buffer.readByteArray()
+        }
+    }
 }

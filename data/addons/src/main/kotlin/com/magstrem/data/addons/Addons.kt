@@ -299,8 +299,7 @@ class StremioAddonClient(
         r.use {
             if (it.code == 404) throw MediaServerException("Not found", MediaServerException.Kind.NOT_FOUND)
             if (!it.isSuccessful) throw MediaServerException("Add-on returned HTTP ${it.code}", MediaServerException.Kind.HTTP)
-            val body = it.body.string()
-            if (body.length > MAX_BODY) throw MediaServerException("Add-on response too large", MediaServerException.Kind.MALFORMED)
+            val body = readLimited(it.body) ?: throw MediaServerException("Add-on response too large", MediaServerException.Kind.MALFORMED)
             return runCatching { json.parseToJsonElement(body) as JsonObject }.getOrNull()
                 ?: throw MediaServerException("Add-on returned malformed JSON", MediaServerException.Kind.MALFORMED)
         }
@@ -314,7 +313,15 @@ class StremioAddonClient(
     private fun JsonObject.strings(k: String) = (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
     companion object {
-        private const val MAX_BODY = 8 * 1024 * 1024
+        private const val MAX_BODY = 8L * 1024 * 1024
+
+        /** Body as text, or null when it exceeds [MAX_BODY] (checked while reading, not after). */
+        internal fun readLimited(body: okhttp3.ResponseBody): String? {
+            if (body.contentLength() > MAX_BODY) return null
+            val source = body.source()
+            if (source.request(MAX_BODY + 1)) return null
+            return source.buffer.readUtf8()
+        }
 
         /** Downloads and validates a manifest; the caller shows [AddonManifests.permissions] before saving. */
         fun fetchManifest(http: OkHttpClient, input: String): Pair<String, AddonManifest> {
@@ -322,7 +329,7 @@ class StremioAddonClient(
             val body = try {
                 http.newCall(Request.Builder().url(url).build()).execute().use { r ->
                     if (!r.isSuccessful) throw AddonException("The add-on answered HTTP ${r.code}")
-                    r.body.string()
+                    readLimited(r.body) ?: throw AddonException("The add-on manifest is too large")
                 }
             } catch (e: AddonException) { throw e } catch (e: IOException) { throw AddonException("Could not reach the add-on (${e.javaClass.simpleName})") }
             val m = AddonManifests.parse(body)
