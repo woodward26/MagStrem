@@ -1,0 +1,18 @@
+# Baseline profile: code compiled ahead of time when the app is installed, instead of being interpreted
+# and JIT-compiled on first use. Written by hand as package rules because generating one needs a device
+# (see docs/PERFORMANCE.md); a generated profile from real journeys should replace it when a TV is available.
+# Flags: H = hot, S = used during startup, P = used after startup.
+
+# Startup path: application, activity, navigation shell, design system, Home.
+HSPLcom/magstrem/tv/**;->**(**)**
+HSPLcom/magstrem/core/designsystem/**;->**(**)**
+HSPLcom/magstrem/feature/home/**;->**(**)**
+HSPLcom/magstrem/core/data/**;->**(**)**
+HSPLcom/magstrem/core/database/**;->**(**)**
+HSPLcom/magstrem/core/datastore/**;->**(**)**
+
+# Everything else in the app: guide, player, sports, library, parsers.
+HPLcom/magstrem/**;->**(**)**
+
+# Classes resolved at startup.
+Lcom/magstrem/**;

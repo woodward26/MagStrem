@@ -95,7 +95,15 @@ object DemoContent {
         }
     }
 
-    fun xmltv(now: Instant = Instant.now()): String {
+    /** Programme artwork (synthetic landscapes generated for the tests; no real artwork is bundled). */
+    private val art = mapOf(
+        "Premier League: Manchester United v Aston Villa" to "backdrop-night.jpg",
+        "Dune: Part Two" to "backdrop-dune.jpg",
+        "The Last of Us" to "backdrop-night.jpg",
+        "Match of the Day 2" to "backdrop-dune.jpg",
+    )
+
+    fun xmltv(baseUrl: String, now: Instant = Instant.now()): String {
         val f = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z").withZone(ZoneOffset.UTC)
         val start0 = now.truncatedTo(ChronoUnit.HOURS).minus(1, ChronoUnit.HOURS)
         return buildString {
@@ -110,6 +118,7 @@ object DemoContent {
                     val stop = t.plus(minutes.toLong(), ChronoUnit.MINUTES)
                     append("""<programme start="${f.format(t)}" stop="${f.format(stop)}" channel="${c.id}"><title>${esc(title)}</title><desc>${esc(desc)}</desc>""")
                     if (c.group == SPORTS || title.contains(":")) append("<category>Sports</category>")
+                    art[title]?.let { append("<icon src=\"${baseUrl}art/$it\"/>") }
                     appendLine("</programme>")
                     t = stop; i++
                 }
@@ -123,7 +132,16 @@ object DemoContent {
     /** Recorded ESPN payloads (gzipped JSON) from data:sports test resources. */
     private val espnDir = File("../data/sports/src/test/resources/espn/live-2026-11-08")
 
-    private fun gz(name: String): String? = File(espnDir, "$name.json.gz").takeIf { it.exists() }?.let { f -> GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() } }
+    private val recordedDay = java.time.LocalDate.of(2026, 11, 8)
+    private val eastern = java.time.ZoneId.of("America/New_York")
+    private val isoTime = Regex("""(20\d\d-\d\d-\d\d)T(\d\d:\d\d(?::\d\d)?(?:\.\d+)?Z)""")
+
+    /** Recorded payload with every timestamp moved by whole days so the recorded evening is "today" (US Eastern). */
+    private fun gz(name: String): String? = File(espnDir, "$name.json.gz").takeIf { it.exists() }?.let { f ->
+        val text = GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() }
+        val shift = java.time.temporal.ChronoUnit.DAYS.between(recordedDay, java.time.LocalDate.now(eastern))
+        if (shift == 0L) text else isoTime.replace(text) { m -> java.time.LocalDate.parse(m.groupValues[1]).plusDays(shift).toString() + "T" + m.groupValues[2] }
+    }
 
     fun dispatcher(baseUrl: () -> String) = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
@@ -131,12 +149,16 @@ object DemoContent {
             fun ok(body: String, type: String = "application/json") = MockResponse.Builder().body(Buffer().writeUtf8(body)).addHeader("Content-Type", type).build()
             return when {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
-                path == "/guide.xml" -> ok(xmltv(), "application/xml")
+                path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")
+                path.startsWith("/art/") -> javaClass.getResourceAsStream("/demo/" + path.removePrefix("/art/"))?.use { input ->
+                    MockResponse.Builder().body(Buffer().readFrom(input)).addHeader("Content-Type", "image/jpeg").build()
+                } ?: MockResponse.Builder().code(404).build()
                 path.startsWith("/espn/site/v2/sports/") && path.endsWith("/scoreboard") -> {
                     val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/scoreboard").replace('/', '_')
-                    // Only "today" (no dates parameter) and the recorded day have data.
+                    // Only "today" (no dates parameter, or today's Eastern date) has data.
                     val date = request.url.queryParameter("dates")
-                    ok(gz("sb_$league")?.takeIf { date == null || date == "20261108" } ?: """{"events":[]}""")
+                    val today = java.time.LocalDate.now(eastern).format(DateTimeFormatter.BASIC_ISO_DATE)
+                    ok(gz("sb_$league")?.takeIf { date == null || date == today } ?: """{"events":[]}""")
                 }
                 path.startsWith("/espn/site/v2/sports/") && path.endsWith("/summary") -> {
                     val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/summary").replace('/', '_')

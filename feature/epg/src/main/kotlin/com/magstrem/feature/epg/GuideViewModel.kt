@@ -180,6 +180,7 @@ class GuideViewModel @Inject constructor(
         if (row.primary.id == _state.value.previewChannelId) return
         previewJob = viewModelScope.launch {
             delay(PREVIEW_DELAY_MS)
+            if (!settings.current().livePreviews) return@launch
             val request = runCatching { channels.playbackRequest(row.primary.id) }.getOrNull() ?: return@launch
             val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
                 .also { it.setMaxVideoHeight(540); _preview.value = it }

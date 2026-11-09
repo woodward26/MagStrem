@@ -394,10 +394,34 @@ class LivePlayerController internal constructor(
                 if (request.isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
             }
             .build()
-        val source = DefaultMediaSourceFactory(dataSource).createMediaSource(item)
+        val source = mediaSource(dataSource, item)
         if (!request.isLive && request.startPositionMs > 0) player.setMediaSource(source, request.startPositionMs) else player.setMediaSource(source)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    /**
+     * IPTV streams are rarely tidy, so the extractors are told to be tolerant:
+     *  - MPEG-TS that does not start on an IDR frame (very common when joining a live channel) is accepted
+     *    instead of waiting, sometimes forever, for a "clean" keyframe;
+     *  - a larger timestamp search lets recorded/catch-up `.ts` files report a duration and seek;
+     *  - constant-bitrate seeking covers audio streams without a seek table;
+     *  - HLS gets the same keyframe tolerance, exposes CEA-608 captions that the playlist does not declare
+     *    (most US channels), and prepares without downloading a first chunk when the playlist says enough.
+     */
+    private fun mediaSource(dataSource: androidx.media3.datasource.DataSource.Factory, item: MediaItem): androidx.media3.exoplayer.source.MediaSource {
+        val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+        if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
+            return androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource)
+                .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, /* exposeCea608WhenMissingDeclarations = */ true))
+                .setAllowChunklessPreparation(true)
+                .createMediaSource(item)
+        }
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setTsExtractorFlags(tsFlags)
+            .setTsExtractorTimestampSearchBytes(1500 * androidx.media3.extractor.ts.TsExtractor.TS_PACKET_SIZE)
+            .setConstantBitrateSeekingEnabled(true)
+        return DefaultMediaSourceFactory(dataSource, extractors).createMediaSource(item)
     }
 
     private var stoppedAtMs: Long? = null

@@ -11,6 +11,9 @@ class AndroidComposeConventionPlugin : Plugin<Project> {
         pluginManager.apply("org.jetbrains.kotlin.plugin.compose")
         extensions.findByType<LibraryExtension>()?.buildFeatures?.compose = true
         extensions.findByType<ApplicationExtension>()?.buildFeatures?.compose = true
+        // Immutable model classes from non-Compose modules are declared stable in one shared file.
+        extensions.findByType<org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension>()
+            ?.stabilityConfigurationFiles?.add(rootProject.layout.projectDirectory.file("compose_stability_config.conf"))
         dependencies {
             val bom = libs.lib("androidx-compose-bom")
             add("implementation", platform(bom))

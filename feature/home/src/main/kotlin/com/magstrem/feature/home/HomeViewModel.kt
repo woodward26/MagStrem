@@ -10,7 +10,16 @@ import com.magstrem.core.data.RecommendationRepository
 import com.magstrem.core.data.RecommendedChannel
 import com.magstrem.core.data.RecommendedMedia
 import com.magstrem.core.data.ReminderRepository
+import com.magstrem.core.data.media.LibraryRepository
+import com.magstrem.core.data.media.MediaSourceRepository
 import com.magstrem.core.data.media.ProgressRepository
+import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.MediaItem
+import com.magstrem.core.player.LivePlayerController
+import com.magstrem.core.player.LivePlayerFactory
+import com.magstrem.core.player.PlayerOptions
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.asStateFlow
 import com.magstrem.core.data.sports.SportsRepository
 import com.magstrem.core.data.work.RefreshScheduler
 import com.magstrem.core.datastore.SettingsRepository
@@ -48,11 +57,25 @@ data class OnNowItem(val channel: Channel, val programme: EpgProgramme)
 /** A fixture and the user's channel most likely showing it (null when no channel matched). */
 data class SportsItem(val fixture: Fixture, val channel: ChannelSuggestion?, val favorite: Boolean)
 
-/** What the big banner at the top of Home features. */
+/** One slide of the billboard at the top of Home. [channelId] is set when a live picture can play behind it. */
 sealed interface HomeHero {
-    data class Match(val item: SportsItem, val programme: EpgProgramme?) : HomeHero
-    data class OnNow(val item: OnNowItem) : HomeHero
-    data class Resume(val entry: ResumeEntry) : HomeHero
+    val id: String
+    val channelId: Long? get() = null
+
+    data class Match(val item: SportsItem, val programme: EpgProgramme?) : HomeHero {
+        override val id get() = "m:" + item.fixture.id
+        override val channelId get() = item.channel?.channelId
+    }
+    data class OnNow(val item: OnNowItem) : HomeHero {
+        override val id get() = "n:" + item.channel.id
+        override val channelId get() = item.channel.id
+    }
+    data class Resume(val entry: ResumeEntry) : HomeHero {
+        override val id get() = "r:" + entry.key.encode()
+    }
+    data class Title(val item: MediaItem, val kicker: String) : HomeHero {
+        override val id get() = "t:" + item.key.encode()
+    }
 }
 
 data class HomeUiState(
@@ -72,13 +95,24 @@ data class HomeUiState(
     val posterDepth: Boolean = false,
     val liveSports: List<SportsItem> = emptyList(),
     val teamGames: List<SportsItem> = emptyList(),
+    /** Recently added titles from the user's media sources, artwork first. */
+    val newTitles: List<MediaItem> = emptyList(),
+    val livePreviews: Boolean = true,
+    /** Channel currently playing behind the billboard (null when nothing is tuned). */
+    val previewChannelId: Long? = null,
 ) {
-    val hero: HomeHero? get() {
-        liveSports.firstOrNull { it.channel != null }?.let { m -> return HomeHero.Match(m, onNow.firstOrNull { it.channel.id == m.channel?.channelId }?.programme) }
-        onNow.firstOrNull()?.let { return HomeHero.OnNow(it) }
-        resume.firstOrNull()?.let { return HomeHero.Resume(it) }
-        return null
+    /** Billboard slides: live games on the user's channels, what they were watching, new titles, what is on now. */
+    val featured: List<HomeHero> get() {
+        val matches = liveSports.filter { it.channel != null }.take(3)
+            .map { m -> HomeHero.Match(m, onNow.firstOrNull { it.channel.id == m.channel?.channelId }?.programme) }
+        val taken = matches.mapNotNull { it.channelId }.toSet()
+        return (matches +
+            listOfNotNull(resume.firstOrNull()?.let { HomeHero.Resume(it) }) +
+            newTitles.take(4).map { HomeHero.Title(it, if (it.type == com.magstrem.core.model.MediaType.SERIES) "New series" else "New movie") } +
+            onNow.filter { it.channel.id !in taken }.take(if (matches.isEmpty()) 3 else 1).map { HomeHero.OnNow(it) }
+        ).distinctBy { it.id }.take(8)
     }
+    val hero: HomeHero? get() = featured.firstOrNull()
 }
 
 private data class Lists(val recent: List<Channel>, val favorites: List<Channel>, val categories: List<ChannelCategory>, val reminders: List<Reminder>)
@@ -95,7 +129,18 @@ class HomeViewModel @Inject constructor(
     progress: ProgressRepository,
     private val recommendations: RecommendationRepository,
     private val sports: SportsRepository,
+    private val library: LibraryRepository,
+    mediaSources: MediaSourceRepository,
+    private val playerFactory: LivePlayerFactory,
 ) : ViewModel() {
+    private val newTitles = MutableStateFlow<List<MediaItem>>(emptyList())
+
+    // Live picture behind the billboard: one muted player, tuned after the slide has rested for a moment and
+    // stopped before any full-screen playback, so one-stream accounts never need two connections.
+    private val _preview = MutableStateFlow<LivePlayerController?>(null)
+    val preview: StateFlow<LivePlayerController?> = _preview.asStateFlow()
+    private val previewChannel = MutableStateFlow<Long?>(null)
+    private var previewJob: Job? = null
     private val recs = MutableStateFlow<Pair<List<RecommendedChannel>, List<RecommendedMedia>>>(emptyList<RecommendedChannel>() to emptyList())
     private val resume = progress.observeContinueWatching()
     private val playlistFlow = playlists.observe()
@@ -108,6 +153,16 @@ class HomeViewModel @Inject constructor(
     private val sportsState = MutableStateFlow<Pair<List<SportsItem>, List<SportsItem>>>(emptyList<SportsItem>() to emptyList())
 
     init {
+        // New titles for the billboard, from up to three media sources; refreshed every half hour.
+        viewModelScope.launch {
+            mediaSources.observe().collectLatest { sources ->
+                while (true) {
+                    val items = sources.take(3).flatMap { src -> runCatching { library.recentlyAdded(src.id, 12) }.getOrDefault(emptyList()) }
+                    newTitles.value = items.sortedByDescending { it.backdropUrl != null }.take(8)
+                    delay(30 * 60_000L)
+                }
+            }
+        }
         // Local recommendations; time-of-day ones change with the clock, so refresh every 15 minutes.
         viewModelScope.launch {
             profiles.activeProfileId.collectLatest {
@@ -130,7 +185,12 @@ class HomeViewModel @Inject constructor(
                         if (playing.isEmpty()) emptyList()
                         else runCatching { channels.zapList(pl.id) }.getOrDefault(emptyList()).mapNotNull { ch -> playing[ch.remoteId]?.let { OnNowItem(ch, it) } }
                     }.distinctBy { it.channel.id }
-                    onNow.value = items.sortedWith(compareBy<OnNowItem>({ preferred.indexOf(it.channel.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.channel.number })).take(40)
+                    val sorted = items.sortedWith(compareBy<OnNowItem>({ preferred.indexOf(it.channel.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.channel.number })).take(40)
+                    // The bulk query carries titles and times only. The first cards and the billboard also show the
+                    // description, categories and artwork, so those few get the full programme.
+                    onNow.value = sorted.mapIndexed { i, it ->
+                        if (i >= 12) it else it.copy(programme = runCatching { epg.nowNext(it.channel.playlistId, it.channel.remoteId, now).now }.getOrNull() ?: it.programme)
+                    }
                     delay(60_000)
                 }
             }
@@ -165,8 +225,37 @@ class HomeViewModel @Inject constructor(
     }.combine(onNow) { s, n -> s.copy(onNow = n) }
         .combine(resume) { s, r -> s.copy(resume = r) }
         .combine(recs) { s, r -> s.copy(forYouNow = r.first, forYouMedia = r.second) }
-        .combine(settings.settings) { s, a -> s.copy(posterDepth = a.posterDepth) }
+        .combine(settings.settings) { s, a -> s.copy(posterDepth = a.posterDepth, livePreviews = a.livePreviews) }
         .combine(sportsState) { s, sp -> s.copy(liveSports = sp.first, teamGames = sp.second) }
+        .combine(newTitles) { s, t -> s.copy(newTitles = t) }
+        .combine(previewChannel) { s, c -> s.copy(previewChannelId = c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** Tunes [channelId] behind the billboard after a pause, or stops the preview when it is null. */
+    fun previewChannel(channelId: Long?) {
+        previewJob?.cancel()
+        if (channelId == null) { stopPreview(); return }
+        if (channelId == previewChannel.value) return
+        previewJob = viewModelScope.launch {
+            delay(PREVIEW_DELAY_MS)
+            if (!settings.current().livePreviews) return@launch
+            val request = runCatching { channels.playbackRequest(channelId) }.getOrNull() ?: return@launch
+            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
+                .also { it.setMaxVideoHeight(720); it.setMuted(true); _preview.value = it }
+            player.play(request)
+            previewChannel.value = channelId
+        }
+    }
+
+    fun stopPreview() {
+        previewJob?.cancel()
+        _preview.value?.release()
+        _preview.value = null
+        previewChannel.value = null
+    }
+
+    override fun onCleared() { stopPreview() }
+
+    private companion object { const val PREVIEW_DELAY_MS = 2_500L }
 
 }

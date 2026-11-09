@@ -56,6 +56,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodDiskCache = booleanPreferencesKey("vod_disk_cache")
         val privateViewing = booleanPreferencesKey("private_viewing")
         val posterDepth = booleanPreferencesKey("poster_depth")
+        val livePreviews = booleanPreferencesKey("live_previews")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
         val capModel = stringPreferencesKey("captions_cloud_model")
@@ -91,6 +92,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             vodDiskCache = p[Keys.vodDiskCache] ?: d.vodDiskCache,
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
+            livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             captions = CaptionSettings(
                 provider = enumOr(p[Keys.capProvider], d.captions.provider),
                 cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
@@ -142,6 +144,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setVodDiskCache(enabled: Boolean) = store.edit { it[Keys.vodDiskCache] = enabled }
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
+    suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
 
     /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
     suspend fun setCaptions(c: CaptionSettings) = store.edit {

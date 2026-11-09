@@ -1,5 +1,25 @@
 package com.magstrem.feature.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.magstrem.core.designsystem.OutlineBadge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +119,17 @@ fun HomeScreen(
                 onAction = onAddPlaylist,
                 modifier = Modifier.align(Alignment.Center),
             )
-            else -> HomeContent(state, onPlay, onOpenCategory, onGuide, onPlayReminder, onResume, onOpenMedia, onOpenFixture, onMultiView)
+            else -> {
+                val preview by viewModel.preview.collectAsStateWithLifecycle()
+                // Full-screen playback must never compete with the billboard preview for the provider's connection.
+                HomeContent(
+                    state, preview, viewModel::previewChannel,
+                    onPlay = { viewModel.stopPreview(); onPlay(it) }, onOpenCategory, onGuide,
+                    onPlayReminder = { viewModel.stopPreview(); onPlayReminder(it) },
+                    onResume = { viewModel.stopPreview(); onResume(it) }, onOpenMedia, onOpenFixture,
+                    onMultiView = { viewModel.stopPreview(); onMultiView(it) },
+                )
+            }
         }
     }
 }
@@ -107,6 +137,8 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     state: HomeUiState,
+    preview: com.magstrem.core.player.LivePlayerController?,
+    onPreview: (Long?) -> Unit,
     onPlay: (Long) -> Unit,
     onOpenCategory: (Long, Long) -> Unit,
     onGuide: () -> Unit,
@@ -117,12 +149,12 @@ private fun HomeContent(
     onMultiView: (Long) -> Unit,
 ) {
     val heroFocus = remember { FocusRequester() }
-    val hero = state.hero
-    LaunchedEffect(hero != null) { if (hero != null) heroFocus.requestWhenReady() }
+    val slides = state.featured
+    LaunchedEffect(slides.isNotEmpty()) { if (slides.isNotEmpty()) heroFocus.requestWhenReady() }
     val now = System.currentTimeMillis()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item(key = "hero") {
-            if (hero != null) Hero(hero, heroFocus, state.refreshing, onPlay, onGuide, onResume, onOpenFixture, onMultiView)
+            if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
             else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
                 Text("MAGSTREM", style = MagType.ScreenTitle, color = MagColors.Amber)
                 if (state.refreshing) Tag("Updating playlists and guide…")
@@ -228,82 +260,155 @@ private fun LazyListScope.shelf(key: String, title: String, note: String? = null
     }
 }
 
+/**
+ * Billboard: featured slides that rotate on their own while it is focused and the remote is idle. Each slide
+ * has a backdrop (artwork when the source has it, a drawing of the playing surface for sport), and for live
+ * slides the channel itself plays muted behind the text. Right past the last button shows the next slide.
+ */
 @Composable
-private fun Hero(
-    hero: HomeHero,
+private fun Billboard(
+    slides: List<HomeHero>,
     focus: FocusRequester,
-    refreshing: Boolean,
+    state: HomeUiState,
+    preview: com.magstrem.core.player.LivePlayerController?,
+    onPreview: (Long?) -> Unit,
     onPlay: (Long) -> Unit,
     onGuide: () -> Unit,
     onResume: (ResumeEntry) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
     onOpenFixture: (String) -> Unit,
     onMultiView: (Long) -> Unit,
 ) {
-    val sport = (hero as? HomeHero.Match)?.item?.fixture?.sport
-    Box(Modifier.fillMaxWidth().height(300.dp)) {
-        // Art: warm glow, a line drawing of the sport's playing surface, fading into the page.
-        Box(
-            Modifier.fillMaxSize().drawBehind {
-                drawRect(Brush.linearGradient(listOf(MagColors.Night, Color(0xFF141A33), Color(0xFF241A2A)), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
-                drawRect(Brush.radialGradient(listOf(Color(0x55FFB547), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
-                drawRect(Brush.radialGradient(listOf(Color(0x445B8CFF), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
-            },
-        )
-        Canvas(Modifier.fillMaxHeight().fillMaxWidth(0.58f).align(Alignment.TopEnd)) { surface(sport) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MagColors.Night)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.05f to MagColors.Night, 0.6f to Color.Transparent)))
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val slide = slides[index.coerceIn(0, slides.lastIndex)]
+    var lastKey by remember { mutableLongStateOf(0L) }
+    var focused by remember { mutableStateOf(false) }
+    var lastButtonFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(index, slides.size, lastKey, focused) {
+        if (slides.size < 2 || !focused) return@LaunchedEffect
+        kotlinx.coroutines.delay(12_000)
+        index = (index + 1) % slides.size
+    }
+    // The primary button of a new slide takes focus if the billboard had it.
+    LaunchedEffect(slide.id) { if (focused) focus.requestWhenReady() }
+    LaunchedEffect(slide.id, state.livePreviews) { onPreview(if (state.livePreviews) slide.channelId else null) }
+    DisposableEffect(Unit) { onDispose { onPreview(null) } }
+
+    Box(Modifier.fillMaxWidth().height(310.dp)) {
+        Crossfade(slide, animationSpec = tween(600), label = "backdrop") { s -> Backdrop(s) }
+        if (preview != null && slide.channelId != null && state.previewChannelId == slide.channelId) {
+            com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to MagColors.Night)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.35f to MagColors.Night.copy(alpha = 0.72f), 0.7f to Color.Transparent)))
 
         Column(Modifier.align(Alignment.BottomStart).padding(start = 35.dp, bottom = 22.dp).widthIn(max = 520.dp)) {
-            when (hero) {
+            val buttons = Modifier.padding(top = 14.dp)
+                .onFocusChanged { focused = it.hasFocus }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    lastKey = System.nanoTime()
+                    if (e.key == Key.DirectionRight && lastButtonFocused && slides.size > 1) { index = (index + 1) % slides.size; true } else false
+                }
+            val last = Modifier.onFocusChanged { lastButtonFocused = it.isFocused }
+            when (slide) {
                 is HomeHero.Match -> {
-                    val f = hero.item.fixture
+                    val f = slide.item.fixture
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         if (f.isLiveNow) LiveBadge()
                         Tag(listOfNotNull(f.league.name, f.round, f.statusText()).joinToString(" · "))
                     }
                     HeroTitle(f.home.shortName ?: f.home.name, f.away.shortName ?: f.away.name)
-                    val desc = hero.programme?.description ?: listOfNotNull(f.venue, hero.item.channel?.let { "On ${it.channelName}" }).joinToString(" · ").ifBlank { null }
-                    if (desc != null) HeroText(desc)
-                    Row(Modifier.padding(top = 10.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        f.scoreLine?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp), color = MagColors.Text) }
-                        hero.item.channel?.let { Text(it.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Mute) }
-                        if (refreshing) Text("Updating guide…", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Mute)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val ch = hero.item.channel
+                    Meta(listOfNotNull(f.scoreLine, slide.item.channel?.channelName, f.venue), boldFirst = f.scoreLine != null)
+                    slide.programme?.description?.let { HeroText(it) }
+                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val ch = slide.item.channel
                         if (ch != null) MagButton("Watch live", onClick = { onPlay(ch.channelId) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
-                        MagButton("Match centre", onClick = { onOpenFixture(f.id) }, icon = MagIcons.Sports, modifier = if (ch == null) Modifier.focusRequester(focus) else Modifier)
-                        if (ch != null) MagButton("MultiView", onClick = { onMultiView(ch.channelId) }, icon = MagIcons.MultiView)
+                        MagButton("Match centre", onClick = { onOpenFixture(f.id) }, icon = MagIcons.Sports, modifier = (if (ch == null) Modifier.focusRequester(focus) else Modifier).then(if (ch == null) last else Modifier))
+                        if (ch != null) MagButton("MultiView", onClick = { onMultiView(ch.channelId) }, icon = MagIcons.MultiView, modifier = last)
                     }
                 }
                 is HomeHero.OnNow -> {
-                    val p = hero.item.programme
+                    val p = slide.item.programme
                     val now = System.currentTimeMillis()
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Tag("On now · ${hero.item.channel.name}")
-                    }
-                    Text(p.title.uppercase(), style = MagType.Hero.copy(fontSize = if (p.title.length > 24) 38.sp else 52.sp, lineHeight = if (p.title.length > 24) 38.sp else 48.sp),
-                        color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp, bottom = 9.dp))
+                    Tag("On now · ${slide.item.channel.name}")
+                    BigTitle(p.title)
+                    Meta(listOf("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", "Channel ${slide.item.channel.number}") + p.categories.take(2))
                     p.description?.let { HeroText(it) }
-                    Row(Modifier.padding(top = 10.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Text("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Live)
-                        Text("Channel ${hero.item.channel.number}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Mute)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MagButton("Watch live", onClick = { onPlay(hero.item.channel.id) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
-                        MagButton("Live guide", onClick = onGuide, icon = MagIcons.Guide)
+                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MagButton("Watch live", onClick = { onPlay(slide.item.channel.id) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
+                        MagButton("Live guide", onClick = onGuide, icon = MagIcons.Guide, modifier = last)
                     }
                 }
                 is HomeHero.Resume -> {
-                    val e = hero.entry
+                    val e = slide.entry
                     Tag("Continue watching")
-                    Text((e.seriesTitle ?: e.title).uppercase(), style = MagType.Hero, color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp, bottom = 9.dp))
-                    if (e.seriesTitle != null) HeroText(e.title)
-                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MagButton("Resume", onClick = { onResume(e) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
+                    BigTitle(e.seriesTitle ?: e.title)
+                    Meta(listOfNotNull(if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} · E${e.episodeNumber}" else null, e.title.takeIf { e.seriesTitle != null }, "${(e.progress.fraction * 100).toInt()}% watched"))
+                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MagButton("Resume", onClick = { onResume(e) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus).then(last))
+                    }
+                }
+                is HomeHero.Title -> {
+                    val m = slide.item
+                    Tag(slide.kicker)
+                    BigTitle(m.title)
+                    Row(Modifier.padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        m.contentRating?.let { OutlineBadge(it) }
+                        m.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Amber) }
+                        Text(listOfNotNull(m.year?.toString(), m.genres.take(2).joinToString(", ").ifBlank { null }, m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${"%02d".format(it % 60)}m" else "$it min" } }).joinToString("  ·  "),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = Color(0xFFCFCCC3), maxLines = 1)
+                    }
+                    m.overview?.let { HeroText(it) }
+                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MagButton("More info", onClick = { onOpenMedia(m) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus).then(last))
                     }
                 }
             }
+        }
+        if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 35.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            slides.forEachIndexed { i, _ ->
+                Box(Modifier.size(width = if (i == index) 14.dp else 4.dp, height = 4.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
+            }
+        }
+        if (state.refreshing) Tag("Updating playlists and guide…", Modifier.align(Alignment.TopStart).padding(start = 35.dp, top = 18.dp))
+    }
+}
+
+/** Slide backdrop: artwork when there is any, otherwise a warm gradient with the sport's playing surface. */
+@Composable
+private fun Backdrop(slide: HomeHero) {
+    val image = when (slide) {
+        is HomeHero.Title -> slide.item.backdropUrl ?: slide.item.posterUrl
+        is HomeHero.Resume -> slide.entry.backdropUrl ?: slide.entry.posterUrl
+        is HomeHero.OnNow -> slide.item.programme.iconUrl
+        is HomeHero.Match -> null
+    }
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.linearGradient(listOf(MagColors.Night, Color(0xFF141A33), Color(0xFF241A2A)), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
+            drawRect(Brush.radialGradient(listOf(Color(0x55FFB547), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
+            drawRect(Brush.radialGradient(listOf(Color(0x445B8CFF), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
+        },
+    ) {
+        if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        else Canvas(Modifier.fillMaxHeight().fillMaxWidth(0.58f).align(Alignment.TopEnd)) { surface((slide as? HomeHero.Match)?.item?.fixture?.sport) }
+    }
+}
+
+@Composable
+private fun BigTitle(title: String) {
+    val long = title.length > 24
+    Text(title.uppercase(), style = MagType.Hero.copy(fontSize = if (long) 36.sp else 52.sp, lineHeight = if (long) 36.sp else 48.sp),
+        color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
+    Row(Modifier.padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        parts.forEachIndexed { i, t ->
+            Text(t, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = if (i == 0 && boldFirst) FontWeight.Bold else FontWeight.Normal),
+                color = if (i == 0) MagColors.Text else Color(0xFFB9BCC9), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

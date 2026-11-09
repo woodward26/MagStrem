@@ -188,6 +188,12 @@ fun SettingsScreen(
             }
             item {
                 SettingRow(
+                    "Live previews", if (state.settings.livePreviews) "On" else "Off", viewModel::toggleLivePreviews,
+                    subtitle = "Plays the featured or focused channel behind Home and Live TV and in the guide's preview window. Off saves data and suits slower TVs. Previews always stop before full-screen playback.",
+                )
+            }
+            item {
+                SettingRow(
                     "Poster depth effect", if (state.settings.posterDepth) "On" else "Off", viewModel::togglePosterDepth,
                     subtitle = "Tilts posters beside the focused one in recommendation rows. Off keeps scrolling smoothest on slower TVs.",
                 )
