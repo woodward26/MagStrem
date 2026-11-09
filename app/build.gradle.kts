@@ -10,8 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.magstrem.tv"
-        versionCode = 1
-        versionName = "0.1.0-phase1"
+        versionCode = 7
+        versionName = "0.7.0"
         // Android TV devices are ARM. FFmpeg's native libraries cost ~7-8 MB per ABI, so x86/x86_64 are left
         // out (add them back to run on an x86 emulator).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -19,12 +19,28 @@ android {
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 
+    // Release signing comes from the environment (CI secrets or a developer's machine), never from the repo:
+    // MAGSTREM_KEYSTORE (path), MAGSTREM_KEYSTORE_PASSWORD, MAGSTREM_KEY_ALIAS, MAGSTREM_KEY_PASSWORD.
+    // Without them the release APK is built unsigned.
+    val keystore = providers.environmentVariable("MAGSTREM_KEYSTORE").orNull
+    val releaseSigning = keystore?.let { path ->
+        signingConfigs.create("release") {
+            storeFile = file(path)
+            storePassword = providers.environmentVariable("MAGSTREM_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("MAGSTREM_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("MAGSTREM_KEY_PASSWORD").get()
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Release signing is intentionally not configured in-repo (no keystores in VCS).
+            releaseSigning?.let { signingConfig = it }
         }
     }
 }
