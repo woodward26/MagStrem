@@ -252,12 +252,20 @@ class SportsRepository @Inject constructor(
         val feeds = settings.sportsFeeds.first().toSet()
         val byId = logical.associateBy { it.primary.id }
         val matcher = FixtureChannelMatcher(feeds)
-        fixtures.associate { fixture ->
+        val all = fixtures.associate { fixture ->
             val window = guideAll.filter { it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000 }
             fixture.id to matcher.match(fixture, sportsChannels, window).mapNotNull { m ->
                 val c = byId[m.channelId]?.primary ?: return@mapNotNull null
                 ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason)
             }
+        }
+        // A channel shows one game at a time: when two simultaneous fixtures claim it, the one with the stronger
+        // evidence (usually the guide naming the teams) keeps it.
+        val best = HashMap<Long, Double>()
+        fixtures.filter { it.status.isLive }.forEach { f -> all[f.id].orEmpty().forEach { s -> best.merge(s.channelId, s.confidence, ::maxOf) } }
+        all.mapValues { (id, list) ->
+            val live = fixtures.firstOrNull { it.id == id }?.status?.isLive == true
+            if (!live) list else list.filter { it.confidence >= (best[it.channelId] ?: 0.0) }
         }
     }
 
@@ -272,11 +280,13 @@ class SportsRepository @Inject constructor(
             .filter { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
             .map { SportsGuideEntry(channel.id, it.title, it.subTitle, it.description, it.categories?.split('\n').orEmpty(), it.startMillis, it.stopMillis) }
         val me = listOf(SportsChannel(channel.id, channel.name, channel.number, channel.logoUrl))
-        live.firstOrNull { f ->
+        // Score every live fixture and keep the best: a channel the provider lists as broadcaster (LIKELY) must
+        // not beat the game the channel's own guide names (STRONG), or the overlay shows the wrong match.
+        live.mapNotNull { f ->
             // The guide programme started before kick-off typically; widen to the actual kick-off.
             FixtureChannelMatcher().match(f, me, guide.map { it.copy(startMillis = minOf(it.startMillis, f.startMillis)) })
-                .any { it.evidence != MatchEvidence.POSSIBLE }
-        }
+                .filter { it.evidence != MatchEvidence.POSSIBLE }.maxByOrNull { it.confidence }?.let { f to it.confidence }
+        }.maxByOrNull { it.second }?.first
     }
 
     // ---------------- internals ----------------

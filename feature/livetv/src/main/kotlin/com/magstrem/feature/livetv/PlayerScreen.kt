@@ -1,5 +1,23 @@
 package com.magstrem.feature.livetv
 
+import com.magstrem.core.designsystem.LiveBadge
+import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.designsystem.MagIconButton
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.StatComparison
+import com.magstrem.core.designsystem.StatusPill
+import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.abbr
+import com.magstrem.core.designsystem.scoreBug
+import com.magstrem.core.designsystem.statusText
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -113,14 +131,15 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             hudVisible = false
         }
     }
+    // Focus must land on what is shown; panels and the control row are lazy lists composed a frame later,
+    // so a single request can miss them and leave the remote talking to nothing.
     LaunchedEffect(hudVisible, panel) {
-        runCatching {
-            when {
-                panel != Panel.NONE -> panelFocus.requestFocus()
-                hudVisible -> hudFocus.requestFocus()
-                else -> rootFocus.requestFocus()
-            }
+        val ok = when {
+            panel != Panel.NONE -> panelFocus.requestWhenReady()
+            hudVisible -> hudFocus.requestWhenReady()
+            else -> rootFocus.requestWhenReady()
         }
+        if (!ok) rootFocus.requestWhenReady()
     }
 
     BackHandler {
@@ -186,7 +205,13 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
         NumericOverlay(ui.numericPending, ui.numericNotFound, Modifier.align(Alignment.TopEnd).padding(40.dp))
 
         // Non-focusable: never steals the remote from the player.
-        scoreboard?.takeIf { scoresVisible && panel == Panel.NONE }?.let { Scoreboard(it, Modifier.align(Alignment.TopStart).padding(36.dp)) }
+        scoreboard?.takeIf { scoresVisible && panel == Panel.NONE }?.let { d ->
+            ScoreBug(d, Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = if (hudVisible || bannerVisible) 75.dp else 24.dp))
+            if (hudVisible) LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp))
+        }
+        AnimatedVisibility(visible = hudVisible || bannerVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            TopBar(ui, player)
+        }
 
         AnimatedVisibility(
             visible = hudVisible || bannerVisible,
@@ -218,6 +243,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 onCaptions = viewModel::toggleCaptions,
                 onBoost = viewModel::cycleBoost,
                 onRetry = viewModel::retry,
+                events = scoreboard?.events.orEmpty(),
             )
         }
 
@@ -258,32 +284,67 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     }
 }
 
-/** Compact live score. Shows only what the provider publishes (no invented clock, possession or downs). */
+/** Score bug: team codes and score, with the clock in an amber block. Only what the provider publishes. */
 @Composable
-private fun Scoreboard(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
+private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
     val f = d.fixture
-    fun code(t: com.magstrem.core.model.Team) = (t.alternates.firstOrNull { it.length in 3..4 && it.all(Char::isLetter) } ?: t.shortName ?: t.name).take(14)
-    GlassPanel(modifier.width(400.dp), padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(f.league.name, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(code(f.home), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(f.scoreLine ?: "–", style = MaterialTheme.typography.headlineSmall)
-                Text(code(f.away), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    Column(modifier) {
+        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xEE0B0D14)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp))
+            Box(Modifier.background(MagColors.Amber).padding(horizontal = 11.dp, vertical = 9.dp)) {
+                Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Color(0xFF111111))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Badge(
-                    when (f.status) {
-                        com.magstrem.core.model.MatchStatus.HALFTIME -> "HT"
-                        com.magstrem.core.model.MatchStatus.FINISHED -> "FT"
-                        else -> f.clock ?: "LIVE"
-                    },
-                    color = if (f.status.isLive) MagColors.Live else MagColors.SurfaceRaised,
-                )
-                d.possessionHome?.let { Badge("Possession $it% – ${100 - it}%") }
-                d.ballPossession?.let { Badge("● $it") }
-                d.downAndDistance?.let { Badge(it) }
+        }
+        val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).joinToString("  ·  ")
+        if (situation.isNotEmpty()) Text(situation, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text,
+            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xCC0B0D14)).padding(horizontal = 9.dp, vertical = 3.dp))
+    }
+}
+
+/** Live statistics for the sport (only those the provider publishes) and the latest key events. */
+@Composable
+private fun LiveStatsCard(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
+    val f = d.fixture
+    val wanted = when (f.sport) {
+        com.magstrem.core.model.Sport.SOCCER -> listOf("Shots", "On Goal", "Corner Kicks", "Fouls")
+        com.magstrem.core.model.Sport.BASKETBALL -> listOf("Field Goal %", "Three Point %", "Rebounds", "Turnovers")
+        com.magstrem.core.model.Sport.AMERICAN_FOOTBALL -> listOf("Total Yards", "Turnovers", "3rd down efficiency", "Possession")
+        com.magstrem.core.model.Sport.ICE_HOCKEY -> listOf("Shots", "Power Play Goals", "Faceoff Win Percent", "Hits")
+        else -> emptyList()
+    }
+    val stats = wanted.mapNotNull { w -> d.stats.firstOrNull { it.name.equals(w, true) } }.ifEmpty { d.stats.take(3) }.take(if (d.possessionHome != null) 3 else 4)
+    if (stats.isEmpty() && d.possessionHome == null && d.events.isEmpty()) return
+    GlassPanel(modifier.width(220.dp)) {
+        Column {
+            Tag("Live match stats")
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) { Tag(f.home.abbr(), color = MagColors.Amber); Spacer(Modifier.weight(1f)); Tag(f.away.abbr(), color = MagColors.Blue) }
+            d.possessionHome?.let { StatComparison("Possession", "$it%", "${100 - it}%", homeShare = it / 100f) }
+            stats.forEach { StatComparison(it.name, it.home, it.away) }
+            val latest = d.events.filter { it.kind != com.magstrem.core.model.EventKind.PERIOD && it.kind != com.magstrem.core.model.EventKind.PLAY }.takeLast(2).reversed()
+            if (latest.isNotEmpty()) {
+                Tag("Latest", Modifier.padding(top = 8.dp))
+                latest.forEach { e -> Text("${e.clock}  ${e.player ?: e.text}", style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
             }
+        }
+    }
+}
+
+/** Title bar over the picture: what is on, the channel, LIVE and the stream quality. */
+@Composable
+private fun TopBar(ui: LiveUiState, player: PlayerState) {
+    val channel = ui.channel ?: return
+    Row(
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xDD000000), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(ui.nowNext.now?.title ?: channel.name, style = MaterialTheme.typography.headlineMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Tag(listOfNotNull(channel.name, channel.number.toString(), player.video?.summary?.takeIf { it.isNotEmpty() }, player.audioSummary?.takeIf { it.isNotEmpty() }).joinToString(" · "), Modifier.padding(top = 3.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()
+            player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
+            if (channel.isFavorite) StatusPill("★ Favourite")
         }
     }
 }
@@ -395,65 +456,102 @@ private fun Hud(
     timeshiftActive: Boolean,
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
+    events: List<com.magstrem.core.model.MatchEvent> = emptyList(),
 ) {
     val channel = ui.channel ?: return
     val now = System.currentTimeMillis()
+    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     Box(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
-            .padding(horizontal = 48.dp, vertical = 32.dp),
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color(0xCC000000), 1f to Color(0xFF000000)))
+            .padding(start = 30.dp, end = 30.dp, top = 45.dp, bottom = 22.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(channel.number.toString(), style = MaterialTheme.typography.displaySmall, color = LocalMagAccent.current.color)
-                ChannelLogo(channel.logoUrl, channel.name, size = 64.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(channel.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (ui.showStreamInfo) StreamInfoLine(player)
-                }
-                if (channel.isFavorite) Icon(Icons.Filled.Favorite, contentDescription = "Favorite", tint = LocalMagAccent.current.color)
-            }
+        Column {
             if (timeshiftActive && timeshift is com.magstrem.core.data.recording.TimeshiftState.Buffering) {
                 var behind by remember { mutableLongStateOf(behindLiveMs()) }
                 LaunchedEffect(Unit) { while (true) { behind = behindLiveMs(); kotlinx.coroutines.delay(1_000) } }
-                val buffered = timeshift.bufferedMs
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (behind < 3_000) "LIVE" else "−${behind / 60_000}:${"%02d".format((behind / 1_000) % 60)}", style = MaterialTheme.typography.labelLarge, color = if (behind < 3_000) MagColors.Live else LocalMagAccent.current.color)
-                    ProgressLine(if (buffered > 0) 1f - (behind.toFloat() / buffered).coerceIn(0f, 1f) else 1f, Modifier.weight(1f))
-                    Text("${buffered / 60_000} min buffered", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                val buffered = timeshift.bufferedMs.coerceAtLeast(1)
+                val windowStart = now - buffered
+                val marks = events.mapNotNull { e ->
+                    val w = e.wallclockMillis ?: return@mapNotNull null
+                    if (w < windowStart || w > now) return@mapNotNull null
+                    val color = when (e.kind) {
+                        com.magstrem.core.model.EventKind.YELLOW_CARD -> MagColors.Amber
+                        com.magstrem.core.model.EventKind.RED_CARD, com.magstrem.core.model.EventKind.PENALTY -> MagColors.Live
+                        com.magstrem.core.model.EventKind.SUBSTITUTION, com.magstrem.core.model.EventKind.PERIOD, com.magstrem.core.model.EventKind.PLAY -> return@mapNotNull null
+                        else -> MagColors.Ok
+                    }
+                    ((w - windowStart).toFloat() / buffered) to color
+                }
+                SeekBar(position = 1f - (behind.toFloat() / buffered).coerceIn(0f, 1f), marks = marks)
+                Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 11.dp)) {
+                    Text(if (behind < 3_000) "Live" else "−${behind / 60_000}:${"%02d".format((behind / 1_000) % 60)} behind live", style = MagType.Tag.copy(fontSize = 10.5.sp), color = if (behind < 3_000) MagColors.Live else Color(0xFFCCCCCC))
+                    Spacer(Modifier.weight(1f))
+                    Text(events.filter { it.wallclockMillis != null && it.wallclockMillis!! >= windowStart && it.kind in setOf(com.magstrem.core.model.EventKind.GOAL, com.magstrem.core.model.EventKind.PENALTY_GOAL, com.magstrem.core.model.EventKind.SCORE, com.magstrem.core.model.EventKind.RED_CARD) }
+                        .takeLast(3).joinToString("   ") { "${it.clock} ${it.player ?: ""}".trim() }, style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC), maxLines = 1)
+                    Spacer(Modifier.weight(1f))
+                    Text("${buffered / 60_000} min buffered", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
+                }
+            } else ui.nowNext.now?.let { p ->
+                SeekBar(position = p.progressAt(now), marks = emptyList())
+                Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 11.dp)) {
+                    Text("${fmt.format(Date(p.startMillis))}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
+                    Spacer(Modifier.weight(1f))
+                    ui.nowNext.next?.let { n -> Text("Next ${fmt.format(Date(n.startMillis))}  ${n.title}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Spacer(Modifier.weight(1f))
+                    Text("${fmt.format(Date(p.stopMillis))}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
                 }
             }
-            ProgrammeLine("Now", ui.nowNext.now, now, showProgress = true)
-            ProgrammeLine("Next", ui.nowNext.next, now, showProgress = false)
-            if (ui.nowNext.now == null && ui.nowNext.next == null) {
+            if (ui.nowNext.now == null && !timeshiftActive) {
                 Text(
                     if (channel.epgChannelId == null) "No guide linked to this channel" else "No programme information right now",
-                    style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
             if (interactive) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    MagButton(if (channel.isFavorite) "Unfavorite" else "Favorite", onFavorite, Modifier.focusRequester(hudFocus))
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().focusRestorer(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp, horizontal = 2.dp),
+                ) {
                     if (timeshiftActive) {
-                        MagButton(if (player.phase == PlaybackPhase.PAUSED) "Play" else "Pause", onTogglePause)
-                        MagButton("−30 s", { onSeek(-30_000) })
-                        MagButton("+30 s", { onSeek(30_000) })
-                        MagButton("Go live", onGoLive)
+                        item { MagIconButton(if (player.phase == PlaybackPhase.PAUSED) MagIcons.Play else MagIcons.Pause, "Pause or play", onTogglePause, Modifier.focusRequester(hudFocus)) }
+                        item { MagIconButton(MagIcons.Back10, "Back 30 seconds", { onSeek(-30_000) }) }
+                        item { MagIconButton(MagIcons.Forward10, "Forward 30 seconds", { onSeek(30_000) }) }
+                        item { MagButton("Go live", onGoLive, live = true, compact = true) }
+                    } else {
+                        item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true, modifier = Modifier.focusRequester(hudFocus)) }
                     }
-                    MagButton("Audio (${player.audioTracks.size})", onAudio, enabled = player.audioTracks.size > 1)
-                    MagButton("Subtitles (${player.textTracks.size})", onSubtitles, enabled = player.textTracks.isNotEmpty())
-                    if (ui.variants.size > 1) MagButton("Versions (${ui.variants.size})", onVersions)
-                    MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", onBoost)
-                    MagButton("Record", onRecord)
-                    MagButton("MultiView", onMultiView)
-                    MagButton("AI captions", onCaptions)
-                    MagButton("Stats", onStats)
-                    MagButton("Guide", onGuide)
-                    if (onScores != null) MagButton(if (scoresVisible) "Hide score" else "Show score", onScores)
-                    if (player.phase == PlaybackPhase.ERROR || ui.message != null) MagButton("Retry", onRetry)
+                    item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
+                    item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
+                    if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
+                    item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
+                    item { MagButton("Record", onRecord, icon = MagIcons.Record, compact = true) }
+                    if (onScores != null) item { MagButton(if (scoresVisible) "Hide score" else "Show score", onScores, compact = true) }
+                    item { MagButton("AI captions", onCaptions, compact = true) }
+                    item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }
+                    item { MagButton(if (channel.isFavorite) "★ Favourite" else "☆ Favourite", onFavorite, compact = true) }
+                    if (timeshiftActive) item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true) }
+                    item { MagButton("Stats", onStats, compact = true) }
+                    if (player.phase == PlaybackPhase.ERROR || ui.message != null) item { MagButton("Retry", onRetry, compact = true) }
                 }
             }
         }
+    }
+}
+
+/** Amber progress with a white knob and coloured event marks (goals green, cards amber/red). */
+@Composable
+private fun SeekBar(position: Float, marks: List<Pair<Float, Color>>) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        val h = 5.dp.toPx()
+        val y = size.height / 2
+        drawRoundRect(Color(0x4DFFFFFF), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(MagColors.Amber, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+        marks.forEach { (x, c) -> drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(size.width * x - 1.dp.toPx(), y - 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())) }
+        drawCircle(MagColors.Amber.copy(alpha = 0.4f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
+        drawCircle(Color.White, radius = 6.5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
     }
 }
 

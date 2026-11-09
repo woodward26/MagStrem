@@ -167,5 +167,18 @@ class ScreenshotTest {
         open("Channels")
         Thread.sleep(500)
         shot("06-channels")
+        open("Home")
+        waitFor("Watch live")
+        Thread.sleep(500); compose.waitForIdle()
+        press(Key.DirectionCenter) // Watch live
+        Thread.sleep(1500); compose.waitForIdle()
+        if (focused().startsWith("Watch live")) { press(Key.DirectionCenter); Thread.sleep(1500); compose.waitForIdle() }
+        Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
+        System.err.println("FOCUSED in player: " + focused())
+        shot("07-player")
+        press(Key.DirectionCenter) // HUD
+        Thread.sleep(800); compose.waitForIdle()
+        System.err.println("FOCUSED in hud: " + focused())
+        shot("08-player-hud")
     }
 }

@@ -48,41 +48,42 @@ class RemoteNavigationTest {
     private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun `first launch shows welcome, OK opens Add playlist, Back returns`() {
-        waitFor("Welcome to MagStrem AI")
+        waitFor("WELCOME TO MAGSTREM AI")
         compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Add M3U playlist")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("Welcome to MagStrem AI")
+        waitFor("WELCOME TO MAGSTREM AI")
     }
 
-    @Test fun `drawer navigation with the D-pad reaches Settings and its rows take focus`() {
+    @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {
         waitFor("Add playlist")
         compose.onNodeWithText("Add playlist").requestFocus()
-        press(Key.DirectionLeft) // into the navigation drawer
+        press(Key.DirectionLeft) // into the navigation rail (it opens and shows labels while focused)
         compose.waitForIdle()
-        // Walk down the drawer until Settings has focus (order: Home, TV Guide, Live TV, Movies, Sports, Recordings, Search, Settings).
+        compose.onNodeWithText("Home").assertIsFocused() // entering the rail lands on the current section
+        // Walk down the rail to the last item (Home, Live guide, Sports, Channels, On demand, Recordings, Search, Sources & settings).
         repeat(10) { press(Key.DirectionDown) }
         compose.waitForIdle()
-        compose.onNodeWithText("Settings").assertIsFocused()
+        compose.onNodeWithText("Sources & settings").assertIsFocused()
         press(Key.DirectionCenter)
         compose.waitForIdle()
         compose.onNodeWithText("Phone & web setup").assertExists()
-        press(Key.DirectionRight) // from the drawer into the settings list
+        press(Key.DirectionRight) // from the rail into the settings list
         press(Key.DirectionDown)
         compose.waitForIdle()
         compose.onNodeWithText("Phone & web setup").assertExists()
     }
 
 
-    @Test fun `D-pad reaches Recordings from the drawer and the screen explains itself`() {
+    @Test fun `D-pad reaches Recordings from the rail and the screen explains itself`() {
         waitFor("Add playlist")
         compose.onNodeWithText("Add playlist").requestFocus()
         press(Key.DirectionLeft)
         compose.waitForIdle()
-        repeat(10) { press(Key.DirectionUp) } // top of the drawer: Home
+        repeat(10) { press(Key.DirectionUp) } // top of the rail: Home
         compose.onNodeWithText("Home").assertIsFocused()
-        repeat(5) { press(Key.DirectionDown) } // Home, TV Guide, Live TV, Movies & Series, Sports, Recordings
+        repeat(5) { press(Key.DirectionDown) } // Home, Live guide, Sports, Channels, On demand, Recordings
         compose.onNodeWithText("Recordings").assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Save recordings to") // first rows of the screen (the empty-state line is below the fold of a lazy list)
