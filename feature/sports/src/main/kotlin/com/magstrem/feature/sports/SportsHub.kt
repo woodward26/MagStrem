@@ -1,0 +1,279 @@
+package com.magstrem.feature.sports
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.magstrem.core.designsystem.AmbientBackground
+import com.magstrem.core.designsystem.LiveBadge
+import com.magstrem.core.designsystem.LoadingSpinner
+import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.MagChip
+import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.Panel
+import com.magstrem.core.designsystem.ScoreCard
+import com.magstrem.core.designsystem.ScreenHeader
+import com.magstrem.core.designsystem.StatComparison
+import com.magstrem.core.designsystem.StateMessage
+import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.TeamCrest
+import com.magstrem.core.designsystem.abbr
+import com.magstrem.core.designsystem.isLiveNow
+import com.magstrem.core.designsystem.kickoffText
+import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.designsystem.statusText
+import com.magstrem.core.model.EventKind
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.FixtureDetail
+import com.magstrem.core.model.MatchEvent
+import com.magstrem.core.model.MatchStatus
+import com.magstrem.core.model.TeamSide
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** Sports hub: today's games as score cards, filterable by sport or "live now", with the user's channel for each. */
+@Composable
+fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit, viewModel: SportsHubViewModel = hiltViewModel()) {
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    val first = remember { FocusRequester() }
+    LaunchedEffect(s.visible.isNotEmpty()) { if (s.visible.isNotEmpty()) first.requestWhenReady() }
+    AmbientBackground {
+        Column(Modifier.fillMaxSize().padding(start = 35.dp, top = 19.dp, end = 35.dp)) {
+            val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+            ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
+            Row(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MagChip("All", selected = s.sport == null && !s.liveOnly, onClick = { viewModel.selectSport(null) })
+                if (s.liveCount > 0) MagChip("Live now", selected = s.liveOnly, onClick = viewModel::showLiveOnly)
+                s.sports.forEach { sp -> MagChip(sp.label, selected = s.sport == sp, onClick = { viewModel.selectSport(sp) }) }
+                Spacer(Modifier.weight(1f))
+                MagChip("‹", selected = false, onClick = { viewModel.shiftDay(-1) })
+                MagChip("Today", selected = false, onClick = viewModel::today)
+                MagChip("›", selected = false, onClick = { viewModel.shiftDay(1) })
+                MagChip("Sources", selected = false, onClick = onOpenSettings, icon = MagIcons.Settings)
+            }
+            when {
+                s.configured == false -> StateMessage("Sports data is off", "Turn on ESPN or add a football-data.org / TheSportsDB key in Sources.", actionLabel = "Sports sources", onAction = onOpenSettings)
+                s.loading && s.fixtures.isEmpty() -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
+                s.visible.isEmpty() -> StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.")
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize().focusRestorer(),
+                    contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    items(s.visible, key = { it.id }) { f ->
+                        val ch = s.channels[f.id]
+                        val reminded = f.id in s.reminders
+                        ScoreCard(
+                            fixture = f,
+                            footer = ch?.channelName ?: f.broadcasts.firstOrNull()?.name ?: f.venue,
+                            action = when {
+                                f.isLiveNow && ch != null -> "▶ Watch · Stats"
+                                f.isLiveNow -> "Stats"
+                                f.status == MatchStatus.FINISHED -> "Final · Stats"
+                                reminded -> "⏰ Reminder set"
+                                else -> "Hold OK: remind"
+                            },
+                            onClick = { onOpenFixture(f.id) },
+                            onLongClick = { if (!f.isLiveNow && f.status != MatchStatus.FINISHED) viewModel.toggleReminder(f) },
+                            modifier = if (f == s.visible.first()) Modifier.focusRequester(first) else Modifier,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Match centre: score and state, team statistics side by side, key events, win probability, game leaders,
+ * form and head-to-head, and where to watch. Only what the provider publishes is shown.
+ */
+@Composable
+fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, String) -> Unit, viewModel: FixtureViewModel = hiltViewModel()) {
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    val d = s.detail
+    LaunchedEffect(d != null) { if (d != null) focus.requestWhenReady() }
+    AmbientBackground {
+        if (d == null) {
+            if (s.error != null) StateMessage("Match unavailable", s.error, Modifier.align(Alignment.Center))
+            else LoadingSpinner(Modifier.align(Alignment.Center))
+            return@AmbientBackground
+        }
+        val f = d.fixture
+        Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 16.dp)) {
+            ScoreHeader(d)
+            Row(Modifier.padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val ch = s.where?.firstOrNull()
+                if (ch != null) MagButton(if (f.isLiveNow) "Watch live · ${ch.channelName}" else "Watch ${ch.channelName}", onClick = { onPlayChannel(ch.channelId) }, icon = MagIcons.Play, live = f.isLiveNow, modifier = Modifier.focusRequester(focus))
+                if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = if (ch == null) Modifier.focusRequester(focus) else Modifier)
+                MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (ch == null && f.status != MatchStatus.SCHEDULED) Modifier.focusRequester(focus) else Modifier)
+                MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
+                MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
+            }
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                Panel(Modifier.weight(1f).fillMaxHeight(), title = "Team stats") {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+                        Tag(f.home.abbr(), color = MagColors.Amber)
+                        Spacer(Modifier.weight(1f))
+                        Tag(f.away.abbr(), color = MagColors.Blue)
+                    }
+                    d.possessionHome?.let { StatComparison("Possession", "$it%", "${100 - it}%", homeShare = it / 100f) }
+                    if (d.stats.isEmpty() && d.possessionHome == null) Text("Statistics appear once the game starts.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
+                    d.stats.take(if (d.possessionHome != null) 8 else 9).forEach { StatComparison(it.name, it.home, it.away) }
+                }
+                Panel(Modifier.weight(1f).fillMaxHeight(), title = if (f.sport == com.magstrem.core.model.Sport.BASKETBALL) "Recent plays" else "Key events") {
+                    val events = d.events.filter { it.kind != EventKind.PERIOD }
+                    if (events.isEmpty()) Text(d.downAndDistance ?: "No events yet.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
+                    (if (f.isLiveNow) events.takeLast(11).reversed() else events.take(11)).forEach { EventLine(it, f) }
+                    d.downAndDistance?.let { dd -> Text(listOfNotNull(d.ballPossession, dd).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(top = 6.dp)) }
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    if (d.winProbabilityHome.size > 1) Panel(Modifier.fillMaxWidth(), title = "Win probability") { WinProbability(d) }
+                    if (d.leaders.isNotEmpty()) Panel(Modifier.fillMaxWidth(), title = "Leaders") {
+                        d.leaders.groupBy { it.category }.entries.take(if (d.winProbabilityHome.size > 1) 2 else 3).forEach { (cat, list) ->
+                            Tag(cat, Modifier.padding(top = 4.dp))
+                            list.sortedBy { it.side }.forEach { l ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (l.side == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 9.sp), color = if (l.side == TeamSide.HOME) MagColors.Amber else MagColors.Blue, modifier = Modifier.width(30.dp))
+                                    Text(l.player, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(l.value, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                    val facts = listOfNotNull(
+                        d.form[TeamSide.HOME]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.home.abbr()}  ${it.joinToString(" ")}" },
+                        d.form[TeamSide.AWAY]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.away.abbr()}  ${it.joinToString(" ")}" },
+                        d.headToHead, d.odds?.let { "Line: $it" }, d.attendance?.let { "Attendance %,d".format(it) }, f.venue,
+                    )
+                    if (facts.isNotEmpty() || !s.where.isNullOrEmpty()) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
+                        facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) }
+                        s.where?.takeIf { it.isNotEmpty() }?.let { w -> Text("On your channels: " + w.take(3).joinToString { it.channelName }, style = MaterialTheme.typography.bodyMedium, color = MagColors.Ok, maxLines = 2, modifier = Modifier.padding(top = 4.dp)) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun ScoreHeader(d: FixtureDetail) {
+    val f = d.fixture
+    val started = f.homeScore != null && f.awayScore != null
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (f.isLiveNow) LiveBadge()
+            Tag(listOfNotNull(f.league.name, f.round, if (f.isLiveNow) f.statusText() else if (f.status == MatchStatus.FINISHED) "Full time" else f.kickoffText()).joinToString(" · "))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                TeamCrest(f.home.abbr(), f.home.badgeUrl, size = 40.dp)
+                Text((f.home.shortName ?: f.home.name).uppercase(), style = MaterialTheme.typography.displaySmall, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                if (started) "${f.homeScore}  –  ${f.awayScore}" else "v",
+                style = MagType.ScreenTitle.copy(fontSize = 46.sp), color = if (started) MagColors.Text else MagColors.Amber,
+                modifier = Modifier.padding(horizontal = 18.dp), textAlign = TextAlign.Center,
+            )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp, Alignment.End)) {
+                Text((f.away.shortName ?: f.away.name).uppercase(), style = MaterialTheme.typography.displaySmall, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TeamCrest(f.away.abbr(), f.away.badgeUrl, size = 40.dp)
+            }
+        }
+        d.lastPlay?.let { Text("Last play: $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+    }
+}
+
+@Composable
+private fun EventLine(e: MatchEvent, f: Fixture) {
+    val glyph = when (e.kind) {
+        EventKind.GOAL, EventKind.PENALTY_GOAL, EventKind.OWN_GOAL -> "⚽"
+        EventKind.YELLOW_CARD -> "🟨"
+        EventKind.RED_CARD -> "🟥"
+        EventKind.SUBSTITUTION -> "⇄"
+        EventKind.SCORE -> "●"
+        EventKind.PENALTY -> "⚑"
+        else -> "·"
+    }
+    val label = when (e.kind) {
+        EventKind.GOAL -> "Goal " + (e.player ?: "")
+        EventKind.PENALTY_GOAL -> "Penalty " + (e.player ?: "")
+        EventKind.OWN_GOAL -> "Own goal " + (e.player ?: "")
+        EventKind.YELLOW_CARD, EventKind.RED_CARD, EventKind.SUBSTITUTION -> e.player ?: e.text
+        else -> e.text
+    }.trim()
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(listOfNotNull(e.period?.takeIf { f.sport != com.magstrem.core.model.Sport.SOCCER }?.let { "P$it" }, e.clock).joinToString(" "), style = MagType.Tag.copy(fontSize = 9.5.sp), color = MagColors.Mute, modifier = Modifier.width(52.dp))
+        Text(glyph, fontSize = 10.sp, modifier = Modifier.width(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        e.side?.let { Text(if (it == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 9.sp), color = if (it == TeamSide.HOME) MagColors.Amber else MagColors.Blue) }
+        if (e.homeScore != null && e.awayScore != null && e.kind == EventKind.SCORE) Text("  ${e.homeScore}–${e.awayScore}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = MagColors.Text)
+    }
+}
+
+/** Home win probability over the game (amber above 50 %, blue below), with the latest value. */
+@Composable
+private fun WinProbability(d: FixtureDetail) {
+    val f = d.fixture
+    val values = d.winProbabilityHome
+    val now = values.last()
+    val leader = if (now >= 0.5f) f.home.abbr() else f.away.abbr()
+    Text("$leader ${(maxOf(now, 1 - now) * 100).toInt()}%", style = MagType.Score.copy(fontSize = 18.sp), color = if (now >= 0.5f) MagColors.Amber else MagColors.Blue)
+    Canvas(Modifier.fillMaxWidth().height(44.dp).padding(top = 4.dp)) {
+        val mid = size.height / 2
+        drawLine(Color(0x33FFFFFF), Offset(0f, mid), Offset(size.width, mid), 1f)
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            val x = size.width * i / (values.size - 1)
+            val y = size.height * (1 - v)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, if (now >= 0.5f) MagColors.Amber else MagColors.Blue, style = Stroke(width = 2.dp.toPx()))
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Tag(f.home.abbr(), color = MagColors.Amber)
+        Spacer(Modifier.weight(1f))
+        Tag(f.away.abbr(), color = MagColors.Blue)
+    }
+}

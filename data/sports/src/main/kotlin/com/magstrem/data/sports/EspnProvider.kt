@@ -1,6 +1,10 @@
 package com.magstrem.data.sports
 
 import com.magstrem.core.model.Broadcast
+import com.magstrem.core.model.EventKind
+import com.magstrem.core.model.GameLeader
+import com.magstrem.core.model.MatchEvent
+import com.magstrem.core.model.TeamSide
 import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.FixtureDetail
 import com.magstrem.core.model.League
@@ -79,21 +83,106 @@ class EspnProvider(
             val name = hs.str("name") ?: return@mapNotNull null
             val label = hs.str("label") ?: name
             val av = away?.arr("statistics")?.firstOrNull { it.str("name") == name }?.str("displayValue") ?: "–"
-            MatchStat(label.replaceFirstChar { it.uppercase() }, hs.str("displayValue") ?: "–", av)
+            // ESPN mixes "Corner Kicks" and "SHOTS"; shouting labels are brought to the same case.
+            val nice = if (label.length > 3 && label.none { it.isLowerCase() }) label.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } else label
+            MatchStat(nice.replaceFirstChar { it.uppercase() }, hs.str("displayValue") ?: "–", av)
         }
         val possession = home?.arr("statistics")?.firstOrNull { it.str("name") == "possessionPct" }?.str("displayValue")?.toDoubleOrNull()?.let { Math.round(it).toInt() }
         // American football live situation (present only while a game is in progress).
         val situation = comp.obj("situation") ?: root.obj("situation")
         val ballTeamId = situation?.str("possession")
         val ball = ballTeamId?.let { tid -> listOf(fixture.home, fixture.away).firstOrNull { it.id.endsWith(":t$tid") }?.name }
+        fun side(teamId: String?): TeamSide? = when {
+            teamId == null -> null
+            fixture.home.id.endsWith(":t$teamId") -> TeamSide.HOME
+            fixture.away.id.endsWith(":t$teamId") -> TeamSide.AWAY
+            else -> null
+        }
+        val plays = root.arr("plays")
         return FixtureDetail(
             fixture = fixture,
             stats = stats.filterNot { it.name.equals("Possession", true) },
             possessionHome = possession,
             downAndDistance = situation?.str("downDistanceText") ?: situation?.str("shortDownDistanceText"),
             ballPossession = ball,
+            events = events(root, league.sport, ::side),
+            leaders = root.arr("leaders").flatMap { t ->
+                val s = side(t.obj("team")?.str("id")) ?: return@flatMap emptyList()
+                t.arr("leaders").take(5).mapNotNull { cat ->
+                    val top = cat.arr("leaders").firstOrNull() ?: return@mapNotNull null
+                    GameLeader(s, cat.str("displayName") ?: cat.str("name") ?: return@mapNotNull null, top.obj("athlete")?.str("displayName") ?: return@mapNotNull null, top.str("displayValue") ?: "")
+                }
+            },
+            winProbabilityHome = root.arr("winprobability").mapNotNull { it.str("homeWinPercentage")?.toFloatOrNull() }.let { downsample(it, 120) },
+            lastPlay = (situation?.obj("lastPlay")?.str("text") ?: plays.lastOrNull()?.str("text")).takeIf { fixture.status.isLive },
+            odds = root.arr("pickcenter").firstOrNull()?.let { o ->
+                val details = o.str("details") ?: return@let null
+                listOfNotNull(details, o.str("overUnder")?.let { "O/U $it" }).joinToString(" · ") + (o.obj("provider")?.str("name")?.let { " ($it)" } ?: "")
+            },
+            headToHead = root.arr("seasonseries").firstOrNull()?.str("summary")?.takeIf { it.isNotBlank() },
+            form = root.arr("lastFiveGames").mapNotNull { t ->
+                val tid = t.obj("team")?.str("id")
+                val s = side(tid) ?: return@mapNotNull null
+                s to t.arr("events").mapNotNull { e -> e.str("gameResult") ?: result(tid, e) }.reversed()
+            }.toMap(),
+            attendance = root.obj("gameInfo")?.int("attendance")?.takeIf { it > 0 },
         )
     }
+
+    private fun events(root: JsonObject, sport: Sport, side: (String?) -> TeamSide?): List<MatchEvent> {
+        fun ev(e: JsonObject, kind: EventKind) = MatchEvent(
+            clock = e.obj("clock")?.str("displayValue").orEmpty(),
+            period = e.obj("period")?.int("number"),
+            kind = kind,
+            text = e.str("text") ?: e.str("shortText").orEmpty(),
+            side = side(e.obj("team")?.str("id")),
+            player = e.arr("participants").firstOrNull()?.obj("athlete")?.str("displayName"),
+            wallclockMillis = e.str("wallclock")?.let { parseDate(it) },
+            homeScore = e.int("homeScore"),
+            awayScore = e.int("awayScore"),
+        )
+        val key = root.arr("keyEvents")
+        if (key.isNotEmpty()) return key.mapNotNull { e ->
+            val t = (e.obj("type")?.str("type") ?: e.obj("type")?.str("text") ?: "").lowercase()
+            val kind = when {
+                "own" in t && "goal" in t -> EventKind.OWN_GOAL
+                "penalty" in t && "scored" in t -> EventKind.PENALTY_GOAL
+                "goal" in t -> EventKind.GOAL
+                "yellow" in t -> EventKind.YELLOW_CARD
+                "red" in t -> EventKind.RED_CARD
+                "substitution" in t -> EventKind.SUBSTITUTION
+                "half" in t || "kickoff" in t || "end-regular" in t -> EventKind.PERIOD
+                else -> return@mapNotNull null
+            }
+            ev(e, kind)
+        }
+        val scoring = root.arr("scoringPlays")
+        if (scoring.isNotEmpty()) return scoring.map { ev(it, EventKind.SCORE) }
+        val plays = root.arr("plays")
+        return when (sport) {
+            Sport.BASKETBALL -> plays.takeLast(8).map { ev(it, EventKind.PLAY) }
+            else -> plays.mapNotNull { p ->
+                val type = p.obj("type")?.str("text").orEmpty()
+                when {
+                    p.str("scoringPlay") == "true" -> ev(p, EventKind.GOAL)
+                    type.lowercase() in PENALTIES -> ev(p, EventKind.PENALTY)
+                    else -> null
+                }
+            }
+        }
+    }
+
+    private fun result(teamId: String?, e: JsonObject): String? {
+        val home = e.str("homeTeamId") ?: return null
+        val hs = e.str("homeTeamScore")?.toIntOrNull() ?: return null
+        val aws = e.str("awayTeamScore")?.toIntOrNull() ?: return null
+        val mine = if (teamId == home) hs else aws
+        val theirs = if (teamId == home) aws else hs
+        return when { mine > theirs -> "W"; mine < theirs -> "L"; else -> "D" }
+    }
+
+    private fun downsample(values: List<Float>, max: Int): List<Float> =
+        if (values.size <= max) values else List(max) { i -> values[(i.toLong() * (values.size - 1) / (max - 1)).toInt()] }
 
     override fun standings(leagueId: String): List<StandingRow> {
         val path = leagueId.unscoped()
@@ -179,6 +268,7 @@ class EspnProvider(
 
     companion object {
         private val YMD = DateTimeFormatter.BASIC_ISO_DATE
+        private val PENALTIES = setOf("tripping", "slashing", "hooking", "holding", "interference", "roughing", "cross checking", "high sticking", "high-sticking", "boarding", "charging", "delay of game", "too many men on the ice", "unsportsmanlike conduct", "fighting", "elbowing", "kneeing", "penalty shot")
         private val EASTERN: ZoneId = ZoneId.of("America/New_York")
 
         /** US-Eastern calendar dates overlapping [date] in [zone] (one or two dates). */

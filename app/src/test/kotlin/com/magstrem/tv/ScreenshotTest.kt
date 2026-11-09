@@ -8,7 +8,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -51,6 +53,11 @@ import javax.inject.Inject
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = HiltTestApplication::class, qualifiers = "w960dp-h540dp-land-television-xhdpi")
 class ScreenshotTest {
+    companion object {
+        // The recorded ESPN day is 8 Nov 2026 in US Eastern time: render "today" as that evening.
+        init { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York")) }
+    }
+
     private val server = MockWebServer().apply { start() }
     init { server.dispatcher = DemoContent.dispatcher { server.url("/").toString() } }
 
@@ -146,8 +153,17 @@ class ScreenshotTest {
         Thread.sleep(1200); compose.waitForIdle()
         shot("04-guide-moved")
         open("Sports")
-        Thread.sleep(1500)
+        waitFor("HUB", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        System.err.println("FOCUSED in sports: " + focused())
         shot("05-sports")
+        compose.onAllNodesWithText("Lakers", substring = true).onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("TEAM STATS", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        shot("05b-match-centre")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         open("Channels")
         Thread.sleep(500)
         shot("06-channels")

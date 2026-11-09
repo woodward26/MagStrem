@@ -38,9 +38,16 @@ data class HubUiState(
     val reminders: Set<String> = emptySet(),
     val loading: Boolean = false,
     val error: String? = null,
+    val liveOnly: Boolean = false,
+    /** Best channel per fixture id, when one of the user's channels shows it. */
+    val channels: Map<String, ChannelSuggestion> = emptyMap(),
 ) {
     val sports: List<Sport> get() = fixtures.map { it.sport }.distinct().sortedBy { it.ordinal }
-    val visible: List<Fixture> get() = fixtures.filter { sport == null || it.sport == sport }
+    val liveCount: Int get() = fixtures.count { it.status.isLive }
+    /** Live first, then upcoming by kick-off, then finished. */
+    val visible: List<Fixture> get() = fixtures
+        .filter { (sport == null || it.sport == sport) && (!liveOnly || it.status.isLive) }
+        .sortedWith(compareBy({ if (it.status.isLive) 0 else if (it.status == com.magstrem.core.model.MatchStatus.FINISHED) 2 else 1 }, { it.startMillis }))
 }
 
 @HiltViewModel
@@ -55,7 +62,8 @@ class SportsHubViewModel @Inject constructor(private val sports: SportsRepositor
 
     fun shiftDay(delta: Long) { base.update { it.copy(date = it.date.plusDays(delta)) }; load() }
     fun today() { base.update { it.copy(date = LocalDate.now()) }; load() }
-    fun selectSport(s: Sport?) = base.update { it.copy(sport = s) }
+    fun selectSport(s: Sport?) = base.update { it.copy(sport = s, liveOnly = false) }
+    fun showLiveOnly() = base.update { it.copy(liveOnly = true, sport = null) }
 
     fun load() {
         job?.cancel()
@@ -68,6 +76,10 @@ class SportsHubViewModel @Inject constructor(private val sports: SportsRepositor
             do {
                 val list = sports.fixtures(base.value.date, ZoneId.systemDefault())
                 base.update { it.copy(fixtures = list, loading = false) }
+                // Channels only matter for games that are on or about to be.
+                val soon = list.filter { it.status.isLive || it.startMillis in System.currentTimeMillis()..(System.currentTimeMillis() + 6 * 3_600_000L) }
+                val watch = runCatching { sports.watchable(soon) }.getOrDefault(emptyMap())
+                base.update { st -> st.copy(channels = watch.mapNotNull { (id, l) -> l.firstOrNull { it.evidence != com.magstrem.core.model.MatchEvidence.POSSIBLE }?.let { id to it } }.toMap()) }
                 if (base.value.date != LocalDate.now()) break
                 delay(60_000)
             } while (true)

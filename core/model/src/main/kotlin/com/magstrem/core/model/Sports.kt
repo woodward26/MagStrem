@@ -81,7 +81,40 @@ data class FixtureDetail(
     val downAndDistance: String? = null,
     /** Team that has the ball (American football), when published. */
     val ballPossession: String? = null,
+    /** Goals, cards, substitutions, scoring plays… in match order. */
+    val events: List<MatchEvent> = emptyList(),
+    /** Top performers per category ("Points", "Passing Yards", "Total Shots"). */
+    val leaders: List<GameLeader> = emptyList(),
+    /** Home team's win probability after each play, 0..1 (published for some US sports). */
+    val winProbabilityHome: List<Float> = emptyList(),
+    val lastPlay: String? = null,
+    /** Betting line as published with the source, e.g. "DET -8.5 · O/U 216.5 (DraftKings)". */
+    val odds: String? = null,
+    val headToHead: String? = null,
+    /** Recent results per team, oldest first ("W", "D", "L"). */
+    val form: Map<TeamSide, List<String>> = emptyMap(),
+    val attendance: Int? = null,
 )
+
+enum class TeamSide { HOME, AWAY }
+
+enum class EventKind { GOAL, OWN_GOAL, PENALTY_GOAL, YELLOW_CARD, RED_CARD, SUBSTITUTION, SCORE, PENALTY, PERIOD, PLAY }
+
+data class MatchEvent(
+    /** As published: "61'", "6:47". */
+    val clock: String,
+    val period: Int?,
+    val kind: EventKind,
+    val text: String,
+    val side: TeamSide?,
+    val player: String?,
+    /** Real-world time of the event when the provider gives it (used to place markers on a live timeline). */
+    val wallclockMillis: Long? = null,
+    val homeScore: Int? = null,
+    val awayScore: Int? = null,
+)
+
+data class GameLeader(val side: TeamSide, val category: String, val player: String, val value: String)
 
 data class StandingRow(
     val position: Int,
