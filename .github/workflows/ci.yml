@@ -34,6 +34,10 @@ jobs:
     timeout-minutes: 60
     env:
       SIGNING_AVAILABLE: ${{ secrets.MAGSTREM_KEYSTORE_BASE64 != '' }}
+      # Private-repository runners have 2 cores and 7 GB. gradle.properties asks for a 6 GB daemon (fine on a
+      # workstation); here that plus the Kotlin daemon and R8 got the runner killed mid-build. Keep the total
+      # under ~5 GB.
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g\ -XX:MaxMetaspaceSize=768m\ -XX:+UseParallelGC -Dkotlin.daemon.jvm.options=-Xmx1536m -Dorg.gradle.workers.max=2
     outputs:
       version: ${{ steps.version.outputs.name }}
     steps:
