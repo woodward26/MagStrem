@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## Redesign 0.8.0 (2026-11-09), branch `redesign-lumen`
+
+Rebuilt against the user's reference mockup ("Lumen TV 2"). Every screen below was **rendered and reviewed** with
+`ScreenshotTest`: the real app on Robolectric with native graphics at 1920×1080, seeded with a demo playlist and guide
+and with ESPN responses recorded on 2026-11-08. Still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Design system: night/amber palette, Barlow Condensed display face (OFL), one focus language (bright pill, amber ring) | [IMPLEMENTED] [TESTED] rendered | Text colours follow focus automatically on every screen |
+| Side rail replacing the drawer; Left/Back reach the current section; status pills | [IMPLEMENTED] [TESTED] | `RemoteNavigationTest`, `ScreenshotTest` |
+| **Focus loss fix**: focus fell out of the screen when content was replaced (welcome → Home after loading), so the next D-pad press landed on a random card | [IMPLEMENTED] [TESTED] | Found with the screenshot test; the shell now restores focus on the next frame |
+| Home: live-game hero with sport artwork, Live now, Your teams, Continue watching, On now (all channels) | [IMPLEMENTED] [TESTED] rendered | |
+| Live guide: preview window tuning the focused channel after 0.9 s, programme info and badges, filter chips (group, Sports only, HD) | [IMPLEMENTED] [TESTED] rendered | Preview stops before full-screen play (one-stream accounts). Video in the preview **not seen** (no decoder in tests) |
+| Sports hub: score-card grid, sport and live filters, day switch, channel per game | [IMPLEMENTED] [TESTED] rendered | |
+| Match centre: team stats, key events / scoring plays / recent plays, win probability, leaders, form, head-to-head, odds, attendance | [IMPLEMENTED] [TESTED] | `EspnDetailTest` on recorded real responses. xG is not published by ESPN and is not shown |
+| Player overlay: title bar, score bug with clock, live-stats card, timeline with goal/card marks (timeshift), pill controls | [IMPLEMENTED] [TESTED] rendered | Event marks use the provider's wall-clock times |
+| Correct game on shared channels (a listed broadcaster no longer beats the game the channel's guide names) | [IMPLEMENTED] | Found in the screenshot test |
+| Not done from the mockup | — | In-player left-key mini guide (the Guide button and key open the full guide); restyled On demand / Recordings / Settings layouts (they use the new tokens only) |
+
 ## Latest verification gate — Phase 7 (2026-11-09)
 
 Run as separate steps:
