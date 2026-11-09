@@ -6,6 +6,9 @@ account or cloud. MagStrem provides **no** channels or content.
 
 - Architecture, research and roadmap: [`docs/PHASE0_ARCHITECTURE.md`](docs/PHASE0_ARCHITECTURE.md)
 - What actually works, and how it was verified: [`docs/STATUS.md`](docs/STATUS.md)
+- Performance and memory baselines: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
+- Security and privacy review: [`docs/SECURITY.md`](docs/SECURITY.md)
+- Release signing, verification and the on-device checklist: [`docs/RELEASE.md`](docs/RELEASE.md)
 
 ## Build
 
@@ -13,9 +16,10 @@ Requirements: JDK 17+ (21 tested), Android SDK with `platforms;android-37.0` and
 `local.properties` must point `sdk.dir` at the SDK.
 
 ```bash
-./gradlew test                 # 184 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
+./gradlew test                 # 209 JVM + Robolectric tests (real-SMB: MAGSTREM_SMB_TEST; live ESPN: MAGSTREM_ESPN_LIVE=1; see docs/STATUS.md)
 ./gradlew :app:assembleDebug   # debug APK
-./gradlew :app:assembleRelease # R8-minified, unsigned (no keystore in the repo)
+./gradlew :app:assembleRelease # R8-minified; signed only when MAGSTREM_KEYSTORE etc. are set (see docs/RELEASE.md)
+scripts/verify-release.sh app/build/outputs/apk/release/app-release.apk
 ./gradlew lintDebug            # all Android modules
 ```
 

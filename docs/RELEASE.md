@@ -41,6 +41,12 @@ failure.
 7. Every arm64-v8a `.so` has `LOAD` segments aligned to 16 KB or 64 KB (needed on 16 KB-page devices; Google Play
    requires it for apps targeting Android 15+).
 
+The script protects against passing vacuously. It fails if it cannot see the launcher activity as exported (which
+would mean the manifest parsing is broken), and it fails if there are no arm64 native libraries to check. This was
+added after a real bug: the first version read `exported` as `"true\n"`, so no component was ever counted as
+exported and the check passed without testing anything. The fixed check was tested both ways: it fails when a
+permission is removed from an exported component, and it fails when the launcher is renamed.
+
 ### Result in this environment (2026-11-09) [TESTED]
 
 Signed with a throwaway test key (created only for this run, never committed), the R8 release APK passed:
@@ -52,7 +58,7 @@ Signed with a throwaway test key (created only for this run, never committed), t
 - Permissions: `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `INTERNET`,
   `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `WAKE_LOCK`.
 - `versionCode` 7, `versionName` 0.7.0, `targetSdkVersion` 37, `minSdkVersion` 26.
-- Zip alignment OK; all arm64 native libraries (FFmpeg, dav1d, NextLib JNI) are 16 KB aligned.
+- Zip alignment OK; all 7 arm64 native libraries (FFmpeg, dav1d, NextLib JNI) are 16 KB aligned.
 
 LeakCanary is a `debugImplementation` dependency: 457 LeakCanary classes in the debug APK, 0 in the release APK.
 

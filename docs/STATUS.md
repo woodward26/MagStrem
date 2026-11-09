@@ -7,7 +7,67 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## Latest verification gate — Phase 6 (2026-11-08)
+## Latest verification gate — Phase 7 (2026-11-09)
+
+Run as separate steps:
+1. `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`), then the SMB and ESPN test tasks again with
+   `--rerun` (environment variables are not Gradle task inputs);
+2. `lintDebug`;
+3. `:app:assembleRelease` signed with a throwaway test key, then `scripts/verify-release.sh` on the APK.
+
+All steps were **BUILD SUCCESSFUL** / **PASS**.
+
+- **209 tests, 0 failures, 0 skipped** (184 at Phase 6 + 25 new). The real-Samba SMB test ran (not skipped) and so
+  did the live ESPN smoke test: "ESPN live: 57 fixtures over 4 days; 3 live; detail stats=8".
+- **Lint, 15 Android library modules + app:** 0 errors, 8 warnings, all listed in "Lint warnings kept on purpose".
+- **Release APK (R8, signed v2+v3):** 20 MB; non-debuggable; `allowBackup=false`; only the launcher activity and
+  permission-guarded library components exported; 7 arm64 native libraries 16 KB-aligned. See
+  [`RELEASE.md`](RELEASE.md).
+- **Still no TV hardware or emulator.** Phase 7 tested everything that can run on the JVM, including the real
+  ExoPlayer pipeline over an emulated codec and the full app UI under Robolectric. Nothing is [DEVICE VERIFIED].
+
+| Module | Tests (Phase 7 additions) |
+|---|---|
+| core:data | 31 (+4 network faults, +1 database scale) |
+| core:matching | 22 |
+| core:playback | 22 |
+| core:common | 19 (+6 security guards) |
+| core:player | 18 (+6 playback stress, +1 subtitle size limit) |
+| data:recording | 12 |
+| data:sports | 11 |
+| core:database | 10 |
+| data:mediaservers, data:metadata, data:playlists | 8 each (playlists +1 scale) |
+| data:companion, data:xmltv | 6 each (xmltv +2 scale) |
+| data:xtream | 5 |
+| data:addons, feature:livetv | 4 each (addons +1 size limit) |
+| app, feature:epg, core:recommendations | 3 each (app: 3 new D-pad navigation tests) |
+| core:datastore, core:model, core:designsystem | 2 each |
+
+## Phase 7 — Production hardening
+
+| Spec item | Status | Evidence / notes |
+|---|---|---|
+| Full regression testing | [TESTED] | Gate above: every module, real Samba, live ESPN |
+| Network failure testing | [TESTED] | `NetworkFaultTest` (MockWebServer: 503, connection closed mid-body, slow headers, throttled body). Playlist and guide refreshes keep the existing data on failure and their errors never contain credentials; add-on failures give clear messages. **Bug found and fixed:** the shared HTTP client's 10-minute total-call timeout cut live streams, timeshift and recordings after 10 minutes. Streaming now uses a client with no total limit and a 30 s read timeout |
+| Playback stress testing | [TESTED] on emulated codec | `PlaybackStressTest` drives the real `LivePlayerController` + ExoPlayer over Robolectric's emulated MediaCodec with a real H.264/AAC MPEG-TS clip: tune, 60 rapid zaps, recovery from two 503s, a permanent failure that stops retrying, background/foreground re-tune, 20 players with no leaked threads. Real decoding, frame drops and A/V sync are **not** covered |
+| Remote navigation testing | [TESTED] under Robolectric | `RemoteNavigationTest` launches the real `MainActivity` with Hilt, then uses only D-pad, OK and Back key events: welcome screen → add playlist → back; drawer → Settings; drawer → Recordings. On a real TV, focus visuals and every screen still need a manual pass ([`RELEASE.md`](RELEASE.md) checklist) |
+| Performance profiling | [TESTED] host baselines | [`PERFORMANCE.md`](PERFORMANCE.md): 1M-programme / 347 MB XMLTV in 5.3 s, 300k-entry M3U in 0.58 s, 20k-channel database timings, a query-plan guard on the guide grid. Measured on the build host, **not on a TV**. Cold start, zap-to-first-frame, frame pacing and Baseline Profile need a device |
+| Memory testing | [TESTED] bounded heap | The XMLTV and M3U tests run with a 96 MB heap against inputs up to 3.6× larger, so buffering regressions fail. LeakCanary is in debug builds only (457 classes in debug, 0 in release). On-device `meminfo` not done |
+| Security review | [TESTED] | [`SECURITY.md`](SECURITY.md): threat model, 3 findings fixed (stream timeout; unbounded HTTP subtitle download; add-on size checked only after reading), `SecurityGuardsTest` scans every main source file for unredacted logging, hardcoded secrets, trust-all TLS, dynamic code loading, JS WebViews, shell execution, `println`/`printStackTrace` and mutable PendingIntents. Not a third-party audit; no dependency CVE scan (offline) |
+| Release build verification | [TESTED] | Signing from environment variables (no key in the repo), `scripts/verify-release.sh` (signature, debuggable, backup, exported components, permissions, 16 KB alignment). **Bug found and fixed in the verifier itself:** its exported-component check passed without checking anything; it now fails if it cannot find the launcher |
+| Device test matrix | [BLOCKED] | No TV hardware or emulator here. Checklist in [`RELEASE.md`](RELEASE.md) |
+
+### Phase 7 limitations (explicit)
+
+- Every number in `PERFORMANCE.md` is from the x86-64 build host. TV processors are several times slower.
+- The playback stress tests use an emulated codec: they test player control, retries and resource release, not
+  decoding, rendering or A/V sync.
+- The navigation tests prove the key paths work under Robolectric. They do not show focus visuals, and they do not
+  cover every screen.
+- No dependency vulnerability scan was possible without network access to the CVE databases.
+- The release was signed with a throwaway key to test the pipeline. A real release key is still needed.
+
+## Previous gate — Phase 6 (2026-11-08)
 
 Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`; SMB and ESPN modules forced
 to re-run with `--rerun`), then `lintDebug`, then `:app:assembleRelease`. All three steps were **BUILD SUCCESSFUL**.
@@ -40,7 +100,7 @@ to re-run with `--rerun`), then `lintDebug`, then `:app:assembleRelease`. All th
 | data:addons, core:recommendations, feature:epg | 3 each |
 | core:datastore, core:model, core:designsystem | 2 each |
 
-## Previous gate — Phase 5 (2026-11-08)
+## Earlier gate — Phase 5 (2026-11-08)
 
 Run as separate steps: `test` (with `MAGSTREM_SMB_TEST` and `MAGSTREM_ESPN_LIVE=1`), then `lintDebug`, then
 `:app:assembleRelease`. All three steps were **BUILD SUCCESSFUL**. The SMB tests were forced to re-run
@@ -324,6 +384,8 @@ countries. This is the distributor's responsibility; it is noted here, not resol
 | `MonochromeLauncherIcon` | A monochrome layer is provided in `mipmap-anydpi-v33` |
 | `GradleDependency` kxml2 | Test-only dependency |
 | `UsableSpace` (DVR free-space guard) | Recordings deliberately ignore clearable cache when deciding the disk is full; `allocateBytes` would evict the timeshift/VOD caches mid-recording |
+| `ChromeOsAbiSupport` | The APK ships ARM ABIs only (arm64-v8a, armeabi-v7a): it is a TV app, and an x86_64 FFmpeg build would add size for no target device |
+| `NewerVersionAvailable` NextLib 0.18.0 | 0.17.0 is the version integrated and tested against Media3 1.11.1; upgrade deliberately, not via a lint prompt |
 | Lifecycle lint jar "invalid APIs" (2 library modules) | A mismatch between AndroidX Lifecycle's bundled lint checks and lint in AGP 9.5; not project code |
 
 ## Must happen before Phase 3
@@ -332,4 +394,4 @@ countries. This is the distributor's responsibility; it is noted here, not resol
    decoders). Cover: the guide grid D-pad paths, the profile picker, the action menu, reminder
    notification + banner, first-frame and zap medians with and without prefetch, and memory with a
    20k-channel playlist.
-2. Compose UI tests (Robolectric + `ui-test-junit4`) for focus restoration in the browser and guide.
+2. Compose UI tests (Robolectric + `ui-test-junit4`) for focus restoration in the browser and guide. *(Started in Phase 7: `RemoteNavigationTest` drives the real app with D-pad keys; focus restoration in the guide is still not covered.)*

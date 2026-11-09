@@ -172,7 +172,7 @@ model `EpgSuggestion`).
 | 4 | Sports hub (licensed provider), fixture↔channel matcher (reuses `core:matching`), overlay, reminders | **implemented; see STATUS.md** |
 | 5 | Refresh-rate switching, dav1d, track/subtitle delay, external subtitles, timeshift, DVR (+ ESPN feed, Nuvio-fork ideas) | **implemented (dav1d/FFmpeg via NextLib); see STATUS.md** |
 | 6 | MultiView, AI recommendations, artwork compositor/Palette accents, companion pairing, extensions (Stremio protocol), AI captions | **implemented; see STATUS.md (not device verified)** |
-| 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | |
+| 7 | Hardening: profiling on real devices, stress, network-fault, security review, release | **done for everything that runs without a TV (see STATUS.md, PERFORMANCE.md, SECURITY.md, RELEASE.md); device profiling BLOCKED (no hardware)** |
 
 ## 7. Dependency and version strategy
 
@@ -186,7 +186,7 @@ model `EpgSuggestion`).
   streaming array decoding, which OkHttp + kotlinx.serialization do directly. That is one less
   dependency.
 - `androidx.security:security-crypto` is not used (deprecated); see SecretStore.
-- Updates: bump via the catalog; CI (Phase 7) must run `test assembleRelease lintDebug`.
+- Updates: bump via the catalog; CI must run `test lintDebug assembleRelease` and `scripts/verify-release.sh` on the signed APK.
 
 ## 8. Device compatibility considerations
 
@@ -319,3 +319,18 @@ model `EpgSuggestion`).
   and BigInt DH. Kotlin and JS implement the same derivation byte for byte; a test proves it by running
   the page's JS in Node against the Kotlin server.
 
+## Phase 7 design notes
+
+- **Two HTTP client shapes, one base.** API calls keep the shared client's total-call timeout. Long reads (live
+  streams, timeshift, recordings) use `forStreaming()`: no total-call limit, a 30 s read timeout so a dead stream
+  still fails. The 10-minute call timeout had been cutting live TV, which no earlier test held a stream long
+  enough to see.
+- **Size limits are checked while reading.** Untrusted bodies (subtitles, add-on JSON) are read through
+  `source.request(max + 1)`. A `Content-Length` check alone misses chunked or lying responses.
+- **Tests that hold on JVM CI.** Playback stress runs the real ExoPlayer pipeline over Robolectric's emulated codec
+  and drives the looper in real time: Robolectric's fast-forwarding clock trips ExoPlayer's stuck-player detector.
+  App navigation tests start the real `MainActivity` with Hilt and send key events only.
+- **Guards instead of reviews that age.** `SecurityGuardsTest` scans all main sources on every test run, the
+  query-plan test pins the guide index, and the bounded-heap tests fail if a parser starts buffering.
+- **Release checks that cannot pass by accident.** `scripts/verify-release.sh` fails when it cannot find what it is
+  meant to check (the exported launcher, the native libraries), after its first version passed vacuously.

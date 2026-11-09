@@ -25,7 +25,7 @@ for line in sys.stdin:
     if m: cur = {"type": m.group(1)}; comps.append(cur); continue
     if re.match(r"\s*E: ", line) and cur is not None and not re.match(r"\s*E: (intent-filter|action|category|data|meta-data)", line): cur = None
     if cur is None: continue
-    a = re.search(r":(name|permission|exported)\(0x[0-9a-f]+\)=(\"?)([^\" ]+)", line)
+    a = re.search(r":(name|permission|exported)\(0x[0-9a-f]+\)=(\"?)([^\"\s]+)", line)
     if a and a.group(1) not in cur: cur[a.group(1)] = a.group(3)
 bad = []
 for c in comps:
@@ -33,6 +33,9 @@ for c in comps:
     label = c.get("name", "?") + (" [" + c["permission"] + "]" if "permission" in c else "")
     print("     exported:", label)
     if c.get("name") != "com.magstrem.tv.MainActivity" and "permission" not in c: bad.append(label)
+# Sanity check: the launcher must be seen as exported, or the parser is broken and the check proves nothing.
+if not any(c.get("name") == "com.magstrem.tv.MainActivity" and c.get("exported") == "true" for c in comps):
+    print("FAIL: could not find the exported launcher activity (manifest parse failed)"); sys.exit(1)
 if bad: print("FAIL: unguarded exported components:", bad); sys.exit(1)
 ' || fail "exported components"
 ok "exported components: launcher activity + permission-guarded library components only"
@@ -42,9 +45,11 @@ echo "permissions:"; echo "$MANIFEST" | grep -A1 'E: uses-permission' | grep -o 
 "$BT/zipalign" -c -P 16 4 "$APK" && ok "zip alignment (4, native libs 16 KB)" || fail "zipalign -P 16"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 unzip -q -o "$APK" 'lib/*' -d "$TMP" || true
-for so in $(find "$TMP/lib/arm64-v8a" -name '*.so' 2>/dev/null); do
+SOS=$(find "$TMP/lib/arm64-v8a" -name '*.so' 2>/dev/null || true)
+[ -n "$SOS" ] || fail "no arm64-v8a native libraries found (expected FFmpeg/dav1d)"
+for so in $SOS; do
   bad=$(readelf -lW "$so" | awk '$1=="LOAD"{print $NF}' | grep -v -E '^0x(4000|10000)$' || true)
   [ -z "$bad" ] || fail "$(basename "$so") LOAD alignment $bad (< 16 KB)"
 done
-ok "arm64 native libraries: LOAD segments 16 KB aligned"
+ok "arm64 native libraries ($(echo "$SOS" | wc -l)): LOAD segments 16 KB aligned"
 echo "PASS"
