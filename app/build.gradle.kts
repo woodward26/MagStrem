@@ -22,7 +22,7 @@ android {
     // Release signing comes from the environment (CI secrets or a developer's machine), never from the repo:
     // MAGSTREM_KEYSTORE (path), MAGSTREM_KEYSTORE_PASSWORD, MAGSTREM_KEY_ALIAS, MAGSTREM_KEY_PASSWORD.
     // Without them the release APK is built unsigned.
-    val keystore = providers.environmentVariable("MAGSTREM_KEYSTORE").orNull
+    val keystore = providers.environmentVariable("MAGSTREM_KEYSTORE").orNull?.takeIf { it.isNotBlank() }
     val releaseSigning = keystore?.let { path ->
         signingConfigs.create("release") {
             storeFile = file(path)

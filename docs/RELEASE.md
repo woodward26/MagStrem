@@ -62,6 +62,74 @@ Signed with a throwaway test key (created only for this run, never committed), t
 
 LeakCanary is a `debugImplementation` dependency: 457 LeakCanary classes in the debug APK, 0 in the release APK.
 
+## Continuous integration (`.github/workflows/ci.yml`)
+
+Runs on every push to `main`, every pull request and on demand (Actions tab → CI → Run workflow). Pushes that
+only change documentation are skipped.
+
+1. Installs the Android 37 SDK packages and ffmpeg (for the timeshift HLS test); Node.js is already on the runner.
+2. `./gradlew test`, then writes a summary to the run page: tests run, failed, and **every skipped test by name**.
+   The real-Samba and live-ESPN tests are always skipped in CI: they need a Samba server and network access to
+   ESPN, configured as described in `STATUS.md`.
+3. `./gradlew lintDebug`.
+4. Builds the debug and release APKs. When the signing secrets exist, the release APK is signed and checked with
+   `scripts/verify-release.sh`.
+5. Uploads the APKs and a `SHA256SUMS` file as the run's **apks** artifact (kept 14 days). Test and lint reports
+   are uploaded only when a step fails.
+
+Third-party actions are pinned to commit SHAs. Gradle caching uses the open-source `basic` provider. The workflow
+token is read-only, except in the release job, which can create releases.
+
+**CI debug APKs** are signed with a debug key that is generated fresh on every run. To install one over another
+build, uninstall the app first. Signed release APKs don't have this problem.
+
+**GitHub Actions minutes:** the repository is private. GitHub's free plan includes a limited number of Actions
+minutes per month for private repositories, and every push to `main` uses some. The first run's duration is
+recorded in `STATUS.md`.
+
+### Setting up the signing secrets (once)
+
+Create the release key on your own computer and keep the file and passwords backed up outside GitHub:
+
+```bash
+keytool -genkeypair -v -keystore magstrem-release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias magstrem
+```
+
+```bash
+base64 -w0 magstrem-release.jks > magstrem-release.jks.b64
+```
+
+On macOS, use `base64 -i magstrem-release.jks -o magstrem-release.jks.b64` instead.
+
+In GitHub, open the repository's Settings → Secrets and variables → Actions → New repository secret, and add:
+
+| Secret | Value |
+|---|---|
+| `MAGSTREM_KEYSTORE_BASE64` | the contents of `magstrem-release.jks.b64` |
+| `MAGSTREM_KEYSTORE_PASSWORD` | keystore password |
+| `MAGSTREM_KEY_ALIAS` | `magstrem` (or the alias you chose) |
+| `MAGSTREM_KEY_PASSWORD` | key password (the same as the keystore password unless you set a different one) |
+
+Delete `magstrem-release.jks.b64` afterwards. GitHub does not pass secrets to pull requests from forks, so
+those builds are unsigned.
+
+### Publishing a release
+
+1. Raise `versionCode` and set `versionName` in `app/build.gradle.kts`, commit, and push to `main`.
+2. Tag the commit with `v` plus the version name and push the tag:
+
+```bash
+git tag v0.7.0
+```
+
+```bash
+git push origin v0.7.0
+```
+
+The workflow refuses a tag that doesn't match `versionName`, and it refuses to release without the signing
+secrets. If every check passes, the release job creates a GitHub Release with `magstrem-ai-<version>.apk`,
+`SHA256SUMS` and generated release notes.
+
 ## Before publishing (cannot be done here)
 
 These need a real TV and are not verified. None of the items below is [DEVICE VERIFIED].

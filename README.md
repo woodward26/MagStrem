@@ -25,6 +25,10 @@ scripts/verify-release.sh app/build/outputs/apk/release/app-release.apk
 
 Install on a TV over adb: `adb connect <tv-ip>` then `adb install app/build/outputs/apk/debug/app-debug.apk`.
 
+CI (`.github/workflows/ci.yml`) runs the tests, lint and both builds on every push to `main` and every pull request.
+The APKs from each run are attached to that run under **apks**. Pushing a `v<version>` tag publishes a signed GitHub Release.
+Signing secrets and the release steps are in [`docs/RELEASE.md`](docs/RELEASE.md).
+
 ### Restricted networks
 
 If Maven Central rate-limits you (HTTP 429), you can point Robolectric's own downloader at a mirror

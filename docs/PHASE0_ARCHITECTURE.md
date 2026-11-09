@@ -186,7 +186,7 @@ model `EpgSuggestion`).
   streaming array decoding, which OkHttp + kotlinx.serialization do directly. That is one less
   dependency.
 - `androidx.security:security-crypto` is not used (deprecated); see SecretStore.
-- Updates: bump via the catalog; CI must run `test lintDebug assembleRelease` and `scripts/verify-release.sh` on the signed APK.
+- Updates: bump via the catalog. CI (`.github/workflows/ci.yml`) runs `test`, `lintDebug`, both APK builds and `scripts/verify-release.sh` on the signed APK; GitHub Actions are pinned to commit SHAs.
 
 ## 8. Device compatibility considerations
 
