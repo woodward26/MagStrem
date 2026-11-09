@@ -1,5 +1,25 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.magstrem.core.designsystem.LiveBadge
+import com.magstrem.core.designsystem.MagChip
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.OutlineBadge
+import com.magstrem.core.designsystem.PillShape
+import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.requestWhenReady
+import java.util.Date
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +75,13 @@ fun ChannelBrowserScreen(
     viewModel: ChannelBrowserViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val preview by viewModel.preview.collectAsStateWithLifecycle()
+    // Full-screen playback must never compete with the preview for the provider's connection.
+    val play: (Long) -> Unit = { id -> viewModel.stopPreview(); onPlay(id) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        viewModel.startPreview()
+        onDispose { viewModel.stopPreview() }
+    }
     BackHandler(enabled = state.menuFor != null) { viewModel.closeMenu() }
     AmbientBackground {
         when {
@@ -66,14 +93,7 @@ fun ChannelBrowserScreen(
                 onAction = onAddPlaylist,
                 modifier = Modifier.align(Alignment.Center),
             )
-            else -> Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 32.dp, end = 32.dp)) {
-                CategoryColumn(state, viewModel::selectPlaylist, viewModel::selectFilter)
-                Spacer(Modifier.width(24.dp))
-                Column(Modifier.weight(1f)) {
-                    ProbeBar(state, viewModel::checkStreams, viewModel::cancelProbe)
-                    ChannelList(state.channels, state.nowPlaying, onPlay, viewModel::openMenu, Modifier.weight(1f))
-                }
-            }
+            else -> LiveTv(state, preview, viewModel, play)
         }
         state.menuFor?.let { lc ->
             ChannelMenu(
@@ -84,115 +104,125 @@ fun ChannelBrowserScreen(
                 onMoveDown = { viewModel.moveFavorite(lc.primary, +1) },
                 onHide = { viewModel.hide(lc.primary) },
                 onAssignGuide = { viewModel.closeMenu(); onAssignGuide(lc.primary.id) },
-                onPlayVariant = { viewModel.closeMenu(); onPlay(it.id) },
+                onPlayVariant = { viewModel.closeMenu(); play(it.id) },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
     }
 }
 
+/**
+ * Live TV: the channel under the cursor plays behind the interface with what is on and what comes next;
+ * groups are chips, channels are a row of cards. OK watches full screen, holding OK opens the channel menu.
+ */
 @Composable
-private fun ProbeBar(state: BrowserUiState, onCheck: () -> Unit, onCancel: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val p = state.probe
-        if (p == null) {
-            com.magstrem.core.designsystem.MagButton("Check streams", onCheck, enabled = state.channels.isNotEmpty())
-            Text("Tests each stream in this list, one at a time (never while you are watching).", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-        } else {
-            if (p.done < p.total) LoadingSpinner(size = 24.dp)
-            Text(
-                if (p.done < p.total) "Checking ${p.done}/${p.total} · ${p.reachable} online" else "Done: ${p.reachable} of ${p.total} streams online",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            if (p.done < p.total) com.magstrem.core.designsystem.MagButton("Stop", onCancel)
-        }
-    }
-}
-
-@Composable
-private fun CategoryColumn(state: BrowserUiState, onPlaylist: (Long) -> Unit, onFilter: (CategoryFilter) -> Unit) {
-    LazyColumn(
-        modifier = Modifier.width(300.dp).fillMaxHeight(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
-    ) {
-        if (state.playlists.size > 1) {
-            item { Text("Playlists", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary) }
-            items(state.playlists, key = { "pl${it.id}" }) { p ->
-                FilterItem(p.name, "${p.channelCount}", selected = p.id == state.playlistId) { onPlaylist(p.id) }
-            }
-            item { Spacer(Modifier.padding(4.dp)) }
-        }
-        item { FilterItem("All channels", null, state.filter == CategoryFilter.All) { onFilter(CategoryFilter.All) } }
-        item { FilterItem("Favorites", null, state.filter == CategoryFilter.Favorites) { onFilter(CategoryFilter.Favorites) } }
-        items(state.categories, key = { "cat${it.id}" }) { c ->
-            FilterItem(c.name, c.channelCount.toString(), state.filter == CategoryFilter.Category(c.id)) { onFilter(CategoryFilter.Category(c.id)) }
-        }
-    }
-}
-
-@Composable
-private fun FilterItem(title: String, count: String?, selected: Boolean, onClick: () -> Unit) {
-    MagFocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.03f) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) LocalMagAccent.current.color else MagColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (count != null) Text(count, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
-        }
-    }
-}
-
-@Composable
-private fun ChannelList(
-    channels: List<LogicalChannel>,
-    nowPlaying: Map<String, EpgProgramme>,
-    onPlay: (Long) -> Unit,
-    onMenu: (LogicalChannel) -> Unit,
-    modifier: Modifier,
-) {
-    if (channels.isEmpty()) {
-        Box(modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-            StateMessage("Nothing here", "This list is empty. Long-press a channel to add it to Favorites.")
-        }
-        return
-    }
+private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.LivePlayerController?, vm: ChannelBrowserViewModel, onPlay: (Long) -> Unit) {
+    val focused = state.focused
     val now = System.currentTimeMillis()
-    LazyColumn(modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 12.dp)) {
-        items(channels, key = { it.primary.id }) { lc ->
-            ChannelRow(lc, nowPlaying[lc.primary.remoteId], now, onClick = { onPlay(lc.primary.id) }, onLongClick = { onMenu(lc) })
-        }
-    }
-}
+    val timeFmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
+    val firstCard = remember { FocusRequester() }
+    LaunchedEffect(state.filter, state.playlistId, state.channels.isNotEmpty()) { if (state.channels.isNotEmpty()) firstCard.requestWhenReady() }
 
-@Composable
-private fun ChannelRow(lc: LogicalChannel, programme: EpgProgramme?, now: Long, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val channel = lc.primary
-    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(channel.number.toString(), modifier = Modifier.width(64.dp), style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-            ChannelLogo(channel.logoUrl, channel.name)
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(channel.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (programme != null) {
-                    Text(programme.title, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ProgressLine(programme.progressAt(now), Modifier.padding(top = 6.dp).width(240.dp))
-                } else if (channel.epgChannelId == null) {
-                    Text("No guide data", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary.copy(alpha = 0.6f))
+    Box(Modifier.fillMaxSize()) {
+        // Background: the live picture when it is tuned, otherwise a soft stage with the channel's logo.
+        if (preview != null && focused != null && state.previewChannelId == focused.primary.id) {
+            com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
+        } else if (focused != null) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF1B2440), MagColors.Night), radius = 900f))) {
+                ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp)
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC000000), 0.32f to Color(0x44000000), 0.6f to Color(0xBB05070D), 1f to Color(0xF505070D))))
+
+        Column(Modifier.fillMaxSize().padding(top = 26.dp)) {
+            // What is on the focused channel.
+            Column(Modifier.padding(start = 35.dp, end = 200.dp)) {
+                if (focused != null) {
+                    val c = focused.primary
+                    val p = state.schedule.firstOrNull()?.takeIf { it.isAiringAt(now) } ?: state.nowPlaying[c.remoteId]
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(c.name, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 17.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        LiveBadge()
+                        OutlineBadge(c.number.toString())
+                        focused.variants.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
+                        if (c.isFavorite) Text("★", color = MagColors.Amber, fontSize = 13.sp)
+                        if (state.previewChannelId == c.id) Tag("Live preview")
+                    }
+                    Text(p?.title ?: "No guide information", style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 36.sp), color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp).widthIn(max = 560.dp))
+                    if (p != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("${timeFmt.format(Date(p.startMillis))} – ${timeFmt.format(Date(p.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Text)
+                            ProgressLine(p.progressAt(now), Modifier.width(110.dp), color = Color.White, height = 3.dp)
+                            Text("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Text)
+                        }
+                        p.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = Color(0xFFCFCCC3), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp).widthIn(max = 520.dp)) }
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                channel.health?.label?.let { Badge(it, color = if (channel.health?.reachable == false) MagColors.Live else MagColors.SurfaceRaised) }
-                if (lc.hasAlternatives) Badge("+${lc.variants.size - 1} versions")
-                if (channel.quality != StreamQuality.UNKNOWN) Badge(channel.quality.label)
-                if (channel.isFavorite) Icon(Icons.Filled.Star, contentDescription = "Favorite", tint = LocalMagAccent.current.color)
+            Spacer(Modifier.weight(1f))
+            // Groups.
+            LazyRow(Modifier.fillMaxWidth().focusRestorer(), horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(horizontal = 35.dp, vertical = 5.dp)) {
+                if (state.playlists.size > 1) items(state.playlists, key = { "pl${it.id}" }) { pl ->
+                    MagChip(pl.name, selected = pl.id == state.playlistId, onClick = { vm.selectPlaylist(pl.id) })
+                }
+                item { MagChip("★  Favorites", selected = state.filter == CategoryFilter.Favorites, onClick = { vm.selectFilter(CategoryFilter.Favorites) }) }
+                item { MagChip("All channels", selected = state.filter == CategoryFilter.All, onClick = { vm.selectFilter(CategoryFilter.All) }) }
+                items(state.categories, key = { "cat${it.id}" }) { c ->
+                    MagChip("${c.name}  ${c.channelCount}", selected = state.filter == CategoryFilter.Category(c.id), onClick = { vm.selectFilter(CategoryFilter.Category(c.id)) })
+                }
+                item {
+                    val pr = state.probe
+                    if (pr == null) MagChip("Check streams", selected = false, onClick = vm::checkStreams)
+                    else MagChip(if (pr.done < pr.total) "Checking ${pr.done}/${pr.total} · stop" else "${pr.reachable} of ${pr.total} online", selected = true, onClick = vm::cancelProbe)
+                }
+            }
+            // Channels.
+            if (state.channels.isEmpty()) {
+                StateMessage("Nothing here", "This list is empty. Hold OK on a channel to add it to Favorites.")
+            } else {
+                LazyRow(Modifier.fillMaxWidth().focusRestorer(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp)) {
+                    itemsIndexed(state.channels, key = { _, lc -> lc.primary.id }) { i, lc ->
+                        ChannelCard(lc, state.nowPlaying[lc.primary.remoteId], now, onFocus = { vm.focus(lc) }, onClick = { onPlay(lc.primary.id) }, onLongClick = { vm.openMenu(lc) },
+                            modifier = if (i == 0) Modifier.focusRequester(firstCard) else Modifier)
+                    }
+                }
+            }
+            // What comes next on the focused channel.
+            Row(Modifier.padding(start = 35.dp, top = 8.dp, bottom = 22.dp).height(26.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                state.schedule.filter { it.startMillis > now }.take(4).forEach { p ->
+                    Row(Modifier.clip(PillShape).background(Color(0x1FFFFFFF)).padding(horizontal = 11.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = MagColors.Text)
+                        Text(p.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = Color(0xFFD9DBE4), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ChannelCard(lc: LogicalChannel, programme: EpgProgramme?, now: Long, onFocus: () -> Unit, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = lc.primary
+    Column(modifier.width(140.dp)) {
+        MagFocusSurface(
+            onClick = onClick, onLongClick = onLongClick, container = Color(0x2EFFFFFF), border = Color(0x33FFFFFF), focusedScale = 1.07f,
+            modifier = Modifier.fillMaxWidth().height(78.dp).onFocusChanged { if (it.isFocused) onFocus() },
+        ) {
+            Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 8.5.sp), color = MagColors.TextSecondary, modifier = Modifier.align(Alignment.TopStart).padding(7.dp))
+            Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (lc.hasAlternatives) Text("+${lc.variants.size - 1}", style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.TextSecondary)
+                lc.variants.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { Text(it.label, style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.TextSecondary) }
+                if (c.health?.reachable == false) Text("OFFLINE", style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.Live)
+            }
+            if (c.logoUrl.isNullOrBlank()) {
+                Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 13.5.sp, lineHeight = 15.sp), color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp))
+            } else ChannelLogo(c.logoUrl, c.name, Modifier.align(Alignment.Center), size = 40.dp)
+            if (c.isFavorite) Text("★", color = MagColors.Amber, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 9.dp))
+            if (programme != null) ProgressLine(programme.progressAt(now), Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 22.dp, bottom = 7.dp), color = Color.White, height = 2.5.dp)
+        }
+        Text(c.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 11.5.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+        Text(programme?.title ?: if (c.epgChannelId == null) "No guide data" else "", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

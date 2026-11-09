@@ -49,6 +49,11 @@ data class BrowserUiState(
     val menuFor: LogicalChannel? = null,
     /** Non-null while a stream check runs (or briefly after it finishes). */
     val probe: ProbeProgress? = null,
+    /** Channel under the cursor: shown in the header and played behind the interface. */
+    val focused: LogicalChannel? = null,
+    /** Its current programme (full details) followed by what comes next. */
+    val schedule: List<EpgProgramme> = emptyList(),
+    val previewChannelId: Long? = null,
 )
 
 @HiltViewModel
@@ -57,9 +62,18 @@ class ChannelBrowserViewModel @Inject constructor(
     playlistRepository: PlaylistRepository,
     private val channels: ChannelRepository,
     private val epg: EpgRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val streamProbe: StreamProbe,
+    private val playerFactory: com.magstrem.core.player.LivePlayerFactory,
 ) : ViewModel() {
+    private val focused = MutableStateFlow<LogicalChannel?>(null)
+    private val schedule = MutableStateFlow<List<EpgProgramme>>(emptyList())
+    private val previewChannel = MutableStateFlow<Long?>(null)
+    private val _preview = MutableStateFlow<com.magstrem.core.player.LivePlayerController?>(null)
+    /** The focused channel, playing behind the interface (stopped before full-screen playback). */
+    val preview: StateFlow<com.magstrem.core.player.LivePlayerController?> = _preview
+    private var focusJob: Job? = null
+    private var previewActive = false
     private val probe = MutableStateFlow<ProbeProgress?>(null)
     private var probeJob: Job? = null
 
@@ -106,7 +120,41 @@ class ChannelBrowserViewModel @Inject constructor(
     }.combine(nowPlaying) { s, now -> s.copy(nowPlaying = now) }
         .combine(menu) { s, m -> s.copy(menuFor = m) }
         .combine(probe) { s, p -> s.copy(probe = p) }
+        .combine(focused) { s, f -> s.copy(focused = f ?: s.channels.firstOrNull()) }
+        .combine(schedule) { s, sc -> s.copy(schedule = sc) }
+        .combine(previewChannel) { s, c -> s.copy(previewChannelId = c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BrowserUiState())
+
+    /** The cursor moved to [channel]: load its schedule now, tune it behind the interface after a pause. */
+    fun focus(channel: LogicalChannel) {
+        if (focused.value?.primary?.id == channel.primary.id && focusJob?.isActive == true) return
+        focused.value = channel
+        focusJob?.cancel()
+        focusJob = viewModelScope.launch {
+            val c = channel.primary
+            schedule.value = runCatching { epg.upcoming(c.playlistId, c.remoteId, 6) }.getOrDefault(emptyList())
+            if (!previewActive || c.id == previewChannel.value) return@launch
+            delay(PREVIEW_DELAY_MS)
+            if (!settings.current().livePreviews) return@launch
+            val request = runCatching { channels.playbackRequest(c.id) }.getOrNull() ?: return@launch
+            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, com.magstrem.core.player.PlayerOptions(com.magstrem.core.model.FrameRateMode.OFF, vodDiskCache = false))
+                .also { _preview.value = it }
+            player.play(request)
+            previewChannel.value = c.id
+        }
+    }
+
+    fun startPreview() { previewActive = true; state.value.focused?.let { focusJob?.cancel(); focus(it) } }
+
+    fun stopPreview() {
+        previewActive = false
+        focusJob?.cancel()
+        _preview.value?.release()
+        _preview.value = null
+        previewChannel.value = null
+    }
+
+    override fun onCleared() { stopPreview() }
 
     fun selectPlaylist(id: Long) {
         selectedPlaylist.value = id
@@ -143,6 +191,8 @@ class ChannelBrowserViewModel @Inject constructor(
     fun toggleFavorite(channel: Channel) = act { channels.toggleFavorite(channel) }
     fun hide(channel: Channel) = act { channels.setHidden(channel, true) }
     fun moveFavorite(channel: Channel, delta: Int) = viewModelScope.launch { channels.moveFavorite(channel, delta) }
+
+    private companion object { const val PREVIEW_DELAY_MS = 900L }
 
     private fun act(block: suspend () -> Unit) = viewModelScope.launch {
         block()

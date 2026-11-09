@@ -161,7 +161,7 @@ private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
-    RailItem("Channels", MagIcons.Channels, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
+    RailItem("Live TV", MagIcons.Channels, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
     RailItem("On demand", MagIcons.OnDemand, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
     RailItem("Recordings", MagIcons.Recordings, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
     RailItem("Search", MagIcons.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },

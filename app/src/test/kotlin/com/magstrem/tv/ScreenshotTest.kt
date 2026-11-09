@@ -113,7 +113,7 @@ class ScreenshotTest {
         System.err.println("SEED guide refresh: " + epg.refreshAll())
     }
 
-    private val rail = listOf("Home", "Live guide", "Sports", "Channels", "On demand", "Recordings", "Search", "Sources & settings")
+    private val rail = listOf("Home", "Live guide", "Sports", "Live TV", "On demand", "Recordings", "Search", "Sources & settings")
 
     /** Opens a section the way a viewer does: Back to Home, Left into the rail, down to the item, OK. */
     private fun open(section: String) {
@@ -174,9 +174,13 @@ class ScreenshotTest {
         shot("05b-match-centre")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        open("Channels")
+        open("Live TV")
         Thread.sleep(500)
-        shot("06-channels")
+        shot("06-live-tv")
+        press(Key.DirectionRight, 3)
+        Thread.sleep(600); compose.waitForIdle()
+        System.err.println("FOCUSED in live tv: " + focused())
+        shot("06b-live-tv-moved")
         open("Home")
         waitFor("Watch live")
         Thread.sleep(500); compose.waitForIdle()
