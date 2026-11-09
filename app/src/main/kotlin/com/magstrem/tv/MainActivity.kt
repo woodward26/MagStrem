@@ -4,7 +4,14 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import com.magstrem.core.designsystem.MagIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,10 +53,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.NavigationDrawer
-import androidx.tv.material3.NavigationDrawerItem
 import androidx.tv.material3.Text
 import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.ProfileRepository
@@ -120,6 +124,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var reminders: ReminderRepository
     @Inject lateinit var scoreAlerts: ScoreAlertMonitor
     @Inject lateinit var recordingScheduler: com.magstrem.core.data.recording.RecordingScheduler
+    @Inject lateinit var playlists: com.magstrem.core.data.PlaylistRepository
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -139,7 +144,7 @@ class MainActivity : ComponentActivity() {
         addOnNewIntentListener { consumeLink(it) }
         setContent {
             MagStremTheme {
-                MagStremApp(settings, profiles, channels, reminders, scoreAlerts, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
+                MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
             }
         }
     }
@@ -152,17 +157,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class TopLevel(val label: String, val icon: ImageVector, val route: Any, val matches: (NavDestination?) -> Boolean)
-
-private val topLevel = listOf(
-    TopLevel("Home", Icons.Filled.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
-    TopLevel("TV Guide", Icons.Filled.DateRange, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
-    TopLevel("Live TV", Icons.AutoMirrored.Filled.List, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
-    TopLevel("Movies & Series", Icons.Filled.PlayArrow, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
-    TopLevel("Sports", Icons.Filled.Star, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
-    TopLevel("Recordings", Icons.Filled.CheckCircle, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
-    TopLevel("Search", Icons.Filled.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
-    TopLevel("Settings", Icons.Filled.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
+private val railItems = listOf(
+    RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
+    RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
+    RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
+    RailItem("Channels", MagIcons.Channels, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
+    RailItem("On demand", MagIcons.OnDemand, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
+    RailItem("Recordings", MagIcons.Recordings, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
+    RailItem("Search", MagIcons.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
+    RailItem("Sources & settings", MagIcons.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
 )
 
 @Composable
@@ -172,6 +175,7 @@ private fun MagStremApp(
     channels: ChannelRepository,
     reminders: ReminderRepository,
     scoreAlerts: ScoreAlertMonitor,
+    playlists: com.magstrem.core.data.PlaylistRepository,
     pendingLink: MutableStateFlow<ChannelLink?>,
     pendingFixture: MutableStateFlow<String?>,
     firstLaunch: Boolean,
@@ -185,6 +189,13 @@ private fun MagStremApp(
         destination?.hasRoute<VodPlayerRoute>() == true
     val scope = rememberCoroutineScope()
     var alert by remember { mutableStateOf<Reminder?>(null) }
+    val contentRequester = remember { FocusRequester() }
+    var railFocused by remember { mutableStateOf(false) }
+    var contentFocused by remember { mutableStateOf(false) }
+    var refocus by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val railRequester = remember { FocusRequester() }
+    val atHome = destination?.hasRoute<HomeRoute>() == true
+    val topLevelScreen = railItems.any { it.matches(destination) }
 
     fun openLink(link: ChannelLink) = scope.launch {
         val channel = channels.channelByRemoteId(link.playlistId, link.remoteId) ?: return@launch
@@ -232,20 +243,14 @@ private fun MagStremApp(
             }
         },
     ) {
-        NavigationDrawer(
-            drawerContent = {
-                if (!fullScreen) {
-                    Column(Modifier.fillMaxHeight().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                        topLevel.forEach { item ->
-                            NavigationDrawerItem(
-                                selected = item.matches(destination),
-                                onClick = { nav.navigateTopLevel(item.route) },
-                                leadingContent = { Icon(item.icon, contentDescription = null) },
-                            ) { Text(item.label) }
-                        }
-                    }
-                }
-            },
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(start = if (fullScreen) 0.dp else RailCollapsed)
+                .onFocusChanged { contentFocused = it.hasFocus; if (!it.hasFocus) refocus++ }
+                .focusRequester(contentRequester)
+                .focusRestorer()
+                .focusGroup(),
         ) {
             NavHost(navController = nav, startDestination = HomeRoute) {
                 homeScreen(
@@ -258,6 +263,8 @@ private fun MagStremApp(
                     onPlayReminder = { openLink(ChannelLink(it.playlistId, it.remoteId)) },
                     onResume = { nav.navigate(VodPlayerRoute(it.key.encode())) },
                     onOpenMedia = { nav.navigate(DetailsRoute(it.key.encode())) },
+                    onOpenFixture = { nav.navigate(FixtureRoute(it)) },
+                    onMultiView = { nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(it)) },
                 )
                 libraryScreen(
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
@@ -315,6 +322,28 @@ private fun MagStremApp(
                     onOpenCompanion = { nav.navigate(com.magstrem.feature.settings.CompanionRoute) },
                     onBack = { nav.popBackStack() },
                 )
+            }
+        }
+        if (!fullScreen) {
+            SideRail(
+                items = railItems,
+                destination = destination,
+                onSelect = { item -> nav.navigateTopLevel(item.route); scope.launch { kotlinx.coroutines.delay(80); runCatching { contentRequester.requestFocus() } } },
+                onFocusChange = { railFocused = it },
+                modifier = Modifier.focusRequester(railRequester),
+            )
+            if (topLevelScreen) StatusPills(playlists, Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 22.dp))
+        }
+        // Back on Home moves to the rail first; Back in the rail on Home leaves the app (default handling).
+        BackHandler(enabled = atHome && !railFocused) { runCatching { railRequester.requestFocus() } }
+        // Focus must never be lost: content can be replaced under the focused item (the welcome screen giving way
+        // to Home when a playlist loads, a list refreshing). With nothing focused, D-pad presses land on a random
+        // item, so whenever the screen loses focus and the rail did not take it, put it back on the next frame.
+        LaunchedEffect(refocus, entry) {
+            repeat(30) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (contentFocused || railFocused) return@LaunchedEffect
+                if (runCatching { contentRequester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect
             }
         }
 

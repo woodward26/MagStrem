@@ -15,4 +15,5 @@ dependencies {
     api(libs.coil.compose)
     implementation(libs.androidx.palette.ktx)
     implementation(project(":core:common"))
+    api(project(":core:model"))
 }

@@ -1,0 +1,150 @@
+package com.magstrem.tv
+
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
+import okio.Buffer
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.zip.GZIPInputStream
+
+/**
+ * Demo playlist, guide and sports feed for screenshot tests. The channels and guide are generated around "now";
+ * the sports feed replays ESPN responses recorded on 2026-11-08 (data:sports test resources), so scores, stats
+ * and events are real data from that evening.
+ */
+object DemoContent {
+    data class Ch(val id: String, val name: String, val group: String, val shows: List<Triple<String, Int, String>>)
+
+    private const val SPORTS = "Sports"
+    val channels = listOf(
+        Ch("espn.us", "ESPN", SPORTS, listOf(
+            Triple("NBA Countdown", 30, "Pre-game show ahead of tonight's NBA slate."),
+            Triple("NBA Basketball: Los Angeles Lakers at Detroit Pistons", 150, "Luka Doncic and the Lakers visit Cade Cunningham's Pistons at Little Caesars Arena."),
+            Triple("SportsCenter", 60, "The day's highlights, news and analysis."),
+            Triple("NBA Basketball: New Orleans Pelicans at LA Clippers", 150, "Western Conference action from Intuit Dome."),
+        )),
+        Ch("skysportspl.uk", "Sky Sports Premier League", SPORTS, listOf(
+            Triple("Premier League: Manchester United v Aston Villa", 120, "Matchweek 11 from Old Trafford."),
+            Triple("Monday Night Football Preview", 60, "Build-up and analysis."),
+            Triple("Goals Show", 30, "Every goal from the weekend."),
+            Triple("Premier League Review", 60, "Highlights and reaction."),
+        )),
+        Ch("cbs.us", "CBS", SPORTS, listOf(
+            Triple("NFL Today", 60, "Studio coverage and highlights."),
+            Triple("60 Minutes", 60, "Investigative reports."),
+            Triple("Tracker", 60, "Drama."),
+            Triple("Local News", 30, "News, weather and sports."),
+        )),
+        Ch("tnt.us", "TNT", SPORTS, listOf(
+            Triple("NHL Hockey: Tampa Bay Lightning at Winnipeg Jets", 180, "Live from Canada Life Centre."),
+            Triple("NHL on TNT Postgame", 30, "Highlights and analysis."),
+            Triple("Inside the NBA", 60, "Studio show."),
+        )),
+        Ch("espn2.us", "ESPN2", SPORTS, listOf(
+            Triple("College Basketball: California vs. Houston", 120, "Non-conference matchup."),
+            Triple("NBA Basketball: Boston Celtics at Milwaukee Bucks", 150, "Eastern Conference showdown."),
+            Triple("SportsCenter", 60, "Highlights and news."),
+        )),
+        Ch("nbatv.us", "NBA TV", SPORTS, listOf(
+            Triple("NBA Basketball: Utah Jazz at Minnesota Timberwolves", 150, "Live from Target Center."),
+            Triple("NBA GameTime", 60, "Live look-ins and highlights."),
+            Triple("NBA Basketball: Brooklyn Nets at Dallas Mavericks", 150, "Replay."),
+        )),
+        Ch("dazn1.es", "DAZN 1", SPORTS, listOf(
+            Triple("LaLiga: Atletico Madrid v Barcelona", 120, "Replay of tonight's match at the Metropolitano."),
+            Triple("LaLiga Show", 60, "Every goal of the matchday."),
+            Triple("Boxing Classics", 90, "Archive fights."),
+        )),
+        Ch("nbc.us", "NBC", "Entertainment", listOf(
+            Triple("Football Night in America", 60, "NFL studio show."),
+            Triple("Sunday Night Football", 210, "Primetime NFL."),
+            Triple("Local News", 30, "News."),
+        )),
+        Ch("hbo.us", "HBO", "Movies", listOf(
+            Triple("Dune: Part Two", 165, "Paul Atreides unites with the Fremen."),
+            Triple("The Last of Us", 60, "S2 E4."),
+            Triple("Real Time with Bill Maher", 60, "Talk."),
+        )),
+        Ch("bbcone.uk", "BBC One", "News", listOf(
+            Triple("Match of the Day 2", 80, "Sunday's Premier League action."),
+            Triple("BBC News at Ten", 40, "National and international news."),
+            Triple("Weather", 10, "Forecast."),
+            Triple("Panorama", 60, "Current affairs."),
+        )),
+        Ch("cnn.us", "CNN", "News", listOf(
+            Triple("CNN Newsroom", 60, "Breaking news."),
+            Triple("Anderson Cooper 360", 60, "News and analysis."),
+            Triple("CNN Tonight", 60, "News."),
+        )),
+        Ch("disney.us", "Disney Channel", "Kids", listOf(
+            Triple("Bluey", 30, "Animated series."),
+            Triple("Moana 2", 100, "Animated film."),
+            Triple("Mickey Mouse Funhouse", 30, "Animated series."),
+        )),
+    )
+
+    fun m3u(baseUrl: String): String = buildString {
+        appendLine("#EXTM3U url-tvg=\"${baseUrl}guide.xml\"")
+        channels.forEachIndexed { i, c ->
+            appendLine("#EXTINF:-1 tvg-id=\"${c.id}\" tvg-chno=\"${101 + i}\" group-title=\"${c.group}\",${c.name}")
+            appendLine("${baseUrl}live/${c.id}.ts")
+        }
+    }
+
+    fun xmltv(now: Instant = Instant.now()): String {
+        val f = DateTimeFormatter.ofPattern("yyyyMMddHHmmss Z").withZone(ZoneOffset.UTC)
+        val start0 = now.truncatedTo(ChronoUnit.HOURS).minus(1, ChronoUnit.HOURS)
+        return buildString {
+            appendLine("""<?xml version="1.0" encoding="UTF-8"?><tv>""")
+            channels.forEach { c -> appendLine("""<channel id="${c.id}"><display-name>${esc(c.name)}</display-name></channel>""") }
+            channels.forEachIndexed { ci, c ->
+                var t = start0.minus((ci % 3) * 15L, ChronoUnit.MINUTES)
+                val end = now.plus(10, ChronoUnit.HOURS)
+                var i = 0
+                while (t.isBefore(end)) {
+                    val (title, minutes, desc) = c.shows[i % c.shows.size]
+                    val stop = t.plus(minutes.toLong(), ChronoUnit.MINUTES)
+                    append("""<programme start="${f.format(t)}" stop="${f.format(stop)}" channel="${c.id}"><title>${esc(title)}</title><desc>${esc(desc)}</desc>""")
+                    if (c.group == SPORTS || title.contains(":")) append("<category>Sports</category>")
+                    appendLine("</programme>")
+                    t = stop; i++
+                }
+            }
+            appendLine("</tv>")
+        }
+    }
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    /** Recorded ESPN payloads (gzipped JSON) from data:sports test resources. */
+    private val espnDir = File("../data/sports/src/test/resources/espn/live-2026-11-08")
+
+    private fun gz(name: String): String? = File(espnDir, "$name.json.gz").takeIf { it.exists() }?.let { f -> GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() } }
+
+    fun dispatcher(baseUrl: () -> String) = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.url.encodedPath
+            fun ok(body: String, type: String = "application/json") = MockResponse.Builder().body(Buffer().writeUtf8(body)).addHeader("Content-Type", type).build()
+            return when {
+                path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
+                path == "/guide.xml" -> ok(xmltv(), "application/xml")
+                path.startsWith("/espn/site/v2/sports/") && path.endsWith("/scoreboard") -> {
+                    val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/scoreboard").replace('/', '_')
+                    // Only "today" (no dates parameter) and the recorded day have data.
+                    val date = request.url.queryParameter("dates")
+                    ok(gz("sb_$league")?.takeIf { date == null || date == "20261108" } ?: """{"events":[]}""")
+                }
+                path.startsWith("/espn/site/v2/sports/") && path.endsWith("/summary") -> {
+                    val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/summary").replace('/', '_')
+                    gz("sum_$league")?.takeIf { it.contains("\"${request.url.queryParameter("event")}\"") }?.let { ok(it) }
+                        ?: MockResponse.Builder().code(404).build()
+                }
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+    }
+}

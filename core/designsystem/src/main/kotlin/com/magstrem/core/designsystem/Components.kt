@@ -10,38 +10,53 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -49,130 +64,235 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 
-/** Standard focus treatment: 1.1× scale, accent border and soft glow. */
+val PillShape = RoundedCornerShape(percent = 50)
+val CardShape = RoundedCornerShape(10.dp)
+
+/**
+ * The one focus language for every focusable element: idle surfaces are translucent; focus lifts them
+ * (1.035×) into a bright pill with dark text and an amber ring. Content reads [LocalMagFocused] (through
+ * [MagColors.TextPrimary] / [MagColors.TextSecondary]) to stay legible on the light fill.
+ */
 @Composable
 fun MagFocusSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
-    focusedScale: Float = 1.1f,
+    shape: Shape = CardShape,
+    focusedScale: Float = 1.035f,
+    container: Color = MagColors.Veil,
+    containerBrush: Brush? = null,
+    border: Color? = MagColors.VeilLine,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val accent = LocalMagAccent.current.color
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
+        enabled = enabled,
         modifier = modifier,
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = MagColors.Surface,
-            contentColor = MagColors.TextPrimary,
-            focusedContainerColor = MagColors.SurfaceRaised,
-            focusedContentColor = MagColors.TextPrimary,
+            containerColor = if (containerBrush != null) Color.Transparent else container,
+            contentColor = MagColors.Text,
+            focusedContainerColor = MagColors.FocusFill,
+            focusedContentColor = MagColors.FocusText,
+            pressedContainerColor = MagColors.FocusFill,
+            pressedContentColor = MagColors.FocusText,
+            disabledContainerColor = container.copy(alpha = container.alpha * 0.5f),
         ),
         border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, MagColors.GlassBorder), shape = shape),
-            focusedBorder = Border(BorderStroke(2.dp, accent), shape = shape),
+            border = if (border != null) Border(BorderStroke(1.dp, border), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(2.dp, MagColors.Amber), shape = shape),
         ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(elevationColor = accent.copy(alpha = 0.45f), elevation = 12.dp)),
-        content = content,
-    )
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.7f), elevation = 10.dp)),
+        interactionSource = source,
+    ) {
+        if (containerBrush != null && !focused) Box(Modifier.matchParentSize().background(containerBrush))
+        CompositionLocalProvider(LocalMagFocused provides focused) { content() }
+    }
 }
 
 /** Frosted panel used for overlays and side sheets. */
 @Composable
-fun GlassPanel(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(20.dp), content: @Composable BoxScope.() -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
+fun GlassPanel(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(13.dp), content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(11.dp)
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xCC1A2032), Color(0xE60B0E18))))
-            .border(1.dp, MagColors.GlassBorder, shape)
-            .padding(padding),
+        modifier = modifier.clip(shape).background(MagColors.Glass).border(1.dp, MagColors.GlassBorder, shape).padding(padding),
         content = content,
     )
 }
 
-/** Full-screen backdrop with a subtle ambient gradient tinted by the current accent. */
+/** Solid content panel (settings groups, stat tables). */
+@Composable
+fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(MagColors.S1).border(1.dp, MagColors.Line, shape).padding(horizontal = 15.dp, vertical = 13.dp)) {
+        if (title != null) Text(title.uppercase(), style = MagType.Section.copy(fontSize = 15.sp), color = MagColors.Text, modifier = Modifier.padding(bottom = 7.dp))
+        content()
+    }
+}
+
+/** Night backdrop with two soft glows (blue top-right, amber bottom-left), tinted by the current accent. */
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val accent = LocalMagAccent.current.color
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MagColors.Background)
-            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.10f), Color.Transparent), radius = 1400f))
-            .background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.Background.copy(alpha = 0.6f)))),
+            .background(MagColors.Night)
+            .drawBehind {
+                drawRect(Brush.radialGradient(listOf(Color(0x552A3A7A), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.5f))
+                drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.4f))
+            },
         content = content,
     )
 }
 
+/** Section header: condensed uppercase title with an optional quiet note after it. */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleLarge, color = MagColors.TextPrimary)
+fun SectionTitle(text: String, modifier: Modifier = Modifier, note: String? = null) {
+    Row(modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(text.uppercase(), style = MagType.Section, color = MagColors.Text)
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, modifier = Modifier.padding(bottom = 2.dp))
+    }
 }
 
-/** Channel logo with a readable initials fallback when the image is missing or fails. */
+/** Screen header: monospace kicker plus a big condensed title whose [accent] part is amber ("SPORTS **HUB**"). */
 @Composable
-fun ChannelLogo(url: String?, name: String, modifier: Modifier = Modifier, size: Dp = 56.dp) {
-    var failed by remember(url) { mutableStateOf(false) }
-    Box(
-        modifier = modifier.size(size).clip(RoundedCornerShape(10.dp)).background(MagColors.SurfaceRaised),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (url.isNullOrBlank() || failed) {
-            Text(initials(name), style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
-        } else {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(6.dp),
-                onError = { failed = true },
-            )
+fun ScreenHeader(title: String, modifier: Modifier = Modifier, accent: String? = null, kicker: String? = null) {
+    Column(modifier) {
+        if (kicker != null) Tag(kicker)
+        Row {
+            Text(title.uppercase(), style = MagType.ScreenTitle, color = MagColors.Text)
+            if (accent != null) Text((if (title.isEmpty()) "" else " ") + accent.uppercase(), style = MagType.ScreenTitle, color = MagColors.Amber)
         }
     }
 }
 
-private fun initials(name: String): String =
-    name.split(' ', '-', ':', '|').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
-        .joinToString("") { it.first().uppercase() }.ifEmpty { "TV" }
-
+/** Small monospace uppercase label. */
 @Composable
-fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.SurfaceRaised, textColor: Color = MagColors.TextPrimary) {
+fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MagColors.TextSecondary) {
+    Text(text.uppercase(), style = MagType.Tag, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** Red LIVE badge with a pulsing dot. */
+@Composable
+fun LiveBadge(modifier: Modifier = Modifier, text: String = "LIVE") {
+    val t = rememberInfiniteTransition(label = "live")
+    val a by t.animateFloat(1f, 0.25f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dot")
+    Row(
+        modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(4.dp).alpha(a).clip(CircleShape).background(Color.White))
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 8.sp), color = Color.White)
+    }
+}
+
+/** Translucent status pill ("● 3 playlists · 1,284 ch", the clock). */
+@Composable
+fun StatusPill(text: String, modifier: Modifier = Modifier, dot: Color? = null) {
+    Row(
+        modifier.clip(PillShape).background(MagColors.Veil).border(1.dp, MagColors.VeilLine, PillShape).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (dot != null) Box(Modifier.size(5.dp).clip(CircleShape).background(dot))
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = MagColors.Text, maxLines = 1)
+    }
+}
+
+/** Channel logo, or a coloured tile with the first letters of the name (as in the guide reference). */
+@Composable
+fun ChannelLogo(url: String?, name: String, modifier: Modifier = Modifier, size: Dp = 25.dp) {
+    var failed by remember(url) { mutableStateOf(false) }
+    Box(
+        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(if (url.isNullOrBlank() || failed) MagColors.artColor(name) else MagColors.S2),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url.isNullOrBlank() || failed) {
+            Text(logoLetters(name), style = MagType.Score.copy(fontSize = (size.value * 0.36f).sp), color = Color.White, maxLines = 1)
+        } else {
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.1f), onError = { failed = true })
+        }
+    }
+}
+
+internal fun logoLetters(name: String): String {
+    val words = name.split(' ', '-', ':', '|', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }
+    if (words.isEmpty()) return "TV"
+    return if (words.size == 1 || words.first().length <= 4 && words.first().all { it.isUpperCase() || it.isDigit() }) words.first().take(3).uppercase()
+    else words.take(3).joinToString("") { it.first().uppercase() }
+}
+
+/** Team crest: the provider's logo when present, otherwise the abbreviation on a coloured disc. */
+@Composable
+fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+    var failed by remember(logoUrl) { mutableStateOf(false) }
+    Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) MagColors.artColor(abbreviation) else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
+        if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        else AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.12f), onError = { failed = true })
+    }
+}
+
+/** Filled label (counts, states). */
+@Composable
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.S2, textColor: Color = MagColors.Text) {
     Text(
         text = text,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(color).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelMedium,
         color = textColor,
         maxLines = 1,
     )
 }
 
+/** Outlined monospace badge ("HD", "5.1", "CATCH-UP" in amber, "LIVE SPORT" in red). */
 @Composable
-fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = LocalMagAccent.current.color) {
-    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(color))
+fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Color(0xFFCFD2DE)) {
+    val shape = RoundedCornerShape(3.5.dp)
+    Text(
+        text.uppercase(), style = MagType.Badge, color = color, maxLines = 1,
+        modifier = modifier.border(1.dp, if (color == Color(0xFFCFD2DE)) Color(0x4DFFFFFF) else color, shape).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/** Source label on artwork ("XTREAM", "STREMIO"). */
+@Composable
+fun SourceBadge(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = MagType.Badge.copy(fontSize = 7.sp, letterSpacing = 0.08.sp), color = Color.White, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(Color(0xAA000000)).padding(horizontal = 4.5.dp, vertical = 1.5.dp))
+}
+
+@Composable
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = LocalMagAccent.current.color, height: Dp = 3.dp) {
+    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(Color(0x40FFFFFF))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).clip(RoundedCornerShape(height / 2)).background(color))
     }
 }
 
 /** tv-material3 has no progress indicator; a lightweight rotating arc. */
 @Composable
-fun LoadingSpinner(modifier: Modifier = Modifier, size: Dp = 48.dp, color: Color = LocalMagAccent.current.color) {
+fun LoadingSpinner(modifier: Modifier = Modifier, size: Dp = 32.dp, color: Color = LocalMagAccent.current.color) {
     val transition = rememberInfiniteTransition(label = "spinner")
     val angle by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "angle")
     Canvas(modifier.size(size).semantics { contentDescription = "Loading" }) {
-        drawArc(color, startAngle = angle, sweepAngle = 270f, useCenter = false, style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round))
+        drawArc(color, startAngle = angle, sweepAngle = 270f, useCenter = false, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
@@ -185,24 +305,159 @@ fun StateMessage(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
-        if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
-        if (actionLabel != null && onAction != null) {
-            MagButton(actionLabel, onClick = onAction, modifier = Modifier.padding(top = 8.dp))
+    Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(title.uppercase(), style = MaterialTheme.typography.displaySmall, color = MagColors.Text)
+        if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = MagColors.Mute)
+        if (actionLabel != null && onAction != null) MagButton(actionLabel, onClick = onAction, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Pill button: 36 dp tall, translucent idle, bright pill with amber ring on focus. [live] makes it red ("● Go live"). */
+@Composable
+fun MagButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    live: Boolean = false,
+    compact: Boolean = false,
+) {
+    MagFocusSurface(
+        onClick = onClick, enabled = enabled, shape = PillShape, border = null,
+        container = if (live) MagColors.Live else Color(0x1FFFFFFF),
+        modifier = modifier.heightIn(min = if (compact) 30.dp else 36.dp),
+    ) {
+        Row(
+            Modifier.align(Alignment.Center).padding(horizontal = if (compact) 14.dp else 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 14.dp else 17.dp))
+            Text(
+                text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = if (compact) 12.sp else 13.5.sp, fontWeight = if (live) FontWeight.Bold else FontWeight.SemiBold),
+                color = if (enabled) MagColors.TextPrimary else MagColors.Mute,
+            )
         }
     }
 }
 
+/** Round icon button (player transport). */
 @Composable
-fun MagButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    androidx.tv.material3.Button(onClick = onClick, modifier = modifier, enabled = enabled) {
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun MagIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 42.dp) {
+    MagFocusSurface(onClick = onClick, shape = CircleShape, border = null, container = Color(0x18FFFFFF), modifier = modifier.size(size).semantics { this.contentDescription = contentDescription }) {
+        Icon(icon, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(size * 0.45f))
+    }
+}
+
+/** Filter chip; the selected one carries an amber underline. */
+@Composable
+fun MagChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    MagFocusSurface(onClick = onClick, shape = PillShape, border = null, container = Color(0x12FFFFFF), modifier = modifier.height(28.dp)) {
+        Row(
+            Modifier.align(Alignment.Center).padding(horizontal = 14.dp).drawBehind {
+                if (selected) drawRoundRect(MagColors.Amber, topLeft = Offset(0f, size.height + 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()), cornerRadius = CornerRadius(1.dp.toPx()))
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp))
+            Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextPrimary, maxLines = 1)
+        }
+    }
+}
+
+/** 220×124 dp landscape tile: gradient (or artwork), optional LIVE badge / source label, title, subtitle, progress. */
+@Composable
+fun WideCard(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+    live: Boolean = false,
+    source: String? = null,
+    progress: Float? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
+    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(220.dp).height(124.dp)) {
+        if (imageUrl != null) {
+            AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))))
+        }
+        Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth()) {
+                if (live) LiveBadge()
+                Spacer(Modifier.weight(1f))
+                if (source != null) SourceBadge(source)
+            }
+            Column {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = if (LocalMagFocused.current) MagColors.FocusText else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else Color(0xD9FFFFFF), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (progress != null) ProgressLine(progress, Modifier.padding(top = 5.dp), color = MagColors.Amber, height = 2.5.dp)
+            }
+        }
+    }
+}
+
+/** 120×175 dp portrait poster: artwork or gradient, source label, condensed uppercase title. */
+@Composable
+fun PosterCard(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+    source: String? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
+    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(120.dp).height(175.dp)) {
+        if (imageUrl != null) {
+            AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xE6000000))))
+        }
+        if (source != null) SourceBadge(source, Modifier.align(Alignment.TopEnd).padding(7.dp))
+        if (imageUrl == null || LocalMagFocused.current) Column(Modifier.align(Alignment.BottomStart).padding(9.dp)) {
+            Text(title.uppercase(), style = MagType.Section.copy(fontSize = 16.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold), color = if (LocalMagFocused.current) MagColors.FocusText else Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else Color(0xD9FFFFFF), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 
 /**
- * D-pad friendly text field: focus shows the accent ring, OK opens the system IME.
+ * Head-to-head stat: home value, label, away value, and a split bar (amber home, blue away). Values that are
+ * not numbers still show; the bar is drawn only when both sides parse.
+ */
+@Composable
+fun StatComparison(label: String, home: String, away: String, modifier: Modifier = Modifier, homeShare: Float? = null) {
+    Column(modifier.padding(vertical = 5.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 3.5.dp)) {
+            Text(home, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp), color = MagColors.Text)
+            Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp), color = MagColors.Text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(away, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 10.5.sp), color = MagColors.Text)
+        }
+        val share = homeShare ?: shareOf(home, away)
+        Row(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF))) {
+            if (share != null) {
+                if (share > 0f) Box(Modifier.weight(share).fillMaxSize().background(MagColors.Amber))
+                if (share < 1f) Box(Modifier.weight(1f - share).fillMaxSize().background(MagColors.Blue))
+            }
+        }
+    }
+}
+
+/** Home share of two displayed values ("54%", "11", "3-12", "1.42"); null when they are not comparable. */
+fun shareOf(home: String, away: String): Float? {
+    fun num(s: String): Double? = s.trim().removeSuffix("%").let { t -> t.toDoubleOrNull() ?: t.substringBefore('-').toDoubleOrNull()?.takeIf { t.contains('-') } }
+    val h = num(home) ?: return null
+    val a = num(away) ?: return null
+    if (h < 0 || a < 0) return null
+    return if (h + a == 0.0) 0.5f else (h / (h + a)).toFloat()
+}
+
+/**
+ * D-pad friendly text field: focus shows the amber ring, OK opens the system IME.
  * Secrets use [isPassword] so they are never rendered in clear text.
  */
 @Composable
@@ -218,16 +473,15 @@ fun TvTextField(
     onImeAction: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
-    val accent = LocalMagAccent.current.color
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(8.dp)
     Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(bottom = 5.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MagColors.TextPrimary),
-            cursorBrush = SolidColor(accent),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MagColors.Text),
+            cursorBrush = SolidColor(MagColors.Amber),
             visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (isPassword) KeyboardType.Password else keyboardType, imeAction = imeAction),
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
@@ -235,13 +489,13 @@ fun TvTextField(
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
                 .clip(shape)
-                .background(if (focused) MagColors.SurfaceRaised else MagColors.Surface)
-                .border(if (focused) 2.dp else 1.dp, if (focused) accent else MagColors.GlassBorder, shape)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .background(if (focused) MagColors.S2 else MagColors.Veil)
+                .border(if (focused) 2.dp else 1.dp, if (focused) MagColors.Amber else MagColors.VeilLine, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box {
-                    if (value.isEmpty() && placeholder != null) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary.copy(alpha = 0.6f))
+                    if (value.isEmpty() && placeholder != null) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MagColors.Mute.copy(alpha = 0.7f))
                     inner()
                 }
             },
@@ -249,15 +503,50 @@ fun TvTextField(
     }
 }
 
+/** Settings row: label on the left, value (or a trailing control) on the right. */
 @Composable
-fun SettingRow(title: String, value: String?, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), focusedScale = 1.02f) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+fun SettingRow(
+    title: String,
+    value: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.TextPrimary)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (value != null) Text(value, style = MaterialTheme.typography.bodyLarge, color = LocalMagAccent.current.color)
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = MagColors.TextSecondary, modifier = Modifier.padding(start = 8.dp))
+            trailing?.invoke(this)
         }
     }
+}
+
+/** On/off switch drawn in the reference style (green when on). */
+@Composable
+fun MagSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.padding(start = 10.dp).width(32.dp).height(17.dp).clip(PillShape).background(if (checked) MagColors.Ok else Color(0x4DFFFFFF))) {
+        Box(Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(2.dp).size(13.dp).clip(CircleShape).background(Color.White))
+    }
+}
+
+/** Settings row with a switch. */
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, value: String? = null) {
+    SettingRow(title = title, value = value, subtitle = subtitle, onClick = { onToggle(!checked) }, modifier = modifier) { MagSwitch(checked) }
+}
+
+/**
+ * Requests focus once the target exists. Lazy lists compose their items during layout, a frame after the
+ * effect that wants to focus them, so a single request often finds nothing and focus is silently lost.
+ */
+suspend fun androidx.compose.ui.focus.FocusRequester.requestWhenReady(frames: Int = 30): Boolean {
+    repeat(frames) {
+        androidx.compose.runtime.withFrameNanos { }
+        if (runCatching { requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return true
+    }
+    return false
 }

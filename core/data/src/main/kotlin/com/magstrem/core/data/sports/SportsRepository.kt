@@ -228,22 +228,36 @@ class SportsRepository @Inject constructor(
      * Channels showing [fixture], from guide/channel-name evidence only. Searches every playlist; stream
      * versions are collapsed to their primary channel.
      */
-    suspend fun whereToWatch(fixture: Fixture): List<ChannelSuggestion> = withContext(io) {
+    suspend fun whereToWatch(fixture: Fixture): List<ChannelSuggestion> = watchable(listOf(fixture))[fixture.id].orEmpty()
+
+    /**
+     * Channels for many fixtures at once: the channel list is grouped once and the guide is read once for the
+     * whole time span, so a Home screen with a dozen live games costs one pass, not a dozen.
+     */
+    suspend fun watchable(fixtures: List<Fixture>): Map<String, List<ChannelSuggestion>> = withContext(io) {
+        if (fixtures.isEmpty()) return@withContext emptyMap()
         val allPlaylists = playlists.observe().first()
         val primaryOf = HashMap<Pair<Long, String>, Channel>()
         val logical = allPlaylists.flatMap { pl ->
             LogicalChannels.group(channels.zapList(pl.id)).onEach { lc -> lc.variants.forEach { v -> primaryOf[v.playlistId to v.remoteId] = lc.primary } }
         }
+        if (logical.isEmpty()) return@withContext emptyMap()
         val sportsChannels = logical.map { SportsChannel(it.primary.id, it.primary.name, it.primary.number, it.primary.logoUrl) }
-        val guide = epgDao.programmesAround(fixture.startMillis - 30 * 60_000, fixture.startMillis + 120 * 60_000).mapNotNull { p ->
+        val from = fixtures.minOf { it.startMillis } - 30 * 60_000
+        val to = fixtures.maxOf { it.startMillis } + 120 * 60_000
+        val guideAll = epgDao.programmesAround(from, to).mapNotNull { p ->
             val ch = primaryOf[p.playlistId to p.remoteId] ?: return@mapNotNull null
             SportsGuideEntry(ch.id, p.title, p.subTitle, p.description, p.categories?.split('\n').orEmpty(), p.startMillis, p.stopMillis)
         }
         val feeds = settings.sportsFeeds.first().toSet()
         val byId = logical.associateBy { it.primary.id }
-        FixtureChannelMatcher(feeds).match(fixture, sportsChannels, guide).mapNotNull { m ->
-            val c = byId[m.channelId]?.primary ?: return@mapNotNull null
-            ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason)
+        val matcher = FixtureChannelMatcher(feeds)
+        fixtures.associate { fixture ->
+            val window = guideAll.filter { it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000 }
+            fixture.id to matcher.match(fixture, sportsChannels, window).mapNotNull { m ->
+                val c = byId[m.channelId]?.primary ?: return@mapNotNull null
+                ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason)
+            }
         }
     }
 

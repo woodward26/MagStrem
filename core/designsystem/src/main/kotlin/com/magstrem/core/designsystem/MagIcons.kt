@@ -1,0 +1,42 @@
+package com.magstrem.core.designsystem
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+/** Thin outline icons on a 24×24 grid (1.7 stroke), matching the navigation reference. */
+object MagIcons {
+    private fun outline(name: String, vararg paths: String, filled: List<String> = emptyList()): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            paths.forEach {
+                addPath(PathParser().parsePathString(it).toNodes(), stroke = SolidColor(Color.White), strokeLineWidth = 1.7f,
+                    strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+            }
+            filled.forEach { addPath(PathParser().parsePathString(it).toNodes(), fill = SolidColor(Color.White)) }
+        }.build()
+
+    private fun circle(cx: Float, cy: Float, r: Float) = "M${cx + r} ${cy}a$r $r 0 1 1 ${-2 * r} 0a$r $r 0 1 1 ${2 * r} 0z"
+    private fun rect(x: Float, y: Float, w: Float, h: Float, rx: Float) =
+        "M${x + rx} ${y}h${w - 2 * rx}a$rx $rx 0 0 1 $rx ${rx}v${h - 2 * rx}a$rx $rx 0 0 1 ${-rx} ${rx}h${-(w - 2 * rx)}a$rx $rx 0 0 1 ${-rx} ${-rx}v${-(h - 2 * rx)}a$rx $rx 0 0 1 $rx ${-rx}z"
+
+    val Home = outline("home", "M3 11l9-8 9 8v10h-6v-6H9v6H3z")
+    val Guide = outline("guide", rect(3f, 4f, 18f, 16f, 2f), "M3 10h18M9 10v10")
+    val Sports = outline("sports", circle(12f, 12f, 9f), "M12 3c3 3 3 15 0 18M3 12h18")
+    val MultiView = outline("multiview", rect(3f, 3f, 8f, 8f, 1f), rect(13f, 3f, 8f, 8f, 1f), rect(3f, 13f, 8f, 8f, 1f), rect(13f, 13f, 8f, 8f, 1f))
+    val OnDemand = outline("ondemand", rect(3f, 4f, 18f, 16f, 2f), "M10 9l5 3-5 3z")
+    val Recordings = outline("recordings", circle(12f, 12f, 8f), filled = listOf(circle(12f, 12f, 3f)))
+    val Settings = outline("settings", circle(12f, 12f, 3f), "M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2")
+    val Search = outline("search", circle(11f, 11f, 7f), "M20 20l-4-4")
+    val Channels = outline("channels", "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01")
+    val Play = outline("play", filled = listOf("M7 4.5v15l12.5-7.5z"))
+    val Pause = outline("pause", filled = listOf("M6 5h4v14H6zM14 5h4v14h-4z"))
+    val Back10 = outline("back10", "M3 12a9 9 0 1 0 9-9H8M8 0v6H2")
+    val Forward10 = outline("fwd10", "M21 12a9 9 0 1 1-9-9h4M16 0v6h6")
+    val Restart = outline("restart", "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4")
+    val Record = outline("record", filled = listOf(circle(12f, 12f, 5f)))
+    val Profile = outline("profile", circle(12f, 8f, 4f), "M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6")
+}

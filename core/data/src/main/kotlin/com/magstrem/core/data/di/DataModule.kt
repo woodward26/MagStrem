@@ -42,11 +42,16 @@ object DataModule {
         .retryOnConnectionFailure(true)
         .build()
 
-    @Provides fun mediaEndpoints() = com.magstrem.core.data.media.MediaEndpoints()
-    @Provides fun metadataEndpoints() = com.magstrem.core.data.media.MetadataEndpoints()
-    @Provides fun sportsEndpoints() = com.magstrem.core.data.sports.SportsEndpoints()
-
     @Provides fun playlistParser(): PlaylistParser = PlaylistParser { Xml.newPullParser() }
     @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }
     @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http, DEFAULT_USER_AGENT)
+}
+
+/** Base URLs of the online services, in their own module so tests can point them at local servers. */
+@Module
+@InstallIn(SingletonComponent::class)
+object EndpointsModule {
+    @Provides fun mediaEndpoints() = com.magstrem.core.data.media.MediaEndpoints()
+    @Provides fun metadataEndpoints() = com.magstrem.core.data.media.MetadataEndpoints()
+    @Provides fun sportsEndpoints() = com.magstrem.core.data.sports.SportsEndpoints()
 }

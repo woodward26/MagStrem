@@ -17,7 +17,14 @@ import com.magstrem.core.model.Recording
 import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.Reminder
 import com.magstrem.core.model.ScheduleResult
+import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.StreamQuality
+import com.magstrem.core.player.LivePlayerController
+import com.magstrem.core.player.LivePlayerFactory
+import com.magstrem.core.player.PlayerOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,6 +56,10 @@ data class GuideUiState(
     val reminders: List<Reminder> = emptyList(),
     val recordings: List<Recording> = emptyList(),
     val message: String? = null,
+    val sportsOnly: Boolean = false,
+    val hdOnly: Boolean = false,
+    /** Channel shown in the preview window (null while nothing is tuned). */
+    val previewChannelId: Long? = null,
 )
 
 @HiltViewModel
@@ -60,6 +71,7 @@ class GuideViewModel @Inject constructor(
     private val reminders: ReminderRepository,
     private val recorder: RecordingRepository,
     private val settings: SettingsRepository,
+    private val playerFactory: LivePlayerFactory,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuideUiState())
@@ -68,6 +80,15 @@ class GuideViewModel @Inject constructor(
     private val selection = MutableStateFlow<Pair<Long?, Long?>>(savedState.get<Long>("playlistId")?.takeIf { it >= 0 } to null)
     private val loadMutex = Mutex()
     private val loaded = HashSet<String>()
+    private var allRows: List<LogicalChannel> = emptyList()
+
+    // Preview window: one player, tuned to the focused channel after the focus rests briefly, so scrolling
+    // through the guide does not open a stream per row. Stopped before full-screen playback and whenever
+    // the guide leaves the screen, so accounts limited to one stream never need two.
+    private val _preview = MutableStateFlow<LivePlayerController?>(null)
+    val preview: StateFlow<LivePlayerController?> = _preview.asStateFlow()
+    private var previewActive = false
+    private var previewJob: Job? = null
 
     init {
         val now = System.currentTimeMillis()
@@ -95,14 +116,16 @@ class GuideViewModel @Inject constructor(
                     // Favourite/health changes re-emit the same rows: keep loaded programmes unless the playlist changed.
                     val playlistChanged = _state.value.playlistId != selection.value.first
                     if (playlistChanged) loadMutex.withLock { loaded.clear() }
+                    allRows = rows.orEmpty()
                     _state.update {
                         it.copy(
-                            loading = false, rows = rows.orEmpty(), playlistId = selection.value.first, categoryId = selection.value.second,
+                            loading = false, rows = filtered(allRows, it), playlistId = selection.value.first, categoryId = selection.value.second,
                             programmes = if (playlistChanged) emptyMap() else it.programmes,
                             focusRow = it.focusRow.coerceIn(0, maxOf(0, (rows?.size ?: 1) - 1)),
                         )
                     }
                     ensureLoaded()
+                    schedulePreview()
                 }
         }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
@@ -124,6 +147,48 @@ class GuideViewModel @Inject constructor(
         val i = cats.indexOfFirst { it.id == selection.value.second }
         selection.value = selection.value.first to if (i + 1 >= cats.size) null else cats[i + 1].id
     }
+
+    fun toggleSportsOnly() = refilter { it.copy(sportsOnly = !it.sportsOnly) }
+    fun toggleHdOnly() = refilter { it.copy(hdOnly = !it.hdOnly) }
+
+    private fun refilter(change: (GuideUiState) -> GuideUiState) {
+        _state.update { st -> change(st).let { n -> n.copy(rows = filtered(allRows, n), focusRow = 0) } }
+        ensureLoaded()
+        schedulePreview()
+    }
+
+    private fun filtered(rows: List<LogicalChannel>, s: GuideUiState): List<LogicalChannel> = rows.filter { lc ->
+        (!s.sportsOnly || lc.primary.categoryName?.contains("sport", ignoreCase = true) == true || lc.primary.name.contains("sport", ignoreCase = true)) &&
+            (!s.hdOnly || lc.variants.any { it.quality.rank >= StreamQuality.HD.rank })
+    }
+
+    fun startPreview() { previewActive = true; schedulePreview() }
+
+    /** Stops the preview stream (call before opening the full-screen player). */
+    fun stopPreview() {
+        previewActive = false
+        previewJob?.cancel()
+        _preview.value?.release()
+        _preview.value = null
+        _state.update { it.copy(previewChannelId = null) }
+    }
+
+    private fun schedulePreview() {
+        previewJob?.cancel()
+        if (!previewActive) return
+        val row = _state.value.rows.getOrNull(_state.value.focusRow) ?: return
+        if (row.primary.id == _state.value.previewChannelId) return
+        previewJob = viewModelScope.launch {
+            delay(PREVIEW_DELAY_MS)
+            val request = runCatching { channels.playbackRequest(row.primary.id) }.getOrNull() ?: return@launch
+            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
+                .also { it.setMaxVideoHeight(540); _preview.value = it }
+            player.play(request)
+            _state.update { it.copy(previewChannelId = row.primary.id) }
+        }
+    }
+
+    override fun onCleared() { stopPreview() }
 
     /** Loads programmes for rows around the focus (lazy: a 20k-channel playlist is never loaded at once). */
     private fun ensureLoaded() {
@@ -165,6 +230,7 @@ class GuideViewModel @Inject constructor(
         val anchor = maxOf(focusedSlot()?.start ?: s.focusAnchor, s.viewStart)
         _state.update { it.copy(focusRow = target, focusAnchor = anchor) }
         ensureLoaded()
+        schedulePreview()
         return true
     }
 
@@ -231,5 +297,6 @@ class GuideViewModel @Inject constructor(
     companion object {
         /** Two hours of programme time are visible at once. */
         const val VIEW_SPAN = 2 * 60 * 60_000L
+        private const val PREVIEW_DELAY_MS = 900L
     }
 }

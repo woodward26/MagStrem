@@ -5,3 +5,6 @@ plugins {
 android {
     namespace = "com.magstrem.feature.epg"
 }
+dependencies {
+    implementation(project(":core:player"))
+}

@@ -74,6 +74,7 @@ dependencies {
 
     // App-level tests: Robolectric + Hilt + Compose UI driven with remote (D-pad) key events.
     testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.hilt.android.testing)
     kspTest(libs.hilt.compiler)
