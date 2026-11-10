@@ -26,6 +26,8 @@ data class DetailsUiState(
     val episodes: List<MediaItem> = emptyList(),
     /** First episode not yet finished, for the series "Play" button. */
     val upNext: MediaItem? = null,
+    /** Other titles from the same source, closest in genre first. */
+    val related: List<MediaItem> = emptyList(),
     val error: String? = null,
     /** Episode navigator: search text, order and unwatched-only filter. */
     val episodeQuery: String = "",
@@ -57,6 +59,9 @@ class DetailsViewModel @Inject constructor(
             launch {
                 metadata.refreshKeyState()
                 _state.update { it.copy(details = metadata.details(item)) }
+            }
+            if (_state.value.related.isEmpty() && (item.type == MediaType.MOVIE || item.type == MediaType.SERIES)) launch {
+                _state.update { it.copy(related = library.related(item)) }
             }
             if (item.type == MediaType.SERIES) {
                 val seasons = runCatching { library.children(item) }.getOrDefault(emptyList()).sortedBy { it.seasonNumber ?: 0 }

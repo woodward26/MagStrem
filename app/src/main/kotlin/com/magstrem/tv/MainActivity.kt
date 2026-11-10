@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -192,7 +193,12 @@ private fun MagStremApp(
     val contentRequester = remember { FocusRequester() }
     var railFocused by remember { mutableStateOf(false) }
     var contentFocused by remember { mutableStateOf(false) }
-    var refocus by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // The viewer picked a screen in the rail and has not pressed anything since: focus should land in it.
+    var wantContent by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // During a screen change both screens exist; focus must not be sent into the one that is leaving.
+    val visibleEntries by nav.visibleEntries.collectAsState()
+    val settled = visibleEntries.size <= 1
     val railRequester = remember { FocusRequester() }
     val atHome = destination?.hasRoute<HomeRoute>() == true
     val topLevelScreen = railItems.any { it.matches(destination) }
@@ -229,6 +235,7 @@ private fun MagStremApp(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             // While a banner is shown, OK opens it and Back dismisses it; other keys pass through.
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            wantContent = false
             scoreAlert?.let { sa ->
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { scoreAlert = null; nav.navigate(FixtureRoute(sa.fixtureId)); return@onPreviewKeyEvent true }
@@ -247,7 +254,7 @@ private fun MagStremApp(
             Modifier
                 .fillMaxSize()
                 .padding(start = if (fullScreen) 0.dp else RailCollapsed)
-                .onFocusChanged { contentFocused = it.hasFocus; if (!it.hasFocus) refocus++ }
+                .onFocusChanged { contentFocused = it.hasFocus }
                 .focusRequester(contentRequester)
                 .focusRestorer()
                 .focusGroup(),
@@ -328,7 +335,10 @@ private fun MagStremApp(
             SideRail(
                 items = railItems,
                 destination = destination,
-                onSelect = { item -> nav.navigateTopLevel(item.route); scope.launch { kotlinx.coroutines.delay(80); runCatching { contentRequester.requestFocus() } } },
+                onSelect = { item ->
+                    nav.navigateTopLevel(item.route)
+                    wantContent = true
+                },
                 onFocusChange = { railFocused = it },
                 modifier = Modifier.focusRequester(railRequester),
             )
@@ -336,15 +346,31 @@ private fun MagStremApp(
         }
         // Back on Home moves to the rail first; Back in the rail on Home leaves the app (default handling).
         BackHandler(enabled = atHome && !railFocused) { runCatching { railRequester.requestFocus() } }
-        // Focus must never be lost: content can be replaced under the focused item (the welcome screen giving way
-        // to Home when a playlist loads, a list refreshing). With nothing focused, D-pad presses land on a random
-        // item, so whenever the screen loses focus and the rail did not take it, put it back on the next frame.
-        LaunchedEffect(refocus, entry) {
-            repeat(30) {
+        // Focus must never be lost, and choosing a screen in the rail must land in it. One rule covers both, driven
+        // by frames rather than timers so it behaves the same on a slow box and in tests:
+        //  - nothing focused (content was replaced under the focused item, a list reloaded, a panel closed): take
+        //    the screen's entry point as soon as it has one; if it is still loading after a moment, hold the rail.
+        //  - rail focused after choosing a screen: step right into it once the screen change has finished and
+        //    something there can take focus. Stepping right never disturbs focus when nothing is there yet,
+        //    unlike asking an empty screen for focus, which takes it off the rail and leaves it nowhere.
+        LaunchedEffect(wantContent, contentFocused, railFocused, settled, entry, fullScreen) {
+            if (contentFocused) { if (settled) wantContent = false; return@LaunchedEffect }
+            if (railFocused && !wantContent) return@LaunchedEffect
+            repeat(300) { frame ->
                 androidx.compose.runtime.withFrameNanos { }
-                if (contentFocused || railFocused) return@LaunchedEffect
-                if (runCatching { contentRequester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect
+                if (contentFocused) return@LaunchedEffect
+                if (railFocused) {
+                    if (settled && focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)) {
+                        runCatching { contentRequester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }
+                        return@LaunchedEffect
+                    }
+                } else {
+                    if (runCatching { contentRequester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect
+                    // Still loading: give the remote something to hold, and keep waiting to step in.
+                    if (frame >= 90 && !fullScreen) { wantContent = true; runCatching { railRequester.requestFocus() } }
+                }
             }
+            wantContent = false
         }
 
         AnimatedVisibility(scoreAlert != null && alert == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {

@@ -57,8 +57,12 @@ class NetworkFaultTest {
     private val http = OkHttpClient.Builder().connectTimeout(1, TimeUnit.SECONDS).readTimeout(1, TimeUnit.SECONDS).callTimeout(5, TimeUnit.SECONDS).build()
 
     private val m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"a\",Alpha\nhttp://s/1.ts\n#EXTINF:-1 tvg-id=\"b\",Beta\nhttp://s/2.ts\n"
+    // Today's date, not a fixed one: a refresh prunes programmes that ended more than a day ago, so a guide
+    // written for one calendar day stops matching as soon as that day has passed.
+    private val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+    private val ymd = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
     private val xmltv = """<tv><channel id="a"><display-name>Alpha</display-name></channel>
-        <programme start="20261108000000 +0000" stop="20261109000000 +0000" channel="a"><title>All day</title></programme></tv>"""
+        <programme start="${today.format(ymd)}000000 +0000" stop="${today.plusDays(1).format(ymd)}000000 +0000" channel="a"><title>All day</title></programme></tv>"""
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -122,7 +126,7 @@ class NetworkFaultTest {
         playlists.refresh(id)
         assertThat(epg.refreshAll().single().error).isNull()
         val alpha = channels.zapList(id).first { it.name == "Alpha" }.remoteId
-        val noon = 1_794_139_200_000L // 2026-11-08 12:00 UTC, inside the programme
+        val noon = today.atTime(12, 0).toInstant(java.time.ZoneOffset.UTC).toEpochMilli() // inside the programme
         val before = epg.nowNext(id, alpha, now = noon).now?.title
         assertThat(before).isEqualTo("All day")
         for (m in listOf("503", "drop", "silent")) {

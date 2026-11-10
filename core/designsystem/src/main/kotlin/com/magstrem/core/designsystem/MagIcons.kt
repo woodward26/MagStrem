@@ -33,6 +33,7 @@ object MagIcons {
     val Search = outline("search", circle(11f, 11f, 7f), "M20 20l-4-4")
     val Channels = outline("channels", "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01")
     val Play = outline("play", filled = listOf("M7 4.5v15l12.5-7.5z"))
+    val Info = outline("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5h.01")
     val Pause = outline("pause", filled = listOf("M6 5h4v14H6zM14 5h4v14h-4z"))
     val Back10 = outline("back10", "M3 12a9 9 0 1 0 9-9H8M8 0v6H2")
     val Forward10 = outline("fwd10", "M21 12a9 9 0 1 1-9-9h4M16 0v6h6")

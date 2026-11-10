@@ -1,5 +1,12 @@
 package com.magstrem.feature.details
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.OutlineBadge
+import com.magstrem.core.designsystem.Tag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,12 +104,12 @@ fun DetailsScreen(
                 return@Box
             }
             item.backdropUrl?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(MagColors.Background, MagColors.Background.copy(alpha = 0.85f), Color.Transparent))))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.38f to MagColors.Night.copy(alpha = 0.8f), 0.75f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, (accent ?: MagColors.Background).copy(alpha = 0.18f), MagColors.Background))))
 
             val episodeRow = androidx.compose.foundation.lazy.rememberLazyListState()
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            LazyColumn(contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 48.dp, bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            LazyColumn(contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 0.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 item { Header(item, s, playFocus, onPlay, viewModel::toggleWatched) }
                 if (s.seasons.isNotEmpty()) item { Seasons(s, viewModel::selectSeason) }
                 if (s.episodes.size > 6) item {
@@ -132,6 +139,20 @@ fun DetailsScreen(
                         }
                     }
                 }
+                if (s.related.isNotEmpty()) item {
+                    Column {
+                        SectionTitle("More from your library", note = "Closest in genre first")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)) {
+                            items(s.related, key = { it.key.encode() }) { m ->
+                                com.magstrem.core.designsystem.ComposedPoster(
+                                    title = m.title, imageUrl = m.posterUrl, onClick = { onOpen(m) },
+                                    rating = m.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+                                    subtitle = listOfNotNull(m.year?.toString(), m.genres.firstOrNull()).joinToString(" · "), width = 104.dp,
+                                )
+                            }
+                        }
+                    }
+                }
                 s.details?.let { d ->
                     if (d.cast.isNotEmpty()) item { People("Cast", d.cast) }
                     if (d.directors.isNotEmpty() || d.writers.isNotEmpty()) item { People("Crew", d.directors + d.writers) }
@@ -145,44 +166,61 @@ fun DetailsScreen(
 @Composable
 private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester, onPlay: (MediaItem, Boolean) -> Unit, onToggleWatched: (MediaItem) -> Unit) {
     val d = s.details
-    Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-        com.magstrem.core.designsystem.ComposedPoster(
-            item.title, item.posterUrl, onClick = {}, width = 240.dp,
-            badges = item.quality?.badges.orEmpty(),
-            rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
-            studioLogoUrl = d?.studioLogoUrl,
+    // Artwork-led header: the backdrop fills the screen behind; text sits on the left over a scrim.
+    Column(Modifier.padding(top = 64.dp).widthIn(max = 560.dp)) {
+        item.seriesTitle?.let { Tag(it, Modifier.padding(bottom = 6.dp)) }
+        val long = item.title.length > 22
+        Text(
+            item.title.uppercase(), style = MagType.Hero.copy(fontSize = if (long) 36.sp else 50.sp, lineHeight = if (long) 36.sp else 47.sp),
+            color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item.seriesTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary) }
-            Text(item.title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            d?.tagline?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = LocalMagAccent.current.color) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOfNotNull(item.year?.toString(), item.runtimeMs?.let(::timeLabel), item.contentRating).forEach { Badge(it) }
-                item.genres.take(3).forEach { Badge(it) }
-            }
-            if (d != null && d.ratings.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { d.ratings.forEach { RatingPill(it.source.label, it.display) } }
-            }
-            item.overview?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(820.dp)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                val target = if (item.type == MediaType.SERIES) s.upNext else item.takeIf { it.isPlayable }
-                val p = target?.progress
-                val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
-                if (target != null) {
-                    val label = when {
-                        resumable -> "Resume " + timeLabel(p!!.positionMs)
-                        item.type == MediaType.SERIES -> "Play " + target.displayTitle
-                        else -> "Play"
-                    }
-                    MagButton(label, { onPlay(target, false) }, Modifier.focusRequester(playFocus))
-                    if (resumable) MagButton("Start over", { onPlay(target, true) })
-                    if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
+        d?.tagline?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = LocalMagAccent.current.color, modifier = Modifier.padding(top = 4.dp)) }
+        Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            item.contentRating?.let { OutlineBadge(it) }
+            if (d != null && d.ratings.isNotEmpty()) d.ratings.take(3).forEach { RatingPill(it.source.label, it.display) }
+            else item.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Amber) }
+            Text(
+                listOfNotNull(item.year?.toString(), item.genres.take(3).joinToString(", ").ifBlank { null }, item.runtimeMs?.let(::timeLabel)).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = Color(0xFFCFCCC3), maxLines = 1,
+            )
+            item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Amber) }
+        }
+        item.overview?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = Color(0xFFCFCCC3), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
+            val target = if (item.type == MediaType.SERIES) s.upNext else item.takeIf { it.isPlayable }
+            val p = target?.progress
+            val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
+            if (target != null) {
+                val label = when {
+                    resumable -> "Resume " + timeLabel(p!!.positionMs)
+                    item.type == MediaType.SERIES -> "Play " + target.displayTitle
+                    else -> "Play"
                 }
-            }
-            if (d?.metadataSource == null && item.tmdbId == null && item.imdbId == null) {
-                Text("Add a TMDB key in Settings → Metadata for cast, ratings and similar titles.", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                MagButton(label, { onPlay(target, false) }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
+                if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
+                if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
             }
         }
+        if (d != null) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (d.directors.isNotEmpty()) Credits("Director", d.directors.take(2).joinToString { it.name })
+                if (d.cast.isNotEmpty()) Credits("Cast", d.cast.take(4).joinToString { it.name })
+                d.studioName?.let { Credits("Studio", it) }
+            }
+        }
+        if (d?.metadataSource == null && item.tmdbId == null && item.imdbId == null) {
+            Text("Add a TMDB key in Sources & settings → Metadata for cast, ratings and similar titles.", style = MaterialTheme.typography.labelMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+@Composable
+private fun Credits(label: String, names: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
+        Text(names, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9BCC9), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -77,6 +77,12 @@ class MediaRepositoriesTest {
                     "/addon/cfg-SECRET/manifest.json" -> ok("""{"id":"org.example.pd","version":"1.0.0","name":"Public Domain","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"pd","name":"Classics"}]}""")
                     "/addon/cfg-SECRET/catalog/movie/pd.json" -> ok("""{"metas":[{"id":"pd1","type":"movie","name":"The General"}]}""")
                     "/addon/cfg-SECRET/stream/movie/pd1.json" -> ok("""{"streams":[{"url":"https://cdn.example/general.mp4"}]}""")
+                    "/addon/rel/manifest.json" -> ok("""{"id":"org.example.rel","version":"1.0.0","name":"Shelf","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"all","name":"All"}]}""")
+                    "/addon/rel/catalog/movie/all.json" -> ok("""{"metas":[
+                        {"id":"a","type":"movie","name":"Space One","genres":["Sci-Fi","Drama"],"imdbRating":"7.0"},
+                        {"id":"b","type":"movie","name":"Laughs","genres":["Comedy"],"imdbRating":"9.0"},
+                        {"id":"c","type":"movie","name":"Space Two","genres":["Sci-Fi","Drama"],"imdbRating":"6.0"},
+                        {"id":"d","type":"movie","name":"Space Three","genres":["Sci-Fi"],"imdbRating":"8.5"}]}""")
                     "/pms/identity" -> ok("""{"MediaContainer":{"machineIdentifier":"mach9"}}""")
                     else -> MockResponse.Builder().code(404).build()
                 }
@@ -210,5 +216,18 @@ class MediaRepositoriesTest {
 
         sources.delete(id)
         assertThat(secrets.map.keys).doesNotContain("media:$id:addon")
+    }
+
+    @Test fun `related titles come from the same source, closest in genre first, never the title itself`() = runBlocking {
+        val id = sources.addAddon(server.url("/addon/rel/").toString())
+        val lib = library.libraries(id).single()
+        val items = library.page(id, lib.id, 0).items
+        val one = items.single { it.title == "Space One" }
+        // Two shared genres beats one; a higher rating only breaks ties; no overlap comes last.
+        assertThat(library.related(one).map { it.title }).containsExactly("Space Two", "Space Three", "Laughs").inOrder()
+        assertThat(library.related(one, limit = 1).map { it.title }).containsExactly("Space Two")
+        // An unreachable source gives no row rather than an error on the title page.
+        sources.delete(id)
+        assertThat(library.related(one)).isEmpty()
     }
 }

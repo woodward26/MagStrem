@@ -53,6 +53,20 @@ class LibraryRepository @Inject constructor(
         progress.attach(sources.client(sourceId).recentlyAdded(limit))
     }
 
+    /**
+     * Other films and series from the same source, closest in genre first. This is the viewer's own library
+     * ordered by overlap, not a recommendation service; empty when the source is unreachable.
+     */
+    suspend fun related(item: MediaItem, limit: Int = 14): List<MediaItem> {
+        if (item.key.sourceId == MediaKey.RECORDINGS_SOURCE) return emptyList()
+        val pool = runCatching { recentlyAdded(item.key.sourceId, 60) }.getOrDefault(emptyList())
+        val genres = item.genres.mapTo(HashSet()) { it.lowercase() }
+        return pool.asSequence()
+            .filter { it.key != item.key && it.key != item.seriesKey && (it.type == MediaType.MOVIE || it.type == MediaType.SERIES) }
+            .sortedWith(compareByDescending<MediaItem> { c -> c.genres.count { it.lowercase() in genres } }.thenByDescending { it.serverRating ?: 0.0 })
+            .take(limit).toList()
+    }
+
     /** Calendar: upcoming episodes from every source that offers them, soonest first (slow sources skipped after 8 s). */
     suspend fun upcoming(now: Long = System.currentTimeMillis()): List<MediaItem> = withContext(io) {
         val all = sources.all()

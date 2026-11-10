@@ -361,7 +361,7 @@ private fun Billboard(
                     }
                     m.overview?.let { HeroText(it) }
                     Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MagButton("More info", onClick = { onOpenMedia(m) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus).then(last))
+                        MagButton("More info", onClick = { onOpenMedia(m) }, icon = MagIcons.Info, modifier = Modifier.focusRequester(focus).then(last))
                     }
                 }
             }

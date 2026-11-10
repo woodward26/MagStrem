@@ -171,6 +171,10 @@ class StremioAddonClient(
         MediaLibrary(sourceId, "${c.type}|${c.id}", c.name, kindOf(c.type))
     }
 
+    /** An add-on has no "recently added"; the head of its first catalogue is what it features. */
+    override fun recentlyAdded(limit: Int): List<MediaItem> =
+        libraries().firstOrNull()?.let { runCatching { items(it.id, 0, limit).items.take(limit) }.getOrDefault(emptyList()) }.orEmpty()
+
     override fun items(libraryId: String, offset: Int, limit: Int): MediaPage {
         val (type, id) = libraryId.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val catalog = manifest.catalogs.firstOrNull { it.type == type && it.id == id } ?: throw MediaServerException("Unknown catalogue", MediaServerException.Kind.NOT_FOUND)

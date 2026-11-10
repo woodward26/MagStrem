@@ -108,7 +108,7 @@ data class HomeUiState(
         val taken = matches.mapNotNull { it.channelId }.toSet()
         return (matches +
             listOfNotNull(resume.firstOrNull()?.let { HomeHero.Resume(it) }) +
-            newTitles.take(4).map { HomeHero.Title(it, if (it.type == com.magstrem.core.model.MediaType.SERIES) "New series" else "New movie") } +
+            newTitles.take(4).map { HomeHero.Title(it, if (it.type == com.magstrem.core.model.MediaType.SERIES) "In your library · Series" else "In your library · Movie") } +
             onNow.filter { it.channel.id !in taken }.take(if (matches.isEmpty()) 3 else 1).map { HomeHero.OnNow(it) }
         ).distinctBy { it.id }.take(8)
     }

@@ -127,6 +127,25 @@ object DemoContent {
         }
     }
 
+    /** A declarative add-on with six open or public-domain films (names only; the artwork is synthetic). */
+    private const val addonManifest = """{"id":"org.magstrem.demo","version":"1.0.0","name":"Demo Films","description":"Open movies for screenshots",
+        "resources":["catalog","meta"],"types":["movie"],"idPrefixes":["demo"],
+        "catalogs":[{"type":"movie","id":"featured","name":"Featured films"}]}"""
+
+    private data class Film(val title: String, val year: Int, val rating: String, val minutes: Int, val genres: String, val plot: String)
+    private val films = listOf(
+        Film("Sintel", 2010, "7.4", 14, "\"Animation\",\"Fantasy\"", "A wandering warrior finds an unlikely friend in a young dragon. When the dragon is snatched away, she sets out on a relentless quest to reclaim her friend."),
+        Film("Tears of Steel", 2012, "5.5", 12, "\"Sci-Fi\",\"Short\"", "In a future Amsterdam, a group of warriors and scientists gather at the Oude Kerk to stage a crucial event from the past in a desperate attempt to rescue the world."),
+        Film("Big Buck Bunny", 2008, "6.4", 10, "\"Animation\",\"Comedy\"", "A day in the life of a giant rabbit who meets three bullying rodents and decides it is time for some comical revenge."),
+        Film("Metropolis", 1927, "8.3", 153, "\"Drama\",\"Sci-Fi\"", "In a futuristic city sharply divided between workers and planners, the son of the city's mastermind falls in love with a working-class prophet."),
+        Film("Charade", 1963, "7.9", 113, "\"Mystery\",\"Romance\"", "Romance and suspense in Paris, as a woman is pursued by several men who want a fortune her murdered husband had stolen."),
+        Film("Nosferatu", 1922, "7.8", 94, "\"Horror\"", "Vampire Count Orlok expresses interest in a new residence and in his estate agent's wife."),
+    )
+
+    private fun filmJson(i: Int, base: String): String = films[i].let { f ->
+        """{"id":"demo$i","type":"movie","name":"${f.title}","poster":"${base}art/poster-$i.jpg","background":"${base}art/back-$i.jpg","releaseInfo":"${f.year}","imdbRating":"${f.rating}","runtime":"${f.minutes} min","genres":[${f.genres}],"description":"${f.plot}"}"""
+    }
+
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     /** Recorded ESPN payloads (gzipped JSON) from data:sports test resources. */
@@ -150,6 +169,10 @@ object DemoContent {
             return when {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
                 path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")
+                path == "/addon/manifest.json" -> ok(addonManifest)
+                path == "/addon/catalog/movie/featured.json" -> ok("{\"metas\":[" + films.indices.joinToString(",") { filmJson(it, baseUrl()) } + "]}")
+                path.startsWith("/addon/meta/movie/") -> films.indices.firstOrNull { path.endsWith("/demo$it.json") }?.let { ok("{\"meta\":" + filmJson(it, baseUrl()) + "}") }
+                    ?: MockResponse.Builder().code(404).build()
                 path.startsWith("/art/") -> javaClass.getResourceAsStream("/demo/" + path.removePrefix("/art/"))?.use { input ->
                     MockResponse.Builder().body(Buffer().readFrom(input)).addHeader("Content-Type", "image/jpeg").build()
                 } ?: MockResponse.Builder().code(404).build()

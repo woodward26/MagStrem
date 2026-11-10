@@ -85,7 +85,7 @@ fun ComposedPoster(
     studioLogoUrl: String? = null,
     subtitle: String? = null,
     progress: Float? = null,
-    width: Dp = 170.dp,
+    width: Dp = 120.dp,
     depth: Float = 0f,
     onLongClick: (() -> Unit)? = null,
 ) {

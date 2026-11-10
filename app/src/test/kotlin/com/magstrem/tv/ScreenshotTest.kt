@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import coil3.request.allowHardware
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
@@ -81,6 +82,7 @@ class ScreenshotTest {
 
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var epg: EpgRepository
+    @Inject lateinit var mediaSources: com.magstrem.core.data.media.MediaSourceRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -107,10 +109,17 @@ class ScreenshotTest {
     private fun seed() = runBlocking {
         // A TV is never in touch mode; Robolectric starts in it, and touch mode refuses programmatic focus.
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        // Hardware bitmaps cannot be drawn into the off-screen capture, and Robolectric has no ImageDecoder:
+        // decode artwork in software with BitmapFactory for the renders.
+        coil3.SingletonImageLoader.setUnsafe { ctx -> coil3.ImageLoader.Builder(ctx).allowHardware(false).components { add(coil3.decode.BitmapFactoryDecoder.Factory()) }.build() }
         hilt.inject()
         val id = playlists.addM3u("Demo IPTV", server.url("/playlist.m3u").toString(), server.url("/guide.xml").toString(), null)
         System.err.println("SEED playlist refresh: " + playlists.refresh(id))
         System.err.println("SEED guide refresh: " + epg.refreshAll())
+        System.err.println("SEED add-on: " + runCatching { mediaSources.addAddon(server.url("/addon/manifest.json").toString()) })
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val probe = runCatching { coil3.SingletonImageLoader.get(ctx).execute(coil3.request.ImageRequest.Builder(ctx).data(server.url("/art/poster-0.jpg").toString()).build()) }
+        System.err.println("SEED coil: " + probe.map { r -> (r as? coil3.request.ErrorResult)?.throwable?.stackTraceToString()?.take(1500) ?: "ok ${r.image?.width}x${r.image?.height}" })
     }
 
     private val rail = listOf("Home", "Live guide", "Sports", "Live TV", "On demand", "Recordings", "Search", "Sources & settings")
@@ -181,6 +190,23 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         System.err.println("FOCUSED in live tv: " + focused())
         shot("06b-live-tv-moved")
+        open("On demand")
+        waitFor("DEMAND", 20_000)
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        shot("09-on-demand")
+        System.err.println("FOCUSED entering on demand: " + focused())
+        press(Key.DirectionRight) // from the source list into the poster grid
+        Thread.sleep(300); compose.waitForIdle()
+        System.err.println("FOCUSED in on demand: " + focused())
+        shot("09b-on-demand-focused")
+        press(Key.DirectionCenter)
+        waitFor("SINTEL", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        System.err.println("FOCUSED on title page: " + focused())
+        shot("10-title-page")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
         open("Home")
         waitFor("Watch live")
         Thread.sleep(500); compose.waitForIdle()

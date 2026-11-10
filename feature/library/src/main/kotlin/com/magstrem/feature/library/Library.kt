@@ -171,8 +171,10 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                 "No media sources", "Connect Jellyfin, Emby, Plex or a network share, or add an Xtream Codes playlist for its movies and series.",
                 Modifier.align(Alignment.Center), actionLabel = "Add media server", onAction = onAddSource,
             )
-            else -> Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 28.dp, end = 24.dp)) {
-                LazyColumn(Modifier.width(280.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(6.dp)) {
+            else -> Column(Modifier.fillMaxSize().padding(start = 35.dp, top = 19.dp, end = 24.dp)) {
+                com.magstrem.core.designsystem.ScreenHeader("On", accent = "demand", kicker = sources.joinToString(" · ") { it.name })
+                Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
+                LazyColumn(Modifier.width(200.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp)) {
                     item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
                     items(sources, key = { "s${it.id}" }) { src ->
                         Pick("${src.name}", src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId) { viewModel.selectSource(src.id) }
@@ -189,10 +191,10 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         s.loading && s.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                         s.items.isEmpty() -> StateMessage("Empty", "Nothing playable here.")
                         else -> LazyVerticalGrid(
-                            columns = GridCells.Adaptive(170.dp),
+                            columns = GridCells.Adaptive(104.dp),
                             contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             itemsIndexed(s.items, key = { _, it -> it.key.encode() }) { index, item ->
                                 if (index >= s.items.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
@@ -208,6 +210,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                             }
                         }
                     }
+                }
                 }
             }
         }
