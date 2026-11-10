@@ -7,6 +7,38 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.9.0 (2026-11-10), branch `redesign-lumen`
+
+Ideas taken from two projects the user pointed to: **APL-TV** (MIT) for the artwork-led billboard, live TV playing behind
+the interface and the title page layout, and **NuvioPlusIPTV** (GPL-3.0) for stream tolerance and performance settings.
+They were read as references; no code was copied. Screens were **rendered and reviewed** with `ScreenshotTest` (demo
+playlist, guide and add-on catalogue with synthetic artwork). Still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Home billboard: up to 8 slides (live games that have a channel, resume, new library titles, on now), backdrop artwork, page dots, advances every 12 s, Right past the last button goes to the next slide | [IMPLEMENTED] [TESTED] rendered | |
+| The channel's picture plays behind the interface: Home billboard (muted, capped at 720p, after 2.5 s) and Live TV (with sound, after 0.9 s on a channel) | [IMPLEMENTED] | **Picture not seen**: tests have no video decoder. Stopped before full-screen play so one-connection accounts are not double-booked |
+| Live TV: now/next header, group chips, channel cards, upcoming strip | [IMPLEMENTED] [TESTED] rendered | |
+| Title page: backdrop behind, rating pills, plot, credits, **More from your library** (same source, closest in genre first; works without a TMDB key) | [IMPLEMENTED] [TESTED] rendered | Ordering covered by `MediaRepositoriesTest`. It is the viewer's own library ordered by overlap, not a recommendation service |
+| On demand: header, denser poster wall with ratings | [IMPLEMENTED] [TESTED] rendered | |
+| **Focus hand-off rewritten**: one frame-driven rule replaces three timer loops. Choosing a screen in the rail lands in it once the screen change has finished; lost focus returns to the screen's entry point, or to the rail while a screen is still loading | [IMPLEMENTED] [TESTED] | `ScreenshotTest` drives every screen with D-pad keys and logs the focused item; `RemoteNavigationTest`. The earlier timer version failed intermittently on On demand in the test. The user's report of D-pad trouble on a TV has not been reproduced on a device |
+| Stream tolerance: keyframes that are not IDR accepted, CEA-608 captions exposed when undeclared, chunkless HLS preparation, wider timestamp search in transport streams | [IMPLEMENTED] | No automated test plays a damaged stream; the effect on real providers is unverified |
+| Compose stability configuration for model classes | [IMPLEMENTED] | Fewer recompositions is [ESTIMATE]; not measured |
+| Baseline profile (hand-written rules, packaged in the release APK) | [IMPLEMENTED] | Start-up gain is [ESTIMATE]; a profile generated on a device would be better and needs a device |
+| Setting: live previews on/off | [IMPLEMENTED] | |
+| Not done | — | In-player left-key mini guide; title logos; restyled Recordings / Settings layouts; genre rows on On demand |
+
+**Gate 0.9.0 (2026-11-10)**
+
+- `./gradlew clean test lintDebug`: **215 tests, 0 failures, 4 skipped** (3 need a Samba server, 1 calls the live ESPN
+  feed). In the clean run the test tasks of 16 unchanged modules were restored from the build cache, so those 16 were
+  run again with `--rerun`; all executed and passed.
+- Lint: 0 errors in every module; the warnings are the ones listed under "Lint warnings kept on purpose".
+- Release APK (20.3 MB, R8, signed with a throwaway test key that is not in the repository):
+  `scripts/verify-release.sh` PASS: v2/v3 signature, not debuggable, exported components, 16 KB alignment.
+  `assets/dexopt/baseline.prof` is in the APK.
+- 16 screens rendered by `ScreenshotTest`; artwork in the renders is synthetic test artwork served by a local server.
+
 ## Redesign 0.8.0 (2026-11-09), branch `redesign-lumen`
 
 Rebuilt against the user's reference mockup ("Lumen TV 2"). Every screen below was **rendered and reviewed** with
