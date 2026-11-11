@@ -16,13 +16,14 @@ harness declared the leanback feature the way a TV does. Still **not run on a TV
 |---|---|---|
 | On TV hardware Compose scrolls differently: every focus move parks the focused item at 30% of the list. Earlier tests did not have this switched on, so the renders did not match a TV. It cut the top off Home as soon as it opened | The app sets its own scrolling rule on every device (`TvFocus.kt`): rows keep the focused item in first position and slide under it; lists scroll only enough to keep the item clear of the top and bottom edges; Home and title pages return to their very top when focus is back on the header | [IMPLEMENTED] [TESTED] rendered |
 | Up/Down landed on whichever item was geometrically nearest: down from the eighth card onto the fourth of the next row, down from a playlist onto "Delete" | Row rules (`tvRow`, `TvLazyRow`, `TvButtonRow`): a row is entered at the item it had last, or its first | [IMPLEMENTED] [TESTED] |
-| Right at the end of a row could jump to a card of another row; Left at the start could reach a card scrolled off screen | Right at the end stays; Left at the start goes to the side rail | [IMPLEMENTED] [TESTED] for Right; Left covered by the walk into the rail |
+| Right at the end of a row could jump to a card of another row; Left at the start could reach a card scrolled off screen | Right at the end stays; Left at the start goes to the side rail | [IMPLEMENTED] [TESTED] |
 | Rows remembered an item that only start-up focus had touched | A row remembers its place only when the viewer walks out of it | [IMPLEMENTED] [TESTED] |
 | VOD player controls were a fixed row that could not scroll | The row scrolls with focus | [IMPLEMENTED], not rendered |
 
-Tests: two D-pad tests in `ScreenshotTest` press keys on the real app and check each step (91 presses): Home rows walk
-card by card and back through the same cards, stop at the end, are entered at their first card and re-entered where they
-were left, and the billboard comes back whole; Live TV channel numbers go up by exactly one per press; the poster wall
+Tests: two D-pad tests in `ScreenshotTest` press keys on the real app and check each step (over 90 presses): Home rows
+walk card by card and back through the same cards, stop at the end, are entered at their first card and re-entered where
+they were left, Left from a row's first item reaches the rail and Right returns to that item, and the billboard comes
+back whole; Live TV channel numbers go up by exactly one per press; the poster wall
 and Settings lines are entered at their first item; the focused item is never cut off by a screen edge.
 
 Known limits:

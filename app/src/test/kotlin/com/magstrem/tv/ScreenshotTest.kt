@@ -302,6 +302,20 @@ class ScreenshotTest {
         val home = focusedNode()
         assertThat(home.label()).isEqualTo(heroLabel)
         assertThat(home.boundsInRoot.top).isEqualTo(heroTop)
+
+        // Left at the start of a row goes to the side rail, and Right comes back to where the viewer was.
+        fun inRail() = focusedNode().boundsInRoot.left < 112f
+        press(Key.DirectionLeft); compose.waitForIdle()
+        assertWithMessage("Left from the billboard's first button should reach the rail, got ${focused()}").that(inRail()).isTrue()
+        assertThat(step(Key.DirectionRight).label()).isEqualTo(heroLabel)
+        // The row below is re-entered where it was left (its far end); Left walks back to its first card, then to the rail.
+        var card = step(Key.DirectionDown).label()
+        var presses = 0
+        while (presses++ < 15) { press(Key.DirectionLeft); compose.waitForIdle(); if (inRail()) break; card = focusedNode().label() }
+        assertWithMessage("Left from a row's first card should reach the rail, got ${focused()}").that(inRail()).isTrue()
+        val reentered = step(Key.DirectionRight)
+        assertThat(reentered.label()).isEqualTo(card)
+        assertFirstOfLine(reentered, "row re-entered from the rail")
     }
 
     @Test fun `d-pad - live tv, on demand and settings`() {
