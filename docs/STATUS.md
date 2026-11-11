@@ -7,6 +7,39 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.9.1 (2026-11-11): D-pad moves one item at a time
+
+Reported from a TV on 0.9.0: "the d-pad hops around, doesn't go item by item". Reproduced in `ScreenshotTest` once the
+harness declared the leanback feature the way a TV does. Still **not run on a TV**; the fixes are judged by the tests below.
+
+| Cause found | Fix | Status |
+|---|---|---|
+| On TV hardware Compose scrolls differently: every focus move parks the focused item at 30% of the list. Earlier tests did not have this switched on, so the renders did not match a TV. It cut the top off Home as soon as it opened | The app sets its own scrolling rule on every device (`TvFocus.kt`): rows keep the focused item in first position and slide under it; lists scroll only enough to keep the item clear of the top and bottom edges; Home and title pages return to their very top when focus is back on the header | [IMPLEMENTED] [TESTED] rendered |
+| Up/Down landed on whichever item was geometrically nearest: down from the eighth card onto the fourth of the next row, down from a playlist onto "Delete" | Row rules (`tvRow`, `TvLazyRow`, `TvButtonRow`): a row is entered at the item it had last, or its first | [IMPLEMENTED] [TESTED] |
+| Right at the end of a row could jump to a card of another row; Left at the start could reach a card scrolled off screen | Right at the end stays; Left at the start goes to the side rail | [IMPLEMENTED] [TESTED] for Right; Left covered by the walk into the rail |
+| Rows remembered an item that only start-up focus had touched | A row remembers its place only when the viewer walks out of it | [IMPLEMENTED] [TESTED] |
+| VOD player controls were a fixed row that could not scroll | The row scrolls with focus | [IMPLEMENTED], not rendered |
+
+Tests: two D-pad tests in `ScreenshotTest` press keys on the real app and check each step (91 presses): Home rows walk
+card by card and back through the same cards, stop at the end, are entered at their first card and re-entered where they
+were left, and the billboard comes back whole; Live TV channel numbers go up by exactly one per press; the poster wall
+and Settings lines are entered at their first item; the focused item is never cut off by a screen edge.
+
+Known limits:
+
+- Between lines, the nearest line is still chosen by Compose's geometry. A short left-aligned button row directly under a
+  full-width row can lose to a wider row further down; the one case found (a playlist and its Refresh/Delete buttons) is
+  wired explicitly. Grids (posters, score cards) and table-like lists keep their column on purpose.
+- The guide grid moves its own cursor and is not covered by these rules.
+- The tests press one key and wait for the screen to settle. Holding a key down (auto-repeat) on a slow box is not tested.
+
+**Gate 0.9.1 (2026-11-11)**
+
+- `./gradlew test lintDebug`: **217 tests, 0 failures, 4 skipped** (3 need a Samba server, 1 calls the live ESPN feed).
+  Test tasks Gradle reported as up to date (22, in modules this change did not touch) were run again with `--rerun`.
+- Lint: 0 errors in every module; warnings are the ones listed under "Lint warnings kept on purpose".
+- Release APK (20.3 MB, signed with the throwaway test key): `scripts/verify-release.sh` PASS; baseline profile present.
+
 ## 0.9.0 (2026-11-10), branch `redesign-lumen`
 
 Ideas taken from two projects the user pointed to: **APL-TV** (MIT) for the artwork-led billboard, live TV playing behind

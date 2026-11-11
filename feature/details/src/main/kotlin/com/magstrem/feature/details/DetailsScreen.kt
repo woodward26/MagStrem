@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import com.magstrem.core.designsystem.TvButtonRow
+import com.magstrem.core.designsystem.TvLazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -109,12 +111,16 @@ fun DetailsScreen(
 
             val episodeRow = androidx.compose.foundation.lazy.rememberLazyListState()
             val scope = androidx.compose.runtime.rememberCoroutineScope()
-            LazyColumn(contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 0.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                item { Header(item, s, playFocus, onPlay, viewModel::toggleWatched) }
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            // Back on the buttons, the page returns to its top so the title is never left half scrolled away.
+            val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
+            com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
+            LazyColumn(Modifier.focusRestorer(), state = listState, contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 0.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                item { Box(headerScroll.header) { Header(item, s, playFocus, onPlay, viewModel::toggleWatched) } }
                 if (s.seasons.isNotEmpty()) item { Seasons(s, viewModel::selectSeason) }
                 if (s.episodes.size > 6) item {
                     // Episode navigator for long seasons (daily shows, anime): search, order, unwatched only, jump.
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TvButtonRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TvTextField(s.episodeQuery, viewModel::setEpisodeQuery, "Find episode", Modifier.width(320.dp), placeholder = "12, s2e5 or a title", imeAction = androidx.compose.ui.text.input.ImeAction.Search)
                         MagButton(s.episodeSort.label, viewModel::toggleEpisodeSort)
                         MagButton(if (s.unwatchedOnly) "Unwatched only" else "All episodes", viewModel::toggleUnwatchedOnly)
@@ -128,7 +134,7 @@ fun DetailsScreen(
                 }
                 if (s.episodes.isNotEmpty()) item {
                     if (s.visibleEpisodes.isEmpty()) Text("No episodes match.", color = MagColors.TextSecondary)
-                    LazyRow(state = episodeRow, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    TvLazyRow(state = episodeRow, horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(s.visibleEpisodes, key = { it.key.encode() }) { ep ->
                             LandscapeCard(
                                 title = ep.displayTitle, imageUrl = ep.posterUrl ?: ep.backdropUrl,
@@ -142,7 +148,7 @@ fun DetailsScreen(
                 if (s.related.isNotEmpty()) item {
                     Column {
                         SectionTitle("More from your library", note = "Closest in genre first")
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)) {
+                        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)) {
                             items(s.related, key = { it.key.encode() }) { m ->
                                 com.magstrem.core.designsystem.ComposedPoster(
                                     title = m.title, imageUrl = m.posterUrl, onClick = { onOpen(m) },
@@ -158,6 +164,7 @@ fun DetailsScreen(
                     if (d.directors.isNotEmpty() || d.writers.isNotEmpty()) item { People("Crew", d.directors + d.writers) }
                     if (d.similar.isNotEmpty()) item { Similar(d.similar, onSearch) }
                 }
+            }
             }
         }
     }
@@ -188,7 +195,7 @@ private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester
         item.overview?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = Color(0xFFCFCCC3), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
+        TvButtonRow(Modifier.padding(top = 14.dp)) {
             val target = if (item.type == MediaType.SERIES) s.upNext else item.takeIf { it.isPlayable }
             val p = target?.progress
             val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
@@ -228,7 +235,7 @@ private fun Credits(label: String, names: String) {
 private fun Seasons(s: DetailsUiState, onSelect: (MediaItem) -> Unit) {
     Column {
         SectionTitle("Seasons")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(s.seasons, key = { it.key.encode() }) { season ->
                 MagButton((if (season.key == s.season?.key) "● " else "") + season.title, { onSelect(season) })
             }
@@ -240,7 +247,7 @@ private fun Seasons(s: DetailsUiState, onSelect: (MediaItem) -> Unit) {
 private fun People(title: String, people: List<Credit>) {
     Column {
         SectionTitle(title)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             items(people.distinctBy { it.name + it.role }) { c ->
                 Column(Modifier.width(120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(96.dp).clip(CircleShape).background(MagColors.SurfaceRaised), contentAlignment = Alignment.Center) {
@@ -260,7 +267,7 @@ private fun Similar(titles: List<MetadataTitle>, onSearch: (String) -> Unit) {
     Column {
         SectionTitle("Similar titles")
         Text("Select one to look for it in your sources.", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(titles, key = { "${it.isTv}${it.tmdbId}" }) { t ->
                 PosterCard(t.title, t.posterUrl, onClick = { onSearch(t.title) }, subtitle = t.year?.toString(), width = 150.dp)
             }

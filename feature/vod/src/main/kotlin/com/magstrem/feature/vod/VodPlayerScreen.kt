@@ -1,5 +1,8 @@
 package com.magstrem.feature.vod
 
+import androidx.compose.foundation.horizontalScroll
+import com.magstrem.core.designsystem.tvRow
+import com.magstrem.core.designsystem.tvRowGroup
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -177,7 +180,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     Box(Modifier.weight(1f))
                     Text(if (duration > 0) "-" + formatTime((duration - ui.positionMs).coerceAtLeast(0)) else "", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.tvRow().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MagButton(if (player.phase == PlaybackPhase.PLAYING) "Pause" else "Play", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
                     MagButton("−10 s", { viewModel.seekBy(-10_000) })
                     MagButton("+30 s", { viewModel.seekBy(30_000) })
@@ -200,13 +203,13 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Subtitle timing", style = MaterialTheme.typography.titleLarge)
                     Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s · applies to external subtitle files", color = MagColors.TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MagButton("−0.5 s", { viewModel.nudgeSubtitles(-500) }, Modifier.focusRequester(panelFocus))
                         MagButton("+0.5 s", { viewModel.nudgeSubtitles(500) })
                         MagButton("Reset", { viewModel.resetSubtitleTiming() })
                     }
                     Text("Sync by ear: press Heard it when you hear a line, then Saw it when its subtitle shows.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MagButton(if (ui.heardAtMs == null) "Heard it" else "Heard ✓", { viewModel.markHeard() })
                         MagButton("Saw it", { viewModel.markSaw() }, enabled = ui.heardAtMs != null)
                     }

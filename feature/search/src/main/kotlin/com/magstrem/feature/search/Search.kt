@@ -46,7 +46,7 @@ import com.magstrem.core.model.MediaType
 import com.magstrem.core.data.media.LibraryRepository
 import com.magstrem.core.designsystem.PosterCard
 import androidx.lifecycle.SavedStateHandle
-import androidx.compose.foundation.lazy.LazyRow
+import com.magstrem.core.designsystem.TvLazyRow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,7 +141,7 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewM
             if (s.media.isNotEmpty()) {
                 item { SectionTitle("Movies & series (${s.media.size})", Modifier.padding(top = 16.dp)) }
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                    TvLazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(s.media, key = { it.key.encode() }) { m ->
                             PosterCard(m.displayTitle, m.posterUrl, onClick = { onOpenMedia(m) }, subtitle = m.seriesTitle ?: m.year?.toString(), width = 150.dp,
                                 progress = m.progress?.takeIf { !it.completed }?.fraction)

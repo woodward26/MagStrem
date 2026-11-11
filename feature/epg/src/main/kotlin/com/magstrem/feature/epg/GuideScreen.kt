@@ -1,5 +1,6 @@
 package com.magstrem.feature.epg
 
+import com.magstrem.core.designsystem.tvRowGroup
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -276,7 +277,7 @@ private fun PreviewPanel(row: LogicalChannel?, programme: EpgProgramme?, preview
 
 @Composable
 private fun FilterBar(s: GuideUiState, vm: GuideViewModel) {
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.tvRowGroup().fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         MagChip("☰  " + (s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels") + "  ▾", selected = false, onClick = vm::cycleCategory)
         if (s.playlists.size > 1) MagChip(s.playlists.firstOrNull { it.id == s.playlistId }?.name ?: "Playlist", selected = false, onClick = vm::cyclePlaylist)
         MagChip("Now", selected = false, onClick = vm::jumpToNow)

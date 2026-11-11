@@ -1,5 +1,6 @@
 package com.magstrem.feature.livetv
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -261,7 +262,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                 }
             }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.tvRowGroup().align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MagButton("Layout: ${s.layout.label}", viewModel::cycleLayout)
             MagButton("Exit", onExit)
         }

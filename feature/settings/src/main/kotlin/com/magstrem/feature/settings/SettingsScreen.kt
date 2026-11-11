@@ -1,5 +1,9 @@
 package com.magstrem.feature.settings
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,8 +80,12 @@ fun SettingsScreen(
             item { SectionTitle("Playlists", Modifier.padding(top = 24.dp)) }
             items(state.playlists, key = { "p${it.id}" }) { p ->
                 val armed = state.pendingDelete == "p:${p.id}"
+                // Down from the playlist goes to its own buttons. Left to itself the search prefers the wider
+                // button row further down, whose middle lines up better with this full-width row.
+                val actions = remember { androidx.compose.ui.focus.FocusRequester() }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SettingRow(
+                        modifier = Modifier.focusProperties { down = actions },
                         title = p.name,
                         value = "${p.channelCount} ch",
                         subtitle = p.lastError?.let { "Last refresh failed: $it" }
@@ -85,14 +93,14 @@ fun SettingsScreen(
                             ?: "${p.type.label()} · not loaded yet",
                         onClick = { viewModel.refreshPlaylist(p.id) },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusRequester(actions).tvRowGroup().padding(start = 12.dp)) {
                         MagButton("Refresh", { viewModel.refreshPlaylist(p.id) })
                         MagButton(if (armed) "Press again to delete" else "Delete", { viewModel.deletePlaylist(p.id) })
                     }
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.tvRowGroup().padding(top = 6.dp)) {
                     MagButton("Add M3U playlist", { onAddSource(SourceKind.M3U) })
                     MagButton("Add Xtream Codes", { onAddSource(SourceKind.XTREAM) })
                     if (state.playlists.isNotEmpty()) MagButton("Refresh all", viewModel::refreshAll)
@@ -112,7 +120,7 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (state.epgSources.isNotEmpty()) Text("Select a guide source twice to remove it.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MagButton("Add XMLTV source", { onAddSource(SourceKind.EPG) })
                         MagButton("Update guide now", viewModel::refreshEpg)
                     }

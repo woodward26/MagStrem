@@ -3,7 +3,7 @@ package com.magstrem.feature.livetv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
+import com.magstrem.core.designsystem.TvLazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
@@ -161,7 +161,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
             }
             Spacer(Modifier.weight(1f))
             // Groups.
-            LazyRow(Modifier.fillMaxWidth().focusRestorer(), horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(horizontal = 35.dp, vertical = 5.dp)) {
+            TvLazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(horizontal = 35.dp, vertical = 5.dp)) {
                 if (state.playlists.size > 1) items(state.playlists, key = { "pl${it.id}" }) { pl ->
                     MagChip(pl.name, selected = pl.id == state.playlistId, onClick = { vm.selectPlaylist(pl.id) })
                 }
@@ -180,7 +180,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
             if (state.channels.isEmpty()) {
                 StateMessage("Nothing here", "This list is empty. Hold OK on a channel to add it to Favorites.")
             } else {
-                LazyRow(Modifier.fillMaxWidth().focusRestorer(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp)) {
+                TvLazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp)) {
                     itemsIndexed(state.channels, key = { _, lc -> lc.primary.id }) { i, lc ->
                         ChannelCard(lc, state.nowPlaying[lc.primary.remoteId], now, onFocus = { vm.focus(lc) }, onClick = { onPlay(lc.primary.id) }, onLongClick = { vm.openMenu(lc) },
                             modifier = if (i == 0) Modifier.focusRequester(firstCard) else Modifier)

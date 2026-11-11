@@ -1,5 +1,6 @@
 package com.magstrem.feature.sports
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +79,7 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
         Column(Modifier.fillMaxSize().padding(start = 35.dp, top = 19.dp, end = 35.dp)) {
             val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
             ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
-            Row(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.tvRowGroup().fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 MagChip("All", selected = s.sport == null && !s.liveOnly, onClick = { viewModel.selectSport(null) })
                 if (s.liveCount > 0) MagChip("Live now", selected = s.liveOnly, onClick = viewModel::showLiveOnly)
                 s.sports.forEach { sp -> MagChip(sp.label, selected = s.sport == sp, onClick = { viewModel.selectSport(sp) }) }
@@ -142,7 +143,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
         val f = d.fixture
         Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 16.dp)) {
             ScoreHeader(d)
-            Row(Modifier.padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.tvRowGroup().padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val ch = s.where?.firstOrNull()
                 if (ch != null) MagButton(if (f.isLiveNow) "Watch live · ${ch.channelName}" else "Watch ${ch.channelName}", onClick = { onPlayChannel(ch.channelId) }, icon = MagIcons.Play, live = f.isLiveNow, modifier = Modifier.focusRequester(focus))
                 if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = if (ch == null) Modifier.focusRequester(focus) else Modifier)

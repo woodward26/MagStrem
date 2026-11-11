@@ -149,6 +149,7 @@ private val typography = Typography(
 @Composable
 fun MagStremTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = typography) {
-        CompositionLocalProvider(LocalContentColor provides MagColors.Text, content = content)
+        // One scrolling rule on every device (see TvFocus.kt): Compose would otherwise pick a different one on TV hardware.
+        CompositionLocalProvider(LocalContentColor provides MagColors.Text) { ProvideTvScroll(TvScroll.Column, content) }
     }
 }

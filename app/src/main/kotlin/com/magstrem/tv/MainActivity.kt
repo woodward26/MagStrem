@@ -259,6 +259,8 @@ private fun MagStremApp(
                 .focusRestorer()
                 .focusGroup(),
         ) {
+            // Rows at the left edge hand Left to the rail directly (see TvFocus.kt); there is no rail in full screen.
+            androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen }) {
             NavHost(navController = nav, startDestination = HomeRoute) {
                 homeScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
@@ -329,6 +331,7 @@ private fun MagStremApp(
                     onOpenCompanion = { nav.navigate(com.magstrem.feature.settings.CompanionRoute) },
                     onBack = { nav.popBackStack() },
                 )
+            }
             }
         }
         if (!fullScreen) {

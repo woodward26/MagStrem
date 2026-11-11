@@ -1,5 +1,6 @@
 package com.magstrem.feature.epg
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -106,7 +107,7 @@ fun AssignGuideScreen(onDone: () -> Unit, viewModel: AssignGuideViewModel = hilt
                     Text("Your choice is kept when playlists and guides refresh.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.query, viewModel::setQuery, "Search guide channels", Modifier.width(620.dp))
                 if (s.channel?.epgChannelId != null) MagButton("Remove guide link", { viewModel.unlink() }, Modifier.padding(top = 26.dp))
             }

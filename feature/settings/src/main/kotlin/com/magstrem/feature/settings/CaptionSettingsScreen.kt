@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.tvRowGroup
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,7 +126,7 @@ fun CaptionSettingsScreen(viewModel: CaptionSettingsViewModel = hiltViewModel())
                                         "Nothing is sent when captions are off. This permission applies only to this address.",
                                     color = MagColors.TextSecondary,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     MagButton("Allow", { viewModel.grantConsent(host) })
                                     MagButton("Don't allow", viewModel::revokeConsent)
                                 }

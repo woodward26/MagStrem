@@ -31,6 +31,8 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.UninstallModules
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockWebServer
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -76,7 +78,12 @@ class ScreenshotTest {
     private val hilt = HiltAndroidRule(this)
     private val compose = createAndroidComposeRule<MainActivity>()
     private val workManager = object : org.junit.rules.ExternalResource() {
-        override fun before() = WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
+        override fun before() {
+            val ctx = ApplicationProvider.getApplicationContext<Context>()
+            // A TV declares leanback, and Compose scrolls focused items differently when it is present.
+            org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
+            WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        }
     }
     @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
 
@@ -220,5 +227,124 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())
         shot("08-player-hud")
+    }
+
+    // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
+
+    private fun focusedNode(): androidx.compose.ui.semantics.SemanticsNode =
+        compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().let { n ->
+            check(n.size == 1) { "expected one focused item, found ${n.size}: ${focused()}" }
+            n.single()
+        }
+
+    private fun androidx.compose.ui.semantics.SemanticsNode.label(): String =
+        (config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } +
+            config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }).joinToString(", ")
+
+    /** Focusable items on the same line as [n], in the screen area right of the rail, left to right. */
+    private fun line(n: androidx.compose.ui.semantics.SemanticsNode) =
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
+            .filter { kotlin.math.abs(it.boundsInRoot.top - n.boundsInRoot.top) < 6f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f }
+            .sortedBy { it.boundsInRoot.left }
+
+    /** One press; returns the focused item, which must be whole on screen (never cut off by an edge). */
+    private fun step(key: Key): androidx.compose.ui.semantics.SemanticsNode {
+        press(key)
+        Thread.sleep(40); compose.waitForIdle()
+        val n = focusedNode()
+        val b = n.boundsInRoot
+        assertWithMessage("focused item is cut off: ${n.label()} at $b (size ${n.size})").that(b.left >= 0f && b.top >= 0f && b.right <= 1920f && b.bottom <= 1080f && b.width >= n.size.width - 2 && b.height >= n.size.height - 2).isTrue()
+        System.err.println("STEP ${key.keyCode.shr(32)}: ${n.label().take(70)} @ $b")
+        return n
+    }
+
+    private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
+        assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
+
+    @Test fun `d-pad - home rows move one item per press and remember their place`() {
+        seed()
+        waitFor("LIVE NOW", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        val hero = focusedNode()
+        val heroLabel = hero.label(); val heroTop = hero.boundsInRoot.top
+        assertFirstOfLine(hero, "start")
+
+        // Down from the billboard: the first card of the first row, not whichever card is nearest.
+        val first = step(Key.DirectionDown)
+        assertFirstOfLine(first, "first row")
+        val rowTop = first.boundsInRoot.top
+
+        // Right walks the row one card at a time; Left walks back through exactly the same cards.
+        val forward = mutableListOf(first.label())
+        repeat(5) { val n = step(Key.DirectionRight); assertThat(n.boundsInRoot.top).isEqualTo(rowTop); forward += n.label() }
+        assertWithMessage("Right skipped or repeated a card: $forward").that(forward.toSet()).hasSize(6)
+        val back = mutableListOf(forward.last())
+        repeat(5) { back += step(Key.DirectionLeft).label() }
+        assertThat(back).isEqualTo(forward.reversed())
+
+        // Right at the end of a row stays in the row.
+        repeat(20) { step(Key.DirectionRight) }
+        val end = focusedNode().label()
+        assertThat(step(Key.DirectionRight).label()).isEqualTo(end)
+        assertThat(focusedNode().boundsInRoot.top).isEqualTo(rowTop)
+
+        // Down: the next row starts at its first card. Up: back to the card this row was left on.
+        val below = step(Key.DirectionDown)
+        assertFirstOfLine(below, "second row")
+        assertThat(step(Key.DirectionUp).label()).isEqualTo(end)
+        assertThat(step(Key.DirectionDown).label()).isEqualTo(below.label())
+
+        // To the bottom of the page and back up: every row is entered at its first or remembered item, and
+        // the billboard comes back whole with its first button focused and the page at its very top.
+        var last = below.label()
+        repeat(6) { val n = step(Key.DirectionDown); if (n.label() != last) { assertFirstOfLine(n, "row further down"); last = n.label() } }
+        repeat(10) { step(Key.DirectionUp) }
+        val home = focusedNode()
+        assertThat(home.label()).isEqualTo(heroLabel)
+        assertThat(home.boundsInRoot.top).isEqualTo(heroTop)
+    }
+
+    @Test fun `d-pad - live tv, on demand and settings`() {
+        seed()
+        waitFor("LIVE NOW", 20_000)
+        Thread.sleep(1000); compose.waitForIdle()
+
+        // Live TV: channel numbers go up by one per press, stop at the last, and come back the same way.
+        open("Live TV")
+        Thread.sleep(500); compose.waitForIdle()
+        fun number() = focusedNode().label().substringBefore(",").trim().toInt()
+        val firstChannel = number()
+        var n = firstChannel
+        repeat(11) { step(Key.DirectionRight); assertThat(number()).isEqualTo(n + 1); n++ }
+        step(Key.DirectionRight); assertThat(number()).isEqualTo(n)
+        repeat(4) { step(Key.DirectionLeft); assertThat(number()).isEqualTo(n - 1); n-- }
+        // Up to the group chips lands on the first chip; Down returns to the channel that was left.
+        assertFirstOfLine(step(Key.DirectionUp), "group chips")
+        repeat(3) { step(Key.DirectionRight) }
+        step(Key.DirectionDown); assertThat(number()).isEqualTo(n)
+
+        // On demand: the poster wall keeps its column going down and stops at the end of a line.
+        open("On demand")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        val poster = step(Key.DirectionRight)
+        assertFirstOfLine(poster, "poster wall")
+        val posters = mutableListOf(poster.label())
+        repeat(4) { posters += step(Key.DirectionRight).label() }
+        assertThat(posters.toSet()).hasSize(5)
+        assertThat(step(Key.DirectionRight).label()).isEqualTo(posters.last())
+
+        // Settings: Down from a playlist goes to its own first button, then on to the next line's first button.
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        var guard = 0
+        while (!focusedNode().label().startsWith("Demo IPTV,") && guard++ < 14) assertFirstOfLine(step(Key.DirectionDown), "settings line")
+        assertThat(focusedNode().label()).startsWith("Demo IPTV,")
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Refresh")
+        assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
+        assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Add M3U playlist")
+        assertThat(step(Key.DirectionUp).label()).isEqualTo("Delete") // the row remembers where it was left
+        assertThat(step(Key.DirectionUp).label()).startsWith("Demo IPTV,")
     }
 }

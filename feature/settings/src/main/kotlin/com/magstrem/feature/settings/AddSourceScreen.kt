@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,7 +72,7 @@ fun AddSourceScreen(onDone: () -> Unit, viewModel: AddSourceViewModel = hiltView
                 SourceKind.EPG -> Unit
             }
             s.error?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.Live) }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 MagButton(if (s.kind == SourceKind.XTREAM) "Sign in and add" else "Add", viewModel::submit, enabled = !s.busy)
                 MagButton("Cancel", onDone, enabled = !s.busy)
                 if (s.busy) LoadingSpinner(size = 28.dp)

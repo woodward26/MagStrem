@@ -37,7 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
+import com.magstrem.core.designsystem.TvButtonRow
+import com.magstrem.core.designsystem.TvLazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -152,12 +153,18 @@ private fun HomeContent(
     val slides = state.featured
     LaunchedEffect(slides.isNotEmpty()) { if (slides.isNotEmpty()) heroFocus.requestWhenReady() }
     val now = System.currentTimeMillis()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // While the billboard has focus the list sits at its very top; rows below scroll just enough to stay clear of the edges.
+    val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
+    com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
+    LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item(key = "hero") {
-            if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
-            else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
-                Text("MAGSTREM", style = MagType.ScreenTitle, color = MagColors.Amber)
-                if (state.refreshing) Tag("Updating playlists and guide…")
+            Box(headerScroll.header) {
+                if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
+                else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
+                    Text("MAGSTREM", style = MagType.ScreenTitle, color = MagColors.Amber)
+                    if (state.refreshing) Tag("Updating playlists and guide…")
+                }
             }
         }
         if (state.liveSports.isNotEmpty()) shelf("live", "Live now", "Updated every minute") {
@@ -222,9 +229,9 @@ private fun HomeContent(
                     }
                 }
                 HomeRow.CATEGORIES -> if (state.categories.isNotEmpty()) item(key = row.name) {
-                    Column(Modifier.padding(start = 35.dp)) {
-                        SectionTitle("Browse ${state.playlists.first().name}")
-                        LazyRow(Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 7.dp, horizontal = 2.dp)) {
+                    Column {
+                        SectionTitle("Browse ${state.playlists.first().name}", Modifier.padding(start = 35.dp))
+                        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 7.dp, bottom = 7.dp)) {
                             items(state.categories, key = { "c" + it.id }) { c ->
                                 MagChip("${c.name}  ${c.channelCount}", selected = false, onClick = { onOpenCategory(c.playlistId, c.id) })
                             }
@@ -233,6 +240,7 @@ private fun HomeContent(
                 }
             }
         }
+    }
     }
 }
 
@@ -251,8 +259,7 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
 private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key) {
     Column {
         SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
-        LazyRow(
-            Modifier.focusRestorer(),
+        TvLazyRow(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 6.dp, bottom = 10.dp),
             content = content,
@@ -321,7 +328,7 @@ private fun Billboard(
                     HeroTitle(f.home.shortName ?: f.home.name, f.away.shortName ?: f.away.name)
                     Meta(listOfNotNull(f.scoreLine, slide.item.channel?.channelName, f.venue), boldFirst = f.scoreLine != null)
                     slide.programme?.description?.let { HeroText(it) }
-                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvButtonRow(buttons) {
                         val ch = slide.item.channel
                         if (ch != null) MagButton("Watch live", onClick = { onPlay(ch.channelId) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
                         MagButton("Match centre", onClick = { onOpenFixture(f.id) }, icon = MagIcons.Sports, modifier = (if (ch == null) Modifier.focusRequester(focus) else Modifier).then(if (ch == null) last else Modifier))
@@ -335,7 +342,7 @@ private fun Billboard(
                     BigTitle(p.title)
                     Meta(listOf("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", "Channel ${slide.item.channel.number}") + p.categories.take(2))
                     p.description?.let { HeroText(it) }
-                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvButtonRow(buttons) {
                         MagButton("Watch live", onClick = { onPlay(slide.item.channel.id) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
                         MagButton("Live guide", onClick = onGuide, icon = MagIcons.Guide, modifier = last)
                     }
@@ -345,7 +352,7 @@ private fun Billboard(
                     Tag("Continue watching")
                     BigTitle(e.seriesTitle ?: e.title)
                     Meta(listOfNotNull(if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} · E${e.episodeNumber}" else null, e.title.takeIf { e.seriesTitle != null }, "${(e.progress.fraction * 100).toInt()}% watched"))
-                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvButtonRow(buttons) {
                         MagButton("Resume", onClick = { onResume(e) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus).then(last))
                     }
                 }
@@ -360,7 +367,7 @@ private fun Billboard(
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = Color(0xFFCFCCC3), maxLines = 1)
                     }
                     m.overview?.let { HeroText(it) }
-                    Row(buttons, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvButtonRow(buttons) {
                         MagButton("More info", onClick = { onOpenMedia(m) }, icon = MagIcons.Info, modifier = Modifier.focusRequester(focus).then(last))
                     }
                 }

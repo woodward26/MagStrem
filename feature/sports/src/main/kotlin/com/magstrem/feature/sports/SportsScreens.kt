@@ -1,5 +1,6 @@
 package com.magstrem.feature.sports
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,11 +148,11 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
                     "This is ESPN's undocumented website data: it can change or stop without notice, and ESPN's terms restrict commercial reuse.",
             )
             val w = Modifier.width(640.dp)
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.footballData, viewModel::setFootballData, "football-data.org token" + if (s.settings.footballDataKey) " (saved)" else "", w, isPassword = true)
                 if (s.settings.footballDataKey) MagButton("Clear", { viewModel.clear(SportsProviderId.FOOTBALL_DATA) })
             }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.sportsDb, viewModel::setSportsDb, "TheSportsDB key" + if (s.settings.sportsDbKey) " (saved)" else "", w, isPassword = true)
                 MagButton("Use free public key", viewModel::useFreeSportsDbKey)
                 if (s.settings.sportsDbKey) MagButton("Clear", { viewModel.clear(SportsProviderId.THESPORTSDB) })

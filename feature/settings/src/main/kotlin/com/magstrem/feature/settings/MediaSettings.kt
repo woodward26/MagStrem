@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -99,7 +100,7 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.tvRowGroup().padding(top = 8.dp)) {
                     MagButton("Add Jellyfin / Emby", { onAdd(MediaServerKind.JELLYFIN) })
                     MagButton("Link Plex", onPlex)
                     MagButton("Add network share (SMB)", { onAdd(MediaServerKind.SMB) })
@@ -207,7 +208,7 @@ fun AddServerScreen(onDone: () -> Unit, viewModel: AddServerViewModel = hiltView
                 }
             }
             s.error?.let { Text(it, color = MagColors.Live, style = MaterialTheme.typography.bodyLarge) }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 MagButton(if (addon) (if (s.preview == null) "Check add-on" else "Install") else "Connect", viewModel::submit, enabled = !s.busy)
                 MagButton("Cancel", onDone, enabled = !s.busy)
                 if (s.busy) LoadingSpinner(size = 28.dp)
@@ -307,11 +308,11 @@ fun MetadataKeysScreen(viewModel: MetadataKeysViewModel = hiltViewModel()) {
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.width(980.dp),
             )
             val w = Modifier.width(720.dp)
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.tmdb, viewModel::setTmdb, "TMDB API key or read access token" + if (s.keys.hasTmdb) " (saved)" else "", w, isPassword = true)
                 if (s.keys.hasTmdb) MagButton("Clear", { viewModel.clear(tmdb = true) })
             }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.omdb, viewModel::setOmdb, "OMDb API key" + if (s.keys.hasOmdb) " (saved)" else "", w, isPassword = true, imeAction = ImeAction.Done, onImeAction = { viewModel.save() })
                 if (s.keys.hasOmdb) MagButton("Clear", { viewModel.clear(tmdb = false) })
             }

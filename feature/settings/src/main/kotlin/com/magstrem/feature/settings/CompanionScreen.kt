@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +125,7 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
                         }
                     }
                     Text(if (s.devices == 0) "No device connected" else "${s.devices} device(s) connected", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MagButton("New code", viewModel::newCode)
                         if (s.devices > 0) MagButton("Disconnect devices", viewModel::disconnectAll)
                     }

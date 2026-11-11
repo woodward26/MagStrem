@@ -1,5 +1,6 @@
 package com.magstrem.feature.profiles
 
+import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import com.magstrem.core.designsystem.TvLazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -52,7 +53,7 @@ fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: P
     AmbientBackground {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(32.dp)) {
             Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(28.dp), contentPadding = PaddingValues(16.dp)) {
+            TvLazyRow(horizontalArrangement = Arrangement.spacedBy(28.dp), contentPadding = PaddingValues(16.dp)) {
                 items(s.profiles, key = { it.id }) { p ->
                     MagFocusSurface(onClick = { viewModel.pick(p, onPicked) }, modifier = Modifier.width(170.dp)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -101,7 +102,7 @@ fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
                                 MagButton("Change colour", viewModel::nextColor)
                             }
                             TvTextField(s.draftName, viewModel::setName, "Name", Modifier.width(520.dp), onImeAction = { viewModel.save() })
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 MagButton("Save", { viewModel.save() })
                                 MagButton("Cancel", viewModel::cancelEdit)
                             }

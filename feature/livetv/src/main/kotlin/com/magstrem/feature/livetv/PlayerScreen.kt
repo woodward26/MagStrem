@@ -1,5 +1,6 @@
 package com.magstrem.feature.livetv
 
+import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.designsystem.LiveBadge
 import com.magstrem.core.designsystem.requestWhenReady
 import com.magstrem.core.designsystem.MagIconButton
@@ -394,7 +395,7 @@ private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: Focus
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Stream statistics", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
             // Decoder switch: for a hardware decoder that misbehaves on one channel.
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MagButton("Video: ${player.videoDecoder.label}", onCycleVideoDecoder, Modifier.focusRequester(focus))
                 MagButton("Audio: ${player.audioDecoder.label}", onCycleAudioDecoder)
             }
@@ -509,8 +510,8 @@ private fun Hud(
                 )
             }
             if (interactive) {
-                androidx.compose.foundation.lazy.LazyRow(
-                    Modifier.fillMaxWidth().focusRestorer(),
+                com.magstrem.core.designsystem.TvLazyRow(
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp, horizontal = 2.dp),
