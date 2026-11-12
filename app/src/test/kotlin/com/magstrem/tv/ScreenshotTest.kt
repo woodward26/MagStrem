@@ -236,9 +236,11 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
         shot("07-player")
-        // Left while watching: the games on now, to switch channel without leaving the picture.
+        // Left while just watching (controls hidden): the games on now, to switch channel without leaving the picture.
+        // On a slow machine the second OK above can open the controls; Left then moves within them, so wait them out.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED in live games: " + focused())
         shot("07b-player-live-games")
