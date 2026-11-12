@@ -21,6 +21,11 @@ after a pause, number keys, stall recovery, connection limits, stream-type detec
 | DRM declared by the playlist: Widevine and PlayReady licence servers (with headers), ClearKey keys given in the playlist (answered on the TV, nothing sent out), in the `#KODIPROP` forms Kodi reads: `license_type` + `license_key`, `drm_legacy`, and the newer `drm` JSON. Clear readable errors when a licence or key is refused | [IMPLEMENTED] [TESTED] parsing, storage, request | `KodiDrmTest` (all forms, rejects unusable ones, keys never in `toString`), `MigrationTest` 6→7, `RepositoryIntegrationTest` (playlist → player request), `PlaylistDrmTest` (ClearKey licence JSON). **Playback of a protected stream is not tested**: no protected test stream here. Widevine depends on the TV (most Android TV devices have it; PlayReady is rare). A protected stream whose URL does not say HLS is opened as DASH |
 | Picture-in-picture: Home while a channel or film plays keeps it in a corner window; only the picture shows there; closing the window stops playback and frees the connection | [IMPLEMENTED] [TESTED] gating | Off by default (Settings, next to Live previews). Enters only when on, offered by the TV and video is playing (`ScreenshotTest`); `PipHostTest` checks controls are hidden in the window. Whether a given TV offers it is up to the TV maker |
 
+**Gate 0.13.0 (2026-11-12)**: `./gradlew test --rerun-tasks --max-workers=2`: 233 tests, 0 failures, 4 skipped
+(Samba ×2, live ESPN, one media test needing a server). Lint 0 errors, known warnings only (the picture-in-picture
+warning was fixed: Android 12+ now enters on its own). Clean release build without the build cache: all 29
+`@HiltViewModel` classes have generated Hilt modules; `scripts/verify-release.sh` PASS; APK 21.0 MB.
+
 Not taken from OwnTV, and why: libmpv as a second player (about 20 MB more native code; MagStrem already falls back to
 FFmpeg decoders); Stalker/Ministra portals (a separate protocol, worth its own release); custom DNS / DNS over HTTPS,
 colour-key shortcuts and start on boot (small, candidates for next time); a menu-labels setting (the rail already

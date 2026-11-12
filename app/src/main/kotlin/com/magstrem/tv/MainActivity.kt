@@ -140,10 +140,24 @@ class MainActivity : ComponentActivity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!pipWanted || !pip.eligible || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        runCatching {
-            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build())
-        }
+        if (!pipAllowed()) return
+        runCatching { enterPictureInPictureMode(pipParams(true)) }
+    }
+
+    private fun pipAllowed() = pipWanted && pip.eligible && packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    /** The video fills the screen, so the window shrinks from the whole screen; Android 12+ enters on its own. */
+    private fun pipParams(autoEnter: Boolean): android.app.PictureInPictureParams =
+        android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 9))
+            .setSourceRectHint(android.graphics.Rect(0, 0, window.decorView.width, window.decorView.height))
+            .apply { if (android.os.Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(autoEnter) }
+            .build()
+
+    /** Keeps Android 12+'s automatic entry in step with the setting and whether video is playing. */
+    private fun updatePipParams() {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching { setPictureInPictureParams(pipParams(pipAllowed())) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
@@ -164,7 +178,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) consumeLink(intent)
         addOnNewIntentListener { consumeLink(it) }
-        lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture } }
+        lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture; updatePipParams() } }
+        lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
         setContent {
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.player.LocalPipHost provides pip) {
