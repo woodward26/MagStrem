@@ -78,6 +78,7 @@ import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.LocalMagAccent
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.MagMotion
 import com.magstrem.core.designsystem.ProgressLine
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.player.PlaybackPhase
@@ -205,11 +206,25 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
 
         NumericOverlay(ui.numericPending, ui.numericNotFound, Modifier.align(Alignment.TopEnd).padding(40.dp))
 
-        // Non-focusable: never steals the remote from the player.
-        scoreboard?.takeIf { scoresVisible && panel == Panel.NONE }?.let { d ->
-            ScoreBug(d, Modifier.align(Alignment.TopStart).padding(start = 30.dp, top = if (hudVisible || bannerVisible) 75.dp else 24.dp))
-            if (hudVisible) LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp))
+        // The score is not on screen all the time. It comes up with the controls, for a few seconds when the
+        // score changes, or while the viewer has pinned it. Non-focusable: never steals the remote.
+        val scoreLine = scoreboard?.fixture?.scoreLine
+        var scoreFlash by remember { mutableStateOf(false) }
+        var lastScore by remember(scoreboard?.fixture?.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(scoreLine) {
+            val before = lastScore
+            lastScore = scoreLine
+            if (before != null && scoreLine != null && before != scoreLine) { scoreFlash = true; kotlinx.coroutines.delay(8_000); scoreFlash = false }
         }
+        val scoreShown = scoreboard != null && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
+        AnimatedVisibility(
+            scoreShown, modifier = Modifier.align(Alignment.TopStart),
+            enter = fadeIn(MagMotion.quick()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { -it / 2 },
+            exit = fadeOut(MagMotion.quick()),
+        ) {
+            scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = if (hudVisible || bannerVisible) 75.dp else 24.dp)) }
+        }
+        scoreboard?.takeIf { hudVisible && panel == Panel.NONE }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp)) }
         AnimatedVisibility(visible = hudVisible || bannerVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             TopBar(ui, player)
         }
@@ -529,7 +544,7 @@ private fun Hud(
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
                     item { MagButton("Record", onRecord, icon = MagIcons.Record, compact = true) }
-                    if (onScores != null) item { MagButton(if (scoresVisible) "Hide score" else "Show score", onScores, compact = true) }
+                    if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton("AI captions", onCaptions, compact = true) }
                     item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }
                     item { MagButton(if (channel.isFavorite) "★ Favourite" else "☆ Favourite", onFavorite, compact = true) }

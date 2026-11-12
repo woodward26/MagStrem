@@ -173,6 +173,13 @@ class ScreenshotTest {
         Thread.sleep(1200); compose.waitForIdle()
         System.err.println("FOCUSED in guide: " + focused())
         shot("03-guide")
+        // Left past the first programme slides the channel groups in from the left.
+        repeat(4) { if (compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isEmpty()) press(Key.DirectionLeft) }
+        Thread.sleep(700); compose.waitForIdle()
+        System.err.println("FOCUSED in guide groups: " + focused())
+        shot("03b-guide-groups")
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
         press(Key.DirectionDown, 3)
         press(Key.DirectionRight)
         Thread.sleep(1200); compose.waitForIdle()
@@ -197,6 +204,12 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         System.err.println("FOCUSED in live tv: " + focused())
         shot("06b-live-tv-moved")
+        press(Key.DirectionLeft, 4)
+        Thread.sleep(700); compose.waitForIdle()
+        System.err.println("FOCUSED in live tv groups: " + focused())
+        shot("06c-live-tv-groups")
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
         open("On demand")
         waitFor("DEMAND", 20_000)
         waitFor("Sintel", 20_000)
@@ -244,7 +257,7 @@ class ScreenshotTest {
     /** Focusable items on the same line as [n], in the screen area right of the rail, left to right. */
     private fun line(n: androidx.compose.ui.semantics.SemanticsNode) =
         compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
-            .filter { kotlin.math.abs(it.boundsInRoot.top - n.boundsInRoot.top) < 6f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f }
+            .filter { kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f }
             .sortedBy { it.boundsInRoot.left }
 
     /** One press; returns the focused item, which must be whole on screen (never cut off by an edge). */
@@ -276,7 +289,7 @@ class ScreenshotTest {
 
         // Right walks the row one card at a time; Left walks back through exactly the same cards.
         val forward = mutableListOf(first.label())
-        repeat(5) { val n = step(Key.DirectionRight); assertThat(n.boundsInRoot.top).isEqualTo(rowTop); forward += n.label() }
+        repeat(5) { val n = step(Key.DirectionRight); assertThat(n.boundsInRoot.top).isWithin(12f).of(rowTop); forward += n.label() }
         assertWithMessage("Right skipped or repeated a card: $forward").that(forward.toSet()).hasSize(6)
         val back = mutableListOf(forward.last())
         repeat(5) { back += step(Key.DirectionLeft).label() }
@@ -286,7 +299,7 @@ class ScreenshotTest {
         repeat(20) { step(Key.DirectionRight) }
         val end = focusedNode().label()
         assertThat(step(Key.DirectionRight).label()).isEqualTo(end)
-        assertThat(focusedNode().boundsInRoot.top).isEqualTo(rowTop)
+        assertThat(focusedNode().boundsInRoot.top).isWithin(12f).of(rowTop)
 
         // Down: the next row starts at its first card. Up: back to the card this row was left on.
         val below = step(Key.DirectionDown)
@@ -301,7 +314,7 @@ class ScreenshotTest {
         repeat(10) { step(Key.DirectionUp) }
         val home = focusedNode()
         assertThat(home.label()).isEqualTo(heroLabel)
-        assertThat(home.boundsInRoot.top).isEqualTo(heroTop)
+        assertThat(home.boundsInRoot.top).isWithin(12f).of(heroTop)
 
         // Left at the start of a row goes to the side rail, and Right comes back to where the viewer was.
         fun inRail() = focusedNode().boundsInRoot.left < 112f
@@ -332,10 +345,35 @@ class ScreenshotTest {
         repeat(11) { step(Key.DirectionRight); assertThat(number()).isEqualTo(n + 1); n++ }
         step(Key.DirectionRight); assertThat(number()).isEqualTo(n)
         repeat(4) { step(Key.DirectionLeft); assertThat(number()).isEqualTo(n - 1); n-- }
-        // Up to the group chips lands on the first chip; Down returns to the channel that was left.
-        assertFirstOfLine(step(Key.DirectionUp), "group chips")
-        repeat(3) { step(Key.DirectionRight) }
+        // Up reaches the stream check; Down returns to the channel that was left.
+        assertThat(step(Key.DirectionUp).label()).isEqualTo("Check streams")
         step(Key.DirectionDown); assertThat(number()).isEqualTo(n)
+
+        // Groups are not a drop-down: Left from the first channel slides the list in, on the current group.
+        // Right closes it and returns to the same channel; Left, Left goes on to the menu.
+        while (number() != firstChannel) step(Key.DirectionLeft)
+        fun groupsOpen() = compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty()
+        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
+        Thread.sleep(500); compose.waitForIdle()
+        assertThat(focusedNode().label()).isEqualTo("All channels")
+        press(Key.DirectionDown); compose.waitForIdle()
+        assertThat(focusedNode().label()).startsWith("Sports")
+        press(Key.DirectionRight); Thread.sleep(600); compose.waitForIdle()
+        assertThat(groupsOpen()).isFalse()
+        assertThat(number()).isEqualTo(firstChannel)
+        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
+        Thread.sleep(500); compose.waitForIdle()
+        press(Key.DirectionLeft); Thread.sleep(600); compose.waitForIdle()
+        assertWithMessage("Left from the groups list should reach the menu, got ${focused()}").that(focusedNode().boundsInRoot.left < 112f).isTrue()
+        assertThat(groupsOpen()).isFalse()
+        // Picking a group from the list shows its channels and puts the cursor on the first of them.
+        press(Key.DirectionRight); Thread.sleep(400); compose.waitForIdle()
+        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
+        Thread.sleep(500); compose.waitForIdle()
+        press(Key.DirectionDown); press(Key.DirectionCenter); Thread.sleep(800); compose.waitForIdle()
+        assertThat(groupsOpen()).isFalse()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Sports", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertFirstOfLine(focusedNode(), "channels of the picked group")
 
         // On demand: the poster wall keeps its column going down and stops at the end of a line.
         open("On demand")

@@ -141,6 +141,9 @@ class GuideViewModel @Inject constructor(
         selection.value = list[(i + 1) % list.size].id to null
     }
 
+    fun selectPlaylist(id: Long) { if (selection.value.first != id) selection.value = id to null; _state.update { it.copy(focusRow = 0) } }
+    fun selectCategory(id: Long?) { selection.value = selection.value.first to id; _state.update { it.copy(focusRow = 0) } }
+
     fun cycleCategory() {
         val cats = _state.value.categories
         if (cats.isEmpty()) return

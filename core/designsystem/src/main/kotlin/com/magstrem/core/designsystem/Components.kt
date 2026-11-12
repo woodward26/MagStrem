@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -98,26 +100,34 @@ fun MagFocusSurface(
 ) {
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val pressed by source.collectIsPressedAsState()
+    // Motion is ours rather than the library's: a spring for the lift (and a small sink while OK is held),
+    // short fades for fill and ring. The library's own scaling is switched off.
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        when { pressed && focused -> focusedScale * MagMotion.Press; focused -> focusedScale; else -> 1f }, MagMotion.lift(), label = "lift",
+    )
+    val fill by androidx.compose.animation.animateColorAsState(
+        when { focused -> MagColors.FocusFill; containerBrush != null -> Color.Transparent; else -> container }, MagMotion.quick(), label = "fill",
+    )
+    val ring by androidx.compose.animation.animateColorAsState(if (focused) MagColors.Amber else border ?: Color.Transparent, MagMotion.quick(), label = "ring")
+    val edge = Border(BorderStroke(if (focused) 2.dp else 1.dp, ring), shape = shape)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
         shape = ClickableSurfaceDefaults.shape(shape = shape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
+        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (containerBrush != null) Color.Transparent else container,
+            containerColor = fill,
             contentColor = MagColors.Text,
-            focusedContainerColor = MagColors.FocusFill,
+            focusedContainerColor = fill,
             focusedContentColor = MagColors.FocusText,
-            pressedContainerColor = MagColors.FocusFill,
+            pressedContainerColor = fill,
             pressedContentColor = MagColors.FocusText,
             disabledContainerColor = container.copy(alpha = container.alpha * 0.5f),
         ),
-        border = ClickableSurfaceDefaults.border(
-            border = if (border != null) Border(BorderStroke(1.dp, border), shape = shape) else Border.None,
-            focusedBorder = Border(BorderStroke(2.dp, MagColors.Amber), shape = shape),
-        ),
+        border = ClickableSurfaceDefaults.border(border = if (border != null || focused) edge else Border.None, focusedBorder = edge, pressedBorder = edge),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.7f), elevation = 10.dp)),
         interactionSource = source,
     ) {

@@ -1,0 +1,30 @@
+package com.magstrem.core.designsystem
+
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
+
+/**
+ * One motion language for the app. Things that move (focus lift, panels, sliding labels) use springs, so a
+ * new key press can redirect them mid-flight without a visible restart; things that only change appearance
+ * (colour, opacity) use short eased fades. Everything animates scale, offset or alpha only, which the GPU
+ * composites without re-laying out the screen, so it stays smooth on TV sticks.
+ */
+object MagMotion {
+    /** Fast out, long soft landing. */
+    val Ease = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+
+    /** Movement: settles in about a third of a second with a trace of overshoot. */
+    fun <T> spring(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f)
+
+    /** Focus lift and press: quicker, a little more life. */
+    fun <T> lift(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 520f)
+
+    fun <T> quick(): TweenSpec<T> = tween(durationMillis = 140, easing = Ease)
+    fun <T> standard(): TweenSpec<T> = tween(durationMillis = 260, easing = Ease)
+    fun <T> slow(): TweenSpec<T> = tween(durationMillis = 420, easing = Ease)
+
+    /** How far a pressed item sinks, relative to its focused size. */
+    const val Press = 0.965f
+}

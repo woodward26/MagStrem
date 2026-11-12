@@ -1,5 +1,12 @@
 package com.magstrem.feature.epg
 
+import kotlinx.coroutines.launch
+import com.magstrem.core.designsystem.GroupEntry
+import com.magstrem.core.designsystem.GroupsPanel
+import androidx.tv.material3.Icon
+import com.magstrem.core.designsystem.MagMotion
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import com.magstrem.core.designsystem.tvRowGroup
 import android.Manifest
 import android.content.pm.PackageManager
@@ -90,9 +97,10 @@ import com.magstrem.core.player.PlayerVideoSurface
 import java.text.DateFormat
 import java.util.Date
 
-private val ROW_HEIGHT = 42.dp
-private val ROW_GAP = 4.dp
-private val CHANNEL_COLUMN = 170.dp
+private val ROW_HEIGHT = 36.dp
+private val ROW_GAP = 3.dp
+private val CHANNEL_COLUMN = 214.dp
+private val CELL_SHAPE = RoundedCornerShape(5.dp)
 
 /** True for programmes the guide marks as sport. */
 internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("sport", ignoreCase = true) }
@@ -111,7 +119,10 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridFocused by remember { mutableStateOf(false) }
+    var groupsOpen by remember { mutableStateOf(false) }
+    val rail = com.magstrem.core.designsystem.LocalRailFocus.current
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // Full-screen playback must never compete with the preview for the provider's connection.
     val play: (Long) -> Unit = { id -> viewModel.stopPreview(); onPlay(id) }
@@ -124,13 +135,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
 
     LaunchedEffect(s.loading, s.rows.isNotEmpty()) { if (!s.loading && s.rows.isNotEmpty()) gridFocus.requestWhenReady() }
     LaunchedEffect(s.details) { if (s.details != null) detailsFocus.requestWhenReady() else if (!s.loading && s.rows.isNotEmpty()) gridFocus.requestWhenReady() }
-    // Keep the focused row on screen.
-    LaunchedEffect(s.focusRow) {
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val first = visible.firstOrNull()?.index ?: 0
-        val last = visible.lastOrNull()?.index ?: 0
-        if (s.focusRow < first + 1 || s.focusRow > last - 1) listState.scrollToItem((s.focusRow - 2).coerceAtLeast(0))
-    }
+    // The focused row holds the third line and the list glides under it, so there is always a row or two of
+    // context above and the eye does not have to chase the cursor down the screen.
+    LaunchedEffect(s.focusRow) { listState.animateScrollToItem((s.focusRow - 2).coerceAtLeast(0)) }
 
     AmbientBackground {
         when {
@@ -140,12 +147,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                 val row = s.rows.getOrNull(s.focusRow)
                 PreviewPanel(
                     row = row,
-                    programme = if (gridFocused || s.details != null) viewModel.focusedSlot()?.programme else viewModel.focusedSlot()?.programme,
+                    programme = viewModel.focusedSlot()?.programme,
                     previewing = preview != null && s.previewChannelId == row?.primary?.id,
                     video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                     fmt = timeFmt,
+                    filters = { FilterBar(s, viewModel) },
                 )
-                FilterBar(s, viewModel)
                 TimeHeader(s.viewStart, timeFmt)
                 if (s.rows.isEmpty()) {
                     StateMessage("No channels", if (s.sportsOnly || s.hdOnly) "Nothing matches these filters." else "No channels in this group.")
@@ -166,7 +173,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                                         KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
                                         KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.moveVertical(-8); true }
                                         KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { viewModel.moveVertical(+8); true }
-                                        KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1)
+                                        // Left past the first programme opens the channel groups; Left again reaches the menu.
+                                        KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run { groupsOpen = true; true }
                                         KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
                                         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { viewModel.jumpToNow(); true }
                                         KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { viewModel.showDetails(); true }
@@ -189,6 +197,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                                     loaded = s.programmes.containsKey(lc.primary.remoteId),
                                     viewStart = s.viewStart,
                                     rowFocused = index == s.focusRow && gridFocused,
+                                    playing = preview != null && s.previewChannelId == lc.primary.id,
                                     focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
                                     reminderStarts = s.reminders.filter { it.remoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
                                     recordStarts = s.recordings.filter { it.channelRemoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
@@ -201,6 +210,28 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                 }
             }
         }
+        GroupsPanel(
+            open = groupsOpen,
+            entries = buildList {
+                if (s.playlists.size > 1) s.playlists.forEach { add(GroupEntry("pl${it.id}", it.name, selected = it.id == s.playlistId, section = "Playlists")) }
+                val section = if (s.playlists.size > 1) "Groups" else null
+                add(GroupEntry("all", "All channels", selected = s.categoryId == null, section = section))
+                s.categories.forEach { add(GroupEntry("c${it.id}", it.name, it.channelCount, selected = it.id == s.categoryId, section = section)) }
+            },
+            onPick = { e ->
+                when {
+                    e.key == "all" -> viewModel.selectCategory(null)
+                    e.key.startsWith("pl") -> viewModel.selectPlaylist(e.key.removePrefix("pl").toLong())
+                    else -> viewModel.selectCategory(e.key.removePrefix("c").toLong())
+                }
+                groupsOpen = false
+                scope.launch { gridFocus.requestWhenReady() }
+            },
+            onClose = { toRail ->
+                groupsOpen = false
+                scope.launch { if (toRail && rail != null) runCatching { rail.requestFocus() } else gridFocus.requestWhenReady() }
+            },
+        )
         s.details?.let { slot ->
             val row = s.rows.getOrNull(s.focusRow)
             if (row != null && slot.programme != null) {
@@ -222,64 +253,77 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     }
 }
 
-/** Live picture of the focused channel next to what is on it. */
+/** Live picture of the focused channel next to what is on it; the filters sit under the description. */
 @Composable
-private fun PreviewPanel(row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat) {
-    val now = System.currentTimeMillis()
-    Row(Modifier.fillMaxWidth().height(170.dp).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+private fun PreviewPanel(row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat, filters: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(176.dp).padding(start = 12.dp, end = 22.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Box(
-            Modifier.width(300.dp).fillMaxHeight().clip(RoundedCornerShape(11.dp))
+            Modifier.width(300.dp).height(169.dp).clip(RoundedCornerShape(9.dp))
                 .background(Brush.radialGradient(listOf(Color(0xFF1A2440), Color(0xFF0A0D16)), radius = 500f)),
         ) {
             if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center), size = 46.dp)
             video()
-            Row(
-                Modifier.padding(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xBB000000)).padding(horizontal = 6.dp, vertical = 2.5.dp),
+            if (previewing) Row(
+                Modifier.align(Alignment.BottomEnd).padding(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xBB000000)).padding(horizontal = 6.dp, vertical = 2.5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (previewing) Box(Modifier.size(5.dp).clip(CircleShape).background(Color.White))
-                Text(if (previewing) "Live preview" else "Preview", style = MaterialTheme.typography.titleMedium.copy(fontSize = 11.sp), color = Color.White)
+                Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                Text("LIVE", style = MagType.Tag.copy(fontSize = 9.sp), color = Color.White)
             }
         }
-        Column(Modifier.weight(1f).padding(top = 4.dp)) {
-            Tag(listOfNotNull(row?.primary?.name, row?.primary?.categoryName).joinToString(" · "))
-            Text(
-                programme?.title ?: row?.primary?.name ?: "", style = MaterialTheme.typography.headlineLarge, color = MagColors.Text,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).widthIn(max = 460.dp),
-            )
-            if (programme != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Text)
-                    when {
-                        programme.isAiringAt(now) -> Text("· ${((programme.stopMillis - now) / 60_000).coerceAtLeast(1)} min left", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Live)
-                        programme.startMillis > now -> Text("· starts in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Mute)
-                    }
-                }
-                if (programme.isAiringAt(now)) ProgressLine(programme.progressAt(now), Modifier.padding(top = 7.dp, bottom = 9.dp).width(130.dp), color = Color.White, height = 3.5.dp)
-                else Spacer(Modifier.height(10.dp))
-                programme.description?.let {
-                    Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 460.dp))
-                }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (programme.isSport() && programme.isAiringAt(now)) OutlineBadge("Live sport", color = MagColors.Live)
-                    if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Amber)
-                    row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
-                    if (programme.isNew) OutlineBadge("New")
-                    if (programme.isLive) OutlineBadge("Live", color = MagColors.Live)
-                    programme.episodeNumber?.let { OutlineBadge(it) }
-                }
-            } else if (row != null) {
-                Text("No guide information for this channel.", style = MaterialTheme.typography.bodyLarge, color = MagColors.Mute)
-            }
+        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 2.dp)) {
+            // What is under the cursor fades in place as the cursor moves; the frame around it does not jump.
+            Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.weight(1f)) { (r, p) -> ProgrammeInfo(r, p, fmt) }
+            filters()
         }
     }
 }
 
 @Composable
+private fun ProgrammeInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat) {
+    val now = System.currentTimeMillis()
+    Column {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                programme?.title ?: row?.primary?.name ?: "", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 16.dp),
+            )
+            if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.padding(top = 4.dp).size(16.dp))
+        }
+        Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (programme != null) {
+                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
+                when {
+                    programme.isAiringAt(now) -> {
+                        ProgressLine(programme.progressAt(now), Modifier.width(44.dp), color = Color.White, height = 2.5.dp)
+                        Text("${((programme.stopMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
+                    }
+                    programme.startMillis > now -> Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
+                }
+                if (programme.isSport() && programme.isAiringAt(now)) OutlineBadge("Live sport", color = MagColors.Live)
+                if (programme.isNew) OutlineBadge("New")
+                programme.episodeNumber?.let { OutlineBadge(it) }
+            }
+            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Amber)
+            row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
+            Spacer(Modifier.weight(1f))
+            Text(listOfNotNull(row?.primary?.name, row?.primary?.categoryName).joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Text, maxLines = 1)
+        }
+        Text(
+            programme?.description ?: if (programme == null && row != null) "No guide information for this channel." else "",
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp), color = MagColors.Mute, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp),
+        )
+    }
+}
+
+@Composable
 private fun FilterBar(s: GuideUiState, vm: GuideViewModel) {
-    Row(Modifier.tvRowGroup().fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        MagChip("☰  " + (s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels") + "  ▾", selected = false, onClick = vm::cycleCategory)
-        if (s.playlists.size > 1) MagChip(s.playlists.firstOrNull { it.id == s.playlistId }?.name ?: "Playlist", selected = false, onClick = vm::cyclePlaylist)
+    Row(Modifier.tvRowGroup().fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The current group, and where to find the others: Left from the guide opens the list.
+        val group = s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels"
+        val playlist = s.playlists.takeIf { it.size > 1 }?.firstOrNull { it.id == s.playlistId }?.name
+        Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute, maxLines = 1, modifier = Modifier.padding(end = 6.dp))
         MagChip("Now", selected = false, onClick = vm::jumpToNow)
         MagChip("Sports only", selected = s.sportsOnly, onClick = vm::toggleSportsOnly, icon = MagIcons.Sports)
         MagChip("HD", selected = s.hdOnly, onClick = vm::toggleHdOnly)
@@ -288,16 +332,18 @@ private fun FilterBar(s: GuideUiState, vm: GuideViewModel) {
 
 @Composable
 private fun TimeHeader(viewStart: Long, fmt: DateFormat) {
+    val today = remember { java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.getDefault()) }
+    val now = Date()
     Row(
         Modifier.fillMaxWidth().height(28.dp).drawBehind { drawRect(Color(0x18FFFFFF), topLeft = Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, 1f)) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("ON NOW", Modifier.width(CHANNEL_COLUMN).padding(start = 15.dp), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp), color = MagColors.Live)
+        Text("${today.format(now)}, ${fmt.format(now)}", Modifier.width(CHANNEL_COLUMN).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = MagColors.Blue, maxLines = 1)
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val dpPerMs = maxWidth.value / GuideViewModel.VIEW_SPAN
             var t = GuideLayout.floorToHalfHour(viewStart)
             while (t < viewStart + GuideViewModel.VIEW_SPAN) {
-                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 4.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = Color(0xFFE8E6DF))
+                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
                 t += GuideLayout.HALF_HOUR
             }
         }
@@ -312,12 +358,8 @@ private fun NowLine(viewStart: Long) {
         Box(Modifier.width(CHANNEL_COLUMN))
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val x = (maxWidth.value * (now - viewStart) / GuideViewModel.VIEW_SPAN).dp
-            Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(Color.White))
-            Box(
-                Modifier.offset(x = x - 4.5.dp).size(10.dp, 7.dp).drawBehind {
-                    drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2, size.height); close() }, Color.White)
-                },
-            )
+            Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(MagColors.Blue.copy(alpha = 0.75f)))
+            Box(Modifier.offset(x = x - 2.5.dp, y = (-3).dp).size(6.dp).clip(CircleShape).background(MagColors.Blue))
         }
     }
 }
@@ -329,6 +371,7 @@ private fun GuideRow(
     loaded: Boolean,
     viewStart: Long,
     rowFocused: Boolean,
+    playing: Boolean,
     focusedAnchor: Long?,
     reminderStarts: Set<Long>,
     recordStarts: Set<Long>,
@@ -336,16 +379,18 @@ private fun GuideRow(
 ) {
     val c = lc.primary
     val now = System.currentTimeMillis()
-    val cellShape = RoundedCornerShape(10.dp)
+    val accent by animateColorAsState(if (rowFocused) MagColors.Blue else MagColors.Text, MagMotion.quick(), label = "row")
     Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) {
-        Row(
-            Modifier.width(CHANNEL_COLUMN).fillMaxHeight().padding(end = 4.dp).clip(cellShape)
-                .background(if (rowFocused) Color(0xFF1E2336) else Color(0xFF161A28)).padding(horizontal = 9.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ChannelLogo(c.logoUrl, c.name, size = 25.dp)
-            Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 10.sp), color = MagColors.Mute)
+        Row(Modifier.width(CHANNEL_COLUMN).fillMaxHeight().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(c.number.toString(), Modifier.width(34.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = accent, maxLines = 1)
+            Spacer(Modifier.width(10.dp))
+            ChannelLogo(c.logoUrl, c.name, size = 24.dp)
+            Spacer(Modifier.width(9.dp))
+            Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when {
+                playing -> Icon(MagIcons.Play, contentDescription = "Playing in the preview", tint = MagColors.Blue, modifier = Modifier.size(12.dp))
+                (c.catchupDays ?: 0) > 0 -> Icon(MagIcons.History, contentDescription = "Catch-up", tint = MagColors.Mute, modifier = Modifier.size(13.dp))
+            }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val dpPerMs = maxWidth.value / GuideViewModel.VIEW_SPAN
@@ -358,36 +403,26 @@ private fun GuideRow(
                 val focused = i == focusedIndex
                 val p = slot.programme
                 val airing = p?.isAiringAt(now) == true
-                Box(
-                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight()
-                        .then(if (focused) Modifier.scale(1.02f) else Modifier)
-                        .clip(cellShape)
-                        .background(
-                            when {
-                                focused -> MagColors.FocusFill
-                                airing -> Color(0x26FFFFFF)
-                                else -> Color(0x0FFFFFFF)
-                            },
-                        )
-                        .border(if (focused) 2.dp else 1.dp, if (focused) MagColors.Amber else Color(0x1EFFFFFF), cellShape)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                // The highlight fades from cell to cell instead of snapping.
+                val fill by animateColorAsState(
+                    when { focused -> MagColors.FocusFill; airing -> Color(0x24FFFFFF); else -> Color(0x12FFFFFF) }, MagMotion.quick(), label = "cell",
+                )
+                Row(
+                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight().clip(CELL_SHAPE).background(fill)
+                        .then(if (focused) Modifier.border(2.dp, MagColors.Amber, CELL_SHAPE) else Modifier)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (p != null && p.isSport() && airing) Text("● ", fontSize = 8.sp, color = MagColors.Live)
-                            Text(
-                                p?.title ?: if (loaded) "No information" else "…",
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 12.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = when { focused -> MagColors.FocusText; p == null -> MagColors.Mute; else -> Color(0xFFD9DBE4) },
-                            )
-                        }
-                        if (p != null && w > 70.dp) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text("${timeFmt.format(Date(p.startMillis))} – ${timeFmt.format(Date(p.stopMillis))}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = if (focused) MagColors.FocusMute else Color(0xFF80859A), maxLines = 1)
-                                if (p.startMillis in reminderStarts) Text("⏰", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp))
-                                if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = MagColors.Live)
-                            }
-                        }
+                    if (p != null && p.isSport() && airing) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                    Text(
+                        p?.title ?: if (loaded) "No information" else "…",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+                        color = when { focused -> MagColors.FocusText; p == null -> MagColors.Mute; else -> Color(0xFFD9DBE4) },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (p != null && w > 60.dp) {
+                        if (p.startMillis in reminderStarts) Text("⏰", fontSize = 9.5.sp)
+                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = MagColors.Live)
                     }
                 }
             }

@@ -12,6 +12,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.designsystem.MagMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -261,7 +262,14 @@ private fun MagStremApp(
         ) {
             // Rows at the left edge hand Left to the rail directly (see TvFocus.kt); there is no rail in full screen.
             androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen }) {
-            NavHost(navController = nav, startDestination = HomeRoute) {
+            NavHost(
+                navController = nav, startDestination = HomeRoute,
+                // Screens arrive with a short fade and a slight settle; the one leaving gets out of the way faster.
+                enterTransition = { fadeIn(MagMotion.standard()) + androidx.compose.animation.scaleIn(MagMotion.standard(), initialScale = 0.985f) },
+                exitTransition = { fadeOut(MagMotion.quick()) },
+                popEnterTransition = { fadeIn(MagMotion.standard()) },
+                popExitTransition = { fadeOut(MagMotion.quick()) + androidx.compose.animation.scaleOut(MagMotion.quick(), targetScale = 0.985f) },
+            ) {
                 homeScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onOpenCategory = { p, c -> nav.navigate(LiveTvRoute(p, c)) },
@@ -345,7 +353,9 @@ private fun MagStremApp(
                 onFocusChange = { railFocused = it },
                 modifier = Modifier.focusRequester(railRequester),
             )
-            if (topLevelScreen) StatusPills(playlists, Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 22.dp))
+            // The guide and Live TV fill the top of the screen with what is on; the pills would sit on top of it.
+            val fullBleed = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true
+            if (topLevelScreen && !fullBleed) StatusPills(playlists, Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 22.dp))
         }
         // Back on Home moves to the rail first; Back in the rail on Home leaves the app (default handling).
         BackHandler(enabled = atHome && !railFocused) { runCatching { railRequester.requestFocus() } }

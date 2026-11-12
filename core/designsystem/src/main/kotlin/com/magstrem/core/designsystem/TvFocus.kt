@@ -89,8 +89,9 @@ fun ProvideTvScroll(spec: BringIntoViewSpec, content: @Composable () -> Unit) =
  * plain [Row] use [tvRowGroup] or [TvButtonRow].
  */
 @Composable
-fun Modifier.tvRow(atScreenEdge: Boolean = true): Modifier {
-    val group = remember { FocusRequester() }
+fun Modifier.tvRow(atScreenEdge: Boolean = true, focusRequester: FocusRequester? = null, onLeftEdge: (() -> Unit)? = null): Modifier {
+    val own = remember { FocusRequester() }
+    val group = focusRequester ?: own
     val rail = if (atScreenEdge) LocalRailFocus.current else null
     return this.focusRequester(group).focusProperties {
         // Moving focus somewhere else inside these callbacks redirects the move. It must not also be cancelled:
@@ -103,7 +104,8 @@ fun Modifier.tvRow(atScreenEdge: Boolean = true): Modifier {
             if (d == FocusDirection.Up || d == FocusDirection.Down || d == FocusDirection.Left || d == FocusDirection.Right) runCatching { group.saveFocusedChild() }
             when (d) {
                 FocusDirection.Right -> cancelFocusChange()
-                FocusDirection.Left -> if (rail != null) runCatching { rail.requestFocus() }
+                // A screen with its own panel on the left (channel groups) opens it; the rail is one more Left away.
+                FocusDirection.Left -> if (onLeftEdge != null) { cancelFocusChange(); onLeftEdge() } else if (rail != null) runCatching { rail.requestFocus() }
             }
         }
         onEnter = {
@@ -125,13 +127,15 @@ fun TvLazyRow(
     horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
     verticalAlignment: Alignment.Vertical = Alignment.Top,
     atScreenEdge: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    onLeftEdge: (() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val lead = with(LocalDensity.current) { contentPadding.calculateStartPadding(LocalLayoutDirection.current).toPx() }
     val spec = remember(lead) { TvScroll.row(lead) }
     ProvideTvScroll(spec) {
         LazyRow(
-            modifier = modifier.tvRow(atScreenEdge), state = state, contentPadding = contentPadding,
+            modifier = modifier.tvRow(atScreenEdge, focusRequester, onLeftEdge), state = state, contentPadding = contentPadding,
             horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content,
         )
     }

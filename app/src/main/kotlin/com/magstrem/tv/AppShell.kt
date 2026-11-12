@@ -4,6 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
+import com.magstrem.core.designsystem.MagMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -61,11 +68,14 @@ import java.time.format.FormatStyle
 internal data class RailItem(val label: String, val icon: ImageVector, val route: Any, val matches: (NavDestination?) -> Boolean)
 
 internal val RailCollapsed = 56.dp
-private val RailExpanded = 190.dp
+private val RailItemHeight = 34.dp
+private val RailItemGap = 4.dp
 
 /**
- * Side navigation rail: icons only, widening over the content while it has focus. Entering it from the
- * screen always lands on the current section's item, so Left then OK never jumps somewhere unexpected.
+ * Side rail: a narrow strip of icons that never widens and never covers the screen. The item under the
+ * remote shows its name in a small label beside it, and the section on screen keeps an amber marker that
+ * slides between items. Entering the rail always lands on the current section's item, so Left then OK never
+ * jumps somewhere unexpected.
  */
 @Composable
 internal fun SideRail(
@@ -75,54 +85,59 @@ internal fun SideRail(
     onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var open by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (open) RailExpanded else RailCollapsed, label = "rail")
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
+    val marker by animateDpAsState((RailItemHeight + RailItemGap) * current.coerceAtLeast(0), MagMotion.spring(), label = "marker")
     Column(
         modifier
-            .width(width)
+            .width(RailCollapsed)
             .fillMaxHeight()
-            .background(
-                Brush.horizontalGradient(
-                    0f to Color(0xFF0B0E18),
-                    (if (open) 0.85f else 0.8f) to Color(if (open) 0xF50B0E18 else 0xEE0B0E18),
-                    1f to Color.Transparent,
-                ),
-            )
+            .background(Brush.horizontalGradient(0f to Color(0xFF0B0E18), 0.8f to Color(0xEE0B0E18), 1f to Color.Transparent))
             .drawBehind { drawRect(Color(0x10FFFFFF), topLeft = Offset(size.width - 1f, 0f), size = Size(1f, size.height)) }
-            .onFocusChanged { open = it.hasFocus; onFocusChange(it.hasFocus) }
+            .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
             .focusGroup()
             .padding(horizontal = 8.dp, vertical = 17.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(Modifier.height(32.dp).padding(start = 9.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(18.dp).shadow(10.dp, CircleShape, ambientColor = MagColors.Amber, spotColor = MagColors.Amber).clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(Color(0xFFFFE0A3), MagColors.Amber, Color(0xFFC9761A)), center = Offset(18f, 14f), radius = 40f)),
-            )
-            AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
-                Text("MAGSTREM", fontFamily = MagFonts.Display, fontSize = 14.sp, letterSpacing = 0.16.em, color = MagColors.Amber, modifier = Modifier.padding(start = 9.dp))
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        items.forEachIndexed { i, item ->
-            val selected = i == current
-            MagFocusSurface(
-                onClick = { onSelect(item) },
-                shape = RoundedCornerShape(9.dp),
-                border = null,
-                focusedScale = 1f,
-                container = if (selected) Color(0x0FFFFFFF) else Color.Transparent,
-                modifier = Modifier.fillMaxWidth().height(34.dp).focusRequester(requesters[i]),
-            ) {
-                Row(
-                    Modifier.fillMaxHeight().drawBehind { if (selected) drawRect(MagColors.Amber, size = Size(2.dp.toPx(), size.height)) }.padding(start = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(16.dp), tint = MagColors.TextPrimary.takeIf { open } ?: Color(0xFFC6C9D6))
-                    if (open) Text(item.label, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.TextPrimary, maxLines = 1, modifier = Modifier.padding(start = 11.dp))
+        Box(
+            Modifier.padding(start = 11.dp, top = 7.dp, bottom = 15.dp).size(18.dp)
+                .shadow(10.dp, CircleShape, ambientColor = MagColors.Amber, spotColor = MagColors.Amber).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFFFFE0A3), MagColors.Amber, Color(0xFFC9761A)), center = Offset(18f, 14f), radius = 40f)),
+        )
+        Box {
+            if (current >= 0) Box(Modifier.offset(y = marker + 8.dp).size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Amber))
+            Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
+                items.forEachIndexed { i, item ->
+                    val source = remember { MutableInteractionSource() }
+                    val focused by source.collectIsFocusedAsState()
+                    Box(Modifier.fillMaxWidth().height(RailItemHeight)) {
+                        MagFocusSurface(
+                            onClick = { onSelect(item) },
+                            shape = RoundedCornerShape(9.dp),
+                            border = null,
+                            focusedScale = 1.06f,
+                            container = if (i == current) Color(0x0FFFFFFF) else Color.Transparent,
+                            interactionSource = source,
+                            modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i]),
+                        ) {
+                            Icon(
+                                item.icon, contentDescription = item.label, modifier = Modifier.align(Alignment.Center).size(16.dp),
+                                tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> Color(0xFF9BA0B4) },
+                            )
+                        }
+                        // The name of the focused item, beside the rail. A label, not a panel: nothing slides over the screen.
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = focused,
+                            modifier = Modifier.align(Alignment.CenterStart).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = 48.dp),
+                            enter = fadeIn(MagMotion.quick()) + slideInHorizontally(MagMotion.spring()) { -it / 3 },
+                            exit = fadeOut(MagMotion.quick()),
+                        ) {
+                            Text(
+                                item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Text,
+                                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xF2151A28)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

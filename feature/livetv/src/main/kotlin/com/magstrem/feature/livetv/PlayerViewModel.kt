@@ -113,7 +113,8 @@ class PlayerViewModel @Inject constructor(
     private val _scoreboard = MutableStateFlow<FixtureDetail?>(null)
     /** Live score for the match the guide says is on this channel; null when none or disabled. */
     val scoreboard: StateFlow<FixtureDetail?> = _scoreboard.asStateFlow()
-    private val _scoresVisible = MutableStateFlow(true)
+    /** The viewer pinned the score so it stays up while watching. Off by default: the picture comes first. */
+    private val _scoresVisible = MutableStateFlow(false)
     val scoresVisible: StateFlow<Boolean> = _scoresVisible.asStateFlow()
     private var scoreJob: Job? = null
 

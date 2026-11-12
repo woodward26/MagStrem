@@ -1,5 +1,10 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
+import com.magstrem.core.designsystem.GroupEntry
+import com.magstrem.core.designsystem.GroupsPanel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
@@ -113,7 +118,7 @@ fun ChannelBrowserScreen(
 
 /**
  * Live TV: the channel under the cursor plays behind the interface with what is on and what comes next;
- * groups are chips, channels are a row of cards. OK watches full screen, holding OK opens the channel menu.
+ * channels are a row of cards, and Left from the first card opens the list of groups. OK watches full screen, holding OK opens the channel menu.
  */
 @Composable
 private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.LivePlayerController?, vm: ChannelBrowserViewModel, onPlay: (Long) -> Unit) {
@@ -121,7 +126,11 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
     val now = System.currentTimeMillis()
     val timeFmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     val firstCard = remember { FocusRequester() }
-    LaunchedEffect(state.filter, state.playlistId, state.channels.isNotEmpty()) { if (state.channels.isNotEmpty()) firstCard.requestWhenReady() }
+    val cards = remember { FocusRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val rail = com.magstrem.core.designsystem.LocalRailFocus.current
+    var groupsOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.filter, state.playlistId, state.channels.isNotEmpty()) { if (state.channels.isNotEmpty() && !groupsOpen) firstCard.requestWhenReady() }
 
     Box(Modifier.fillMaxSize()) {
         // Background: the live picture when it is tuned, otherwise a soft stage with the channel's logo.
@@ -160,17 +169,18 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                 }
             }
             Spacer(Modifier.weight(1f))
-            // Groups.
-            TvLazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(horizontal = 35.dp, vertical = 5.dp)) {
-                if (state.playlists.size > 1) items(state.playlists, key = { "pl${it.id}" }) { pl ->
-                    MagChip(pl.name, selected = pl.id == state.playlistId, onClick = { vm.selectPlaylist(pl.id) })
+            // The current group; Left from the first channel opens the list of groups.
+            Row(Modifier.padding(start = 35.dp, end = 35.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val group = when (val f = state.filter) {
+                    CategoryFilter.All -> "All channels"
+                    CategoryFilter.Favorites -> "Favourites"
+                    is CategoryFilter.Category -> state.categories.firstOrNull { it.id == f.id }?.name ?: "Group"
                 }
-                item { MagChip("★  Favorites", selected = state.filter == CategoryFilter.Favorites, onClick = { vm.selectFilter(CategoryFilter.Favorites) }) }
-                item { MagChip("All channels", selected = state.filter == CategoryFilter.All, onClick = { vm.selectFilter(CategoryFilter.All) }) }
-                items(state.categories, key = { "cat${it.id}" }) { c ->
-                    MagChip("${c.name}  ${c.channelCount}", selected = state.filter == CategoryFilter.Category(c.id), onClick = { vm.selectFilter(CategoryFilter.Category(c.id)) })
-                }
-                item {
+                val playlist = state.playlists.takeIf { it.size > 1 }?.firstOrNull { it.id == state.playlistId }?.name
+                Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9), maxLines = 1)
+                Text("${state.channels.size} channels", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute)
+                Spacer(Modifier.weight(1f))
+                com.magstrem.core.designsystem.TvButtonRow {
                     val pr = state.probe
                     if (pr == null) MagChip("Check streams", selected = false, onClick = vm::checkStreams)
                     else MagChip(if (pr.done < pr.total) "Checking ${pr.done}/${pr.total} · stop" else "${pr.reachable} of ${pr.total} online", selected = true, onClick = vm::cancelProbe)
@@ -180,7 +190,10 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
             if (state.channels.isEmpty()) {
                 StateMessage("Nothing here", "This list is empty. Hold OK on a channel to add it to Favorites.")
             } else {
-                TvLazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp)) {
+                TvLazyRow(
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp),
+                    focusRequester = cards, onLeftEdge = { groupsOpen = true },
+                ) {
                     itemsIndexed(state.channels, key = { _, lc -> lc.primary.id }) { i, lc ->
                         ChannelCard(lc, state.nowPlaying[lc.primary.remoteId], now, onFocus = { vm.focus(lc) }, onClick = { onPlay(lc.primary.id) }, onLongClick = { vm.openMenu(lc) },
                             modifier = if (i == 0) Modifier.focusRequester(firstCard) else Modifier)
@@ -197,6 +210,30 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                 }
             }
         }
+        GroupsPanel(
+            open = groupsOpen,
+            entries = buildList {
+                if (state.playlists.size > 1) state.playlists.forEach { add(GroupEntry("pl${it.id}", it.name, selected = it.id == state.playlistId, section = "Playlists")) }
+                val section = if (state.playlists.size > 1) "Groups" else null
+                add(GroupEntry("fav", "Favourites", selected = state.filter == CategoryFilter.Favorites, section = section))
+                add(GroupEntry("all", "All channels", selected = state.filter == CategoryFilter.All, section = section))
+                state.categories.forEach { add(GroupEntry("c${it.id}", it.name, it.channelCount, selected = state.filter == CategoryFilter.Category(it.id), section = section)) }
+            },
+            onPick = { e ->
+                when {
+                    e.key == "fav" -> vm.selectFilter(CategoryFilter.Favorites)
+                    e.key == "all" -> vm.selectFilter(CategoryFilter.All)
+                    e.key.startsWith("pl") -> vm.selectPlaylist(e.key.removePrefix("pl").toLong())
+                    else -> vm.selectFilter(CategoryFilter.Category(e.key.removePrefix("c").toLong()))
+                }
+                groupsOpen = false
+                scope.launch { firstCard.requestWhenReady() }
+            },
+            onClose = { toRail ->
+                groupsOpen = false
+                scope.launch { if (toRail && rail != null) runCatching { rail.requestFocus() } else cards.requestWhenReady() }
+            },
+        )
     }
 }
 
