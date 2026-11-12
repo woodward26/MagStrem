@@ -227,20 +227,23 @@ class ScreenshotTest {
         shot("10-title-page")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        open("Home")
-        waitFor("Watch live")
-        Thread.sleep(500); compose.waitForIdle()
-        press(Key.DirectionCenter) // Watch live
-        Thread.sleep(1500); compose.waitForIdle()
-        if (focused().startsWith("Watch live")) { press(Key.DirectionCenter); Thread.sleep(1500); compose.waitForIdle() }
+        // Into the player from Live TV: Home's billboard rotates on its own, so on a slow machine the slide under the
+        // cursor may already be a film by the time OK arrives.
+        open("Live TV")
+        compose.waitUntil(15_000) { focused().startsWith("101") }
+        press(Key.DirectionCenter) // watch ESPN full screen
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Check streams").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
         shot("07-player")
         // Left while just watching (controls hidden): the games on now, to switch channel without leaving the picture.
-        // On a slow machine the second OK above can open the controls; Left then moves within them, so wait them out.
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
+        runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+            val texts = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text)).fetchSemanticsNodes()
+                .flatMap { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } }.take(40)
+            throw AssertionError("Left in the player did not open the live games. Focused: ${focused()}. On screen: $texts", it)
+        }
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED in live games: " + focused())
         shot("07b-player-live-games")
