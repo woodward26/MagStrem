@@ -21,6 +21,12 @@ would not fit anyway). Still **not run on a TV**.
 | Spoiler-free switch (Settings → Sports data): no scores in the ticker (games only, no headlines, "FINAL" without OT), score cards, Home rows and billboard, the match page (score, stats, plays, win probability and leaders replaced by a note; broadcasts stay), the player's score, live stats card, goal marks and live-games list, and no goal or full-time banners | [IMPLEMENTED] [TESTED] components | `SpoilerFreeTest` renders a score card, the ticker and a score line both ways. Match page and player gating are not covered by a test |
 | Side panel on Left in the live player now has tabs: Live now (as before), Recent (channels watched lately), This game (your other channels showing the game on screen). Right walks the tabs and closes from the list; works without sports data too (opens on Recent) | [IMPLEMENTED] [TESTED] | `ScreenshotTest` opens it, walks to Recent and closes it with Back. The zap banner no longer draws over the panel (seen in the render, fixed) |
 
+**Gate 0.14.0 (2026-11-12)**: `./gradlew test --rerun-tasks --max-workers=2`: 242 tests, 0 failures, 4 skipped
+(Samba ×2, live ESPN, one media test needing a server). (A first run lost its Gradle daemon to memory held by old
+Kotlin compile daemons; after stopping them the run passed.) Lint 0 errors, known warnings only. Clean release build
+without the build cache: all 29 `@HiltViewModel` classes have generated Hilt modules; `scripts/verify-release.sh`
+PASS; APK 21.0 MB.
+
 Not taken from VesperTV, and why: Trakt/Simkl scrobbling (needs a registered app secret, which this app must not
 ship); Kids profiles with a PIN and allowed groups (a larger piece: profiles exist, the lock does not yet); remember
 a chosen channel per team, Multiview 1 + 3, skip intro/credits from Jellyfin/Plex markers, downloads (candidates for
