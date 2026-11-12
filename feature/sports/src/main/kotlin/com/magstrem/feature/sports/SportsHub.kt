@@ -163,8 +163,15 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                 MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
                 MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
             }
+            val hide = com.magstrem.core.designsystem.LocalHideScores.current
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                Panel(Modifier.weight(1f).fillMaxHeight(), title = "Team stats") {
+                if (hide) Panel(Modifier.weight(2f).fillMaxHeight(), title = "Spoiler-free") {
+                    Text(
+                        "Score, statistics, plays and win probability are hidden. The channels showing the game are on the right.",
+                        style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                    )
+                    Text("Turn it off in Settings → Sports data.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 8.dp))
+                } else Panel(Modifier.weight(1f).fillMaxHeight(), title = "Team stats") {
                     Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
                         Tag(f.home.abbr(), color = MagColors.Amber)
                         Spacer(Modifier.weight(1f))
@@ -174,7 +181,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                     if (d.stats.isEmpty() && d.possessionHome == null) Text("Statistics appear once the game starts.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
                     d.stats.take(if (d.possessionHome != null) 8 else 9).forEach { StatComparison(it.name, it.home, it.away) }
                 }
-                Panel(Modifier.weight(1f).fillMaxHeight(), title = if (f.sport == com.magstrem.core.model.Sport.BASKETBALL) "Recent plays" else "Key events") {
+                if (!hide) Panel(Modifier.weight(1f).fillMaxHeight(), title = if (f.sport == com.magstrem.core.model.Sport.BASKETBALL) "Recent plays" else "Key events") {
                     val events = d.events.filter { it.kind != EventKind.PERIOD }
                     if (events.isEmpty()) Text(d.downAndDistance ?: "No events yet.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
                     (if (f.isLiveNow) events.takeLast(11).reversed() else events.take(11)).forEach { EventLine(it, f) }
@@ -187,9 +194,11 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                             broadcasts.forEachIndexed { i, b -> Broadcast(b, live = f.isLiveNow, onClick = { onPlayChannel(b.channelId) }, modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier) }
                         }
                     }
-                    if (d.winProbabilityHome.size > 1) Panel(Modifier.fillMaxWidth(), title = "Win probability") { WinProbability(d) }
-                    if (d.leaders.isNotEmpty()) Panel(Modifier.fillMaxWidth(), title = "Leaders") {
-                        d.leaders.groupBy { it.category }.entries.take((3 - (if (d.winProbabilityHome.size > 1) 1 else 0) - (if (broadcasts.isNotEmpty()) 1 else 0)).coerceAtLeast(1)).forEach { (cat, list) ->
+                    val showWin = !hide && d.winProbabilityHome.size > 1
+                    val showLeaders = !hide && d.leaders.isNotEmpty()
+                    if (showWin) Panel(Modifier.fillMaxWidth(), title = "Win probability") { WinProbability(d) }
+                    if (showLeaders) Panel(Modifier.fillMaxWidth(), title = "Leaders") {
+                        d.leaders.groupBy { it.category }.entries.take((3 - (if (showWin) 1 else 0) - (if (broadcasts.isNotEmpty()) 1 else 0)).coerceAtLeast(1)).forEach { (cat, list) ->
                             Tag(cat, Modifier.padding(top = 4.dp))
                             list.sortedBy { it.side }.forEach { l ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,13 +209,13 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                             }
                         }
                     }
-                    val facts = listOfNotNull(
+                    val facts = if (hide) listOfNotNull(d.headToHead, f.venue) else listOfNotNull(
                         d.form[TeamSide.HOME]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.home.abbr()}  ${it.joinToString(" ")}" },
                         d.form[TeamSide.AWAY]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.away.abbr()}  ${it.joinToString(" ")}" },
                         d.headToHead, d.odds?.let { "Line: $it" }, d.attendance?.let { "Attendance %,d".format(it) }, f.venue,
                     )
                     // Three panels fill the column; a fourth would only show as an empty frame.
-                    val panelsAbove = listOf(broadcasts.isNotEmpty(), d.winProbabilityHome.size > 1, d.leaders.isNotEmpty()).count { it }
+                    val panelsAbove = listOf(broadcasts.isNotEmpty(), showWin, showLeaders).count { it }
                     if (facts.isNotEmpty() && panelsAbove < 3) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
                         facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) }
                     }
@@ -240,7 +249,8 @@ private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolea
 @Composable
 private fun ScoreHeader(d: FixtureDetail) {
     val f = d.fixture
-    val started = f.homeScore != null && f.awayScore != null
+    val hide = com.magstrem.core.designsystem.LocalHideScores.current
+    val started = f.homeScore != null && f.awayScore != null && !hide
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (f.isLiveNow) LiveBadge()
@@ -261,7 +271,7 @@ private fun ScoreHeader(d: FixtureDetail) {
                 TeamCrest(f.away.abbr(), f.away.badgeUrl, size = 40.dp)
             }
         }
-        d.lastPlay?.let { Text("Last play: $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+        d.lastPlay?.takeUnless { hide }?.let { Text("Last play: $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 

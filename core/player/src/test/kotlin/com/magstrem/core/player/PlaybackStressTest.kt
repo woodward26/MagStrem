@@ -132,6 +132,33 @@ class PlaybackStressTest {
         assertThat(handoff.take(3)).isNull()
     }
 
+    @Test fun `audio sync shifts keep playback running, set before and changed during play`() {
+        val c = controller()
+        c.setAudioDelayMs(300)
+        c.play(request(4))
+        until { c.state.value.phase == PlaybackPhase.PLAYING && c.player.currentPosition > 800 }
+        val before = c.player.currentPosition
+        c.setAudioDelayMs(-300)
+        until { c.player.currentPosition > before + 600 }
+        assertThat(c.state.value.phase).isEqualTo(PlaybackPhase.PLAYING)
+        assertThat(c.state.value.audioDelayMs).isEqualTo(-300)
+        assertThat(c.state.value.error).isNull()
+        c.release()
+    }
+
+    @Test fun `preferred audio and subtitle languages reach track selection`() {
+        val c = controller()
+        c.setLanguagePreferences("de", "en")
+        val p = c.player.trackSelectionParameters
+        assertThat(p.preferredAudioLanguages).containsExactly("de")
+        assertThat(p.preferredTextLanguages).containsExactly("en")
+        assertThat(p.selectUndeterminedTextLanguage).isFalse()
+        c.setLanguagePreferences(null, null)
+        assertThat(c.player.trackSelectionParameters.preferredAudioLanguages).isEmpty()
+        assertThat(c.player.trackSelectionParameters.preferredTextLanguages).isEmpty()
+        c.release()
+    }
+
     @Test fun `zapping 60 times quickly ends on the last channel, playing`() {
         val c = controller()
         for (i in 1..60) {

@@ -75,7 +75,7 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit) {
     composable<VodPlayerRoute> { VodPlayerScreen(onExit) }
 }
 
-private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING }
+private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC }
 
 fun formatTime(ms: Long): String {
     val s = ms / 1000
@@ -135,7 +135,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
             }
             .focusRequester(rootFocus).focusable(),
     ) {
-        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
+        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle, pictureMode = ui.pictureMode) }
         DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
         com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
         // In a picture-in-picture window only the picture shows.
@@ -193,6 +193,8 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     if (ui.externalSubtitles) MagButton("Subtitle timing", { panel = VodPanel.TIMING })
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
+                    MagButton("Picture · ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
+                    MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", { panel = VodPanel.SYNC })
                     MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
                     MagButton("AI captions", { viewModel.toggleCaptions() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
@@ -201,7 +203,11 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
             }
         }
 
-        if (panel == VodPanel.TIMING) {
+        if (panel == VodPanel.SYNC) {
+            com.magstrem.core.designsystem.AudioSyncPanel(
+                player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay, Modifier.align(Alignment.CenterEnd),
+            )
+        } else if (panel == VodPanel.TIMING) {
             GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Subtitle timing", style = MaterialTheme.typography.titleLarge)

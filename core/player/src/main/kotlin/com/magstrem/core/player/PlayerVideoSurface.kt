@@ -29,7 +29,13 @@ import com.magstrem.core.playback.DisplayModeChooser
  * (MagStrem draws its own Compose HUD). Keeps the screen on while attached.
  */
 @Composable
-fun PlayerVideoSurface(player: Player, modifier: Modifier = Modifier, subtitleStyle: SubtitleStyle = SubtitleStyle(), overlay: Boolean = false) {
+fun PlayerVideoSurface(
+    player: Player,
+    modifier: Modifier = Modifier,
+    subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    overlay: Boolean = false,
+    pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
+) {
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -47,6 +53,11 @@ fun PlayerVideoSurface(player: Player, modifier: Modifier = Modifier, subtitleSt
         },
         update = { view ->
             view.player = player
+            view.resizeMode = when (pictureMode) {
+                com.magstrem.core.model.PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                com.magstrem.core.model.PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                com.magstrem.core.model.PictureMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
             applySubtitleStyle(view, subtitleStyle)
         },
         onRelease = { it.player = null },

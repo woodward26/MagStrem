@@ -63,6 +63,8 @@ data class PlayerState(
     val bandwidthKbps: Long? = null,
     val errorKind: PlaybackErrorKind? = null,
     val volumeBoostDb: Int = 0,
+    /** Audio sync shift in ms (positive = sound later). */
+    val audioDelayMs: Int = 0,
     val speed: Float = 1f,
     val subtitleOffsetMs: Long = 0,
     /** Times the stall watchdog had to re-open the stream during this session. */

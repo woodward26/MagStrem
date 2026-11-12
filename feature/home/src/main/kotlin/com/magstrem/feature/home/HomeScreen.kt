@@ -1,5 +1,6 @@
 package com.magstrem.feature.home
 
+import com.magstrem.core.designsystem.visibleScoreLine
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
@@ -172,7 +173,7 @@ private fun HomeContent(
                 val f = s.fixture
                 WideCard(
                     title = f.shortTitle(), live = true, source = s.channel?.channelName,
-                    subtitle = listOfNotNull(f.league.name, f.statusText(), f.scoreLine).joinToString(" · "),
+                    subtitle = listOfNotNull(f.league.name, f.statusText(), f.visibleScoreLine()).joinToString(" · "),
                     onClick = { s.channel?.let { onPlay(it.channelId) } ?: onOpenFixture(f.id) },
                     onLongClick = { onOpenFixture(f.id) },
                 )
@@ -183,7 +184,7 @@ private fun HomeContent(
                 val f = s.fixture
                 WideCard(
                     title = f.shortTitle(), live = f.isLiveNow,
-                    subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.scoreLine).joinToString(" · "),
+                    subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.visibleScoreLine()).joinToString(" · "),
                     onClick = { if (f.isLiveNow && s.channel != null) onPlay(s.channel!!.channelId) else onOpenFixture(f.id) },
                 )
             }
@@ -326,7 +327,7 @@ private fun Billboard(
                         Tag(listOfNotNull(f.league.name, f.round, f.statusText()).joinToString(" · "))
                     }
                     HeroTitle(f.home.shortName ?: f.home.name, f.away.shortName ?: f.away.name)
-                    Meta(listOfNotNull(f.scoreLine, slide.item.channel?.channelName, f.venue), boldFirst = f.scoreLine != null)
+                    Meta(listOfNotNull(f.visibleScoreLine(), slide.item.channel?.channelName, f.venue), boldFirst = f.visibleScoreLine() != null)
                     slide.programme?.description?.let { HeroText(it) }
                     TvButtonRow(buttons) {
                         val ch = slide.item.channel

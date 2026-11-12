@@ -60,6 +60,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
         val pictureInPicture = booleanPreferencesKey("picture_in_picture")
+        val pictureMode = stringPreferencesKey("picture_mode")
+        val audioDelay = intPreferencesKey("audio_delay_ms")
+        val audioLang = stringPreferencesKey("preferred_audio_language")
+        val subtitleLang = stringPreferencesKey("preferred_subtitle_language")
+        val hideScores = booleanPreferencesKey("hide_scores")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
         val capModel = stringPreferencesKey("captions_cloud_model")
@@ -97,6 +102,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             pictureInPicture = p[Keys.pictureInPicture] ?: d.pictureInPicture,
+            pictureMode = enumOr(p[Keys.pictureMode], d.pictureMode),
+            audioDelayMs = com.magstrem.core.model.AudioSync.clamp(p[Keys.audioDelay] ?: d.audioDelayMs),
+            preferredAudioLanguage = p[Keys.audioLang]?.takeIf { it.isNotBlank() },
+            preferredSubtitleLanguage = p[Keys.subtitleLang]?.takeIf { it.isNotBlank() },
+            hideScores = p[Keys.hideScores] ?: d.hideScores,
             captions = CaptionSettings(
                 provider = enumOr(p[Keys.capProvider], d.captions.provider),
                 cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
@@ -161,6 +171,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
     suspend fun setPictureInPicture(enabled: Boolean) = store.edit { it[Keys.pictureInPicture] = enabled }
+    suspend fun setPictureMode(mode: com.magstrem.core.model.PictureMode) = store.edit { it[Keys.pictureMode] = mode.name }
+    suspend fun setAudioDelayMs(ms: Int) = store.edit { it[Keys.audioDelay] = com.magstrem.core.model.AudioSync.clamp(ms) }
+    suspend fun setPreferredAudioLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.audioLang) else it[Keys.audioLang] = code }
+    suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
+    suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
 
     /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
     suspend fun setCaptions(c: CaptionSettings) = store.edit {

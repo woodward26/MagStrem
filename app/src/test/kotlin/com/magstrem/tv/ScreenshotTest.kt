@@ -291,8 +291,21 @@ class ScreenshotTest {
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED in live games: " + focused())
         shot("07b-player-live-games")
+        // Up onto the tabs, Right to the next one: the list changes, focus stays on the tabs.
+        press(Key.DirectionUp, 3)
+        assertThat(focused()).startsWith("Live now")
         press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(focused()).startsWith("Recent")
+        assertThat(
+            compose.onAllNodesWithText("Channels you watch appear here.").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("Ch ", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        ).isTrue()
+        shot("07c-player-recent")
+        // Back closes the panel and leaves the picture alone.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         Thread.sleep(800); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("OK switches channel", substring = true).fetchSemanticsNodes()).isEmpty()
         press(Key.DirectionCenter) // HUD
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())

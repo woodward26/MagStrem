@@ -46,8 +46,59 @@ data class AppSettings(
     val livePreviews: Boolean = true,
     /** Home during playback shrinks the picture into a corner window instead of stopping (where the TV supports it). */
     val pictureInPicture: Boolean = false,
+    /** How the picture fills the screen (Fit keeps the whole picture, Stretch fills it, Zoom crops the edges). */
+    val pictureMode: PictureMode = PictureMode.FIT,
+    /** Moves the sound against the picture, −5000..5000 ms (positive = sound later). Decoded audio only. */
+    val audioDelayMs: Int = 0,
+    /** ISO 639 code of the audio language to pick when a stream has several; null keeps the stream's default. */
+    val preferredAudioLanguage: String? = null,
+    /** ISO 639 code: show subtitles in this language whenever a stream has them; null shows none until asked. */
+    val preferredSubtitleLanguage: String? = null,
+    /** Spoiler-free: no scores anywhere (ticker, sports pages, the player, alerts). */
+    val hideScores: Boolean = false,
     val captions: CaptionSettings = CaptionSettings(),
 )
+
+/** Picture fill, mapped to the video view's resize modes. */
+enum class PictureMode(val label: String) {
+    FIT("Fit"),
+    STRETCH("Stretch"),
+    ZOOM("Zoom"),
+    ;
+
+    fun next(): PictureMode = entries[(ordinal + 1) % entries.size]
+}
+
+/** Audio delay limits and step, in milliseconds. */
+object AudioSync {
+    const val MAX_MS = 5_000
+    const val STEP_MS = 50
+
+    fun clamp(ms: Int) = ms.coerceIn(-MAX_MS, MAX_MS)
+
+    /** "Sound 150 ms later", "Sound 0.5 s earlier", "In sync". */
+    fun label(ms: Int): String = when {
+        ms == 0 -> "In sync"
+        else -> {
+            val a = kotlin.math.abs(ms)
+            val amount = if (a >= 1_000) "%.2f s".format(java.util.Locale.ROOT, a / 1000.0).replace(Regex("\\.?0+ s$"), " s") else "$a ms"
+            "Sound $amount " + if (ms > 0) "later" else "earlier"
+        }
+    }
+}
+
+/** Languages offered for audio and subtitle preferences (ISO 639-1 code to English name). */
+object PreferredLanguages {
+    val all: List<Pair<String, String>> = listOf(
+        "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German", "it" to "Italian", "pt" to "Portuguese",
+        "nl" to "Dutch", "pl" to "Polish", "tr" to "Turkish", "ar" to "Arabic", "hi" to "Hindi", "ur" to "Urdu",
+        "bn" to "Bengali", "pa" to "Punjabi", "fa" to "Persian", "ru" to "Russian", "uk" to "Ukrainian", "el" to "Greek",
+        "ro" to "Romanian", "sv" to "Swedish", "no" to "Norwegian", "da" to "Danish", "fi" to "Finnish", "he" to "Hebrew",
+        "zh" to "Chinese", "ja" to "Japanese", "ko" to "Korean", "vi" to "Vietnamese", "th" to "Thai", "id" to "Indonesian",
+    )
+
+    fun name(code: String?): String? = code?.let { c -> all.firstOrNull { it.first == c }?.second ?: c }
+}
 
 enum class CaptionProviderKind(val label: String) { OFF("Off"), ON_DEVICE("On this TV"), CLOUD("Transcription service") }
 

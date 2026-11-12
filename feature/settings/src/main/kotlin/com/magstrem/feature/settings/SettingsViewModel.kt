@@ -126,6 +126,11 @@ class SettingsViewModel @Inject constructor(
     fun toggleVodDiskCache() = viewModelScope.launch { settingsRepo.setVodDiskCache(!state.value.settings.vodDiskCache) }
     fun toggleLivePreviews() = viewModelScope.launch { settingsRepo.setLivePreviews(!state.value.settings.livePreviews) }
     fun togglePictureInPicture() = viewModelScope.launch { settingsRepo.setPictureInPicture(!state.value.settings.pictureInPicture) }
+    fun cyclePictureMode() = viewModelScope.launch { settingsRepo.setPictureMode(state.value.settings.pictureMode.next()) }
+    fun resetAudioDelay() = viewModelScope.launch { settingsRepo.setAudioDelayMs(0) }
+    fun setAudioLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredAudioLanguage(code) }
+    fun setSubtitleLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredSubtitleLanguage(code) }
+    fun toggleHideScores() = viewModelScope.launch { settingsRepo.setHideScores(!state.value.settings.hideScores) }
     fun togglePosterDepth() = viewModelScope.launch { settingsRepo.setPosterDepth(!state.value.settings.posterDepth) }
     fun togglePrivateViewing() = viewModelScope.launch { settingsRepo.setPrivateViewing(!state.value.settings.privateViewing) }
 

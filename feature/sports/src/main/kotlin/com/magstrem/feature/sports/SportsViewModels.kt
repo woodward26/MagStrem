@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -148,13 +149,16 @@ data class SportsSettingsUi(
     val saved: Boolean = false,
     val tickerEnabled: Boolean = true,
     val tickerFeeds: Set<com.magstrem.core.model.TickerFeed> = com.magstrem.core.model.TickerFeed.DEFAULT,
+    val hideScores: Boolean = false,
 )
 
 @HiltViewModel
 class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepository, private val settings: SettingsRepository) : ViewModel() {
     private val form = MutableStateFlow(SportsSettingsUi())
-    val state: StateFlow<SportsSettingsUi> = combine(form, sports.settingsFlow, settings.tickerEnabled, settings.tickerFeeds) { f, s, te, tf ->
-        f.copy(settings = s, tickerEnabled = te, tickerFeeds = tf)
+    val state: StateFlow<SportsSettingsUi> = combine(
+        form, sports.settingsFlow, settings.tickerEnabled, settings.tickerFeeds, settings.settings.map { it.hideScores },
+    ) { f, s, te, tf, hide ->
+        f.copy(settings = s, tickerEnabled = te, tickerFeeds = tf, hideScores = hide)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsSettingsUi())
     val lastError = sports.lastError
@@ -185,6 +189,7 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     fun toggleOverlay() = viewModelScope.launch { settings.setSportsOverlay(!state.value.settings.overlayEnabled) }
     fun toggleEspn() = viewModelScope.launch { sports.setEspnEnabled(!state.value.settings.espnEnabled) }
     fun toggleTicker() = viewModelScope.launch { settings.setTickerEnabled(!state.value.tickerEnabled) }
+    fun toggleHideScores() = viewModelScope.launch { settings.setHideScores(!state.value.hideScores) }
     fun toggleTickerFeed(feed: com.magstrem.core.model.TickerFeed) = viewModelScope.launch {
         val now = state.value.tickerFeeds
         settings.setTickerFeeds(if (feed in now) now - feed else now + feed)

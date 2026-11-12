@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.14.0 (2026-11-12): ideas from VesperTV
+
+Asked for: anything from the open-source VesperTV player (GPL-3.0, github.com/NoXqc/VesperTV, a Flutter app) that
+would improve MagStrem. Read as a reference only; nothing was copied (it is Flutter/Dart and uses mpv, so its code
+would not fit anyway). Still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Picture modes in both players: Fit, Stretch, Zoom; a control in the player and a setting; remembered | [IMPLEMENTED] | Rendered in the HUD; no test of the video view's resize itself |
+| Audio sync −5 s to +5 s in 50 ms steps (Left/Right on the slider row, ±0.5 s buttons, Reset), in both players and remembered. Sound later: silence is written ahead of it; sound earlier: samples are left out; a change applies only the difference; after a seek or channel change the whole shift is applied again | [IMPLEMENTED] [TESTED] | `AudioDelayProcessorTest` (silence, dropped samples across buffers, changes, re-apply after flush, limits); `PlaybackStressTest` plays a real stream with the shift set and changed. **Not measured against a picture on a TV.** Does not move sound sent straight to a receiver (Dolby, DTS passthrough); the panel says so |
+| Preferred audio language and subtitle language (30 languages); subtitles then come on by themselves in that language when a stream has them; the player's CC state now reflects what is really shown | [IMPLEMENTED] [TESTED] settings reach the player | `PlaybackStressTest` checks the track-selection parameters; choosing a track from a real multi-language stream is not tested |
+| Spoiler-free switch (Settings → Sports data): no scores in the ticker (games only, no headlines, "FINAL" without OT), score cards, Home rows and billboard, the match page (score, stats, plays, win probability and leaders replaced by a note; broadcasts stay), the player's score, live stats card, goal marks and live-games list, and no goal or full-time banners | [IMPLEMENTED] [TESTED] components | `SpoilerFreeTest` renders a score card, the ticker and a score line both ways. Match page and player gating are not covered by a test |
+| Side panel on Left in the live player now has tabs: Live now (as before), Recent (channels watched lately), This game (your other channels showing the game on screen). Right walks the tabs and closes from the list; works without sports data too (opens on Recent) | [IMPLEMENTED] [TESTED] | `ScreenshotTest` opens it, walks to Recent and closes it with Back. The zap banner no longer draws over the panel (seen in the render, fixed) |
+
+Not taken from VesperTV, and why: Trakt/Simkl scrobbling (needs a registered app secret, which this app must not
+ship); Kids profiles with a PIN and allowed groups (a larger piece: profiles exist, the lock does not yet); remember
+a chosen channel per team, Multiview 1 + 3, skip intro/credits from Jellyfin/Plex markers, downloads (candidates for
+next releases); mpv as a second player (size).
+
 ## 0.13.0 (2026-11-12): ideas from OwnTV
 
 Asked for: anything from the open-source OwnTV player (GPL-3.0, github.com/ahXN00/OwnTV) that would improve MagStrem.

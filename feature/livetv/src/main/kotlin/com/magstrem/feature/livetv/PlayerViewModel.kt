@@ -54,6 +54,9 @@ data class LiveUiState(
     val tuneCount: Int = 0,
     val subtitleStyle: com.magstrem.core.model.SubtitleStyle = com.magstrem.core.model.SubtitleStyle(),
     val frameRateMode: com.magstrem.core.model.FrameRateMode = com.magstrem.core.model.FrameRateMode.SEAMLESS,
+    val pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
+    /** Spoiler-free: no score anywhere in the player. */
+    val hideScores: Boolean = false,
     /** Pinned version (remote id) for the current logical channel, if any. */
     val pinnedRemoteId: String? = null,
     /** Learned throughput for the current network kind (kbit/s), null until measured. */
@@ -63,6 +66,9 @@ data class LiveUiState(
 
 /** A game on now and the channel it is on (null when none of the viewer's channels carries it). */
 data class LiveGame(val fixture: com.magstrem.core.model.Fixture, val channel: com.magstrem.core.model.ChannelSuggestion?)
+
+/** The game on the channel being watched, and the viewer's other channels showing it. */
+data class ThisGame(val fixture: com.magstrem.core.model.Fixture, val others: List<com.magstrem.core.model.ChannelSuggestion>)
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
@@ -157,11 +163,16 @@ class PlayerViewModel @Inject constructor(
             autoFailover = prefs.autoFailover
             timeshiftMinutes = prefs.timeshiftMinutes
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
-            _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode) }
+            _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode, pictureMode = prefs.pictureMode, hideScores = prefs.hideScores) }
             captionDelay = prefs.captions.delaySeconds * 1_000L
             // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
-            _controller.value = handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
-                ?: factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
+            _controller.value = (
+                handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
+                    ?: factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
+                ).also {
+                    it.setAudioDelayMs(prefs.audioDelayMs)
+                    it.setLanguagePreferences(prefs.preferredAudioLanguage, prefs.preferredSubtitleLanguage)
+                }
             val channel = channels.channel(channelId)
             if (channel == null) {
                 _ui.update { it.copy(message = "This channel is no longer available.") }
@@ -366,7 +377,22 @@ class PlayerViewModel @Inject constructor(
     private val _liveGames = MutableStateFlow<List<LiveGame>?>(null)
     val liveGames: StateFlow<List<LiveGame>?> = _liveGames.asStateFlow()
 
+    /** Channels watched lately (most recent first), for the side panel's Recent tab; the one playing is left out. */
+    val recentChannels: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(channels.observeRecent(16), _ui) { list, ui ->
+        list.filter { it.id != ui.channel?.id }.take(15)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _thisGame = MutableStateFlow<ThisGame?>(null)
+    /** Null while unknown or when the guide shows no live game on this channel. */
+    val thisGame: StateFlow<ThisGame?> = _thisGame.asStateFlow()
+
     fun loadLiveGames() = viewModelScope.launch {
+        launch {
+            val ch = _ui.value.channel
+            _thisGame.value = if (ch == null || !runCatching { sports.isConfigured() }.getOrDefault(false)) null else runCatching {
+                sports.liveFixtureOn(ch)?.let { f -> ThisGame(f, sports.whereToWatch(f).filter { it.channelId != ch.id }) }
+            }.getOrNull()
+        }
         if (!sports.isConfigured()) { _liveGames.value = emptyList(); return@launch }
         val live = runCatching { sports.live() }.getOrDefault(emptyList())
         val watch = runCatching { sports.watchable(live) }.getOrDefault(emptyMap())
@@ -466,6 +492,21 @@ class PlayerViewModel @Inject constructor(
 
     val captionDelayMs: Long get() = captionDelay
     private var captionDelay = 0L
+
+    /** Fit → Stretch → Zoom; remembered for every channel and film. */
+    fun cyclePictureMode() {
+        val next = _ui.value.pictureMode.next()
+        _ui.update { it.copy(pictureMode = next) }
+        viewModelScope.launch { settings.setPictureMode(next) }
+    }
+
+    /** Audio sync: [deltaMs] moves the sound later (positive) or earlier; 0 resets. Remembered. */
+    fun adjustAudioDelay(deltaMs: Int) {
+        val c = _controller.value ?: return
+        c.setAudioDelayMs(if (deltaMs == 0) 0 else c.state.value.audioDelayMs + deltaMs)
+        val v = c.state.value.audioDelayMs
+        viewModelScope.launch { settings.setAudioDelayMs(v) }
+    }
 
     /** Volume boost for quiet channels: off → +6 dB → +12 dB. */
     fun cycleBoost() {

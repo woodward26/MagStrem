@@ -112,6 +112,7 @@ class LivePlayerController internal constructor(
     private val appContext = context.applicationContext
     private val gain = GainAudioProcessor()
     private val tap = AudioTapProcessor()
+    private val audioDelay = AudioDelayProcessor()
     /** AI live captions for this player (idle until started). */
     val captions = CaptionEngine(tap, scope)
     /** False when audio has only gone out as encoded passthrough so far (captions cannot hear it). */
@@ -174,6 +175,8 @@ class LivePlayerController internal constructor(
                 it.copy(
                     audioTracks = options(tracks, C.TRACK_TYPE_AUDIO),
                     textTracks = options(tracks, C.TRACK_TYPE_TEXT),
+                    // What is really shown: a preferred subtitle language can switch subtitles on by itself.
+                    subtitlesEnabled = tracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && g.isSelected },
                     audioSummary = player.audioFormat?.let(::describeAudio),
                 )
             }
@@ -210,7 +213,7 @@ class LivePlayerController internal constructor(
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain, tap).setDecoderManager(decoders)
+        val renderers = MagRenderersFactory(context, gain, tap, audioDelay).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
@@ -343,6 +346,24 @@ class LivePlayerController internal constructor(
         _state.update { it.copy(volumeBoostDb = db) }
     }
 
+    /** Audio sync: positive moves the sound later, negative earlier (decoded audio; see [AudioDelayProcessor]). */
+    fun setAudioDelayMs(ms: Int) {
+        audioDelay.delayMs = ms
+        _state.update { it.copy(audioDelayMs = audioDelay.delayMs) }
+    }
+
+    /**
+     * Languages picked automatically when a stream offers several: [audio] for the sound track; [subtitles]
+     * switches subtitles on in that language whenever the stream has them (null: none until the viewer asks).
+     */
+    fun setLanguagePreferences(audio: String?, subtitles: String?) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(audio)
+            .setPreferredTextLanguage(subtitles)
+            .setSelectUndeterminedTextLanguage(false)
+            .build()
+    }
+
     /** Playback speed for on-demand content; pitch is preserved. */
     fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
@@ -389,7 +410,7 @@ class LivePlayerController internal constructor(
         _state.update {
             PlayerState(
                 phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled,
-                volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed,
+                volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed, audioDelayMs = it.audioDelayMs,
                 videoDecoder = it.videoDecoder, audioDecoder = it.audioDecoder,
             )
         }

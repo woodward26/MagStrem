@@ -103,18 +103,20 @@ private fun TickerEntry(item: TickerItem) {
         LeagueMark(item)
         when (item) {
             is TickerItem.Score -> {
-                val over = item.state == TickerItem.State.FINAL
+                val hide = LocalHideScores.current
+                val over = item.state == TickerItem.State.FINAL && !hide
                 val awayWon = over && (item.awayScore?.toIntOrNull() ?: 0) > (item.homeScore?.toIntOrNull() ?: 0)
                 val homeWon = over && (item.homeScore?.toIntOrNull() ?: 0) > (item.awayScore?.toIntOrNull() ?: 0)
-                Side(item.away, item.awayScore, dim = homeWon)
-                Side(item.home, item.homeScore, dim = awayWon)
+                Side(item.away, item.awayScore.takeUnless { hide }, dim = homeWon)
+                Side(item.home, item.homeScore.takeUnless { hide }, dim = awayWon)
                 when (item.state) {
                     TickerItem.State.LIVE -> {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Live))
                         Text("LIVE", style = MagType.Badge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
                         Text(item.detail, style = MagType.Badge.copy(fontSize = 11.sp), color = MagColors.Mute, maxLines = 1)
                     }
-                    TickerItem.State.FINAL -> Text(item.detail, style = MagType.Badge.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
+                    // "F/OT" would tell how close it was.
+                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
                     TickerItem.State.UPCOMING -> Text(
                         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.startMillis)),
                         style = MagType.Badge.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Sky,

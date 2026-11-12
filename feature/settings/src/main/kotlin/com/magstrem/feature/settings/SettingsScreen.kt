@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,10 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    // Language lists slide in from the left; null when closed, else "audio" or "subtitles".
+    var languagePicker by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val audioLangRow = remember { androidx.compose.ui.focus.FocusRequester() }
+    val subtitleLangRow = remember { androidx.compose.ui.focus.FocusRequester() }
     AmbientBackground {
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 1100.dp),
@@ -216,7 +221,35 @@ fun SettingsScreen(
                     subtitle = "Tilts posters beside the focused one in recommendation rows. Off keeps scrolling smoothest on slower TVs.",
                 )
             }
+            item { SectionTitle("Picture and sound", Modifier.padding(top = 24.dp)) }
+            item {
+                SettingRow(
+                    "Picture", state.settings.pictureMode.label, viewModel::cyclePictureMode,
+                    subtitle = "Fit shows the whole picture; Stretch fills the screen (bars gone, shapes stretched); Zoom fills it by cutting the edges. Also in the player's controls.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Audio sync", com.magstrem.core.model.AudioSync.label(state.settings.audioDelayMs), viewModel::resetAudioDelay,
+                    subtitle = "Set it while watching (player controls → Audio sync); it then stays for every channel. OK here puts it back in sync.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Audio language", com.magstrem.core.model.PreferredLanguages.name(state.settings.preferredAudioLanguage) ?: "Stream default",
+                    { languagePicker = "audio" }, modifier = Modifier.focusRequester(audioLangRow),
+                    subtitle = "Picked automatically when a channel or film has several sound tracks.",
+                )
+            }
+
             item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
+            item {
+                SettingRow(
+                    "Subtitle language", com.magstrem.core.model.PreferredLanguages.name(state.settings.preferredSubtitleLanguage) ?: "Off",
+                    { languagePicker = "subtitles" }, modifier = Modifier.focusRequester(subtitleLangRow),
+                    subtitle = "Shows subtitles in this language whenever a stream has them. Off: subtitles only when you turn them on.",
+                )
+            }
             item { SettingRow("AI live captions", state.settings.captions.provider.label, onOpenCaptions, subtitle = "Generated captions for programmes without subtitles.") }
             item { SettingRow("Text size", state.settings.subtitleStyle.size.label, viewModel::cycleSubtitleSize) }
             item { SettingRow("Background", state.settings.subtitleStyle.background.label, viewModel::cycleSubtitleBackground) }
@@ -236,6 +269,24 @@ fun SettingsScreen(
             }
             item { SettingRow("Open-source licences", "GPL-3.0", onOpenLicenses, subtitle = "MagStrem AI is free software under the GNU GPL v3; it includes FFmpeg (LGPL) and dav1d (BSD).") }
         }
+        val picking = languagePicker
+        val current = if (picking == "audio") state.settings.preferredAudioLanguage else state.settings.preferredSubtitleLanguage
+        com.magstrem.core.designsystem.GroupsPanel(
+            open = picking != null,
+            entries = listOf(com.magstrem.core.designsystem.GroupEntry("", if (picking == "audio") "Stream default" else "Off", selected = current == null)) +
+                com.magstrem.core.model.PreferredLanguages.all.map { (code, name) -> com.magstrem.core.designsystem.GroupEntry(code, name, selected = code == current) },
+            onPick = { e ->
+                val code = e.key.ifEmpty { null }
+                if (picking == "audio") viewModel.setAudioLanguage(code) else viewModel.setSubtitleLanguage(code)
+                languagePicker = null
+                runCatching { (if (picking == "audio") audioLangRow else subtitleLangRow).requestFocus() }
+            },
+            onClose = {
+                languagePicker = null
+                runCatching { (if (picking == "audio") audioLangRow else subtitleLangRow).requestFocus() }
+            },
+            title = if (picking == "audio") "Audio language" else "Subtitle language",
+        )
     }
 }
 

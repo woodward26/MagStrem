@@ -162,6 +162,11 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
             SettingRow("Live score overlay on channels", if (s.settings.overlayEnabled) "On" else "Off", viewModel::toggleOverlay,
                 subtitle = "Shows the score in a corner when the guide shows you are watching a live match. Only data your provider publishes is shown.")
             SettingRow(
+                "Spoiler-free", if (s.hideScores) "On: scores hidden" else "Off", viewModel::toggleHideScores,
+                subtitle = "Hides every score: the ticker (games only, no headlines), sports pages, Home, the player's score and live games, and goal alerts. " +
+                    "The match page still lists the channels showing the game.",
+            )
+            SettingRow(
                 "Score ticker", if (s.tickerEnabled) "On" else "Off", viewModel::toggleTicker,
                 subtitle = "Scores and headlines scrolling along the bottom of Home, the guide, Live TV and Sports. Hidden while you watch full screen. " +
                     "From ESPN's public site data, so it needs the ESPN source on.",

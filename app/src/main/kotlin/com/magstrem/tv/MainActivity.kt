@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -181,8 +182,12 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture; updatePipParams() } }
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
         setContent {
+            val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
             MagStremTheme {
-                androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.player.LocalPipHost provides pip) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.magstrem.core.player.LocalPipHost provides pip,
+                    com.magstrem.core.designsystem.LocalHideScores provides hideScores,
+                ) {
                     MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
                 }
             }
@@ -245,7 +250,10 @@ private fun MagStremApp(
     // Score ticker along the bottom of the TV screens; gone (with a fade) as soon as anything goes full screen.
     val ticker: TickerViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
     val tickerEnabled by ticker.enabled.collectAsState()
-    val tickerItems by ticker.items.collectAsState()
+    val allTickerItems by ticker.items.collectAsState()
+    // Spoiler-free: headlines often carry results ("Chiefs beat Broncos"), so only games stay, without scores.
+    val hideScores = com.magstrem.core.designsystem.LocalHideScores.current
+    val tickerItems = if (hideScores) allTickerItems.filterIsInstance<com.magstrem.core.model.TickerItem.Score>() else allTickerItems
     val tickerScreen = atHome || destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true || destination?.hasRoute<SportsRoute>() == true
     val tickerWanted = tickerEnabled && tickerScreen && !fullScreen
     LaunchedEffect(tickerWanted) { ticker.setActive(tickerWanted) }
@@ -275,7 +283,8 @@ private fun MagStremApp(
         pendingLink.collect { link -> if (link != null) { pendingLink.value = null; openLink(link) } }
     }
     LaunchedEffect(Unit) { reminders.alerts.collect { alert = it } }
-    LaunchedEffect(Unit) { scoreAlerts.alerts.collect { scoreAlert = it } }
+    // No goal or full-time banners in spoiler-free mode.
+    LaunchedEffect(Unit) { scoreAlerts.alerts.collect { if (!settings.current().hideScores) scoreAlert = it } }
     LaunchedEffect(scoreAlert) { if (scoreAlert != null) { kotlinx.coroutines.delay(12_000); scoreAlert = null } }
     LaunchedEffect(Unit) { pendingFixture.collect { id -> if (id != null) { pendingFixture.value = null; nav.navigate(FixtureRoute(id)) } } }
     LaunchedEffect(alert) { if (alert != null) { kotlinx.coroutines.delay(20_000); alert = null } }
@@ -441,7 +450,7 @@ private fun MagStremApp(
             enter = fadeIn(MagMotion.standard()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { it },
             exit = fadeOut(MagMotion.standard()),
         ) {
-            com.magstrem.core.designsystem.ScoreTicker(tickerItems)
+            com.magstrem.core.designsystem.ScoreTicker(tickerItems, label = if (hideScores) "Games" else "Latest scores")
         }
 
         AnimatedVisibility(scoreAlert != null && alert == null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {

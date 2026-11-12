@@ -61,11 +61,17 @@ class GainAudioProcessor : BaseAudioProcessor() {
  * NextLib's renderers (FFmpeg audio/video + dav1d AV1 next to the platform decoders) with the
  * [GainAudioProcessor] in the audio chain (speed changes still keep pitch).
  */
-internal class MagRenderersFactory(context: Context, private val gain: GainAudioProcessor, private val tap: AudioTapProcessor = AudioTapProcessor()) : NextRenderersFactory(context) {
+internal class MagRenderersFactory(
+    context: Context,
+    private val gain: GainAudioProcessor,
+    private val tap: AudioTapProcessor = AudioTapProcessor(),
+    private val delay: AudioDelayProcessor = AudioDelayProcessor(),
+) : NextRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
         DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
-            .setAudioProcessors(arrayOf(tap, gain)) // tap first: captions hear the original level
+            // Tap first: captions hear the original level, in step with the stream; the sync shift comes last.
+            .setAudioProcessors(arrayOf(tap, gain, delay))
             .build()
 }
 

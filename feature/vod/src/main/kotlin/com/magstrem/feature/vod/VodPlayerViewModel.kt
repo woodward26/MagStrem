@@ -58,6 +58,7 @@ data class VodUiState(
     val notice: String? = null,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    val pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
     /** Pending scrub position (seek happens when the remote goes quiet). */
     val scrubTargetMs: Long? = null,
     /** Keyframe thumbnail for [scrubTargetMs], when the source allows previews. */
@@ -96,9 +97,12 @@ class VodPlayerViewModel @Inject constructor(
         val fromStart = savedState.get<Boolean>("fromStart") ?: false
         viewModelScope.launch {
             val s = settings.current()
-            _ui.update { it.copy(subtitleStyle = s.subtitleStyle, frameRateMode = s.frameRateMode) }
+            _ui.update { it.copy(subtitleStyle = s.subtitleStyle, frameRateMode = s.frameRateMode, pictureMode = s.pictureMode) }
             captionDelay = s.captions.delaySeconds * 1_000L
-            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, s.vodDiskCache))
+            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, s.vodDiskCache)).also {
+                it.setAudioDelayMs(s.audioDelayMs)
+                it.setLanguagePreferences(s.preferredAudioLanguage, s.preferredSubtitleLanguage)
+            }
             if (key == null) { _ui.update { it.copy(error = "Unknown item") }; return@launch }
             runCatching { library.item(key) }.onSuccess { play(it, fromStart) }.onFailure { e -> _ui.update { it.copy(error = e.message ?: "Cannot open this item") } }
         }
@@ -144,7 +148,7 @@ class VodPlayerViewModel @Inject constructor(
         flushHistory()
         sessionStart = System.currentTimeMillis()
         started = false
-        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode) }
+        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode, pictureMode = it.pictureMode) }
         val request = runCatching { library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }
             return
@@ -285,6 +289,21 @@ class VodPlayerViewModel @Inject constructor(
     fun cycleSpeed() { _controller.value?.let { c -> c.setSpeed(PlaybackSpeeds.next(c.state.value.speed)) } }
 
     /** Volume boost steps: off → +6 dB → +12 dB. */
+    /** Fit → Stretch → Zoom; remembered for every channel and film. */
+    fun cyclePictureMode() {
+        val next = _ui.value.pictureMode.next()
+        _ui.update { it.copy(pictureMode = next) }
+        viewModelScope.launch { settings.setPictureMode(next) }
+    }
+
+    /** Audio sync: [deltaMs] moves the sound later (positive) or earlier; 0 resets. Remembered. */
+    fun adjustAudioDelay(deltaMs: Int) {
+        val c = _controller.value ?: return
+        c.setAudioDelayMs(if (deltaMs == 0) 0 else c.state.value.audioDelayMs + deltaMs)
+        val v = c.state.value.audioDelayMs
+        viewModelScope.launch { settings.setAudioDelayMs(v) }
+    }
+
     fun cycleBoost() {
         val c = _controller.value ?: return
         c.setVolumeBoostDb(when (c.state.value.volumeBoostDb) { 0 -> 6; 6 -> 12; else -> 0 })

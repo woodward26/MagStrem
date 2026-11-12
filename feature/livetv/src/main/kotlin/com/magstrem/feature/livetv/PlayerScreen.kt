@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -90,7 +91,7 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES, SYNC }
 
 
 /**
@@ -108,6 +109,10 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
     val sportsReady by viewModel.sportsReady.collectAsStateWithLifecycle()
     val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
+    val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
+    val thisGame by viewModel.thisGame.collectAsStateWithLifecycle()
+    var sideTab by remember { mutableStateOf(SideTab.LIVE) }
+    var sideTabsFocused by remember { mutableStateOf(false) }
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
 
@@ -164,12 +169,16 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInteraction = System.nanoTime()
-                // Left while just watching opens the games on now, to switch without leaving the picture.
-                if (event.key == androidx.compose.ui.input.key.Key.DirectionLeft && sportsReady && !hudVisible && panel == Panel.NONE && !viewModel.timeshiftActive) {
-                    viewModel.loadLiveGames(); panel = Panel.GAMES
+                // Left while just watching opens the side panel (games on now, recent channels, this game elsewhere),
+                // to switch without leaving the picture.
+                if (event.key == androidx.compose.ui.input.key.Key.DirectionLeft && !hudVisible && panel == Panel.NONE && !viewModel.timeshiftActive) {
+                    if (sportsReady) viewModel.loadLiveGames()
+                    sideTab = if (sportsReady) SideTab.LIVE else SideTab.RECENT
+                    panel = Panel.GAMES
                     return@onPreviewKeyEvent true
                 }
-                if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight) { panel = Panel.NONE; return@onPreviewKeyEvent true }
+                // Right closes it, except on the tabs, where it moves to the next tab.
+                if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
                 val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
                     ?: return@onPreviewKeyEvent false
                 when (action) {
@@ -188,7 +197,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             .focusRequester(rootFocus)
             .focusable(),
     ) {
-        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
+        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle, pictureMode = ui.pictureMode) }
         com.magstrem.core.player.DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
         com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
         // In a picture-in-picture window only the picture shows (no HUD, banners or score; the remote cannot reach it).
@@ -229,7 +238,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             lastScore = scoreLine
             if (before != null && scoreLine != null && before != scoreLine) { scoreFlash = true; kotlinx.coroutines.delay(8_000); scoreFlash = false }
         }
-        val scoreShown = scoreboard != null && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
+        val scoreShown = scoreboard != null && !ui.hideScores && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
         AnimatedVisibility(
             scoreShown, modifier = Modifier.align(Alignment.TopStart),
             enter = fadeIn(MagMotion.quick()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { -it / 2 },
@@ -237,13 +246,13 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
         ) {
             scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = if (hudVisible || bannerVisible) 75.dp else 24.dp)) }
         }
-        scoreboard?.takeIf { hudVisible && panel == Panel.NONE }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp)) }
-        AnimatedVisibility(visible = hudVisible || bannerVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp)) }
+        AnimatedVisibility(visible = (hudVisible || bannerVisible) && panel != Panel.GAMES, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
             TopBar(ui, player)
         }
 
         AnimatedVisibility(
-            visible = hudVisible || bannerVisible,
+            visible = (hudVisible || bannerVisible) && panel != Panel.GAMES,
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -259,7 +268,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 onStats = { panel = Panel.STATS },
                 onGuide = onOpenGuide,
                 onGames = if (sportsReady) ({ viewModel.loadLiveGames(); panel = Panel.GAMES }) else null,
-                onScores = if (scoreboard != null) viewModel::toggleScores else null,
+                onScores = if (scoreboard != null && !ui.hideScores) viewModel::toggleScores else null,
                 scoresVisible = scoresVisible,
                 timeshift = timeshiftState,
                 behindLiveMs = viewModel::behindLiveMs,
@@ -272,8 +281,11 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
                 onCaptions = viewModel::toggleCaptions,
                 onBoost = viewModel::cycleBoost,
+                onPicture = viewModel::cyclePictureMode,
+                onSync = { panel = Panel.SYNC },
                 onRetry = viewModel::retry,
-                events = scoreboard?.events.orEmpty(),
+                // Goal marks on the timeline would give the score away in spoiler-free mode.
+                events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
             )
         }
 
@@ -288,7 +300,14 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             exit = slideOutHorizontally(MagMotion.spring()) { -it } + fadeOut(MagMotion.quick()),
             modifier = Modifier.align(Alignment.CenterStart),
         ) {
-            GamesPanel(liveGames, ui.channel?.id, panelFocus) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
+            SidePanel(
+                tab = sideTab,
+                tabs = listOfNotNull(SideTab.LIVE.takeIf { sportsReady }, SideTab.RECENT, SideTab.GAME.takeIf { thisGame != null }),
+                onTab = { sideTab = it },
+                onTabsFocused = { sideTabsFocused = it },
+                games = liveGames, recent = recentChannels, thisGame = thisGame,
+                playingId = ui.channel?.id, focus = panelFocus, hideScores = ui.hideScores,
+            ) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
         }
         AnimatedVisibility(
             visible = panel != Panel.NONE && panel != Panel.GAMES,
@@ -310,6 +329,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
                 Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder)
+                Panel.SYNC -> com.magstrem.core.designsystem.AudioSyncPanel(player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay)
                 Panel.NONE, Panel.GAMES -> Unit
             }
         }
@@ -391,16 +411,104 @@ private fun TopBar(ui: LiveUiState, player: PlayerState) {
  * Games on now, grouped by competition, each with the viewer's channel for it: OK switches to that channel
  * without leaving the player. The game being watched is marked. Right or Back close the list.
  */
+private enum class SideTab(val label: String) { LIVE("Live now"), RECENT("Recent"), GAME("This game") }
+
+/**
+ * Left in the full-screen player: switch channel without leaving the picture. Tabs on top (Right walks
+ * them), the list below (OK switches, Right closes). Live now: games on at the moment and the viewer's
+ * channel for each; Recent: channels watched lately; This game: the viewer's other channels showing the game
+ * on screen (another commentary, another feed, HD).
+ */
 @Composable
-private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusRequester, onWatch: (Long) -> Unit) {
-    LaunchedEffect(games != null) { if (games != null) focus.requestWhenReady() }
+private fun SidePanel(
+    tab: SideTab,
+    tabs: List<SideTab>,
+    onTab: (SideTab) -> Unit,
+    onTabsFocused: (Boolean) -> Unit,
+    games: List<LiveGame>?,
+    recent: List<com.magstrem.core.model.Channel>,
+    thisGame: ThisGame?,
+    playingId: Long?,
+    focus: FocusRequester,
+    hideScores: Boolean,
+    onWatch: (Long) -> Unit,
+) {
+    val shown = if (tab in tabs) tab else tabs.first()
+    // Walking the tabs shows each list without pulling focus down into it; until the viewer presses a key,
+    // a list that finishes loading still takes focus.
+    var onTabs by remember { mutableStateOf(false) }
+    var touched by remember { mutableStateOf(false) }
+    val takeFocus = !onTabs || !touched
+    // With nothing to pick in the list (still loading, or no game on the viewer's channels) the tab holds focus.
+    val listFocusable = when (shown) {
+        SideTab.LIVE -> games?.any { it.channel != null } == true
+        SideTab.RECENT -> recent.isNotEmpty()
+        SideTab.GAME -> thisGame?.others?.isNotEmpty() == true
+    }
     Column(
-        Modifier.fillMaxHeight().width(460.dp)
+        Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
+            .fillMaxHeight().width(460.dp)
             .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color(0xF70B0F19), 1f to Color(0xE60B0F19)))
-            .padding(top = 26.dp, start = 22.dp, end = 18.dp),
+            .padding(top = 22.dp, start = 22.dp, end = 18.dp),
     ) {
-        Text("Live now", style = MagType.Section.copy(fontSize = 20.sp), color = MagColors.Text)
-        Text("OK switches channel · Right closes", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+        com.magstrem.core.designsystem.TvButtonRow(
+            Modifier.onFocusChanged { onTabs = it.hasFocus; onTabsFocused(it.hasFocus) }, atScreenEdge = false,
+        ) {
+            tabs.forEach { t ->
+                com.magstrem.core.designsystem.MagChip(
+                    t.label, selected = t == shown, onClick = { onTab(t) },
+                    modifier = Modifier.onFocusChanged { if (it.isFocused) onTab(t) }.then(if (t == shown && !listFocusable) Modifier.focusRequester(focus) else Modifier),
+                )
+            }
+        }
+        Text("OK switches channel · Right closes", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp))
+        when (shown) {
+            SideTab.LIVE -> LiveGamesList(games, playingId, focus.takeIf { listFocusable }, hideScores, takeFocus, onWatch)
+            SideTab.RECENT -> ChannelList(
+                recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> " · $c" } ?: "")) to it.logoUrl },
+                empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
+            )
+            SideTab.GAME -> {
+                thisGame?.let { g -> Tag("Also showing ${g.fixture.shortTitle()}", Modifier.padding(bottom = 6.dp, start = 4.dp)) }
+                ChannelList(
+                    thisGame?.others.orEmpty().map { Triple(it.channelId, it.channelName, it.reason) to it.logoUrl },
+                    empty = "None of your other channels shows this game.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
+                )
+            }
+        }
+    }
+}
+
+/** Channels as rows: logo, name, one line of detail; the first takes focus when the panel opens. */
+@Composable
+private fun ChannelList(rows: List<Pair<Triple<Long, String, String>, String?>>, empty: String, focus: FocusRequester?, takeFocus: Boolean, onWatch: (Long) -> Unit) {
+    LaunchedEffect(focus != null) { if (takeFocus) focus?.requestWhenReady() }
+    if (rows.isEmpty()) { Text(empty, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary); return }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+        rows.forEachIndexed { i, (r, logo) ->
+            val (id, name, detail) = r
+            item(key = "c$id") {
+                MagFocusSurface(
+                    onClick = { onWatch(id) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = Color(0x0FFFFFFF),
+                    modifier = Modifier.fillMaxWidth().then(if (i == 0 && focus != null) Modifier.focusRequester(focus) else Modifier),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChannelLogo(logo, name, size = 26.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(detail, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: FocusRequester?, hideScores: Boolean, takeFocus: Boolean, onWatch: (Long) -> Unit) {
+    LaunchedEffect(focus != null) { if (takeFocus) focus?.requestWhenReady() }
+    Column {
         when {
             games == null -> LoadingSpinner(Modifier.padding(top = 40.dp).align(Alignment.CenterHorizontally))
             games.isEmpty() -> Text("No games are on right now.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
@@ -421,7 +529,7 @@ private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusReq
                                 onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
                                 shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
                                 container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else Color(0x0FFFFFFF),
-                                modifier = Modifier.fillMaxWidth().then(if (i == first) Modifier.focusRequester(focus) else Modifier),
+                                modifier = Modifier.fillMaxWidth().then(if (i == first && focus != null) Modifier.focusRequester(focus) else Modifier),
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -431,7 +539,7 @@ private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusReq
                                             style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    g.fixture.scoreLine?.let { Text(it, style = MagType.Score.copy(fontSize = 16.sp), color = MagColors.TextPrimary, modifier = Modifier.padding(start = 10.dp)) }
+                                    if (!hideScores) g.fixture.scoreLine?.let { Text(it, style = MagType.Score.copy(fontSize = 16.sp), color = MagColors.TextPrimary, modifier = Modifier.padding(start = 10.dp)) }
                                 }
                             }
                         }
@@ -543,6 +651,8 @@ private fun Hud(
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
     onBoost: () -> Unit,
+    onPicture: () -> Unit,
+    onSync: () -> Unit,
     onMultiView: () -> Unit,
     onCaptions: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -626,6 +736,8 @@ private fun Hud(
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton("AI captions", onCaptions, compact = true) }
                     item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }
+                    item { MagButton("Picture · ${ui.pictureMode.label}", onPicture, compact = true) }
+                    item { MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", onSync, compact = true) }
                     item { MagButton(if (channel.isFavorite) "★ Favourite" else "☆ Favourite", onFavorite, compact = true) }
                     if (timeshiftActive) item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true) }
                     item { MagButton("Stats", onStats, compact = true) }

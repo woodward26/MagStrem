@@ -74,7 +74,7 @@ fun ScoreCard(
     action: String? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val started = fixture.homeScore != null && fixture.awayScore != null
+    val started = fixture.homeScore != null && fixture.awayScore != null && !LocalHideScores.current
     val homeLeads = started && fixture.homeScore!! > fixture.awayScore!!
     val awayLeads = started && fixture.awayScore!! > fixture.homeScore!!
     MagFocusSurface(onClick = onClick, onLongClick = onLongClick, container = MagColors.S1, border = MagColors.Line, shape = RoundedCornerShape(11.dp), modifier = modifier) {
@@ -108,6 +108,16 @@ private fun TeamLine(team: Team, score: Int?, dim: Boolean, started: Boolean) {
         Text(if (started) score.toString() else "–", style = MagType.Score, color = if (dim) MagColors.TextSecondary else MagColors.TextPrimary)
     }
 }
+
+/**
+ * Spoiler-free mode: true when the viewer asked never to see a score. Everything that shows a score, a
+ * leader, a scoring play or a result headline reads it (provided by the app shell from the settings).
+ */
+val LocalHideScores = androidx.compose.runtime.compositionLocalOf { false }
+
+/** The fixture's score line, or null in spoiler-free mode. */
+@androidx.compose.runtime.Composable
+fun Fixture.visibleScoreLine(): String? = if (LocalHideScores.current) null else scoreLine
 
 /** Compact score line for overlays: "KC 17 – 14 DEN". */
 fun Fixture.scoreBug(): String =
