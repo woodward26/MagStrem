@@ -369,7 +369,9 @@ private fun MagStremApp(
         LaunchedEffect(wantContent, contentFocused, railFocused, settled, entry, fullScreen) {
             if (contentFocused) { if (settled) wantContent = false; return@LaunchedEffect }
             if (railFocused && !wantContent) return@LaunchedEffect
-            repeat(300) { frame ->
+            // Timed in real time, not frames: a source can take seconds to answer however fast the screen draws.
+            val start = android.os.SystemClock.uptimeMillis()
+            while (android.os.SystemClock.uptimeMillis() - start < 8_000) {
                 androidx.compose.runtime.withFrameNanos { }
                 if (contentFocused) return@LaunchedEffect
                 if (railFocused) {
@@ -380,7 +382,7 @@ private fun MagStremApp(
                 } else {
                     if (runCatching { contentRequester.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect
                     // Still loading: give the remote something to hold, and keep waiting to step in.
-                    if (frame >= 90 && !fullScreen) { wantContent = true; runCatching { railRequester.requestFocus() } }
+                    if (android.os.SystemClock.uptimeMillis() - start > 1_500 && !fullScreen) { wantContent = true; runCatching { railRequester.requestFocus() } }
                 }
             }
             wantContent = false

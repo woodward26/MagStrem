@@ -1,5 +1,25 @@
 package com.magstrem.feature.library
 
+import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.SectionTitle
+import com.magstrem.core.designsystem.OutlineBadge
+import com.magstrem.core.designsystem.MagMotion
+import coil3.compose.AsyncImage
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.animation.Crossfade
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,48 +191,96 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                 "No media sources", "Connect Jellyfin, Emby, Plex or a network share, or add an Xtream Codes playlist for its movies and series.",
                 Modifier.align(Alignment.Center), actionLabel = "Add media server", onAction = onAddSource,
             )
-            else -> Column(Modifier.fillMaxSize().padding(start = 35.dp, top = 19.dp, end = 24.dp)) {
-                com.magstrem.core.designsystem.ScreenHeader("On", accent = "demand", kicker = sources.joinToString(" · ") { it.name })
-                Row(Modifier.fillMaxSize().padding(top = 10.dp)) {
-                LazyColumn(Modifier.width(200.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp)) {
-                    item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
-                    items(sources, key = { "s${it.id}" }) { src ->
-                        Pick("${src.name}", src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId) { viewModel.selectSource(src.id) }
+            else -> {
+                // The title under the cursor fills the top of the screen: artwork behind, what it is in front.
+                var focusedItem by remember { mutableStateOf<MediaItem?>(null) }
+                val hero = focusedItem?.takeIf { f -> s.items.any { it.key == f.key } } ?: s.items.firstOrNull()
+                Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
+                    if (url != null) Box(Modifier.fillMaxSize()) {
+                        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.45f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to MagColors.Night)))
                     }
-                    item { Spacer(Modifier.padding(6.dp)) }
-                    items(s.libraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId) { viewModel.selectLibrary(lib.id) } }
                 }
-                Spacer(Modifier.width(20.dp))
-                Column(Modifier.weight(1f)) {
-                    if (s.folders.isNotEmpty()) Text(s.folders.joinToString(" › ") { it.title }, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
-                    when {
-                        s.showCalendar -> Calendar(s.calendar, onOpen)
-                        s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
-                        s.loading && s.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
-                        s.items.isEmpty() -> StateMessage("Empty", "Nothing playable here.")
-                        else -> LazyVerticalGrid(
-                            columns = GridCells.Adaptive(104.dp),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            itemsIndexed(s.items, key = { _, it -> it.key.encode() }) { index, item ->
-                                if (index >= s.items.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
-                                com.magstrem.core.designsystem.ComposedPoster(
-                                    title = item.title,
-                                    imageUrl = item.posterUrl,
-                                    badges = item.quality?.badges.orEmpty().take(1),
-                                    rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
-                                    subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
-                                    progress = item.progress?.takeIf { !it.completed }?.fraction,
-                                    onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else onOpen(item) },
-                                )
+                Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 0.dp)) {
+                    // Groups: a plain list, the open one marked; the focused one lifts into a pill.
+                    Column(Modifier.width(220.dp).fillMaxHeight()) {
+                        Tag("On demand", Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
+                        Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
+                        LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
+                            item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
+                            items(sources, key = { "s${it.id}" }) { src ->
+                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.showCalendar) { viewModel.selectSource(src.id) }
+                            }
+                            if (s.libraries.isNotEmpty()) item(key = "libs") { Tag("Collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
+                            items(s.libraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.showCalendar) { viewModel.selectLibrary(lib.id) } }
+                        }
+                    }
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        if (!s.showCalendar) {
+                            Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {
+                                Crossfade(hero, animationSpec = MagMotion.quick(), label = "hero") { m -> if (m != null) TitleHeader(m) }
+                            }
+                        }
+                        if (s.folders.isNotEmpty()) Text(s.folders.joinToString(" › ") { it.title }, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
+                        else if (!s.showCalendar) s.libraries.firstOrNull { it.id == s.libraryId }?.let { SectionTitle(it.name, Modifier.padding(start = 2.dp)) }
+                        when {
+                            s.showCalendar -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { Calendar(s.calendar, onOpen) }
+                            s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
+                            s.loading && s.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
+                            s.items.isEmpty() -> StateMessage("Empty", "Nothing playable here.")
+                            else -> LazyVerticalGrid(
+                                columns = GridCells.Adaptive(118.dp),
+                                contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 30.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                itemsIndexed(s.items, key = { _, it -> it.key.encode() }) { index, item ->
+                                    if (index >= s.items.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
+                                    com.magstrem.core.designsystem.ComposedPoster(
+                                        title = item.title,
+                                        imageUrl = item.posterUrl,
+                                        badges = item.quality?.badges.orEmpty().take(1),
+                                        rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+                                        subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
+                                        progress = item.progress?.takeIf { !it.completed }?.fraction,
+                                        width = 118.dp,
+                                        onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else onOpen(item) },
+                                        modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedItem = item },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                }
             }
+        }
+    }
+}
+
+/** What the focused title is: name, rating, year, length, genres and the start of the plot. */
+@Composable
+private fun TitleHeader(m: MediaItem) {
+    Column(Modifier.widthIn(max = 640.dp)) {
+        Text(
+            listOfNotNull(m.title, m.year?.let { "($it)" }).joinToString(" "), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
+            color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            m.serverRating?.takeIf { it > 0 }?.let {
+                Text("%.1f".format(it), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Night,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFD9D9D9)).padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            m.contentRating?.let { OutlineBadge(it) }
+            Text(
+                listOfNotNull(m.year?.toString(), m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" } }, m.genres.take(3).joinToString(", ").ifBlank { null }).joinToString("  •  "),
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = Color(0xFFCFCCC3), maxLines = 1,
+            )
+            m.quality?.badges.orEmpty().take(2).forEach { OutlineBadge(it, color = MagColors.Amber) }
+        }
+        m.overview?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Color(0xFFB9BCC9), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -246,10 +314,13 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
 
 @Composable
 private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
-    MagFocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.03f) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = if (selected) LocalMagAccent.current.color else MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+    MagFocusSurface(
+        onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(8.dp), border = null,
+        container = if (selected) Color(0x17FFFFFF) else Color.Transparent,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
         }
     }
 }
