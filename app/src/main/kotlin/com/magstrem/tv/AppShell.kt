@@ -105,7 +105,8 @@ internal fun SideRail(
                 .background(Brush.radialGradient(listOf(Color(0xFFFFE0A3), MagColors.Amber, Color(0xFFC9761A)), center = Offset(18f, 14f), radius = 40f)),
         )
         Box {
-            if (current >= 0) Box(Modifier.offset(y = marker + 8.dp).size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Amber))
+            // Read in the layout phase: the marker glides without recomposing the rail on every frame.
+            if (current >= 0) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 8.dp).roundToPx()) }.size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Amber))
             Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
                 items.forEachIndexed { i, item ->
                     val source = remember { MutableInteractionSource() }

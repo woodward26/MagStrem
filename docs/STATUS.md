@@ -7,6 +7,35 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.10.0 (2026-11-12): reference layouts, motion, groups on Left, score off by default
+
+Asked for on 0.9.1 with two screenshots (a guide and an On demand screen) and a promotional video of a sports-first IPTV
+player: redesign like those, iOS-quality animation, the side bar popping up unwanted, the score always on in full
+screen, and (later) groups opened with Left rather than a drop-down. The video was used for layout ideas only; no assets
+from it are in the app. Screens were **rendered and reviewed** with `ScreenshotTest`. Still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Side rail stays a narrow strip of icons; the focused item shows its name beside it; the section marker glides | [IMPLEMENTED] [TESTED] rendered | `RemoteNavigationTest`. It no longer widens over the screen |
+| Player: score shows with the controls, for 8 s after the score changes, or when pinned ("Keep score on screen"); never on by default | [IMPLEMENTED] | Not covered by an automated test |
+| Motion: spring focus lift that can be redirected mid-way, press sink, fades for colour, sliding panels, screens fade and settle | [IMPLEMENTED] rendered (still frames only) | Smoothness on a TV stick is [ESTIMATE]: only scale, offset and alpha animate, which the GPU composites |
+| Guide like the reference: dense rows (number, logo, name, catch-up/playing mark), one-line cells, date and time above the channels, info cross-fades, the list glides | [IMPLEMENTED] [TESTED] rendered | |
+| Groups: Left at the start of the guide or of the Live TV channel row slides in the list of groups (no drop-down, no chip row); OK picks, Right/Back close, Left again reaches the menu | [IMPLEMENTED] [TESTED] | D-pad test checks open, close, pick and Left-to-menu on Live TV; the guide path is rendered |
+| On demand like the reference: plain list of sources and collections, header for the focused title over its artwork, poster wall | [IMPLEMENTED] [TESTED] rendered | |
+| Player: Left while watching opens the games on now with the viewer's channel for each; OK switches channel without leaving | [IMPLEMENTED] [TESTED] rendered | Only when a sports source is set up |
+| Match page: "Your broadcasts" with how sure each match is; OK plays | [IMPLEMENTED] [TESTED] rendered | |
+| Fix: ESPN match summaries list broadcasters in a different shape from the scoreboard, so the match page could not find the game's channel from them | [IMPLEMENTED] [TESTED] | `EspnDetailTest` |
+| Fix: stepping into a screen chosen in the rail waited 300 frames; a slow source could outlast that and leave the remote on the rail. Now 8 s of real time | [IMPLEMENTED] [TESTED] | Found by the screenshot run |
+| Not done | — | Sports hub as a list grouped by competition (it stays a card grid); follow menu with team/competition/sport choices; tabs (Recent / Watchlist) in the in-player games list |
+
+**Gate 0.10.0 (2026-11-12)**
+
+- `./gradlew test --rerun-tasks`: every test task executed: **217 tests, 0 failures, 4 skipped** (3 need a Samba
+  server, 1 calls the live ESPN feed).
+- Lint: 0 errors in every module; warnings are the ones listed under "Lint warnings kept on purpose". One new warning
+  from this work (an animated offset read during composition) was fixed.
+- Release APK (20.3 MB, throwaway test key): `scripts/verify-release.sh` PASS; baseline profile present.
+
 ## 0.9.1 (2026-11-11): D-pad moves one item at a time
 
 Reported from a TV on 0.9.0: "the d-pad hops around, doesn't go item by item". Reproduced in `ScreenshotTest` once the
