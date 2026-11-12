@@ -155,3 +155,45 @@ data class SportsSettings(
 )
 
 data class ScoreAlert(val fixtureId: String, val title: String, val message: String)
+
+/** What the score ticker can carry; the viewer picks any set of these. [espnPath] is the ESPN league path. */
+enum class TickerFeed(val label: String, val espnPath: String?) {
+    NFL("NFL", "football/nfl"),
+    NBA("NBA", "basketball/nba"),
+    NHL("NHL", "hockey/nhl"),
+    MLB("MLB", "baseball/mlb"),
+    COLLEGE_FOOTBALL("College football", "football/college-football"),
+    COLLEGE_BASKETBALL("College basketball", "basketball/mens-college-basketball"),
+    WNBA("WNBA", "basketball/wnba"),
+    MLS("MLS", "soccer/usa.1"),
+    PREMIER_LEAGUE("Premier League", "soccer/eng.1"),
+    CHAMPIONS_LEAGUE("Champions League", "soccer/uefa.champions"),
+    NEWS("Sports headlines", null),
+    ;
+
+    companion object {
+        val DEFAULT: Set<TickerFeed> = setOf(NFL, NBA, NHL, MLB, NEWS)
+    }
+}
+
+/** One entry of the score ticker. Only what the source publishes: no guessed scores or invented headlines. */
+sealed interface TickerItem {
+    val feed: TickerFeed
+
+    enum class State { LIVE, FINAL, UPCOMING }
+
+    data class Score(
+        override val feed: TickerFeed,
+        val leagueLogo: String?,
+        val away: String,
+        val awayScore: String?,
+        val home: String,
+        val homeScore: String?,
+        val state: State,
+        /** Clock and period while live ("4:48 - 4th"), "FINAL" / "F/OT" when over; empty when upcoming. */
+        val detail: String,
+        val startMillis: Long,
+    ) : TickerItem
+
+    data class Headline(override val feed: TickerFeed, val leagueLogo: String?, val text: String) : TickerItem
+}

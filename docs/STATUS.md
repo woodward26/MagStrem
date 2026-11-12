@@ -7,6 +7,31 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.12.0 (2026-11-12): guide like the user's reference image, score ticker
+
+Asked for: a guide laid out like a reference image, and a bottom ticker with NFL, NBA and NHL scores and finals,
+sports headlines, league logos and clear LIVE/FINAL marks, scrolling continuously, configurable, updating without
+interrupting playback or guide navigation, and fading away in full screen. Rendered and reviewed with
+`ScreenshotTest`; still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Guide header: LIVE mark and title, subtitle, channel logo, time, minutes left with progress, badges, description on the left; the live preview (or the programme's artwork, or the channel logo) on the right fading into the page; date and time card in the corner | [IMPLEMENTED] [TESTED] rendered | No "CC" badge: the guide data does not say whether captions exist |
+| Guide categories always on screen to the left of the channels, with an icon and channel count; the group shown in sky blue; "Live sport" and "HD only" filters at the end. Left from the grid goes there, OK picks, Right returns, Left again reaches the menu | [IMPLEMENTED] [TESTED] | Screenshot test presses Left into the list and Right back. Icons are chosen from the group name |
+| Channel column: logo, number, name; "Now" chip above it | [IMPLEMENTED] rendered | |
+| Score ticker along the bottom of Home, the guide, Live TV and Sports: live first (red dot, clock), finals (FINAL, F/OT; the losing side dimmed), games still to start (kick-off time); a league headline after each league; league logos with the league's short name when a logo cannot load | [IMPLEMENTED] [TESTED] rendered | `EspnTickerTest` on recorded ESPN scoreboards (live, final, upcoming without invented scores; overtime and postponed wording; headlines) |
+| Ticker scrolls continuously on the GPU; new results are swapped in when the strip comes round, so it never jumps; it is not focusable, so it never takes the remote | [IMPLEMENTED] | Smoothness on a TV stick not measured |
+| Ticker data: refreshes every minute and headlines every ten, and only while it is on screen, never during full-screen playback | [IMPLEMENTED] | Not covered by an automated test |
+| Ticker fades out when anything goes full screen | [IMPLEMENTED] | |
+| Settings → Sports: ticker on/off and categories (NFL, NBA, NHL, MLB, college football and basketball, WNBA, MLS, Premier League, Champions League, sports headlines) | [IMPLEMENTED] | Default: NFL, NBA, NHL, MLB, headlines |
+| Source | — | ESPN's public site data (unofficial, see the ESPN row in Phase 5): the ticker is empty when that source is switched off. Headlines are ESPN's own; nothing is written by the app |
+| Side rail | — | Kept as the slim icon strip (the user had asked for it not to pop out), not the reference's wide labelled menu |
+
+**Gate 0.12.0 (2026-11-12)**: `./gradlew test --rerun-tasks --max-workers=2`: 220 tests, 0 failures, 4 skipped
+(Samba ×3, live ESPN). (A run with default parallelism was killed for memory; two workers fit.) Lint 0 errors, known
+warnings only. Clean release build without the build cache: all 29 `@HiltViewModel` classes have generated Hilt
+modules; `scripts/verify-release.sh` PASS; APK 21.0 MB.
+
 ## 0.11.0 (2026-11-12): theme from the user's typography and colour spec
 
 The user supplied a Compose theme (typography, palette, shapes, a focusable card example). Applied to the existing

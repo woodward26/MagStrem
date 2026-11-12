@@ -202,6 +202,14 @@ private fun MagStremApp(
     val settled = visibleEntries.size <= 1
     val railRequester = remember { FocusRequester() }
     val atHome = destination?.hasRoute<HomeRoute>() == true
+    // Score ticker along the bottom of the TV screens; gone (with a fade) as soon as anything goes full screen.
+    val ticker: TickerViewModel = androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+    val tickerEnabled by ticker.enabled.collectAsState()
+    val tickerItems by ticker.items.collectAsState()
+    val tickerScreen = atHome || destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true || destination?.hasRoute<SportsRoute>() == true
+    val tickerWanted = tickerEnabled && tickerScreen && !fullScreen
+    LaunchedEffect(tickerWanted) { ticker.setActive(tickerWanted) }
+    val showTicker = tickerWanted && tickerItems.isNotEmpty()
     val topLevelScreen = railItems.any { it.matches(destination) }
 
     fun openLink(link: ChannelLink) = scope.launch {
@@ -254,7 +262,7 @@ private fun MagStremApp(
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(start = if (fullScreen) 0.dp else RailCollapsed)
+                .padding(start = if (fullScreen) 0.dp else RailCollapsed, bottom = if (showTicker) com.magstrem.core.designsystem.TickerHeight else 0.dp)
                 .onFocusChanged { contentFocused = it.hasFocus }
                 .focusRequester(contentRequester)
                 .focusRestorer()
@@ -386,6 +394,14 @@ private fun MagStremApp(
                 }
             }
             wantContent = false
+        }
+
+        AnimatedVisibility(
+            showTicker, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(MagMotion.standard()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { it },
+            exit = fadeOut(MagMotion.standard()),
+        ) {
+            com.magstrem.core.designsystem.ScoreTicker(tickerItems)
         }
 
         AnimatedVisibility(scoreAlert != null && alert == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {

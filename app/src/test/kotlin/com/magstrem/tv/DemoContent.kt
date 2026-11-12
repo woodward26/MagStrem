@@ -183,6 +183,11 @@ object DemoContent {
                     val today = java.time.LocalDate.now(eastern).format(DateTimeFormatter.BASIC_ISO_DATE)
                     ok(gz("sb_$league")?.takeIf { date == null || date == today } ?: """{"events":[]}""")
                 }
+                // Test-only headlines for the ticker render (made up for the demo; the app shows ESPN's own).
+                path.startsWith("/espn/site/v2/sports/") && path.endsWith("/news") -> {
+                    val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/news").substringAfter('/').uppercase()
+                    ok("""{"articles":[{"headline":"Demo headline one for $league"},{"headline":"Demo headline two for $league"}]}""")
+                }
                 path.startsWith("/espn/site/v2/sports/") && path.endsWith("/summary") -> {
                     val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/summary").replace('/', '_')
                     gz("sum_$league")?.takeIf { it.contains("\"${request.url.queryParameter("event")}\"") }?.let { ok(it) }

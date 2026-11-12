@@ -118,7 +118,17 @@ class ScreenshotTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         // Hardware bitmaps cannot be drawn into the off-screen capture, and Robolectric has no ImageDecoder:
         // decode artwork in software with BitmapFactory for the renders.
-        coil3.SingletonImageLoader.setUnsafe { ctx -> coil3.ImageLoader.Builder(ctx).allowHardware(false).components { add(coil3.decode.BitmapFactoryDecoder.Factory()) }.build() }
+        // Images come only from the local demo server: artwork URLs in recorded feeds (league logos) are not fetched.
+        val localOnly = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.host != "localhost" && chain.request().url.host != "127.0.0.1") throw java.io.IOException("no network in tests")
+            chain.proceed(chain.request())
+        }.build()
+        coil3.SingletonImageLoader.setUnsafe { ctx ->
+            coil3.ImageLoader.Builder(ctx).allowHardware(false).components {
+                add(coil3.decode.BitmapFactoryDecoder.Factory())
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { localOnly }))
+            }.build()
+        }
         hilt.inject()
         val id = playlists.addM3u("Demo IPTV", server.url("/playlist.m3u").toString(), server.url("/guide.xml").toString(), null)
         System.err.println("SEED playlist refresh: " + playlists.refresh(id))
@@ -169,17 +179,21 @@ class ScreenshotTest {
         press(Key.DirectionRight)
         System.err.println("FOCUSED after right: " + focused())
         open("Live guide")
-        waitFor("Sports only")
+        waitFor("Live sport")
         Thread.sleep(1200); compose.waitForIdle()
         System.err.println("FOCUSED in guide: " + focused())
         shot("03-guide")
-        // Left past the first programme slides the channel groups in from the left.
-        repeat(4) { if (compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isEmpty()) press(Key.DirectionLeft) }
-        Thread.sleep(700); compose.waitForIdle()
-        System.err.println("FOCUSED in guide groups: " + focused())
-        shot("03b-guide-groups")
-        press(Key.DirectionRight)
+        // Left past the first programme moves into the categories beside the channels, on the group shown.
+        repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        Thread.sleep(500); compose.waitForIdle()
+        System.err.println("FOCUSED in guide categories: " + focused())
+        check(focused().startsWith("All channels")) { "Left from the guide should reach the categories, got ${focused()}" }
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        shot("03b-guide-categories")
+        press(Key.DirectionRight) // back to the grid, group unchanged
         Thread.sleep(600); compose.waitForIdle()
+        check(!focused().startsWith("Sports")) { "Right should return to the grid, got ${focused()}" }
         press(Key.DirectionDown, 3)
         press(Key.DirectionRight)
         Thread.sleep(1200); compose.waitForIdle()

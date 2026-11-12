@@ -14,6 +14,8 @@ import com.magstrem.core.model.Sport
 import com.magstrem.core.model.SportsProviderId
 import com.magstrem.core.model.StandingRow
 import com.magstrem.core.model.Team
+import com.magstrem.core.model.TickerFeed
+import com.magstrem.core.model.TickerItem
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -62,6 +64,50 @@ class EspnProvider(
 
     override fun live(): List<Fixture> =
         leaguesToFollow.flatMap { l -> runCatching { scoreboard(l, emptyMap()) }.getOrDefault(emptyList()) }.filter { it.status.isLive }
+
+    /**
+     * Today's scoreboard for one league as ticker entries (any ESPN path, followed or not), live games first,
+     * then finished ones, then those still to start. ESPN's day is the US-Eastern calendar day.
+     */
+    fun tickerScores(feed: TickerFeed): List<TickerItem.Score> {
+        val path = feed.espnPath ?: return emptyList()
+        val root = get("site/v2/sports/$path/scoreboard")
+        val logo = root.arr("leagues").firstOrNull()?.arr("logos")?.firstOrNull()?.str("href")
+        return root.arr("events").mapNotNull { e ->
+            val comp = e.arr("competitions").firstOrNull() ?: return@mapNotNull null
+            val type = (e.obj("status") ?: comp.obj("status"))?.obj("type") ?: return@mapNotNull null
+            val sides = comp.arr("competitors")
+            val home = sides.firstOrNull { it.str("homeAway") == "home" } ?: return@mapNotNull null
+            val away = sides.firstOrNull { it.str("homeAway") == "away" } ?: return@mapNotNull null
+            fun abbr(c: JsonObject): String? = c.obj("team")?.let { it.str("abbreviation") ?: it.str("shortDisplayName") }
+            val awayName = abbr(away) ?: return@mapNotNull null
+            val homeName = abbr(home) ?: return@mapNotNull null
+            val short = type.str("shortDetail").orEmpty()
+            val state = when (type.str("state")) {
+                "in" -> TickerItem.State.LIVE
+                "post" -> TickerItem.State.FINAL
+                else -> TickerItem.State.UPCOMING
+            }
+            val detail = when (state) {
+                TickerItem.State.LIVE -> short
+                // "Final" → FINAL, "Final/OT" → F/OT; anything else that is over ("Postponed") as published.
+                TickerItem.State.FINAL -> if (short.startsWith("Final", ignoreCase = true)) short.substring(5).let { rest -> if (rest.isBlank()) "FINAL" else "F$rest".uppercase() } else short.uppercase()
+                TickerItem.State.UPCOMING -> ""
+            }
+            val started = state != TickerItem.State.UPCOMING
+            TickerItem.Score(
+                feed, logo, awayName, away.str("score")?.takeIf { started }, homeName, home.str("score")?.takeIf { started },
+                state, detail, (e.str("date") ?: comp.str("date"))?.let { runCatching { parseDate(it) }.getOrNull() } ?: 0L,
+            )
+        }.sortedWith(compareBy({ it.state.ordinal }, { it.startMillis }))
+    }
+
+    /** The league's current headlines from ESPN, newest first, as published. */
+    fun headlines(feed: TickerFeed, limit: Int): List<String> {
+        val path = feed.espnPath ?: return emptyList()
+        return get("site/v2/sports/$path/news", mapOf("limit" to limit.toString())).arr("articles")
+            .mapNotNull { it.str("headline")?.trim()?.takeIf { h -> h.isNotEmpty() } }.distinct().take(limit)
+    }
 
     private fun scoreboard(l: EspnLeague, params: Map<String, String>): List<Fixture> =
         get("site/v2/sports/${l.path}/scoreboard", params).arr("events").mapNotNull { e ->

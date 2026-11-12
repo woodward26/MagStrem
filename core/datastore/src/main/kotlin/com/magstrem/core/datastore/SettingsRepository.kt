@@ -44,6 +44,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val sportsFeeds = stringPreferencesKey("sports_feeds")
         val sportsOverlay = booleanPreferencesKey("sports_overlay")
         val espnEnabled = booleanPreferencesKey("sports_espn_enabled")
+        val tickerEnabled = booleanPreferencesKey("ticker_enabled")
+        val tickerFeeds = stringPreferencesKey("ticker_feeds")
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val recordingStorage = stringPreferencesKey("recording_storage_id")
         val recordingPre = intPreferencesKey("recording_pre_padding_min")
@@ -124,6 +126,17 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** ESPN's unofficial feed: on by default (product decision), switchable per user/market. */
     val espnEnabled: Flow<Boolean> = store.data.map { it[Keys.espnEnabled] ?: true }
     suspend fun setEspnEnabled(enabled: Boolean) = store.edit { it[Keys.espnEnabled] = enabled }
+
+    /** Score ticker at the bottom of the TV screens. */
+    val tickerEnabled: Flow<Boolean> = store.data.map { it[Keys.tickerEnabled] ?: true }
+    suspend fun setTickerEnabled(enabled: Boolean) = store.edit { it[Keys.tickerEnabled] = enabled }
+
+    /** Ticker categories; unknown names (from a newer or older version) are ignored. */
+    val tickerFeeds: Flow<Set<com.magstrem.core.model.TickerFeed>> = store.data.map { p ->
+        p[Keys.tickerFeeds]?.split(',')?.mapNotNull { n -> com.magstrem.core.model.TickerFeed.entries.firstOrNull { it.name == n.trim() } }?.toSet()
+            ?: com.magstrem.core.model.TickerFeed.DEFAULT
+    }
+    suspend fun setTickerFeeds(feeds: Set<com.magstrem.core.model.TickerFeed>) = store.edit { it[Keys.tickerFeeds] = feeds.joinToString(",") { f -> f.name } }
 
     suspend fun setTimeshiftMinutes(minutes: Int) = store.edit { it[Keys.timeshiftMinutes] = minutes.coerceIn(0, 120) }
 

@@ -1,8 +1,16 @@
 package com.magstrem.feature.epg
 
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import com.magstrem.core.designsystem.MagFocusSurface
+import com.magstrem.core.designsystem.LocalMagFocused
+import com.magstrem.core.designsystem.LiveBadge
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.launch
-import com.magstrem.core.designsystem.GroupEntry
-import com.magstrem.core.designsystem.GroupsPanel
 import androidx.tv.material3.Icon
 import com.magstrem.core.designsystem.MagMotion
 import androidx.compose.animation.animateColorAsState
@@ -99,7 +107,8 @@ import java.util.Date
 
 private val ROW_HEIGHT = 36.dp
 private val ROW_GAP = 3.dp
-private val CHANNEL_COLUMN = 214.dp
+private val CHANNEL_COLUMN = 188.dp
+private val CATEGORY_COLUMN = 150.dp
 private val CELL_SHAPE = RoundedCornerShape(5.dp)
 
 /** True for programmes the guide marks as sport. */
@@ -121,8 +130,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridFocused by remember { mutableStateOf(false) }
-    var groupsOpen by remember { mutableStateOf(false) }
-    val rail = com.magstrem.core.designsystem.LocalRailFocus.current
+    val categoryFocus = remember { FocusRequester() }
+    val categoryList = rememberLazyListState()
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // Full-screen playback must never compete with the preview for the provider's connection.
     val play: (Long) -> Unit = { id -> viewModel.stopPreview(); onPlay(id) }
@@ -143,95 +152,90 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
         when {
             s.loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             s.playlists.isEmpty() -> StateMessage("No playlists", "Add a playlist and a guide source in Sources & settings.", Modifier.align(Alignment.Center))
-            else -> Column(Modifier.fillMaxSize().padding(top = 10.dp)) {
+            else -> Column(Modifier.fillMaxSize()) {
                 val row = s.rows.getOrNull(s.focusRow)
-                PreviewPanel(
+                GuideHeader(
                     row = row,
                     programme = viewModel.focusedSlot()?.programme,
                     previewing = preview != null && s.previewChannelId == row?.primary?.id,
                     video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                     fmt = timeFmt,
-                    filters = { FilterBar(s, viewModel) },
                 )
-                TimeHeader(s.viewStart, timeFmt)
-                if (s.rows.isEmpty()) {
-                    StateMessage("No channels", if (s.sportsOnly || s.hdOnly) "Nothing matches these filters." else "No channels in this group.")
-                } else {
-                    Box(Modifier.weight(1f)) {
-                        LazyColumn(
-                            state = listState,
-                            userScrollEnabled = false,
-                            verticalArrangement = Arrangement.spacedBy(ROW_GAP),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(gridFocus)
-                                .onFocusChanged { gridFocused = it.isFocused }
-                                .onKeyEvent { e ->
-                                    if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                    when (e.key.nativeKeyCode) {
-                                        KeyEvent.KEYCODE_DPAD_UP -> viewModel.moveVertical(-1)
-                                        KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
-                                        KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.moveVertical(-8); true }
-                                        KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { viewModel.moveVertical(+8); true }
-                                        // Left past the first programme opens the channel groups; Left again reaches the menu.
-                                        KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run { groupsOpen = true; true }
-                                        KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
-                                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { viewModel.jumpToNow(); true }
-                                        KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { viewModel.showDetails(); true }
-                                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                                            val slot = viewModel.focusedSlot()
-                                            val now = System.currentTimeMillis()
-                                            if (row != null && (slot?.programme == null || slot.programme!!.isAiringAt(now))) play(row.primary.id)
-                                            else viewModel.showDetails()
-                                            true
+                Row(Modifier.weight(1f)) {
+                    CategoryColumn(
+                        s, categoryList, categoryFocus,
+                        onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
+                        onCategory = { viewModel.selectCategory(it); scope.launch { gridFocus.requestWhenReady() } },
+                        onSportsOnly = viewModel::toggleSportsOnly,
+                        onHdOnly = viewModel::toggleHdOnly,
+                        onRight = { scope.launch { gridFocus.requestWhenReady() } },
+                    )
+                    Column(Modifier.weight(1f)) {
+                        TimeHeader(s.viewStart, timeFmt, onNow = viewModel::jumpToNow)
+                        if (s.rows.isEmpty()) {
+                            StateMessage("No channels", if (s.sportsOnly || s.hdOnly) "Nothing matches these filters." else "No channels in this group.")
+                        } else {
+                            Box(Modifier.weight(1f)) {
+                                LazyColumn(
+                                    state = listState,
+                                    userScrollEnabled = false,
+                                    verticalArrangement = Arrangement.spacedBy(ROW_GAP),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .focusRequester(gridFocus)
+                                        .onFocusChanged { gridFocused = it.isFocused }
+                                        .onKeyEvent { e ->
+                                            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                            when (e.key.nativeKeyCode) {
+                                                KeyEvent.KEYCODE_DPAD_UP -> viewModel.moveVertical(-1)
+                                                KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
+                                                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.moveVertical(-8); true }
+                                                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { viewModel.moveVertical(+8); true }
+                                                // Left past the first programme goes to the categories, on the one shown; Left again reaches the menu.
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run {
+                                                    scope.launch {
+                                                        categoryList.scrollToItem(selectedCategoryIndex(s))
+                                                        categoryFocus.requestWhenReady()
+                                                    }
+                                                    true
+                                                }
+                                                KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
+                                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { viewModel.jumpToNow(); true }
+                                                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { viewModel.showDetails(); true }
+                                                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                                    val slot = viewModel.focusedSlot()
+                                                    val now = System.currentTimeMillis()
+                                                    if (row != null && (slot?.programme == null || slot.programme!!.isAiringAt(now))) play(row.primary.id)
+                                                    else viewModel.showDetails()
+                                                    true
+                                                }
+                                                else -> false
+                                            }
                                         }
-                                        else -> false
+                                        .focusable(),
+                                ) {
+                                    itemsIndexed(s.rows, key = { _, lc -> lc.primary.id }) { index, lc ->
+                                        GuideRow(
+                                            lc = lc,
+                                            slots = GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.from, s.to),
+                                            loaded = s.programmes.containsKey(lc.primary.remoteId),
+                                            viewStart = s.viewStart,
+                                            rowFocused = index == s.focusRow && gridFocused,
+                                            playing = preview != null && s.previewChannelId == lc.primary.id,
+                                            focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
+                                            reminderStarts = s.reminders.filter { it.remoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
+                                            recordStarts = s.recordings.filter { it.channelRemoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
+                                            timeFmt = timeFmt,
+                                        )
                                     }
                                 }
-                                .focusable(),
-                        ) {
-                            itemsIndexed(s.rows, key = { _, lc -> lc.primary.id }) { index, lc ->
-                                GuideRow(
-                                    lc = lc,
-                                    slots = GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.from, s.to),
-                                    loaded = s.programmes.containsKey(lc.primary.remoteId),
-                                    viewStart = s.viewStart,
-                                    rowFocused = index == s.focusRow && gridFocused,
-                                    playing = preview != null && s.previewChannelId == lc.primary.id,
-                                    focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
-                                    reminderStarts = s.reminders.filter { it.remoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
-                                    recordStarts = s.recordings.filter { it.channelRemoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
-                                    timeFmt = timeFmt,
-                                )
+                                NowLine(s.viewStart)
                             }
                         }
-                        NowLine(s.viewStart)
                     }
                 }
             }
         }
-        GroupsPanel(
-            open = groupsOpen,
-            entries = buildList {
-                if (s.playlists.size > 1) s.playlists.forEach { add(GroupEntry("pl${it.id}", it.name, selected = it.id == s.playlistId, section = "Playlists")) }
-                val section = if (s.playlists.size > 1) "Groups" else null
-                add(GroupEntry("all", "All channels", selected = s.categoryId == null, section = section))
-                s.categories.forEach { add(GroupEntry("c${it.id}", it.name, it.channelCount, selected = it.id == s.categoryId, section = section)) }
-            },
-            onPick = { e ->
-                when {
-                    e.key == "all" -> viewModel.selectCategory(null)
-                    e.key.startsWith("pl") -> viewModel.selectPlaylist(e.key.removePrefix("pl").toLong())
-                    else -> viewModel.selectCategory(e.key.removePrefix("c").toLong())
-                }
-                groupsOpen = false
-                scope.launch { gridFocus.requestWhenReady() }
-            },
-            onClose = { toRail ->
-                groupsOpen = false
-                scope.launch { if (toRail && rail != null) runCatching { rail.requestFocus() } else gridFocus.requestWhenReady() }
-            },
-        )
         s.details?.let { slot ->
             val row = s.rows.getOrNull(s.focusRow)
             if (row != null && slot.programme != null) {
@@ -253,97 +257,187 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     }
 }
 
-/** Live picture of the focused channel next to what is on it; the filters sit under the description. */
+/**
+ * What is under the cursor, laid out like a broadcast lower-third: title and status on the left, the live picture
+ * (or the programme's artwork, or the channel's logo) on the right fading into the page, the date and time in
+ * the corner. The text cross-fades as the cursor moves; the frame never jumps.
+ */
 @Composable
-private fun PreviewPanel(row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat, filters: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(176.dp).padding(start = 12.dp, end = 22.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Box(
-            Modifier.width(300.dp).height(169.dp).clip(RoundedCornerShape(9.dp))
-                .background(Brush.radialGradient(listOf(Color(0xFF1A2440), Color(0xFF0A0D16)), radius = 500f)),
-        ) {
-            if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center), size = 46.dp)
-            video()
-            if (previewing) Row(
-                Modifier.align(Alignment.BottomEnd).padding(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xBB000000)).padding(horizontal = 6.dp, vertical = 2.5.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
-                Text("LIVE", style = MagType.Tag.copy(fontSize = 9.sp), color = Color.White)
+private fun GuideHeader(row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat) {
+    Box(Modifier.fillMaxWidth().height(178.dp)) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.56f).fillMaxHeight()) {
+            Crossfade(programme?.iconUrl ?: row?.primary?.let { "logo:${it.id}" }, animationSpec = MagMotion.standard(), label = "art") { key ->
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        key == null -> Unit
+                        !key.startsWith("logo:") -> AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        row != null -> Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.18f), Color.Transparent), radius = 700f))) {
+                            ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center).padding(end = 120.dp, top = 24.dp), size = 72.dp)
+                        }
+                    }
+                }
             }
+            video()
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.38f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MagColors.Night)))
         }
-        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 2.dp)) {
-            // What is under the cursor fades in place as the cursor moves; the frame around it does not jump.
-            Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.weight(1f)) { (r, p) -> ProgrammeInfo(r, p, fmt) }
-            filters()
-        }
+        Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth(0.7f)) { (r, p) -> HeaderInfo(r, p, fmt, previewing) }
+        ClockCard(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 18.dp))
     }
 }
 
 @Composable
-private fun ProgrammeInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat) {
+private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, previewing: Boolean) {
     val now = System.currentTimeMillis()
-    Column {
-        Row(verticalAlignment = Alignment.Top) {
+    val airing = programme?.isAiringAt(now) == true
+    Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (airing) LiveBadge()
             Text(
-                programme?.title ?: row?.primary?.name ?: "", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 16.dp),
+                programme?.title ?: row?.primary?.name ?: "", style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 32.sp),
+                color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.padding(top = 4.dp).size(16.dp))
         }
-        Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        val subtitle = programme?.subTitle ?: programme?.episodeNumber ?: programme?.categories?.firstOrNull()
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, size = 22.dp)
             if (programme != null) {
-                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
-                when {
-                    programme.isAiringAt(now) -> {
-                        ProgressLine(programme.progressAt(now), Modifier.width(44.dp), color = Color.White, height = 2.5.dp)
-                        Text("${((programme.stopMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
-                    }
-                    programme.startMillis > now -> Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
-                }
-                if (programme.isSport() && programme.isAiringAt(now)) OutlineBadge("Live sport", color = MagColors.Live)
-                if (programme.isNew) OutlineBadge("New")
-                programme.episodeNumber?.let { OutlineBadge(it) }
+                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
+                Box(Modifier.width(1.dp).height(14.dp).background(MagColors.Line))
+                val minutes = ((if (airing) programme.stopMillis - now else programme.stopMillis - programme.startMillis) / 60_000).coerceAtLeast(1)
+                Text(if (airing) "$minutes min left" else "$minutes min", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
+                if (airing) ProgressLine(programme.progressAt(now), Modifier.width(48.dp), color = MagColors.Sky, height = 2.5.dp)
+                if (programme.startMillis > now) Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.labelLarge, color = MagColors.Sky)
             }
-            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
             row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
-            Spacer(Modifier.weight(1f))
-            Text(listOfNotNull(row?.primary?.name, row?.primary?.categoryName).joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Text, maxLines = 1)
+            if (programme?.isNew == true) OutlineBadge("New")
+            if (programme != null && programme.isSport() && airing) OutlineBadge("Live sport", color = MagColors.Live)
+            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
+            if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.size(14.dp))
         }
         Text(
             programme?.description ?: if (programme == null && row != null) "No guide information for this channel." else "",
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 18.sp), color = MagColors.Mute, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 7.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp).widthIn(max = 520.dp),
         )
     }
 }
 
+/** Date and time in the corner, refreshed every quarter minute. Not focusable. */
 @Composable
-private fun FilterBar(s: GuideUiState, vm: GuideViewModel) {
-    Row(Modifier.tvRowGroup().fillMaxWidth().padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The current group, and where to find the others: Left from the guide opens the list.
-        val group = s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels"
-        val playlist = s.playlists.takeIf { it.size > 1 }?.firstOrNull { it.id == s.playlistId }?.name
-        Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute, maxLines = 1, modifier = Modifier.padding(end = 6.dp))
-        MagChip("Now", selected = false, onClick = vm::jumpToNow)
-        MagChip("Sports only", selected = s.sportsOnly, onClick = vm::toggleSportsOnly, icon = MagIcons.Sports)
-        MagChip("HD", selected = s.hdOnly, onClick = vm::toggleHdOnly)
+private fun ClockCard(modifier: Modifier = Modifier) {
+    val date = remember { java.text.SimpleDateFormat("EEE, MMM d, yyyy", java.util.Locale.getDefault()) }
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val nowMs by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(15_000) } }
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MagColors.S2.copy(alpha = 0.88f)).border(1.dp, MagColors.Line, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(date.format(Date(nowMs)), style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
+        Text(time.format(Date(nowMs)), style = MagType.Score.copy(fontSize = 24.sp), color = MagColors.Text)
+    }
+}
+
+/** Index of the shown group in the category list (playlists and their heading come first when there are several). */
+private fun selectedCategoryIndex(s: GuideUiState): Int {
+    val head = if (s.playlists.size > 1) s.playlists.size + 1 else 0
+    val i = s.categories.indexOfFirst { it.id == s.categoryId }
+    return head + if (i < 0) 0 else i + 1
+}
+
+/**
+ * Channel groups, always on screen to the left of the channels, with an icon and the number of channels; the
+ * group shown is marked in sky blue. Reached with Left from the guide; OK picks a group, Right returns to the
+ * grid without changing it, Left goes on to the menu. Two filters sit at the end.
+ */
+@Composable
+private fun CategoryColumn(
+    s: GuideUiState,
+    list: androidx.compose.foundation.lazy.LazyListState,
+    selectedFocus: FocusRequester,
+    onPlaylist: (Long) -> Unit,
+    onCategory: (Long?) -> Unit,
+    onSportsOnly: () -> Unit,
+    onHdOnly: () -> Unit,
+    onRight: () -> Unit,
+) {
+    LazyColumn(
+        state = list,
+        modifier = Modifier.width(CATEGORY_COLUMN).fillMaxHeight()
+            .drawBehind { drawRect(MagColors.Line, topLeft = Offset(size.width - 1f, 0f), size = androidx.compose.ui.geometry.Size(1f, size.height)) }
+            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false }
+            // Up at the top and Down at the bottom stay in the list.
+            .focusProperties { onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange() } },
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (s.playlists.size > 1) {
+            item(key = "h-pl") { Tag("Playlists", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp)) }
+            items(s.playlists, key = { "pl${it.id}" }) { pl -> CategoryItem(MagIcons.Channels, pl.name, null, pl.id == s.playlistId, onClick = { onPlaylist(pl.id) }) }
+        }
+        item(key = "all") {
+            CategoryItem(MagIcons.Channels, "All channels", null, s.categoryId == null, onClick = { onCategory(null) },
+                modifier = if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier)
+        }
+        items(s.categories, key = { "c${it.id}" }) { c ->
+            CategoryItem(categoryIcon(c.name), c.name, c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) },
+                modifier = if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier)
+        }
+        item(key = "h-filters") { Tag("Filters", Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp)) }
+        item(key = "f-sport") { CategoryItem(MagIcons.Sports, "Live sport", null, s.sportsOnly, onClick = onSportsOnly, toggle = true) }
+        item(key = "f-hd") { CategoryItem(MagIcons.Guide, "HD only", null, s.hdOnly, onClick = onHdOnly, toggle = true) }
     }
 }
 
 @Composable
-private fun TimeHeader(viewStart: Long, fmt: DateFormat) {
-    val today = remember { java.text.SimpleDateFormat("EEE, MMM d", java.util.Locale.getDefault()) }
-    val now = Date()
+private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, toggle: Boolean = false) {
+    MagFocusSurface(
+        onClick = onClick, modifier = modifier.fillMaxWidth().height(32.dp), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.03f,
+        container = if (selected && !toggle) MagColors.Sky.copy(alpha = 0.16f) else Color.Transparent,
+    ) {
+        val focused = LocalMagFocused.current
+        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Text }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when {
+                toggle && selected -> Text("✓", style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText else MagColors.Sky)
+                count != null -> Text(count.toString(), style = MagType.Badge.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary)
+            }
+        }
+    }
+}
+
+/** A plain icon for a group from its name; a list icon when nothing fits. */
+private fun categoryIcon(name: String): androidx.compose.ui.graphics.vector.ImageVector {
+    val n = name.lowercase()
+    fun has(vararg k: String) = k.any { it in n }
+    return when {
+        has("sport", "football", "soccer", "nba", "nfl", "nhl", "mlb", "ppv", "fight", "golf", "tennis", "racing") -> MagIcons.Sports
+        has("movie", "film", "cinema", "vod") -> MagIcons.Film
+        has("news") -> MagIcons.News
+        has("kid", "child", "cartoon", "family", "junior") -> MagIcons.Kids
+        has("music", "radio", "mtv") -> MagIcons.Music
+        has("docu", "nature", "science", "history", "international", "world", "country") -> MagIcons.Globe
+        has("entertain", "series", "show", "drama", "comedy") -> MagIcons.Star
+        has("life", "food", "travel", "home", "fashion") -> MagIcons.Heart
+        else -> MagIcons.Channels
+    }
+}
+
+@Composable
+private fun TimeHeader(viewStart: Long, fmt: DateFormat, onNow: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(28.dp).drawBehind { drawRect(Color(0x18FFFFFF), topLeft = Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, 1f)) },
+        Modifier.fillMaxWidth().height(32.dp).drawBehind { drawRect(MagColors.Line, topLeft = Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, 1f)) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("${today.format(now)}, ${fmt.format(now)}", Modifier.width(CHANNEL_COLUMN).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = MagColors.Blue, maxLines = 1)
+        Box(Modifier.width(CHANNEL_COLUMN).padding(start = 12.dp)) { MagChip("Now", selected = true, onClick = onNow) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val dpPerMs = maxWidth.value / GuideViewModel.VIEW_SPAN
             var t = GuideLayout.floorToHalfHour(viewStart)
             while (t < viewStart + GuideViewModel.VIEW_SPAN) {
-                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
+                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
                 t += GuideLayout.HALF_HOUR
             }
         }
@@ -358,8 +452,8 @@ private fun NowLine(viewStart: Long) {
         Box(Modifier.width(CHANNEL_COLUMN))
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val x = (maxWidth.value * (now - viewStart) / GuideViewModel.VIEW_SPAN).dp
-            Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(MagColors.Blue.copy(alpha = 0.75f)))
-            Box(Modifier.offset(x = x - 2.5.dp, y = (-3).dp).size(6.dp).clip(CircleShape).background(MagColors.Blue))
+            Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(MagColors.Sky.copy(alpha = 0.75f)))
+            Box(Modifier.offset(x = x - 2.5.dp, y = (-3).dp).size(6.dp).clip(CircleShape).background(MagColors.Sky))
         }
     }
 }
@@ -379,16 +473,15 @@ private fun GuideRow(
 ) {
     val c = lc.primary
     val now = System.currentTimeMillis()
-    val accent by animateColorAsState(if (rowFocused) MagColors.Blue else MagColors.Text, MagMotion.quick(), label = "row")
+    val accent by animateColorAsState(if (rowFocused) MagColors.Sky else MagColors.Text, MagMotion.quick(), label = "row")
     Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) {
-        Row(Modifier.width(CHANNEL_COLUMN).fillMaxHeight().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(c.number.toString(), Modifier.width(34.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = accent, maxLines = 1)
+        Row(Modifier.width(CHANNEL_COLUMN).fillMaxHeight().padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ChannelLogo(c.logoUrl, c.name, size = 26.dp)
+            Text(c.number.toString(), Modifier.width(42.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.labelLarge, color = accent, maxLines = 1)
             Spacer(Modifier.width(10.dp))
-            ChannelLogo(c.logoUrl, c.name, size = 24.dp)
-            Spacer(Modifier.width(9.dp))
-            Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when {
-                playing -> Icon(MagIcons.Play, contentDescription = "Playing in the preview", tint = MagColors.Blue, modifier = Modifier.size(12.dp))
+                playing -> Icon(MagIcons.Play, contentDescription = "Playing in the preview", tint = MagColors.Sky, modifier = Modifier.size(12.dp))
                 (c.catchupDays ?: 0) > 0 -> Icon(MagIcons.History, contentDescription = "Catch-up", tint = MagColors.Mute, modifier = Modifier.size(13.dp))
             }
         }

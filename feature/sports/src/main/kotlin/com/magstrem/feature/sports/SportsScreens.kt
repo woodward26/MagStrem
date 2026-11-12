@@ -161,6 +161,20 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
             Text("Channels whose names carry these prefixes (\"UK:\", \"|US|\") are listed first under Where to watch.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
             SettingRow("Live score overlay on channels", if (s.settings.overlayEnabled) "On" else "Off", viewModel::toggleOverlay,
                 subtitle = "Shows the score in a corner when the guide shows you are watching a live match. Only data your provider publishes is shown.")
+            SettingRow(
+                "Score ticker", if (s.tickerEnabled) "On" else "Off", viewModel::toggleTicker,
+                subtitle = "Scores and headlines scrolling along the bottom of Home, the guide, Live TV and Sports. Hidden while you watch full screen. " +
+                    "From ESPN's public site data, so it needs the ESPN source on.",
+            )
+            if (s.tickerEnabled) {
+                Text("Show in the ticker", style = MaterialTheme.typography.titleSmall, color = MagColors.TextSecondary)
+                com.magstrem.core.designsystem.TvLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
+                    items(com.magstrem.core.model.TickerFeed.entries.size) { i ->
+                        val f = com.magstrem.core.model.TickerFeed.entries[i]
+                        com.magstrem.core.designsystem.MagChip((if (f in s.tickerFeeds) "✓  " else "") + f.label, selected = f in s.tickerFeeds, onClick = { viewModel.toggleTickerFeed(f) })
+                    }
+                }
+            }
             error?.let { Text("Last provider error: $it", color = MagColors.Live) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 MagButton("Save", { viewModel.save() })

@@ -1,5 +1,10 @@
 package com.magstrem.core.data.sports
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import com.magstrem.core.model.TickerItem
+import com.magstrem.core.model.TickerFeed
 import android.content.Context
 import android.util.Log
 import androidx.work.ExistingWorkPolicy
@@ -120,6 +125,38 @@ class SportsRepository @Inject constructor(
     }
 
     suspend fun isConfigured(): Boolean = providers().isNotEmpty()
+
+    private var headlineCache: Triple<Long, List<TickerFeed>, List<TickerItem.Headline>>? = null
+
+    /**
+     * Score ticker entries for [feeds] from ESPN's public site data (empty when ESPN is switched off): each
+     * league's games today, live first, followed by one of the league's headlines. Headlines are fetched at
+     * most every 10 minutes; scores on every call. A league that fails is left out rather than failing all.
+     */
+    suspend fun ticker(feeds: Set<TickerFeed>, now: Long = System.currentTimeMillis()): List<TickerItem> = withContext(io) {
+        val espn = providers().filterIsInstance<EspnProvider>().firstOrNull() ?: return@withContext emptyList()
+        val scoreFeeds = TickerFeed.entries.filter { it in feeds && it.espnPath != null }
+        val scores = coroutineScope { scoreFeeds.map { f -> async { runCatching { espn.tickerScores(f) }.getOrDefault(emptyList()) } }.awaitAll() }
+        val headlines = if (TickerFeed.NEWS !in feeds) emptyList() else {
+            val sources = scoreFeeds.ifEmpty { listOf(TickerFeed.NFL, TickerFeed.NBA) }
+            headlineCache?.takeIf { (at, src, _) -> src == sources && now - at < 10 * 60_000 }?.third ?: run {
+                val logos = scoreFeeds.zip(scores).associate { (f, list) -> f to list.firstOrNull()?.leagueLogo }
+                val fresh = coroutineScope {
+                    sources.map { f -> async { runCatching { espn.headlines(f, 2) }.getOrDefault(emptyList()).map { TickerItem.Headline(f, logos[f], it) } } }.awaitAll()
+                }.flatten()
+                headlineCache = Triple(now, sources, fresh)
+                fresh
+            }
+        }
+        val byFeed = headlines.groupBy { it.feed }
+        buildList {
+            // Leagues with games on right now come first; otherwise the viewer's order.
+            scoreFeeds.zip(scores).sortedBy { (_, list) -> if (list.any { it.state == TickerItem.State.LIVE }) 0 else 1 }
+                .forEach { (f, list) -> addAll(list); byFeed[f]?.firstOrNull()?.let(::add) }
+            // Headlines not placed after a league (second headlines, or news without scores) go at the end.
+            addAll(headlines.filter { h -> h !in this })
+        }
+    }
 
     private suspend fun providers(): List<SportsProvider> {
         val fd = secrets.get(FD_KEY)

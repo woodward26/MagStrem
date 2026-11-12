@@ -146,12 +146,16 @@ data class SportsSettingsUi(
     val sportsDb: String = "",
     val feeds: String = "",
     val saved: Boolean = false,
+    val tickerEnabled: Boolean = true,
+    val tickerFeeds: Set<com.magstrem.core.model.TickerFeed> = com.magstrem.core.model.TickerFeed.DEFAULT,
 )
 
 @HiltViewModel
 class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepository, private val settings: SettingsRepository) : ViewModel() {
     private val form = MutableStateFlow(SportsSettingsUi())
-    val state: StateFlow<SportsSettingsUi> = combine(form, sports.settingsFlow) { f, s -> f.copy(settings = s) }
+    val state: StateFlow<SportsSettingsUi> = combine(form, sports.settingsFlow, settings.tickerEnabled, settings.tickerFeeds) { f, s, te, tf ->
+        f.copy(settings = s, tickerEnabled = te, tickerFeeds = tf)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsSettingsUi())
     val lastError = sports.lastError
 
@@ -180,4 +184,9 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     fun clear(provider: SportsProviderId) = viewModelScope.launch { sports.setKey(provider, null) }
     fun toggleOverlay() = viewModelScope.launch { settings.setSportsOverlay(!state.value.settings.overlayEnabled) }
     fun toggleEspn() = viewModelScope.launch { sports.setEspnEnabled(!state.value.settings.espnEnabled) }
+    fun toggleTicker() = viewModelScope.launch { settings.setTickerEnabled(!state.value.tickerEnabled) }
+    fun toggleTickerFeed(feed: com.magstrem.core.model.TickerFeed) = viewModelScope.launch {
+        val now = state.value.tickerFeeds
+        settings.setTickerFeeds(if (feed in now) now - feed else now + feed)
+    }
 }
