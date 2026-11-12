@@ -134,7 +134,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     val categoryList = rememberLazyListState()
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // Full-screen playback must never compete with the preview for the provider's connection.
-    val play: (Long) -> Unit = { id -> viewModel.stopPreview(); onPlay(id) }
+    // OK on the channel in the preview hands that player over, still running.
+    val play: (Long) -> Unit = { id -> viewModel.handOffPreview(id); onPlay(id) }
 
     DisposableEffect(Unit) {
         viewModel.startPreview()

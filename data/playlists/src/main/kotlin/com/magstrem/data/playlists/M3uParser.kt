@@ -11,7 +11,7 @@ import java.io.BufferedReader
  *
  * Supports: `#EXTM3U` header attributes (url-tvg / x-tvg-url), `#EXTINF` with quoted, single-quoted
  * and bare attributes and commas inside titles, `#EXTGRP`, `#EXTVLCOPT` (user agent, referrer),
- * `#EXTHTTP` JSON headers, `#KODIPROP` stream headers, and bare URL lines without `#EXTINF`.
+ * `#EXTHTTP` JSON headers, `#KODIPROP` stream headers and DRM (see [KodiDrm]), and bare URL lines without `#EXTINF`.
  */
 internal class M3uParser {
 
@@ -25,10 +25,15 @@ internal class M3uParser {
         var userAgent: String? = null
         var referrer: String? = null
         val headers = LinkedHashMap<String, String>()
+        var drmType: String? = null
+        var drmKey: String? = null
+        var drmLegacy: String? = null
+        var drmJson: String? = null
 
         fun reset() {
             title = null; duration = null; attributes = emptyMap(); group = null
             userAgent = null; referrer = null; headers.clear()
+            drmType = null; drmKey = null; drmLegacy = null; drmJson = null
         }
     }
 
@@ -98,6 +103,7 @@ internal class M3uParser {
             headers = p.headers.toMap(),
             catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays, attr("catchup-source")) else null,
             attributes = a,
+            drm = KodiDrm.parse(p.drmType, p.drmKey, p.drmLegacy, p.drmJson),
         )
     }
 
@@ -172,6 +178,13 @@ internal class M3uParser {
 
     private fun parseKodiProp(prop: String, p: Pending) {
         val key = prop.substringBefore('=').trim().lowercase()
+        val value = prop.substringAfter('=', "").trim()
+        when (key) {
+            "inputstream.adaptive.license_type" -> { p.drmType = value; return }
+            "inputstream.adaptive.license_key" -> { p.drmKey = value; return }
+            "inputstream.adaptive.drm_legacy" -> { p.drmLegacy = value; return }
+            "inputstream.adaptive.drm" -> { p.drmJson = value; return }
+        }
         if (key != "inputstream.adaptive.stream_headers" && key != "inputstream.adaptive.manifest_headers") return
         prop.substringAfter('=', "").split('&').forEach { kv ->
             val k = kv.substringBefore('=').trim()

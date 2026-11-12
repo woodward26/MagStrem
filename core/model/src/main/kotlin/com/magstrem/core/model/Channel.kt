@@ -79,8 +79,46 @@ data class PlaybackRequest(
     val startPositionMs: Long = 0,
     /** Subtitle files offered next to the video (server sidecars, SMB siblings). */
     val subtitles: List<ExternalSubtitle> = emptyList(),
+    /** Content protection the playlist declared for this stream; null for clear streams. */
+    val drm: StreamDrm? = null,
 ) {
-    override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys})"
+    override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys}, drm=${drm?.scheme})"
+}
+
+enum class DrmScheme { WIDEVINE, PLAYREADY, CLEARKEY }
+
+/**
+ * DRM a playlist declares for a stream (Kodi's `#KODIPROP:inputstream.adaptive.license_type/license_key` or
+ * `drm_legacy`). Either a licence server ([licenseUrl], with [licenseHeaders]) or, for ClearKey, the keys
+ * themselves ([clearKeys]: key id → key, both lowercase hex). Licence URLs and keys are secrets: never log
+ * them ([toString] does not show them).
+ */
+data class StreamDrm(
+    val scheme: DrmScheme,
+    val licenseUrl: String? = null,
+    val licenseHeaders: Map<String, String> = emptyMap(),
+    val clearKeys: Map<String, String> = emptyMap(),
+) {
+    override fun toString(): String = "StreamDrm(scheme=$scheme, licenseUrl=${if (licenseUrl != null) "<redacted>" else null}, keys=${clearKeys.size})"
+
+    /** Flat form for storage. */
+    fun toMap(): Map<String, String> = buildMap {
+        put("scheme", scheme.name)
+        licenseUrl?.let { put("url", it) }
+        licenseHeaders.forEach { (k, v) -> put("h:$k", v) }
+        clearKeys.forEach { (k, v) -> put("k:$k", v) }
+    }
+
+    companion object {
+        fun fromMap(m: Map<String, String>): StreamDrm? {
+            val scheme = m["scheme"]?.let { s -> DrmScheme.entries.firstOrNull { it.name == s } } ?: return null
+            return StreamDrm(
+                scheme, m["url"],
+                m.filterKeys { it.startsWith("h:") }.mapKeys { it.key.removePrefix("h:") },
+                m.filterKeys { it.startsWith("k:") }.mapKeys { it.key.removePrefix("k:") },
+            )
+        }
+    }
 }
 
 /**

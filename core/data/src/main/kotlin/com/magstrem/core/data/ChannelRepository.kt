@@ -128,7 +128,8 @@ class ChannelRepository @Inject constructor(
             ch.headersJson?.let { putAll(Json.decodeFromString(headerJson, it)) }
             ch.referrer?.let { put("Referer", it) }
         }
-        return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent)
+        val drm = ch.drmJson?.let { runCatching { com.magstrem.core.model.StreamDrm.fromMap(Json.decodeFromString(headerJson, it)) }.getOrNull() }
+        return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent, drm = drm)
     }
 
     /** Simultaneous streams the account allows (Xtream `max_connections`); null for M3U or when unknown. */

@@ -82,7 +82,8 @@ fun ChannelBrowserScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     // Full-screen playback must never compete with the preview for the provider's connection.
-    val play: (Long) -> Unit = { id -> viewModel.stopPreview(); onPlay(id) }
+    // OK on the channel playing behind the screen hands that player over, still running.
+    val play: (Long) -> Unit = { id -> viewModel.handOffPreview(id); onPlay(id) }
     androidx.compose.runtime.DisposableEffect(Unit) {
         viewModel.startPreview()
         onDispose { viewModel.stopPreview() }

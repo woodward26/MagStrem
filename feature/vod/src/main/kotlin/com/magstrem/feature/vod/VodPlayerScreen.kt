@@ -137,6 +137,9 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
     ) {
         controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
         DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
+        com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
+        // In a picture-in-picture window only the picture shows.
+        if (com.magstrem.core.player.inPictureInPicture()) return@Box
         controller?.let { com.magstrem.core.player.CaptionOverlay(it, viewModel.captionDelayMs, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp)) }
 
         if (player.phase == PlaybackPhase.LOADING || player.phase == PlaybackPhase.BUFFERING || player.phase == PlaybackPhase.RECOVERING) {

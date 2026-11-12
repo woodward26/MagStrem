@@ -90,6 +90,7 @@ class ScreenshotTest {
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var epg: EpgRepository
     @Inject lateinit var mediaSources: com.magstrem.core.data.media.MediaSourceRepository
+    @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -151,6 +152,35 @@ class ScreenshotTest {
         press(Key.DirectionCenter)
         Thread.sleep(400)
         compose.waitForIdle()
+    }
+
+    @Test fun `picture-in-picture only when turned on, offered by the TV and video is playing`() {
+        waitFor("Add playlist")
+        hilt.inject()
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        fun leave(): Boolean {
+            var inPip = false
+            compose.activityRule.scenario.onActivity { a -> instrumentation.callActivityOnUserLeaving(a); inPip = a.isInPictureInPictureMode }
+            return inPip
+        }
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        compose.activityRule.scenario.onActivity { it.pip.eligible = true }
+        assertThat(leave()).isFalse() // off by default
+
+        runBlocking { settings.setPictureInPicture(true) }
+        compose.waitUntil(5_000) { var w = false; compose.activityRule.scenario.onActivity { w = it.pipWanted }; w }
+        compose.activityRule.scenario.onActivity { it.pip.eligible = false }
+        assertThat(leave()).isFalse() // nothing playing
+
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, false)
+        compose.activityRule.scenario.onActivity { it.pip.eligible = true }
+        assertThat(leave()).isFalse() // the TV does not offer it
+
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        assertThat(leave()).isTrue()
+        compose.activityRule.scenario.onActivity { it.onPictureInPictureModeChanged(true, it.resources.configuration) }
+        compose.activityRule.scenario.onActivity { assertThat(it.pip.active).isTrue() }
     }
 
     @Test fun `welcome screen`() {

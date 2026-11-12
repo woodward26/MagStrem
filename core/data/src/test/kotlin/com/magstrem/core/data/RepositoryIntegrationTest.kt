@@ -184,6 +184,25 @@ class RepositoryIntegrationTest {
         assertThat(channels.zapList(id)).hasSize(2)
     }
 
+    @Test fun `DRM declared in the playlist reaches the player request, and clear channels have none`() = runBlocking {
+        playlistBody = """
+            #EXTM3U
+            #EXTINF:-1,Protected
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key=0123456789abcdef0123456789abcdef:fedcba9876543210fedcba9876543210
+            http://s/dash/protected.mpd
+            #EXTINF:-1,Clear
+            http://s/live/clear.ts
+        """.trimIndent()
+        val id = playlists.addM3u("Drm", server.url("/list.m3u").toString(), null, null)
+        assertThat(playlists.refresh(id)).isInstanceOf(RefreshOutcome.Success::class.java)
+        val list = channels.zapList(id)
+        val protected = channels.playbackRequest(list.single { it.name == "Protected" }.id)
+        assertThat(protected.drm?.scheme).isEqualTo(com.magstrem.core.model.DrmScheme.CLEARKEY)
+        assertThat(protected.drm?.clearKeys).containsExactly("0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210")
+        assertThat(channels.playbackRequest(list.single { it.name == "Clear" }.id).drm).isNull()
+    }
+
     @Test fun `xtream playlist stores credentials encrypted-side and resolves stream urls`() = runBlocking {
         xmltvBody = guide()
         val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")

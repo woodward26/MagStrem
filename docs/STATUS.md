@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.13.0 (2026-11-12): ideas from OwnTV
+
+Asked for: anything from the open-source OwnTV player (GPL-3.0, github.com/ahXN00/OwnTV) that would improve MagStrem.
+OwnTV was read as a reference only; nothing was copied. Most of its playback list MagStrem already had (back to live
+after a pause, number keys, stall recovery, connection limits, stream-type detection). Four gaps were filled. Still
+**not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| OK on the channel already playing in a preview (guide window, behind Live TV, behind the Home billboard) goes full screen with the same player: no re-tune, no second connection, no black gap. The preview's size cap is lifted, sound comes on, the viewer's frame-rate setting applies. Any other channel stops the preview first, as before | [IMPLEMENTED] [TESTED] | `PlaybackStressTest` plays a real MPEG-TS stream through ExoPlayer, hands it over, and checks it keeps playing with no new request to the server. A preview nobody takes is released after 10 s, or at once when the player opens another channel (also tested) |
+| Audio focus: the Assistant or another app's sound pauses or ducks the stream; unplugging headphones pauses | [IMPLEMENTED] | Off for MultiView windows (they would pause each other) and the muted Home preview. Not covered by a test |
+| DRM declared by the playlist: Widevine and PlayReady licence servers (with headers), ClearKey keys given in the playlist (answered on the TV, nothing sent out), in the `#KODIPROP` forms Kodi reads: `license_type` + `license_key`, `drm_legacy`, and the newer `drm` JSON. Clear readable errors when a licence or key is refused | [IMPLEMENTED] [TESTED] parsing, storage, request | `KodiDrmTest` (all forms, rejects unusable ones, keys never in `toString`), `MigrationTest` 6→7, `RepositoryIntegrationTest` (playlist → player request), `PlaylistDrmTest` (ClearKey licence JSON). **Playback of a protected stream is not tested**: no protected test stream here. Widevine depends on the TV (most Android TV devices have it; PlayReady is rare). A protected stream whose URL does not say HLS is opened as DASH |
+| Picture-in-picture: Home while a channel or film plays keeps it in a corner window; only the picture shows there; closing the window stops playback and frees the connection | [IMPLEMENTED] [TESTED] gating | Off by default (Settings, next to Live previews). Enters only when on, offered by the TV and video is playing (`ScreenshotTest`); `PipHostTest` checks controls are hidden in the window. Whether a given TV offers it is up to the TV maker |
+
+Not taken from OwnTV, and why: libmpv as a second player (about 20 MB more native code; MagStrem already falls back to
+FFmpeg decoders); Stalker/Ministra portals (a separate protocol, worth its own release); custom DNS / DNS over HTTPS,
+colour-key shortcuts and start on boot (small, candidates for next time); a menu-labels setting (the rail already
+shows the label of the focused item).
+
 ## 0.12.0 (2026-11-12): guide like the user's reference image, score ticker
 
 Asked for: a guide laid out like a reference image, and a bottom ticker with NFL, NBA and NHL scores and finals,

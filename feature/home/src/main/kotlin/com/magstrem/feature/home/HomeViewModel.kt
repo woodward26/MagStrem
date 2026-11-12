@@ -13,11 +13,9 @@ import com.magstrem.core.data.ReminderRepository
 import com.magstrem.core.data.media.LibraryRepository
 import com.magstrem.core.data.media.MediaSourceRepository
 import com.magstrem.core.data.media.ProgressRepository
-import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.player.LivePlayerController
 import com.magstrem.core.player.LivePlayerFactory
-import com.magstrem.core.player.PlayerOptions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asStateFlow
 import com.magstrem.core.data.sports.SportsRepository
@@ -132,6 +130,7 @@ class HomeViewModel @Inject constructor(
     private val library: LibraryRepository,
     mediaSources: MediaSourceRepository,
     private val playerFactory: LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
     private val newTitles = MutableStateFlow<List<MediaItem>>(emptyList())
 
@@ -240,8 +239,8 @@ class HomeViewModel @Inject constructor(
             delay(PREVIEW_DELAY_MS)
             if (!settings.current().livePreviews) return@launch
             val request = runCatching { channels.playbackRequest(channelId) }.getOrNull() ?: return@launch
-            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
-                .also { it.setMaxVideoHeight(720); it.setMuted(true); _preview.value = it }
+            val player = _preview.value ?: playerFactory.createPreview(settings.current().bufferProfile, maxVideoHeight = 720, audible = false)
+                .also { it.setMuted(true); _preview.value = it }
             player.play(request)
             previewChannel.value = channelId
         }
@@ -252,6 +251,17 @@ class HomeViewModel @Inject constructor(
         _preview.value?.release()
         _preview.value = null
         previewChannel.value = null
+    }
+
+    /** Before opening [channelId] full screen: hand over the picture behind the billboard when it is that channel. */
+    fun handOffPreview(channelId: Long) {
+        val p = _preview.value
+        if (p != null && previewChannel.value == channelId) {
+            previewJob?.cancel()
+            _preview.value = null
+            previewChannel.value = null
+            handoff.park(p)
+        } else stopPreview()
     }
 
     override fun onCleared() { stopPreview() }

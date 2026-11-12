@@ -125,7 +125,7 @@ fun HomeScreen(
                 // Full-screen playback must never compete with the billboard preview for the provider's connection.
                 HomeContent(
                     state, preview, viewModel::previewChannel,
-                    onPlay = { viewModel.stopPreview(); onPlay(it) }, onOpenCategory, onGuide,
+                    onPlay = { viewModel.handOffPreview(it); onPlay(it) }, onOpenCategory, onGuide,
                     onPlayReminder = { viewModel.stopPreview(); onPlayReminder(it) },
                     onResume = { viewModel.stopPreview(); onResume(it) }, onOpenMedia, onOpenFixture,
                     onMultiView = { viewModel.stopPreview(); onMultiView(it) },

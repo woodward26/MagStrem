@@ -59,6 +59,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val privateViewing = booleanPreferencesKey("private_viewing")
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
+        val pictureInPicture = booleanPreferencesKey("picture_in_picture")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
         val capModel = stringPreferencesKey("captions_cloud_model")
@@ -95,6 +96,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
+            pictureInPicture = p[Keys.pictureInPicture] ?: d.pictureInPicture,
             captions = CaptionSettings(
                 provider = enumOr(p[Keys.capProvider], d.captions.provider),
                 cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
@@ -158,6 +160,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
+    suspend fun setPictureInPicture(enabled: Boolean) = store.edit { it[Keys.pictureInPicture] = enabled }
 
     /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
     suspend fun setCaptions(c: CaptionSettings) = store.edit {

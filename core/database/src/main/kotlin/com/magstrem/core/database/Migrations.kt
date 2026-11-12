@@ -98,3 +98,10 @@ internal val V6_STATEMENTS: List<String> = listOf(
     "CREATE INDEX IF NOT EXISTS `index_watch_event_profileId_startedAt` ON `watch_event` (`profileId`, `startedAt`)",
     "CREATE INDEX IF NOT EXISTS `index_watch_event_profileId_kind_itemKey` ON `watch_event` (`profileId`, `kind`, `itemKey`)",
 )
+
+/** v7: DRM declared by the playlist (#KODIPROP licence type/key) per channel. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `channel` ADD COLUMN `drmJson` TEXT")
+    }
+}

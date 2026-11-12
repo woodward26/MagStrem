@@ -130,6 +130,26 @@ class MainActivity : ComponentActivity() {
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
+    internal val pip = com.magstrem.core.player.PipHost()
+    @Volatile internal var pipWanted = false
+
+    /**
+     * Home while video plays: shrink into a picture-in-picture window when the viewer turned that on and the
+     * TV offers it. The activity is only paused there, so the stream keeps going; closing the window stops the
+     * activity and the player screens release the stream as usual.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!pipWanted || !pip.eligible || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching {
+            enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).build())
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        pip.active = isInPictureInPictureMode
+    }
 
     // Score polling only while the app is visible.
     override fun onStart() {
@@ -144,9 +164,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) consumeLink(intent)
         addOnNewIntentListener { consumeLink(it) }
+        lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture } }
         setContent {
             MagStremTheme {
-                MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
+                androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.player.LocalPipHost provides pip) {
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
+                }
             }
         }
     }
@@ -183,6 +206,8 @@ private fun MagStremApp(
     firstLaunch: Boolean,
 ) {
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
+    // In a picture-in-picture window only the video shows: no banners.
+    val inPip = com.magstrem.core.player.inPictureInPicture()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
@@ -404,7 +429,7 @@ private fun MagStremApp(
             com.magstrem.core.designsystem.ScoreTicker(tickerItems)
         }
 
-        AnimatedVisibility(scoreAlert != null && alert == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
+        AnimatedVisibility(scoreAlert != null && alert == null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val sa = scoreAlert ?: return@AnimatedVisibility
             GlassPanel(Modifier.width(520.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -415,7 +440,7 @@ private fun MagStremApp(
             }
         }
 
-        AnimatedVisibility(alert != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
+        AnimatedVisibility(alert != null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val a = alert ?: return@AnimatedVisibility
             GlassPanel(Modifier.width(520.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

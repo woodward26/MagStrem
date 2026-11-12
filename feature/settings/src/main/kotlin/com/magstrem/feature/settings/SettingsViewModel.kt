@@ -125,6 +125,7 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleVodDiskCache() = viewModelScope.launch { settingsRepo.setVodDiskCache(!state.value.settings.vodDiskCache) }
     fun toggleLivePreviews() = viewModelScope.launch { settingsRepo.setLivePreviews(!state.value.settings.livePreviews) }
+    fun togglePictureInPicture() = viewModelScope.launch { settingsRepo.setPictureInPicture(!state.value.settings.pictureInPicture) }
     fun togglePosterDepth() = viewModelScope.launch { settingsRepo.setPosterDepth(!state.value.settings.posterDepth) }
     fun togglePrivateViewing() = viewModelScope.launch { settingsRepo.setPrivateViewing(!state.value.settings.privateViewing) }
 

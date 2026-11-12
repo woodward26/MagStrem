@@ -40,6 +40,7 @@ data class PlaylistEntry(
     val headers: Map<String, String> = emptyMap(),
     val catchup: CatchupInfo? = null,
     val attributes: Map<String, String> = emptyMap(),
+    val drm: StreamDrm? = null,
 )
 
 data class CatchupInfo(

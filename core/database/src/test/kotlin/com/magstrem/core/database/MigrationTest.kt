@@ -84,9 +84,26 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v6 validates`() {
+    @Test fun `v6 to v7 adds channel drm and keeps channels`() {
+        helper.createDatabase(DB7, 6).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (3, 'P', 'M3U_URL', 24, 1, 0)")
+            db.execSQL(
+                "INSERT INTO channel (playlistId, generation, remoteId, number, name, streamUrl, variantKey, qualityRank, sortOrder) " +
+                    "VALUES (3, 1, 'c', 1, 'C', 'http://x/1.mpd', 'c', 0, 0)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB7, 7, true, MIGRATION_6_7).use { db ->
+            db.query("SELECT name, drmJson FROM channel").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getString(0)).isEqualTo("C")
+                assertThat(c.isNull(1)).isTrue()
+            }
+        }
+    }
+
+    @Test fun `full chain v1 to v7 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 6, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 7, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).close()
     }
 
     private companion object {
@@ -96,5 +113,6 @@ class MigrationTest {
         const val DB4 = "migration-test-4"
         const val DB5 = "migration-test-5"
         const val DB6 = "migration-test-6"
+        const val DB7 = "migration-test-7"
     }
 }

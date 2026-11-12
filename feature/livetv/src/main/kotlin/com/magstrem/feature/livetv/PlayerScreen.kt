@@ -190,6 +190,9 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     ) {
         controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle) }
         com.magstrem.core.player.DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
+        com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
+        // In a picture-in-picture window only the picture shows (no HUD, banners or score; the remote cannot reach it).
+        if (com.magstrem.core.player.inPictureInPicture()) return@Box
         controller?.let { com.magstrem.core.player.CaptionOverlay(it, viewModel.captionDelayMs, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) }
 
         when (player.phase) {

@@ -70,6 +70,8 @@ data class ChannelEntity(
     val headersJson: String?,
     val catchupDays: Int?,
     val sortOrder: Int,
+    /** DRM the playlist declared (StreamDrm.toMap as JSON); holds licence URLs or keys, never log it. */
+    val drmJson: String? = null,
 )
 
 /** A viewer profile. Favourites, history, hidden channels and home layout are per profile. */

@@ -17,11 +17,9 @@ import com.magstrem.core.model.Recording
 import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.Reminder
 import com.magstrem.core.model.ScheduleResult
-import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.model.StreamQuality
 import com.magstrem.core.player.LivePlayerController
 import com.magstrem.core.player.LivePlayerFactory
-import com.magstrem.core.player.PlayerOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -72,6 +70,7 @@ class GuideViewModel @Inject constructor(
     private val recorder: RecordingRepository,
     private val settings: SettingsRepository,
     private val playerFactory: LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuideUiState())
@@ -176,6 +175,21 @@ class GuideViewModel @Inject constructor(
         _state.update { it.copy(previewChannelId = null) }
     }
 
+    /**
+     * Before opening [channelId] full screen: the preview, when it is showing that channel, is handed to the
+     * player and keeps running; otherwise it stops so the two never compete for the provider's connection.
+     */
+    fun handOffPreview(channelId: Long) {
+        val p = _preview.value
+        if (p != null && _state.value.previewChannelId == channelId) {
+            previewActive = false
+            previewJob?.cancel()
+            _preview.value = null
+            _state.update { it.copy(previewChannelId = null) }
+            handoff.park(p)
+        } else stopPreview()
+    }
+
     private fun schedulePreview() {
         previewJob?.cancel()
         if (!previewActive) return
@@ -185,8 +199,8 @@ class GuideViewModel @Inject constructor(
             delay(PREVIEW_DELAY_MS)
             if (!settings.current().livePreviews) return@launch
             val request = runCatching { channels.playbackRequest(row.primary.id) }.getOrNull() ?: return@launch
-            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
-                .also { it.setMaxVideoHeight(540); _preview.value = it }
+            val player = _preview.value ?: playerFactory.createPreview(settings.current().bufferProfile, maxVideoHeight = 540)
+                .also { _preview.value = it }
             player.play(request)
             _state.update { it.copy(previewChannelId = row.primary.id) }
         }

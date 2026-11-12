@@ -65,6 +65,7 @@ class ChannelBrowserViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val streamProbe: StreamProbe,
     private val playerFactory: com.magstrem.core.player.LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
     private val focused = MutableStateFlow<LogicalChannel?>(null)
     private val schedule = MutableStateFlow<List<EpgProgramme>>(emptyList())
@@ -137,8 +138,7 @@ class ChannelBrowserViewModel @Inject constructor(
             delay(PREVIEW_DELAY_MS)
             if (!settings.current().livePreviews) return@launch
             val request = runCatching { channels.playbackRequest(c.id) }.getOrNull() ?: return@launch
-            val player = _preview.value ?: playerFactory.create(viewModelScope, settings.current().bufferProfile, com.magstrem.core.player.PlayerOptions(com.magstrem.core.model.FrameRateMode.OFF, vodDiskCache = false))
-                .also { _preview.value = it }
+            val player = _preview.value ?: playerFactory.createPreview(settings.current().bufferProfile).also { _preview.value = it }
             player.play(request)
             previewChannel.value = c.id
         }
@@ -152,6 +152,18 @@ class ChannelBrowserViewModel @Inject constructor(
         _preview.value?.release()
         _preview.value = null
         previewChannel.value = null
+    }
+
+    /** Before opening [channelId] full screen: hand over the picture behind the screen when it is that channel. */
+    fun handOffPreview(channelId: Long) {
+        val p = _preview.value
+        if (p != null && previewChannel.value == channelId) {
+            previewActive = false
+            focusJob?.cancel()
+            _preview.value = null
+            previewChannel.value = null
+            handoff.park(p)
+        } else stopPreview()
     }
 
     override fun onCleared() { stopPreview() }

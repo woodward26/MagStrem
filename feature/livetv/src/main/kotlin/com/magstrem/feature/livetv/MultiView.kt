@@ -133,7 +133,7 @@ class MultiViewViewModel @Inject constructor(
         val s = _state.value
         val w = s.windows.getOrNull(index) ?: return@launch
         w.controller?.release()
-        val c = factory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false))
+        val c = factory.create(viewModelScope, settings.current().bufferProfile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = false))
         c.setMaxVideoHeight(w.heightCap)
         c.setMuted(index != s.audioWindow)
         val request = runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->

@@ -72,6 +72,7 @@ class PlayerViewModel @Inject constructor(
     private val health: StreamHealthRepository,
     private val settings: SettingsRepository,
     private val factory: LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
     private val gate: PlaybackGate,
     private val sports: SportsRepository,
     private val timeshift: TimeshiftSession,
@@ -140,6 +141,9 @@ class PlayerViewModel @Inject constructor(
     private var numericTimeoutMs = 1_500L
     private var autoFailover = true
 
+    /** The player was taken over from a preview that is already playing the first channel. */
+    private var adopted = false
+
     /** Variants already tried for the current logical channel (failover never loops). */
     private val triedVariants = mutableSetOf<Long>()
     private val prefetched = HashMap<Long, Pair<Long, PlaybackRequest>>()
@@ -155,7 +159,9 @@ class PlayerViewModel @Inject constructor(
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
             _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode) }
             captionDelay = prefs.captions.delaySeconds * 1_000L
-            _controller.value = factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
+            // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
+            _controller.value = handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
+                ?: factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
             val channel = channels.channel(channelId)
             if (channel == null) {
                 _ui.update { it.copy(message = "This channel is no longer available.") }
@@ -242,7 +248,9 @@ class PlayerViewModel @Inject constructor(
                 if (autoFailover) failover()
                 return@launch
             }
-            _controller.value?.play(request)
+            val running = _controller.value?.request
+            if (adopted && running?.channelId == request.channelId && running.url == request.url) adopted = false
+            else { adopted = false; _controller.value?.play(request) }
             lastRequestUrl = request.url
             startTimeshift(request)
             val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))

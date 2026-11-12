@@ -197,7 +197,17 @@ fun SettingsScreen(
             item {
                 SettingRow(
                     "Live previews", if (state.settings.livePreviews) "On" else "Off", viewModel::toggleLivePreviews,
-                    subtitle = "Plays the featured or focused channel behind Home and Live TV and in the guide's preview window. Off saves data and suits slower TVs. Previews always stop before full-screen playback.",
+                    subtitle = "Plays the featured or focused channel behind Home and Live TV and in the guide's preview window. Off saves data and suits slower TVs. OK on the previewed channel goes full screen without tuning again; any other channel stops the preview first.",
+                )
+            }
+            item {
+                val supported = androidx.compose.ui.platform.LocalContext.current.packageManager
+                    .hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                SettingRow(
+                    "Picture-in-picture", if (!supported) "Not on this TV" else if (state.settings.pictureInPicture) "On" else "Off",
+                    { if (supported) viewModel.togglePictureInPicture() },
+                    subtitle = "Pressing Home while a channel or film plays keeps it in a small window over other apps. Closing the window stops it and frees the provider connection." +
+                        if (supported) "" else " This TV does not offer picture-in-picture to apps.",
                 )
             }
             item {

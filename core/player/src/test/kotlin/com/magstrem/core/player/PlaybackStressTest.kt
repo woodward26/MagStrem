@@ -90,6 +90,48 @@ class PlaybackStressTest {
         c.release()
     }
 
+    /** A preview as the guide makes it: its own scope, capped size, no frame-rate switching. */
+    private fun preview() = LivePlayerController(
+        context, http, CoroutineScope(SupervisorJob() + Dispatchers.Main), BufferProfile.BALANCED,
+        options = PlayerOptions(com.magstrem.core.model.FrameRateMode.OFF, vodDiskCache = false), ownsScope = true,
+    ).also { it.setMaxVideoHeight(540); lastController = it }
+
+    @Test fun `a preview handed to the full-screen player keeps its stream, without a new request`() {
+        val p = preview()
+        p.play(request(5))
+        until { p.state.value.phase == PlaybackPhase.PLAYING && p.player.currentPosition > 500 }
+        val requestsBefore = requests.get()
+        val positionBefore = p.player.currentPosition
+
+        val handoff = PlayerHandoff()
+        handoff.park(p)
+        val taken = handoff.take(5)
+        assertThat(taken).isSameInstanceAs(p)
+        taken!!.useFullScreen(com.magstrem.core.model.FrameRateMode.OFF)
+        assertThat(taken.player.trackSelectionParameters.maxVideoHeight).isEqualTo(Int.MAX_VALUE)
+        until { taken.player.currentPosition > positionBefore + 300 }
+        assertThat(taken.state.value.phase).isEqualTo(PlaybackPhase.PLAYING)
+        assertThat(taken.state.value.channelId).isEqualTo(5L)
+        assertThat(requests.get()).isEqualTo(requestsBefore) // no re-tune: same connection, still playing
+        taken.release()
+    }
+
+    @Test fun `a parked preview for another channel, or one nobody takes, is released`() {
+        val handoff = PlayerHandoff()
+        val a = preview()
+        a.play(request(1))
+        handoff.park(a)
+        assertThat(handoff.take(2)).isNull() // the player opens channel 2 itself
+        assertThat(a.player.isReleased).isTrue()
+
+        val b = preview()
+        b.play(request(3))
+        handoff.park(b)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(PlayerHandoff.TIMEOUT_MS + 1))
+        assertThat(b.player.isReleased).isTrue()
+        assertThat(handoff.take(3)).isNull()
+    }
+
     @Test fun `zapping 60 times quickly ends on the last channel, playing`() {
         val c = controller()
         for (i in 1..60) {

@@ -37,6 +37,7 @@ import com.magstrem.core.playback.SubtitleCue
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,10 +58,24 @@ class LivePlayerFactory @Inject constructor(
 ) {
     fun create(scope: CoroutineScope, profile: BufferProfile, options: PlayerOptions = PlayerOptions()): LivePlayerController =
         LivePlayerController(context, http, scope, profile, openers, options, if (options.vodDiskCache) vodCache else null)
+
+    /**
+     * A small live preview (guide, Live TV, Home). It lives on its own, not tied to the screen that made it,
+     * so the full-screen player can take it over through [PlayerHandoff] while it keeps playing.
+     */
+    fun createPreview(profile: BufferProfile, maxVideoHeight: Int? = null, audible: Boolean = true): LivePlayerController =
+        LivePlayerController(
+            context, http, CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate), profile, openers,
+            PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible), null, ownsScope = true,
+        ).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
 }
 
-/** Per-screen player options taken from the app settings. */
-data class PlayerOptions(val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS, val vodDiskCache: Boolean = true)
+/**
+ * Per-screen player options taken from the app settings. [audioFocus]: the player takes the audio focus, so
+ * the Assistant or another app's sound ducks or pauses it; off for players that must not pause one another
+ * (MultiView windows) or make no sound (a muted preview).
+ */
+data class PlayerOptions(val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS, val vodDiskCache: Boolean = true, val audioFocus: Boolean = true)
 
 /** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
 @dagger.Module
@@ -90,6 +105,8 @@ class LivePlayerController internal constructor(
     private val openers: Set<SeekableSourceOpener> = emptySet(),
     private val options: PlayerOptions = PlayerOptions(),
     private val vodCache: VodCache? = null,
+    /** The controller made [scope] for itself and cancels it on [release]. */
+    private val ownsScope: Boolean = false,
 ) {
     val player: ExoPlayer
     private val appContext = context.applicationContext
@@ -199,11 +216,9 @@ class LivePlayerController internal constructor(
         player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
+            .setAudioAttributes(MEDIA_AUDIO, options.audioFocus)
             .build()
-        // ALWAYS is applied by DisplayModeEffect at the window level; ExoPlayer's own switching stays off then.
-        player.setVideoChangeFrameRateStrategy(
-            if (options.frameRateMode == FrameRateMode.SEAMLESS) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF,
-        )
+        applyFrameRateMode(options.frameRateMode)
         decoders.attach(player)
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
@@ -285,6 +300,25 @@ class LivePlayerController internal constructor(
         DecoderChoice.AUTO -> DecoderMode.AUTO
         DecoderChoice.HARDWARE -> DecoderMode.HARDWARE
         DecoderChoice.FFMPEG -> DecoderMode.FFMPEG
+    }
+
+    // ALWAYS is applied by DisplayModeEffect at the window level; ExoPlayer's own switching stays off then.
+    private fun applyFrameRateMode(mode: FrameRateMode) = player.setVideoChangeFrameRateStrategy(
+        if (mode == FrameRateMode.SEAMLESS) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF,
+    )
+
+    /** What is playing (or was last asked to play). */
+    val request: PlaybackRequest? get() = current
+
+    /**
+     * A preview taken over by the full-screen player: lift the preview's size cap (HLS and DASH move up to a
+     * full-size variant at their next segment; nothing is re-opened) and use the viewer's frame-rate setting.
+     */
+    fun useFullScreen(frameRateMode: FrameRateMode) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearVideoSizeConstraints().build()
+        applyFrameRateMode(frameRateMode)
+        setMuted(false)
+        player.setAudioAttributes(MEDIA_AUDIO, true)
     }
 
     /** MultiView: cap the video rendition (HLS/DASH pick a smaller variant; decoders get a hint). */
@@ -383,7 +417,8 @@ class LivePlayerController internal constructor(
         if (!keepSubtitles) sideloaded = request.subtitles.filter { !it.embeddedCopy }
         val item = MediaItem.Builder()
             .setUri(request.url)
-            .setMimeType(mimeHint(request.url))
+            // Protected IPTV streams are DASH almost without exception, often behind URLs that do not say so.
+            .setMimeType(mimeHint(request.url) ?: MimeTypes.APPLICATION_MPD.takeIf { request.drm != null })
             .setSubtitleConfigurations(
                 sideloaded.map { sub ->
                     MediaItem.SubtitleConfiguration.Builder(sub.url.toUri())
@@ -392,9 +427,10 @@ class LivePlayerController internal constructor(
             )
             .apply {
                 if (request.isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
+                request.drm?.let { setDrmConfiguration(PlaylistDrm.configuration(it)) }
             }
             .build()
-        val source = mediaSource(dataSource, item)
+        val source = mediaSource(dataSource, item, PlaylistDrm.sessions(request.drm, http))
         if (!request.isLive && request.startPositionMs > 0) player.setMediaSource(source, request.startPositionMs) else player.setMediaSource(source)
         player.prepare()
         player.playWhenReady = true
@@ -409,19 +445,24 @@ class LivePlayerController internal constructor(
      *  - HLS gets the same keyframe tolerance, exposes CEA-608 captions that the playlist does not declare
      *    (most US channels), and prepares without downloading a first chunk when the playlist says enough.
      */
-    private fun mediaSource(dataSource: androidx.media3.datasource.DataSource.Factory, item: MediaItem): androidx.media3.exoplayer.source.MediaSource {
+    private fun mediaSource(
+        dataSource: androidx.media3.datasource.DataSource.Factory,
+        item: MediaItem,
+        drm: androidx.media3.exoplayer.drm.DrmSessionManagerProvider?,
+    ): androidx.media3.exoplayer.source.MediaSource {
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
         if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
             return androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource)
                 .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, /* exposeCea608WhenMissingDeclarations = */ true))
                 .setAllowChunklessPreparation(true)
+                .apply { drm?.let(::setDrmSessionManagerProvider) }
                 .createMediaSource(item)
         }
         val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
             .setTsExtractorFlags(tsFlags)
             .setTsExtractorTimestampSearchBytes(1500 * androidx.media3.extractor.ts.TsExtractor.TS_PACKET_SIZE)
             .setConstantBitrateSeekingEnabled(true)
-        return DefaultMediaSourceFactory(dataSource, extractors).createMediaSource(item)
+        return DefaultMediaSourceFactory(dataSource, extractors).apply { drm?.let(::setDrmSessionManagerProvider) }.createMediaSource(item)
     }
 
     private var stoppedAtMs: Long? = null
@@ -518,6 +559,7 @@ class LivePlayerController internal constructor(
         player.removeAnalyticsListener(analytics)
         session.release()
         player.release()
+        if (ownsScope) scope.cancel()
     }
 
     private fun fail(error: PlaybackException) {
@@ -570,6 +612,8 @@ class LivePlayerController internal constructor(
 
     companion object {
         private const val TAG = "MagPlayer"
+        private val MEDIA_AUDIO = androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         private const val DEFAULT_UA = "MagStremAI/0.1 (Android TV)"
         private const val MAX_RETRIES = 4
         private val sessionIds = AtomicInteger()
@@ -659,6 +703,12 @@ class LivePlayerController internal constructor(
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED -> "This device cannot decode the stream's video or audio format."
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "Unsupported stream container."
+            PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED, PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED ->
+                "This channel is protected with a DRM system this TV does not support."
+            PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED, PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION,
+            PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED, PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR, PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR,
+            PlaybackException.ERROR_CODE_DRM_DEVICE_REVOKED, PlaybackException.ERROR_CODE_DRM_UNSPECIFIED ->
+                "This channel is protected and its licence or key was not accepted. The playlist's key may be out of date."
             else -> "Playback failed (${e.errorCodeName})."
         }
     }

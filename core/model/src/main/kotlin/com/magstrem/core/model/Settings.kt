@@ -44,6 +44,8 @@ data class AppSettings(
     val posterDepth: Boolean = false,
     /** Play the focused or featured channel behind Home, Live TV and in the guide's preview window. */
     val livePreviews: Boolean = true,
+    /** Home during playback shrinks the picture into a corner window instead of stopping (where the TV supports it). */
+    val pictureInPicture: Boolean = false,
     val captions: CaptionSettings = CaptionSettings(),
 )
 
