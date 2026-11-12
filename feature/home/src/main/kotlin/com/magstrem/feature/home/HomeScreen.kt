@@ -162,7 +162,7 @@ private fun HomeContent(
             Box(headerScroll.header) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
                 else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
-                    Text("MAGSTREM", style = MagType.ScreenTitle, color = MagColors.Amber)
+                    Text("MagStrem", style = MagType.ScreenTitle, color = MagColors.Sky)
                     if (state.refreshing) Tag("Updating playlists and guide…")
                 }
             }
@@ -364,7 +364,7 @@ private fun Billboard(
                         m.contentRating?.let { OutlineBadge(it) }
                         m.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Amber) }
                         Text(listOfNotNull(m.year?.toString(), m.genres.take(2).joinToString(", ").ifBlank { null }, m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${"%02d".format(it % 60)}m" else "$it min" } }).joinToString("  ·  "),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = Color(0xFFCFCCC3), maxLines = 1)
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1)
                     }
                     m.overview?.let { HeroText(it) }
                     TvButtonRow(buttons) {
@@ -394,7 +394,7 @@ private fun Backdrop(slide: HomeHero) {
     Box(
         Modifier.fillMaxSize().drawBehind {
             drawRect(Brush.linearGradient(listOf(MagColors.Night, Color(0xFF141A33), Color(0xFF241A2A)), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
-            drawRect(Brush.radialGradient(listOf(Color(0x55FFB547), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
+            drawRect(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
             drawRect(Brush.radialGradient(listOf(Color(0x445B8CFF), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
         },
     ) {
@@ -406,7 +406,7 @@ private fun Backdrop(slide: HomeHero) {
 @Composable
 private fun BigTitle(title: String) {
     val long = title.length > 24
-    Text(title.uppercase(), style = MagType.Hero.copy(fontSize = if (long) 36.sp else 52.sp, lineHeight = if (long) 36.sp else 48.sp),
+    Text(title, style = MagType.Hero.copy(fontSize = if (long) 32.sp else 44.sp, lineHeight = if (long) 38.sp else 50.sp),
         color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp, bottom = 8.dp))
 }
 
@@ -415,7 +415,7 @@ private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
     Row(Modifier.padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         parts.forEachIndexed { i, t ->
             Text(t, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = if (i == 0 && boldFirst) FontWeight.Bold else FontWeight.Normal),
-                color = if (i == 0) MagColors.Text else Color(0xFFB9BCC9), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = if (i == 0) MagColors.Text else MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -424,11 +424,11 @@ private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
 private fun HeroTitle(home: String, away: String) {
     Text(
         buildAnnotatedString {
-            append(home.uppercase()); append(" ")
-            withStyle(SpanStyle(color = MagColors.Amber)) { append("V") }
-            append(" "); append(away.uppercase())
+            append(home); append(" ")
+            withStyle(SpanStyle(color = MagColors.Sky)) { append("v") }
+            append(" "); append(away)
         },
-        style = MagType.Hero.copy(fontSize = if (home.length + away.length > 20) 42.sp else 52.sp),
+        style = MagType.Hero.copy(fontSize = if (home.length + away.length > 20) 34.sp else 44.sp),
         color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 10.dp, bottom = 9.dp),
     )
@@ -436,16 +436,16 @@ private fun HeroTitle(home: String, away: String) {
 
 @Composable
 private fun HeroText(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyLarge, color = Color(0xFFCFCCC3), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(380.dp))
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(380.dp))
 }
 
 /** A thin amber line drawing of the playing surface (or a soft disc for non-sport content). */
 private fun DrawScope.surface(sport: Sport?) {
-    val c = MagColors.Amber.copy(alpha = 0.35f)
+    val c = MagColors.Sky.copy(alpha = 0.32f)
     val st = Stroke(width = 1.5.dp.toPx())
     val cx = size.width * 0.62f
     val cy = size.height * 0.48f
-    drawCircle(MagColors.Amber.copy(alpha = 0.13f), radius = size.height * 0.23f, center = Offset(size.width * 0.82f, size.height * 0.15f))
+    drawCircle(MagColors.Sky.copy(alpha = 0.12f), radius = size.height * 0.23f, center = Offset(size.width * 0.82f, size.height * 0.15f))
     when (sport) {
         Sport.SOCCER, null -> {
             val rx = size.width * 0.32f; val ry = size.height * 0.33f

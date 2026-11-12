@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.11.0 (2026-11-12): theme from the user's typography and colour spec
+
+The user supplied a Compose theme (typography, palette, shapes, a focusable card example). Applied to the existing
+design system rather than pasted in, so every screen picks it up. Rendered and reviewed with `ScreenshotTest`; still
+**not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Fonts: Plus Jakarta Sans (Medium, SemiBold, Bold) for titles, headings, channel names and scores; Inter (Regular, Medium, SemiBold) for body text and labels | [IMPLEMENTED] [TESTED] rendered | Both SIL OFL 1.1 with no reserved names; licence texts in Settings → Licences. Full font files kept so Cyrillic and Greek channel names render. Replaces Barlow Condensed. APK +0.6 MB |
+| Type scale from the spec: headlineLarge 34/40 bold, titleMedium 18/24 semibold, bodyLarge 15/22, labelMedium 14/18 with tabular figures; the rest of the scale derived in the same proportions | [IMPLEMENTED] | Tabular figures also on kickers, badges and scores so clocks and channel numbers do not jitter |
+| Palette from the spec: slate canvas #0B0F19, surfaces #151C2C / #1E293B, off-white focused fill #F8FAFC with dark text, sky blue #38BDF8 for focus rings, progress and selection, softened text whites, live red #EF4444, dividers #283548 | [IMPLEMENTED] rendered | Amber stays only where it means something: ratings, favourites, warnings, and the home side of team comparisons |
+| Shapes from the spec: 6 dp badges, 10 dp cards and guide cells, 14 dp panels | [IMPLEMENTED] | |
+| Focused cards lift to 1.04 with a 2 dp sky ring (the spec's card example), driven by the app's spring motion | [IMPLEMENTED] | |
+| Guide cells on the surface colour, the airing ones a step lighter, ended programmes in the muted text colour | [IMPLEMENTED] rendered | |
+| Titles mixed case instead of condensed uppercase (Jakarta Sans is wide) | [IMPLEMENTED] rendered | Small kickers stay uppercase |
+
+**Gate 0.11.0 (2026-11-12)**: `./gradlew test --rerun-tasks`: 217 tests, 0 failures, 4 skipped (Samba ×3, live ESPN).
+Lint 0 errors, known warnings only. Release APK 21.0 MB, `scripts/verify-release.sh` PASS.
+
 ## 0.10.0 (2026-11-12): reference layouts, motion, groups on Left, score off by default
 
 Asked for on 0.9.1 with two screenshots (a guide and an On demand screen) and a promotional video of a sports-first IPTV

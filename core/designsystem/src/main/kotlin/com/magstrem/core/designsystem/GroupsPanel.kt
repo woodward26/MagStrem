@@ -71,7 +71,7 @@ fun GroupsPanel(
     BackHandler(enabled = open) { onClose(false) }
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fadeIn(MagMotion.standard()), exit = fadeOut(MagMotion.quick())) {
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xCC05070D), 0.45f to Color(0x8805070D), 1f to Color(0x3305070D))))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xCC0B0F19), 0.45f to Color(0x880B0F19), 1f to Color(0x330B0F19))))
         }
         AnimatedVisibility(
             open,
@@ -84,7 +84,7 @@ fun GroupsPanel(
             LaunchedEffect(Unit) { start.requestWhenReady() }
             Column(
                 Modifier.width(300.dp).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to Color(0xFA0B0E18), 1f to Color(0xF20E121F)))
+                    .background(Brush.horizontalGradient(0f to Color(0xFA0B0F19), 1f to Color(0xF20E121F)))
                     .drawBehind { drawRect(Color(0x14FFFFFF), topLeft = Offset(size.width - 1f, 0f), size = Size(1f, size.height)) }
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -99,7 +99,7 @@ fun GroupsPanel(
                     .focusGroup()
                     .padding(top = 26.dp, start = 14.dp, end = 14.dp),
             ) {
-                Text(title.uppercase(), style = MagType.Section.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
+                Text(title, style = MagType.Section.copy(fontSize = 20.sp), color = MagColors.Text, modifier = Modifier.padding(start = 12.dp, bottom = 12.dp))
                 ProvideTvScroll(TvScroll.Column) {
                     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
                         itemsIndexed(entries, key = { _, e -> e.key }) { i, e ->
@@ -115,7 +115,7 @@ fun GroupsPanel(
                                     modifier = Modifier.fillMaxWidth().height(38.dp).then(if (i == selectedIndex) Modifier.focusRequester(start) else Modifier),
                                 ) {
                                     Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (e.selected) Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Amber))
+                                        if (e.selected) Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Sky))
                                         Text(e.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         e.count?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.TextSecondary) }
                                     }

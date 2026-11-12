@@ -324,15 +324,15 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
 private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
     val f = d.fixture
     Column(modifier) {
-        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xEE0B0D14)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xEE0B0F19)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
             Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp))
-            Box(Modifier.background(MagColors.Amber).padding(horizontal = 11.dp, vertical = 9.dp)) {
-                Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = Color(0xFF111111))
+            Box(Modifier.background(MagColors.Sky).padding(horizontal = 11.dp, vertical = 9.dp)) {
+                Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.OnSky)
             }
         }
         val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).joinToString("  ·  ")
         if (situation.isNotEmpty()) Text(situation, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text,
-            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xCC0B0D14)).padding(horizontal = 9.dp, vertical = 3.dp))
+            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xCC0B0F19)).padding(horizontal = 9.dp, vertical = 3.dp))
     }
 }
 
@@ -393,10 +393,10 @@ private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusReq
     LaunchedEffect(games != null) { if (games != null) focus.requestWhenReady() }
     Column(
         Modifier.fillMaxHeight().width(460.dp)
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color(0xF70B0E18), 1f to Color(0xE60B0E18)))
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color(0xF70B0F19), 1f to Color(0xE60B0F19)))
             .padding(top = 26.dp, start = 22.dp, end = 18.dp),
     ) {
-        Text("LIVE NOW", style = MagType.Section.copy(fontSize = 18.sp), color = MagColors.Text)
+        Text("Live now", style = MagType.Section.copy(fontSize = 20.sp), color = MagColors.Text)
         Text("OK switches channel · Right closes", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
         when {
             games == null -> LoadingSpinner(Modifier.padding(top = 40.dp).align(Alignment.CenterHorizontally))
@@ -417,7 +417,7 @@ private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusReq
                             MagFocusSurface(
                                 onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
                                 shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-                                container = if (playing) Color(0x1FFFB547) else Color(0x0FFFFFFF),
+                                container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else Color(0x0FFFFFFF),
                                 modifier = Modifier.fillMaxWidth().then(if (i == first) Modifier.focusRequester(focus) else Modifier),
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -640,9 +640,9 @@ private fun SeekBar(position: Float, marks: List<Pair<Float, Color>>) {
         val h = 5.dp.toPx()
         val y = size.height / 2
         drawRoundRect(Color(0x4DFFFFFF), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
-        drawRoundRect(MagColors.Amber, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(MagColors.Sky, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
         marks.forEach { (x, c) -> drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(size.width * x - 1.dp.toPx(), y - 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())) }
-        drawCircle(MagColors.Amber.copy(alpha = 0.4f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
+        drawCircle(MagColors.Sky.copy(alpha = 0.4f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
         drawCircle(Color.White, radius = 6.5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
     }
 }

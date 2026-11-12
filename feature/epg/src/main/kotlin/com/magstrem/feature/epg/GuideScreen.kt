@@ -292,11 +292,11 @@ private fun ProgrammeInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: D
         }
         Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
             if (programme != null) {
-                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
+                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
                 when {
                     programme.isAiringAt(now) -> {
                         ProgressLine(programme.progressAt(now), Modifier.width(44.dp), color = Color.White, height = 2.5.dp)
-                        Text("${((programme.stopMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
+                        Text("${((programme.stopMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
                     }
                     programme.startMillis > now -> Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
                 }
@@ -304,7 +304,7 @@ private fun ProgrammeInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: D
                 if (programme.isNew) OutlineBadge("New")
                 programme.episodeNumber?.let { OutlineBadge(it) }
             }
-            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Amber)
+            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
             row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
             Spacer(Modifier.weight(1f))
             Text(listOfNotNull(row?.primary?.name, row?.primary?.categoryName).joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Text, maxLines = 1)
@@ -343,7 +343,7 @@ private fun TimeHeader(viewStart: Long, fmt: DateFormat) {
             val dpPerMs = maxWidth.value / GuideViewModel.VIEW_SPAN
             var t = GuideLayout.floorToHalfHour(viewStart)
             while (t < viewStart + GuideViewModel.VIEW_SPAN) {
-                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9))
+                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute)
                 t += GuideLayout.HALF_HOUR
             }
         }
@@ -404,12 +404,13 @@ private fun GuideRow(
                 val p = slot.programme
                 val airing = p?.isAiringAt(now) == true
                 // The highlight fades from cell to cell instead of snapping.
+                val ended = p != null && p.stopMillis <= now
                 val fill by animateColorAsState(
-                    when { focused -> MagColors.FocusFill; airing -> Color(0x24FFFFFF); else -> Color(0x12FFFFFF) }, MagMotion.quick(), label = "cell",
+                    when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
                 )
                 Row(
                     Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight().clip(CELL_SHAPE).background(fill)
-                        .then(if (focused) Modifier.border(2.dp, MagColors.Amber, CELL_SHAPE) else Modifier)
+                        .then(if (focused) Modifier.border(2.dp, MagColors.Sky, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -417,7 +418,7 @@ private fun GuideRow(
                     Text(
                         p?.title ?: if (loaded) "No information" else "…",
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
-                        color = when { focused -> MagColors.FocusText; p == null -> MagColors.Mute; else -> Color(0xFFD9DBE4) },
+                        color = when { focused -> MagColors.FocusText; p == null || ended -> MagColors.Dim; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 60.dp) {

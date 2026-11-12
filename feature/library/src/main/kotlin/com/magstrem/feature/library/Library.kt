@@ -275,12 +275,12 @@ private fun TitleHeader(m: MediaItem) {
             m.contentRating?.let { OutlineBadge(it) }
             Text(
                 listOfNotNull(m.year?.toString(), m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" } }, m.genres.take(3).joinToString(", ").ifBlank { null }).joinToString("  •  "),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = Color(0xFFCFCCC3), maxLines = 1,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextOnArt, maxLines = 1,
             )
-            m.quality?.badges.orEmpty().take(2).forEach { OutlineBadge(it, color = MagColors.Amber) }
+            m.quality?.badges.orEmpty().take(2).forEach { OutlineBadge(it, color = MagColors.Sky) }
         }
         m.overview?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Color(0xFFB9BCC9), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = MagColors.Mute, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
@@ -320,7 +320,7 @@ private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: (
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
         }
     }
 }

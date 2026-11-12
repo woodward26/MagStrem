@@ -49,12 +49,12 @@ class RemoteNavigationTest {
     private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun `first launch shows welcome, OK opens Add playlist, Back returns`() {
-        waitFor("WELCOME TO MAGSTREM AI")
+        waitFor("Welcome to MagStrem AI")
         compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Add M3U playlist")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("WELCOME TO MAGSTREM AI")
+        waitFor("Welcome to MagStrem AI")
     }
 
     @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {

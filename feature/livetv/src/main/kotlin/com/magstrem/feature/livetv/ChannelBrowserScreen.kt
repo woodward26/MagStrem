@@ -141,7 +141,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                 ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp)
             }
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC000000), 0.32f to Color(0x44000000), 0.6f to Color(0xBB05070D), 1f to Color(0xF505070D))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC000000), 0.32f to Color(0x44000000), 0.6f to Color(0xBB0B0F19), 1f to Color(0xF50B0F19))))
 
         Column(Modifier.fillMaxSize().padding(top = 26.dp)) {
             // What is on the focused channel.
@@ -164,7 +164,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                             ProgressLine(p.progressAt(now), Modifier.width(110.dp), color = Color.White, height = 3.dp)
                             Text("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.Text)
                         }
-                        p.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = Color(0xFFCFCCC3), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp).widthIn(max = 520.dp)) }
+                        p.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp, lineHeight = 17.sp), color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp).widthIn(max = 520.dp)) }
                     }
                 }
             }
@@ -177,7 +177,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                     is CategoryFilter.Category -> state.categories.firstOrNull { it.id == f.id }?.name ?: "Group"
                 }
                 val playlist = state.playlists.takeIf { it.size > 1 }?.firstOrNull { it.id == state.playlistId }?.name
-                Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = Color(0xFFB9BCC9), maxLines = 1)
+                Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute, maxLines = 1)
                 Text("${state.channels.size} channels", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute)
                 Spacer(Modifier.weight(1f))
                 com.magstrem.core.designsystem.TvButtonRow {
@@ -205,7 +205,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                 state.schedule.filter { it.startMillis > now }.take(4).forEach { p ->
                     Row(Modifier.clip(PillShape).background(Color(0x1FFFFFFF)).padding(horizontal = 11.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = MagColors.Text)
-                        Text(p.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = Color(0xFFD9DBE4), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                        Text(p.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
                     }
                 }
             }

@@ -178,7 +178,7 @@ private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester
         item.seriesTitle?.let { Tag(it, Modifier.padding(bottom = 6.dp)) }
         val long = item.title.length > 22
         Text(
-            item.title.uppercase(), style = MagType.Hero.copy(fontSize = if (long) 36.sp else 50.sp, lineHeight = if (long) 36.sp else 47.sp),
+            item.title, style = MagType.Hero.copy(fontSize = if (long) 32.sp else 44.sp, lineHeight = if (long) 38.sp else 50.sp),
             color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
         d?.tagline?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = LocalMagAccent.current.color, modifier = Modifier.padding(top = 4.dp)) }
@@ -188,12 +188,12 @@ private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester
             else item.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Amber) }
             Text(
                 listOfNotNull(item.year?.toString(), item.genres.take(3).joinToString(", ").ifBlank { null }, item.runtimeMs?.let(::timeLabel)).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = Color(0xFFCFCCC3), maxLines = 1,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1,
             )
-            item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Amber) }
+            item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
         }
         item.overview?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = Color(0xFFCFCCC3), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
         }
         TvButtonRow(Modifier.padding(top = 14.dp)) {
             val target = if (item.type == MediaType.SERIES) s.upNext else item.takeIf { it.isPlayable }
@@ -227,7 +227,7 @@ private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester
 private fun Credits(label: String, names: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
-        Text(names, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9BCC9), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(names, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

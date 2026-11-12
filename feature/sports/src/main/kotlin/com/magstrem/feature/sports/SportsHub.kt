@@ -205,7 +205,9 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                         d.form[TeamSide.AWAY]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.away.abbr()}  ${it.joinToString(" ")}" },
                         d.headToHead, d.odds?.let { "Line: $it" }, d.attendance?.let { "Attendance %,d".format(it) }, f.venue,
                     )
-                    if (facts.isNotEmpty()) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
+                    // Three panels fill the column; a fourth would only show as an empty frame.
+                    val panelsAbove = listOf(broadcasts.isNotEmpty(), d.winProbabilityHome.size > 1, d.leaders.isNotEmpty()).count { it }
+                    if (facts.isNotEmpty() && panelsAbove < 3) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
                         facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) }
                     }
                 }
@@ -247,15 +249,15 @@ private fun ScoreHeader(d: FixtureDetail) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 TeamCrest(f.home.abbr(), f.home.badgeUrl, size = 40.dp)
-                Text((f.home.shortName ?: f.home.name).uppercase(), style = MaterialTheme.typography.displaySmall, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(f.home.shortName ?: f.home.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
                 if (started) "${f.homeScore}  –  ${f.awayScore}" else "v",
-                style = MagType.ScreenTitle.copy(fontSize = 46.sp), color = if (started) MagColors.Text else MagColors.Amber,
-                modifier = Modifier.padding(horizontal = 18.dp), textAlign = TextAlign.Center,
+                style = MagType.Score.copy(fontSize = 44.sp), color = if (started) MagColors.Text else MagColors.Sky,
+                modifier = Modifier.padding(horizontal = 32.dp), textAlign = TextAlign.Center,
             )
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp, Alignment.End)) {
-                Text((f.away.shortName ?: f.away.name).uppercase(), style = MaterialTheme.typography.displaySmall, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(f.away.shortName ?: f.away.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 TeamCrest(f.away.abbr(), f.away.badgeUrl, size = 40.dp)
             }
         }

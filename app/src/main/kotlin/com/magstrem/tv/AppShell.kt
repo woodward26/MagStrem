@@ -92,7 +92,7 @@ internal fun SideRail(
         modifier
             .width(RailCollapsed)
             .fillMaxHeight()
-            .background(Brush.horizontalGradient(0f to Color(0xFF0B0E18), 0.8f to Color(0xEE0B0E18), 1f to Color.Transparent))
+            .background(Brush.horizontalGradient(0f to Color(0xFF0B0F19), 0.8f to Color(0xEE0B0F19), 1f to Color.Transparent))
             .drawBehind { drawRect(Color(0x10FFFFFF), topLeft = Offset(size.width - 1f, 0f), size = Size(1f, size.height)) }
             .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
@@ -101,12 +101,12 @@ internal fun SideRail(
     ) {
         Box(
             Modifier.padding(start = 11.dp, top = 7.dp, bottom = 15.dp).size(18.dp)
-                .shadow(10.dp, CircleShape, ambientColor = MagColors.Amber, spotColor = MagColors.Amber).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFFFFE0A3), MagColors.Amber, Color(0xFFC9761A)), center = Offset(18f, 14f), radius = 40f)),
+                .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFFBAE6FD), MagColors.Sky, Color(0xFF0369A1)), center = Offset(18f, 14f), radius = 40f)),
         )
         Box {
             // Read in the layout phase: the marker glides without recomposing the rail on every frame.
-            if (current >= 0) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 8.dp).roundToPx()) }.size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Amber))
+            if (current >= 0) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 8.dp).roundToPx()) }.size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Sky))
             Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
                 items.forEachIndexed { i, item ->
                     val source = remember { MutableInteractionSource() }
@@ -123,7 +123,7 @@ internal fun SideRail(
                         ) {
                             Icon(
                                 item.icon, contentDescription = item.label, modifier = Modifier.align(Alignment.Center).size(16.dp),
-                                tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> Color(0xFF9BA0B4) },
+                                tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> MagColors.Mute },
                             )
                         }
                         // The name of the focused item, beside the rail. A label, not a panel: nothing slides over the screen.

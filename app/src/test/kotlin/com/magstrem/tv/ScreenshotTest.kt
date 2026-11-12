@@ -150,7 +150,7 @@ class ScreenshotTest {
 
     @Test fun `main screens with demo content`() {
         seed()
-        waitFor("LIVE NOW", 20_000)
+        waitFor("Live now", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED after seed: " + focused())
         shot("01-home")
@@ -174,7 +174,7 @@ class ScreenshotTest {
         System.err.println("FOCUSED in guide: " + focused())
         shot("03-guide")
         // Left past the first programme slides the channel groups in from the left.
-        repeat(4) { if (compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isEmpty()) press(Key.DirectionLeft) }
+        repeat(4) { if (compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isEmpty()) press(Key.DirectionLeft) }
         Thread.sleep(700); compose.waitForIdle()
         System.err.println("FOCUSED in guide groups: " + focused())
         shot("03b-guide-groups")
@@ -185,14 +185,14 @@ class ScreenshotTest {
         Thread.sleep(1200); compose.waitForIdle()
         shot("04-guide-moved")
         open("Sports")
-        waitFor("HUB", 20_000)
+        waitFor("Hub", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED in sports: " + focused())
         shot("05-sports")
         waitFor("Lakers", 20_000)
         compose.onAllNodesWithText("Lakers", substring = true).onFirst().requestFocus()
         press(Key.DirectionCenter)
-        waitFor("TEAM STATS", 20_000)
+        waitFor("Team stats", 20_000)
         Thread.sleep(800); compose.waitForIdle()
         shot("05b-match-centre")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -221,7 +221,7 @@ class ScreenshotTest {
         System.err.println("FOCUSED in on demand: " + focused())
         shot("09b-on-demand-focused")
         press(Key.DirectionCenter)
-        waitFor("SINTEL", 20_000)
+        waitFor("More from your library", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED on title page: " + focused())
         shot("10-title-page")
@@ -239,7 +239,7 @@ class ScreenshotTest {
         // Left while just watching (controls hidden): the games on now, to switch channel without leaving the picture.
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+        runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             val texts = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text)).fetchSemanticsNodes()
                 .flatMap { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } }.take(40)
             throw AssertionError("Left in the player did not open the live games. Focused: ${focused()}. On screen: $texts", it)
@@ -289,7 +289,7 @@ class ScreenshotTest {
 
     @Test fun `d-pad - home rows move one item per press and remember their place`() {
         seed()
-        waitFor("LIVE NOW", 20_000)
+        waitFor("Live now", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         val hero = focusedNode()
         val heroLabel = hero.label(); val heroTop = hero.boundsInRoot.top
@@ -346,7 +346,7 @@ class ScreenshotTest {
 
     @Test fun `d-pad - live tv, on demand and settings`() {
         seed()
-        waitFor("LIVE NOW", 20_000)
+        waitFor("Live now", 20_000)
         Thread.sleep(1000); compose.waitForIdle()
 
         // Live TV: channel numbers go up by one per press, stop at the last, and come back the same way.
@@ -365,7 +365,7 @@ class ScreenshotTest {
         // Groups are not a drop-down: Left from the first channel slides the list in, on the current group.
         // Right closes it and returns to the same channel; Left, Left goes on to the menu.
         while (number() != firstChannel) step(Key.DirectionLeft)
-        fun groupsOpen() = compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty()
+        fun groupsOpen() = compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty()
         press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
         Thread.sleep(500); compose.waitForIdle()
         assertThat(focusedNode().label()).isEqualTo("All channels")
