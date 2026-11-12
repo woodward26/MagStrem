@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -59,13 +60,13 @@ class RemoteNavigationTest {
     @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {
         waitFor("Add playlist")
         compose.onNodeWithText("Add playlist").requestFocus()
-        press(Key.DirectionLeft) // into the navigation rail (it opens and shows labels while focused)
+        press(Key.DirectionLeft) // into the navigation rail (the focused item shows its name beside it)
         compose.waitForIdle()
-        compose.onNodeWithText("Home").assertIsFocused() // entering the rail lands on the current section
+        compose.onNodeWithContentDescription("Home").assertIsFocused() // entering the rail lands on the current section
         // Walk down the rail to the last item (Home, Live guide, Sports, Live TV, On demand, Recordings, Search, Sources & settings).
         repeat(10) { press(Key.DirectionDown) }
         compose.waitForIdle()
-        compose.onNodeWithText("Sources & settings").assertIsFocused()
+        compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
         press(Key.DirectionCenter)
         compose.waitForIdle()
         compose.onNodeWithText("Phone & web setup").assertExists()
@@ -82,9 +83,9 @@ class RemoteNavigationTest {
         press(Key.DirectionLeft)
         compose.waitForIdle()
         repeat(10) { press(Key.DirectionUp) } // top of the rail: Home
-        compose.onNodeWithText("Home").assertIsFocused()
+        compose.onNodeWithContentDescription("Home").assertIsFocused()
         repeat(5) { press(Key.DirectionDown) } // Home, Live guide, Sports, Live TV, On demand, Recordings
-        compose.onNodeWithText("Recordings").assertIsFocused()
+        compose.onNodeWithContentDescription("Recordings").assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Save recordings to") // first rows of the screen (the empty-state line is below the fold of a lazy list)
         compose.onNodeWithText("Start early").assertExists()

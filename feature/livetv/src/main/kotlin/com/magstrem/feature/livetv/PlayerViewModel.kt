@@ -61,6 +61,9 @@ data class LiveUiState(
     val networkKind: String? = null,
 )
 
+/** A game on now and the channel it is on (null when none of the viewer's channels carries it). */
+data class LiveGame(val fixture: com.magstrem.core.model.Fixture, val channel: com.magstrem.core.model.ChannelSuggestion?)
+
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     savedState: SavedStateHandle,
@@ -345,6 +348,30 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleScores() { _scoresVisible.value = !_scoresVisible.value }
+
+    /** Whether a sports source is set up; Left while watching then opens the list of live games. */
+    private val _sportsReady = MutableStateFlow(false)
+    val sportsReady: StateFlow<Boolean> = _sportsReady.asStateFlow()
+    init { viewModelScope.launch { _sportsReady.value = runCatching { sports.isConfigured() }.getOrDefault(false) } }
+
+    /** Games on now and the channel each one is on, for switching without leaving the player. Null while loading. */
+    private val _liveGames = MutableStateFlow<List<LiveGame>?>(null)
+    val liveGames: StateFlow<List<LiveGame>?> = _liveGames.asStateFlow()
+
+    fun loadLiveGames() = viewModelScope.launch {
+        if (!sports.isConfigured()) { _liveGames.value = emptyList(); return@launch }
+        val live = runCatching { sports.live() }.getOrDefault(emptyList())
+        val watch = runCatching { sports.watchable(live) }.getOrDefault(emptyMap())
+        _liveGames.value = live
+            .map { f -> LiveGame(f, watch[f.id].orEmpty().firstOrNull { it.evidence != com.magstrem.core.model.MatchEvidence.POSSIBLE }) }
+            .sortedWith(compareBy({ it.channel == null }, { it.fixture.league.name }, { it.fixture.startMillis }))
+    }
+
+    /** Switches to another channel from a list (live games), like a zap. */
+    fun watchChannel(id: Long) = viewModelScope.launch {
+        if (_ui.value.channel?.id == id) return@launch
+        channels.channel(id)?.let { tune(it, userInitiated = true) }
+    }
 
     fun selectVariant(variant: Channel) = tune(variant, userInitiated = true)
 

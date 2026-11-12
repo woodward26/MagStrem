@@ -1,5 +1,7 @@
 package com.magstrem.feature.livetv
 
+import com.magstrem.core.designsystem.MagFocusSurface
+import com.magstrem.core.designsystem.shortTitle
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.designsystem.LiveBadge
 import com.magstrem.core.designsystem.requestWhenReady
@@ -88,7 +90,7 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES }
 
 
 /**
@@ -104,6 +106,8 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
     val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
+    val sportsReady by viewModel.sportsReady.collectAsStateWithLifecycle()
+    val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
 
@@ -160,6 +164,12 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastInteraction = System.nanoTime()
+                // Left while just watching opens the games on now, to switch without leaving the picture.
+                if (event.key == androidx.compose.ui.input.key.Key.DirectionLeft && sportsReady && !hudVisible && panel == Panel.NONE && !viewModel.timeshiftActive) {
+                    viewModel.loadLiveGames(); panel = Panel.GAMES
+                    return@onPreviewKeyEvent true
+                }
+                if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight) { panel = Panel.NONE; return@onPreviewKeyEvent true }
                 val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
                     ?: return@onPreviewKeyEvent false
                 when (action) {
@@ -245,6 +255,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 onVersions = { panel = Panel.VERSIONS },
                 onStats = { panel = Panel.STATS },
                 onGuide = onOpenGuide,
+                onGames = if (sportsReady) ({ viewModel.loadLiveGames(); panel = Panel.GAMES }) else null,
                 onScores = if (scoreboard != null) viewModel::toggleScores else null,
                 scoresVisible = scoresVisible,
                 timeshift = timeshiftState,
@@ -269,9 +280,17 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
         }
 
         AnimatedVisibility(
-            visible = panel != Panel.NONE,
-            enter = slideInHorizontally { it },
-            exit = slideOutHorizontally { it },
+            visible = panel == Panel.GAMES,
+            enter = slideInHorizontally(MagMotion.spring()) { -it } + fadeIn(MagMotion.quick()),
+            exit = slideOutHorizontally(MagMotion.spring()) { -it } + fadeOut(MagMotion.quick()),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            GamesPanel(liveGames, ui.channel?.id, panelFocus) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
+        }
+        AnimatedVisibility(
+            visible = panel != Panel.NONE && panel != Panel.GAMES,
+            enter = slideInHorizontally(MagMotion.spring()) { it } + fadeIn(MagMotion.quick()),
+            exit = slideOutHorizontally(MagMotion.spring()) { it } + fadeOut(MagMotion.quick()),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
             when (panel) {
@@ -288,7 +307,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
                 Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder)
-                Panel.NONE -> Unit
+                Panel.NONE, Panel.GAMES -> Unit
             }
         }
 
@@ -361,6 +380,61 @@ private fun TopBar(ui: LiveUiState, player: PlayerState) {
             if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()
             player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
             if (channel.isFavorite) StatusPill("★ Favourite")
+        }
+    }
+}
+
+/**
+ * Games on now, grouped by competition, each with the viewer's channel for it: OK switches to that channel
+ * without leaving the player. The game being watched is marked. Right or Back close the list.
+ */
+@Composable
+private fun GamesPanel(games: List<LiveGame>?, playingId: Long?, focus: FocusRequester, onWatch: (Long) -> Unit) {
+    LaunchedEffect(games != null) { if (games != null) focus.requestWhenReady() }
+    Column(
+        Modifier.fillMaxHeight().width(460.dp)
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color(0xF70B0E18), 1f to Color(0xE60B0E18)))
+            .padding(top = 26.dp, start = 22.dp, end = 18.dp),
+    ) {
+        Text("LIVE NOW", style = MagType.Section.copy(fontSize = 18.sp), color = MagColors.Text)
+        Text("OK switches channel · Right closes", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+        when {
+            games == null -> LoadingSpinner(Modifier.padding(top = 40.dp).align(Alignment.CenterHorizontally))
+            games.isEmpty() -> Text("No games are on right now.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+            else -> {
+                val first = games.indexOfFirst { it.channel?.channelId == playingId }.takeIf { it >= 0 } ?: games.indexOfFirst { it.channel != null }.coerceAtLeast(0)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                    games.forEachIndexed { i, g ->
+                        // Games on the viewer's channels by competition, then the rest under one heading.
+                        val heading = if (g.channel == null) "Not on your channels" else g.fixture.league.name
+                        val previous = games.getOrNull(i - 1)?.let { p -> if (p.channel == null) "Not on your channels" else p.fixture.league.name }
+                        if (heading != previous) item(key = "h${g.fixture.id}") {
+                            Tag(heading, Modifier.padding(top = if (i == 0) 0.dp else 10.dp, bottom = 4.dp, start = 4.dp))
+                        }
+                        item(key = g.fixture.id) {
+                            val ch = g.channel
+                            val playing = ch != null && ch.channelId == playingId
+                            MagFocusSurface(
+                                onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
+                                shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                                container = if (playing) Color(0x1FFFB547) else Color(0x0FFFFFFF),
+                                modifier = Modifier.fillMaxWidth().then(if (i == first) Modifier.focusRequester(focus) else Modifier),
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(g.fixture.shortTitle(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOfNotNull("Playing".takeIf { playing }, ch?.channelName ?: g.fixture.league.name, g.fixture.statusText()).joinToString(" · "),
+                                            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    g.fixture.scoreLine?.let { Text(it, style = MagType.Score.copy(fontSize = 16.sp), color = MagColors.TextPrimary, modifier = Modifier.padding(start = 10.dp)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -458,6 +532,7 @@ private fun Hud(
     onVersions: () -> Unit,
     onStats: () -> Unit,
     onGuide: () -> Unit,
+    onGames: (() -> Unit)?,
     onScores: (() -> Unit)?,
     scoresVisible: Boolean,
     timeshift: com.magstrem.core.data.recording.TimeshiftState,
@@ -539,6 +614,7 @@ private fun Hud(
                     } else {
                         item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true, modifier = Modifier.focusRequester(hudFocus)) }
                     }
+                    if (onGames != null) item { MagButton("Live games", onGames, icon = MagIcons.Sports, compact = true) }
                     item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
                     item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }

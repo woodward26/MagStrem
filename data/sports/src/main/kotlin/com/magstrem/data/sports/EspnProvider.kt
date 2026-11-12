@@ -253,8 +253,11 @@ class EspnProvider(
 
     private fun broadcasts(comp: JsonObject): List<Broadcast> {
         val geo = comp.arr("geoBroadcasts").mapNotNull { g -> g.obj("media")?.str("shortName")?.let { Broadcast(it, g.str("region")) } }
-        val plain = comp.arr("broadcasts").flatMap { b -> (b["names"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } }
-            .map { Broadcast(it, null) }
+        // The scoreboard lists {"names": [...]}; the match summary lists {"media": {"shortName": ...}, "region": ...}.
+        val plain = comp.arr("broadcasts").flatMap { b ->
+            val names = (b["names"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.map { Broadcast(it, null) }
+            names + listOfNotNull(b.obj("media")?.str("shortName")?.let { Broadcast(it, b.str("region")) })
+        }
         return (geo + plain).distinctBy { it.name.lowercase() }
     }
 

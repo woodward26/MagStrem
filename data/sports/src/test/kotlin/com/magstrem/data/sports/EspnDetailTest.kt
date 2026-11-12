@@ -83,5 +83,8 @@ class EspnDetailTest {
         assertThat(nba.lastPlay).isEqualTo("Lakers offensive team rebound")
         assertThat(nba.leaders.map { it.category }.toSet()).containsAtLeast("Points", "Assists", "Rebounds")
         assertThat(nba.winProbabilityHome).isNotEmpty()
+        // The match summary lists broadcasters as {"media": {"shortName": ...}}, unlike the scoreboard; without
+        // them the match page could not find the viewer's channel for the game.
+        assertThat(nba.fixture.broadcasts.map { it.name }).containsAtLeast("NBA TV", "Spectrum Sports Net")
     }
 }

@@ -236,6 +236,14 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
         shot("07-player")
+        // Left while watching: the games on now, to switch channel without leaving the picture.
+        press(Key.DirectionLeft)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        System.err.println("FOCUSED in live games: " + focused())
+        shot("07b-player-live-games")
+        press(Key.DirectionRight)
+        Thread.sleep(800); compose.waitForIdle()
         press(Key.DirectionCenter) // HUD
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())
@@ -381,9 +389,11 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         val poster = step(Key.DirectionRight)
         assertFirstOfLine(poster, "poster wall")
+        val perLine = line(poster).size
+        assertThat(perLine).isAtLeast(3)
         val posters = mutableListOf(poster.label())
-        repeat(4) { posters += step(Key.DirectionRight).label() }
-        assertThat(posters.toSet()).hasSize(5)
+        repeat(perLine - 1) { posters += step(Key.DirectionRight).label() }
+        assertThat(posters.toSet()).hasSize(perLine)
         assertThat(step(Key.DirectionRight).label()).isEqualTo(posters.last())
 
         // Settings: Down from a playlist goes to its own first button, then on to the next line's first button.

@@ -1,5 +1,13 @@
 package com.magstrem.feature.sports
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.magstrem.core.designsystem.ChannelLogo
+import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -133,7 +141,11 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
     val s by viewModel.state.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     val d = s.detail
-    LaunchedEffect(d != null) { if (d != null) focus.requestWhenReady() }
+    // Channels arrive a moment after the match: when they do, the first one takes focus, unless the viewer
+    // has already pressed a key.
+    var touched by remember { mutableStateOf(false) }
+    val hasBroadcasts = !s.where.isNullOrEmpty()
+    LaunchedEffect(d != null, hasBroadcasts) { if (d != null && !touched) focus.requestWhenReady() }
     AmbientBackground {
         if (d == null) {
             if (s.error != null) StateMessage("Match unavailable", s.error, Modifier.align(Alignment.Center))
@@ -141,13 +153,13 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
             return@AmbientBackground
         }
         val f = d.fixture
-        Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 16.dp)) {
+        Column(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }.padding(start = 30.dp, end = 30.dp, top = 16.dp)) {
             ScoreHeader(d)
+            val broadcasts = s.where.orEmpty().take(4)
             Row(Modifier.tvRowGroup().padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val ch = s.where?.firstOrNull()
-                if (ch != null) MagButton(if (f.isLiveNow) "Watch live · ${ch.channelName}" else "Watch ${ch.channelName}", onClick = { onPlayChannel(ch.channelId) }, icon = MagIcons.Play, live = f.isLiveNow, modifier = Modifier.focusRequester(focus))
-                if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = if (ch == null) Modifier.focusRequester(focus) else Modifier)
-                MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (ch == null && f.status != MatchStatus.SCHEDULED) Modifier.focusRequester(focus) else Modifier)
+                val first = if (broadcasts.isEmpty()) Modifier.focusRequester(focus) else Modifier
+                if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = first)
+                MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (f.status != MatchStatus.SCHEDULED) first else Modifier)
                 MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
                 MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
             }
@@ -169,9 +181,15 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                     d.downAndDistance?.let { dd -> Text(listOfNotNull(d.ballPossession, dd).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(top = 6.dp)) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    // Where the viewer can watch it: their own channels, the strongest evidence first. OK plays.
+                    if (broadcasts.isNotEmpty()) Panel(Modifier.fillMaxWidth(), title = "Your broadcasts") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            broadcasts.forEachIndexed { i, b -> Broadcast(b, live = f.isLiveNow, onClick = { onPlayChannel(b.channelId) }, modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier) }
+                        }
+                    }
                     if (d.winProbabilityHome.size > 1) Panel(Modifier.fillMaxWidth(), title = "Win probability") { WinProbability(d) }
                     if (d.leaders.isNotEmpty()) Panel(Modifier.fillMaxWidth(), title = "Leaders") {
-                        d.leaders.groupBy { it.category }.entries.take(if (d.winProbabilityHome.size > 1) 2 else 3).forEach { (cat, list) ->
+                        d.leaders.groupBy { it.category }.entries.take((3 - (if (d.winProbabilityHome.size > 1) 1 else 0) - (if (broadcasts.isNotEmpty()) 1 else 0)).coerceAtLeast(1)).forEach { (cat, list) ->
                             Tag(cat, Modifier.padding(top = 4.dp))
                             list.sortedBy { it.side }.forEach { l ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -187,13 +205,32 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                         d.form[TeamSide.AWAY]?.takeIf { it.isNotEmpty() }?.let { "Form ${f.away.abbr()}  ${it.joinToString(" ")}" },
                         d.headToHead, d.odds?.let { "Line: $it" }, d.attendance?.let { "Attendance %,d".format(it) }, f.venue,
                     )
-                    if (facts.isNotEmpty() || !s.where.isNullOrEmpty()) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
+                    if (facts.isNotEmpty()) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
                         facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) }
-                        s.where?.takeIf { it.isNotEmpty() }?.let { w -> Text("On your channels: " + w.take(3).joinToString { it.channelName }, style = MaterialTheme.typography.bodyMedium, color = MagColors.Ok, maxLines = 2, modifier = Modifier.padding(top = 4.dp)) }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+/** One channel carrying the game: logo, name, why we think so, and how sure. */
+@Composable
+private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = Color(0x0FFFFFFF)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            ChannelLogo(b.logoUrl, b.channelName, size = 24.dp)
+            Column(Modifier.weight(1f)) {
+                Text(b.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(b.reason, style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            when (b.evidence) {
+                com.magstrem.core.model.MatchEvidence.STRONG -> Text(if (live) "● On now" else "Listed", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = if (live) MagColors.Live else MagColors.Ok)
+                com.magstrem.core.model.MatchEvidence.LIKELY -> Text("Likely", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.Amber)
+                com.magstrem.core.model.MatchEvidence.POSSIBLE -> Text("Possible", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary)
+            }
+            Text(b.channelNumber.toString(), style = MagType.Tag.copy(fontSize = 10.sp), color = MagColors.TextSecondary)
         }
     }
 }
