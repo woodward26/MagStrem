@@ -25,7 +25,7 @@ class PlaylistDrmTest {
         assertThat(PlaylistDrm.configuration(StreamDrm(DrmScheme.CLEARKEY, clearKeys = mapOf("a" to "b"))).licenseUri).isNull()
     }
 
-    @Test fun `mime hints come from the path only; a bare manifest URL has none`() {
+    @Test fun `mime hints come from the path only, so a bare manifest URL has none`() {
         assertThat(LivePlayerController.mimeHint("https://cdn.example/live/manifest")).isNull()
         assertThat(LivePlayerController.mimeHint("https://cdn.example/a.mpd?t=1")).isEqualTo(androidx.media3.common.MimeTypes.APPLICATION_MPD)
     }
