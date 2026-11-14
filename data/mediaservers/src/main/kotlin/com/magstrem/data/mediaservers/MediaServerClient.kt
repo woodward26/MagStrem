@@ -36,6 +36,10 @@ interface MediaServerClient {
     fun item(itemId: String): MediaItem
     fun search(query: String, limit: Int = 40): List<MediaItem>
     fun recentlyAdded(limit: Int = 20): List<MediaItem> = emptyList()
+
+    /** Newest films ([com.magstrem.core.model.MediaType.MOVIE]) or series ([com.magstrem.core.model.MediaType.SERIES]) only. */
+    fun recentlyAdded(limit: Int, type: com.magstrem.core.model.MediaType): List<MediaItem> =
+        recentlyAdded(limit * 3).filter { it.type == type }.take(limit)
     fun stream(item: MediaItem): StreamInfo
     /**
      * A server-transcoded stream (H.264/AAC HLS) for files this device cannot decode; null when the source

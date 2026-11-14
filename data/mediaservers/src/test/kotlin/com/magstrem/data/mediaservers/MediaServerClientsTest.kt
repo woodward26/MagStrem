@@ -197,16 +197,21 @@ class MediaServerClientsTest {
         assertThat(ep.key.itemId).isEqualTo("e9002.mp4")
         assertThat(ep.displayTitle).isEqualTo("S2 E1 · Return")
         assertThat(c.stream(ep).url).endsWith("/series/u/p/9002.mp4")
+
+        // Recently added: newest first by the panel's "added" date, films and series apart.
+        assertThat(c.recentlyAdded(10, MediaType.MOVIE).map { it.key.itemId }).containsExactly("m502.mp4", "m501.mkv").inOrder()
+        assertThat(c.recentlyAdded(1, MediaType.MOVIE).map { it.title }).containsExactly("EN - Heat (1995)")
+        assertThat(c.recentlyAdded(10, MediaType.SERIES).map { it.title }).containsExactly("Dark")
     }
 
     private fun xtream(action: String?, seriesId: String?) = when (action) {
         "get_vod_categories" -> """[{"category_id":"10","category_name":"Movies EN"}]"""
         "get_series_categories" -> """[{"category_id":"20","category_name":"Series EN"}]"""
-        "get_vod_streams" -> """[{"stream_id":501,"name":"EN - The Matrix (1999)","stream_icon":"http://img/m.jpg","rating":"8.2","container_extension":"mkv","tmdb":"603"},
-                                {"stream_id":502,"name":"EN - Heat (1995)","container_extension":"mp4"}]"""
+        "get_vod_streams" -> """[{"stream_id":501,"name":"EN - The Matrix (1999)","stream_icon":"http://img/m.jpg","rating":"8.2","container_extension":"mkv","tmdb":"603","added":"1700000000"},
+                                {"stream_id":502,"name":"EN - Heat (1995)","container_extension":"mp4","added":"1760000000"}]"""
         "get_vod_info" -> """{"info":{"tmdb_id":"603","plot":"A hacker...","duration_secs":"8160","releasedate":"1999-03-31","backdrop_path":["http://img/back.jpg"],"genre":"Action, Sci-Fi"},
                               "movie_data":{"stream_id":501,"name":"The Matrix","container_extension":"mkv"}}"""
-        "get_series" -> """[{"series_id":77,"name":"Dark","cover":"http://img/dark.jpg","plot":"Time...","releaseDate":"2017-12-01","backdrop_path":["http://img/dark-b.jpg"]}]"""
+        "get_series" -> """[{"series_id":77,"last_modified":"1750000000","name":"Dark","cover":"http://img/dark.jpg","plot":"Time...","releaseDate":"2017-12-01","backdrop_path":["http://img/dark-b.jpg"]}]"""
         "get_series_info" -> if (seriesId == "77") """{"info":{"name":"Dark","plot":"Time..."},
                               "episodes":{"1":[{"id":"9001","episode_num":1,"title":"Secrets","container_extension":"mkv","season":1}],
                                           "2":[{"id":"9002","episode_num":1,"title":"Return","container_extension":"mp4","season":2,"info":{"duration_secs":3000}}]}}""" else "[]"

@@ -123,6 +123,28 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
         return count
     }
 
+    /**
+     * Streams each object of an action's array (`get_vod_streams`, `get_series`, ...) to [sink] without holding
+     * the whole list: a full catalogue can be tens of thousands of entries. Returns the count.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun actionStream(c: XtreamCredentials, action: String, params: Map<String, String> = emptyMap(), sink: (JsonObject) -> Unit): Int {
+        val url = api(c, action) { params.forEach { (k, v) -> addQueryParameter(k, v) } }
+        var count = 0
+        execute(url) { body ->
+            val buffered = body.buffered()
+            buffered.mark(1)
+            var first = buffered.read()
+            while (first != -1 && Character.isWhitespace(first)) { buffered.mark(1); first = buffered.read() }
+            buffered.reset()
+            if (first != '['.code) return@execute
+            json.decodeToSequence(buffered, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED).forEach { el ->
+                (el as? JsonObject)?.let { sink(it); count++ }
+            }
+        }
+        return count
+    }
+
     /** Builds a playable live URL. Prefer HLS when the account allows it, else MPEG-TS. */
     fun liveStreamUrl(c: XtreamCredentials, streamId: Long, allowedFormats: List<String> = emptyList()): String {
         val ext = when {

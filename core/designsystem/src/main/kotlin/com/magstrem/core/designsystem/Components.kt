@@ -274,9 +274,10 @@ internal fun logoLetters(name: String): String {
 
 /** Team crest: the provider's logo when present, otherwise the abbreviation on a coloured disc. */
 @Composable
-fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, neutral: Boolean = false) {
     var failed by remember(logoUrl) { mutableStateOf(false) }
-    Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) MagColors.artColor(abbreviation) else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
+    val fallback = if (neutral) Color(0x26FFFFFF) else MagColors.artColor(abbreviation)
+    Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) fallback else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
         if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
         else AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.12f), onError = { failed = true })
     }
@@ -421,7 +422,15 @@ fun MagChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modi
     }
 }
 
-/** 220×124 dp landscape tile: gradient (or artwork), optional LIVE badge / source label, title, subtitle, progress. */
+/** A team for a card: its abbreviation and the provider's crest, when there is one. */
+@androidx.compose.runtime.Immutable
+data class CardCrest(val abbreviation: String, val logoUrl: String?)
+
+/**
+ * 220×124 dp landscape card on a quiet dark surface. What fills it, in order: [imageUrl] (programme or title
+ * artwork, cropped to fill), the two teams' [crests] for a game, the channel's [logoUrl], or the name's
+ * initials. No made-up colours: the picture comes from the guide, the sports provider or the playlist.
+ */
 @Composable
 fun WideCard(
     title: String,
@@ -433,11 +442,35 @@ fun WideCard(
     source: String? = null,
     progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
+    logoUrl: String? = null,
+    crests: Pair<CardCrest, CardCrest>? = null,
 ) {
-    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(220.dp).height(124.dp)) {
-        if (imageUrl != null) {
-            AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
+    var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+    val art = imageUrl?.takeIf { it.isNotBlank() && !imageFailed }
+    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, containerBrush = if (art == null) CardSurface else null, border = null, modifier = modifier.width(220.dp).height(124.dp)) {
+        if (art != null) {
+            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(), onError = { imageFailed = true })
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))))
+            // The channel stays recognisable on programme artwork.
+            if (!logoUrl.isNullOrBlank() && !logoFailed) Box(
+                Modifier.align(Alignment.TopEnd).padding(top = if (source != null) 26.dp else 7.dp, end = 7.dp).size(width = 46.dp, height = 26.dp)
+                    .clip(RoundedCornerShape(5.dp)).background(Color(0xB30B0F19)).padding(3.dp),
+            ) { AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onError = { logoFailed = true }) }
+        } else {
+            // Top area between the badges and the text: crests, logo or initials, centred.
+            Box(Modifier.fillMaxWidth().height(80.dp).padding(top = 20.dp), contentAlignment = Alignment.Center) {
+                when {
+                    crests != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 40.dp, neutral = true)
+                        Text("v", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                        TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 40.dp, neutral = true)
+                    }
+                    !logoUrl.isNullOrBlank() && !logoFailed ->
+                        AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 120.dp, height = 46.dp), onError = { logoFailed = true })
+                    else -> Text(logoLetters(title), style = MagType.Score.copy(fontSize = 24.sp), color = Color(0x40FFFFFF), maxLines = 1)
+                }
+            }
         }
         Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth()) {
@@ -453,6 +486,9 @@ fun WideCard(
         }
     }
 }
+
+/** The quiet surface of a card without artwork. */
+private val CardSurface = Brush.verticalGradient(listOf(Color(0xFF1E293B), Color(0xFF151C2C)))
 
 /** 120×175 dp portrait poster: artwork or gradient, source label, condensed uppercase title. */
 @Composable

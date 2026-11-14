@@ -177,6 +177,7 @@ private fun HomeContent(
                 WideCard(
                     title = f.shortTitle(), live = true, source = s.channel?.channelName,
                     subtitle = listOfNotNull(f.league.name, f.statusText(), f.visibleScoreLine()).joinToString(" · "),
+                    imageUrl = s.art, logoUrl = s.channel?.logoUrl, crests = f.crests(),
                     onClick = { s.channel?.let { onPlay(it.channelId) } ?: onOpenFixture(f.id) },
                     onLongClick = { onOpenFixture(f.id) },
                 )
@@ -188,6 +189,7 @@ private fun HomeContent(
                 WideCard(
                     title = f.shortTitle(), live = f.isLiveNow,
                     subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.visibleScoreLine()).joinToString(" · "),
+                    logoUrl = s.channel?.logoUrl, crests = f.crests(),
                     onClick = { if (f.isLiveNow && s.channel != null) onPlay(s.channel!!.channelId) else onOpenFixture(f.id) },
                 )
             }
@@ -204,19 +206,30 @@ private fun HomeContent(
                         )
                     }
                 }
+                HomeRow.NEW_MOVIES -> if (state.newMovies.isNotEmpty()) shelf(row.name, row.title, "In your library") {
+                    items(state.newMovies, key = { "nm" + it.key.encode() }) { m ->
+                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) })
+                    }
+                }
+                HomeRow.NEW_SERIES -> if (state.newSeries.isNotEmpty()) shelf(row.name, row.title, "In your library") {
+                    items(state.newSeries, key = { "ns" + it.key.encode() }) { m ->
+                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) })
+                    }
+                }
                 HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) shelf(row.name, row.title, "From your guide") {
                     items(state.onNow, key = { "n" + it.channel.id }) { n ->
                         val left = ((n.programme.stopMillis - now) / 60_000).coerceAtLeast(0)
                         WideCard(
                             title = n.programme.title, subtitle = "${n.channel.name} · $left min left",
                             progress = n.programme.progressAt(now), source = n.channel.number.toString(),
+                            imageUrl = n.programme.iconUrl, logoUrl = n.channel.logoUrl,
                             onClick = { onPlay(n.channel.id) },
                         )
                     }
                 }
                 HomeRow.FOR_YOU_NOW -> if (state.forYouNow.isNotEmpty()) shelf(row.name, row.title, "Learned on this TV") {
                     items(state.forYouNow, key = { "u" + it.channel.id }) { r ->
-                        WideCard(title = r.channel.name, subtitle = r.reason, onClick = { onPlay(r.channel.id) }, imageUrl = null)
+                        WideCard(title = r.channel.name, subtitle = r.reason, onClick = { onPlay(r.channel.id) }, logoUrl = r.channel.logoUrl)
                     }
                 }
                 HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) shelf(row.name, row.title) {
@@ -254,7 +267,7 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
             val p = state.onNow.firstOrNull { it.channel.id == ch.id }?.programme
             WideCard(
                 title = ch.name, subtitle = p?.title ?: ch.categoryName, source = ch.number.toString(),
-                progress = p?.progressAt(now), imageUrl = null, onClick = { onPlay(ch.id) },
+                progress = p?.progressAt(now), imageUrl = p?.iconUrl, logoUrl = ch.logoUrl, onClick = { onPlay(ch.id) },
             )
         }
     }
@@ -485,3 +498,8 @@ private fun DrawScope.surface(sport: Sport?) {
         else -> drawCircle(c, radius = size.height * 0.3f, center = Offset(cx, cy), style = st)
     }
 }
+
+/** Both teams' crests for a game card (the abbreviation shows when the provider has no crest). */
+private fun com.magstrem.core.model.Fixture.crests() =
+    com.magstrem.core.designsystem.CardCrest(home.shortName ?: home.name, home.badgeUrl) to
+        com.magstrem.core.designsystem.CardCrest(away.shortName ?: away.name, away.badgeUrl)

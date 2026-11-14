@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.17.0 (2026-11-14): guide updates, Home artwork, films and series apart
+
+- **Guide update could never finish on a large provider guide.** Android stops ordinary background work after
+  ten minutes; a full Xtream guide (many channels × several days) can take longer on a TV box, and the
+  refresh was then thrown away and retried, with the old guide (or none) left in place. The refresh now runs
+  as a foreground task under a quiet "Updating TV guide" notification. [IMPLEMENTED] — not device verified;
+  whether this was the cause on the user's TV is not confirmed.
+- **"Update guide now" visibly does something**: a live line under the button ("Downloading…", "Reading …:
+  40,000 programmes", "Matching channels to the guide…", "Waiting for a network connection…"). Pressing it
+  replaces a refresh that is only waiting to retry. Each guide source shows when it updated, how many
+  programmes it holds and, for a playlist's own guide, how many of its channels are matched (so an empty
+  guide explains itself). [IMPLEMENTED] [TESTED: repository integration test]
+- **The open guide re-reads programmes when a refresh finishes** (it used to keep what it loaded first,
+  empty rows included). [IMPLEMENTED]
+- **Home cards without colour gradients**: programme artwork from the guide when it has any (with the channel
+  logo on it), the two teams' crests for games, the channel logo, or the name's initials, on a dark card.
+  [IMPLEMENTED] [TESTED: render]
+- **Recently added movies / Recently added series** rows on Home (new layout rows, placed after Continue
+  watching, also in layouts saved before). Xtream panels have no "latest" call: the full film and series
+  lists are streamed once (not held in memory) and the newest kept by the panel's added date, refreshed every
+  half hour. [IMPLEMENTED] [TESTED]
+- **On demand: Movies and TV series apart.** The two are the first entries on the left; collections and titles
+  follow the one chosen. [IMPLEMENTED] [TESTED]
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.16.0 (2026-11-14): live guide fixes from the user's TV photos
 
 - **Category names no longer cut off.** The guide's category column is wider (204 dp, was 150), and the

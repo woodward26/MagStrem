@@ -99,17 +99,35 @@ data class LibraryUiState(
     val history: List<com.magstrem.core.model.ResumeEntry>? = null,
     val showHistory: Boolean = false,
     val filter: LibraryFilter = LibraryFilter.ALL,
+    /** Films or TV series: which collections and titles the screen shows. */
+    val kind: LibraryKind = LibraryKind.MOVIES,
 ) {
+    /** The open source's collections of the chosen [kind]. */
+    val kindLibraries: List<MediaLibrary> get() = libraries.filter { kind.holds(it.kind) }
+
     /** Calendar and History replace the title wall. */
     val special: Boolean get() = showCalendar || showHistory
 
     /** The titles of the open collection that pass [filter]. Folders always show, so they stay browsable. */
     val shown: List<MediaItem>
-        get() = when (filter) {
-            LibraryFilter.ALL -> items
-            LibraryFilter.UNWATCHED -> items.filter { it.type == MediaType.FOLDER || (it.progress == null && !it.serverCompleted && (it.serverPositionMs ?: 0) == 0L) }
-            LibraryFilter.STARTED -> items.filter { it.type == MediaType.FOLDER || it.progress?.completed == false }
+        get() = items.filter { it.type == MediaType.FOLDER || kind.holds(it.type) }.let { list ->
+            when (filter) {
+                LibraryFilter.ALL -> list
+                LibraryFilter.UNWATCHED -> list.filter { it.type == MediaType.FOLDER || (it.progress == null && !it.serverCompleted && (it.serverPositionMs ?: 0) == 0L) }
+                LibraryFilter.STARTED -> list.filter { it.type == MediaType.FOLDER || it.progress?.completed == false }
+            }
         }
+}
+
+/** On demand is split in two: films (and other videos) and TV series. */
+enum class LibraryKind(val label: String, val noun: String) {
+    MOVIES("Movies", "movies"),
+    SERIES("TV series", "TV series");
+
+    fun holds(type: MediaType): Boolean = when (this) {
+        SERIES -> type == MediaType.SERIES || type == MediaType.SEASON || type == MediaType.EPISODE
+        MOVIES -> type != MediaType.SERIES && type != MediaType.SEASON && type != MediaType.EPISODE
+    }
 }
 
 /** Which titles of a collection the wall shows. Applies to what has been loaded; more loads as you scroll. */
@@ -149,6 +167,17 @@ class LibraryViewModel @Inject constructor(
 
     fun setFilter(filter: LibraryFilter) = _state.update { it.copy(filter = filter) }
 
+    /** Movies or TV series: opens the first collection of that kind in the current source. */
+    fun setKind(kind: LibraryKind) {
+        if (kind == _state.value.kind && !_state.value.special) return
+        _state.update { it.copy(kind = kind, showCalendar = false, showHistory = false) }
+        val s = _state.value
+        if (s.sourceId == null) { s.sources?.firstOrNull()?.let { selectSource(it.id) }; return }
+        val first = s.kindLibraries.firstOrNull()
+        if (first != null) selectLibrary(first.id)
+        else _state.update { it.copy(libraryId = null, items = emptyList(), folders = emptyList(), nextOffset = null, loading = false, error = null) }
+    }
+
     fun showCalendar() {
         _state.update { it.copy(showCalendar = true, showHistory = false, sourceId = null, libraryId = null) }
         viewModelScope.launch {
@@ -158,11 +187,14 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun selectSource(id: Long) {
-        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar, history = it.history, filter = it.filter) }
+        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar, history = it.history, filter = it.filter, kind = it.kind) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.libraries(id) }
-                .onSuccess { libs -> _state.update { it.copy(libraries = libs, loading = false) }; libs.firstOrNull()?.let { selectLibrary(it.id) } }
+                .onSuccess { libs ->
+                    _state.update { it.copy(libraries = libs, loading = false) }
+                    _state.value.kindLibraries.firstOrNull()?.let { selectLibrary(it.id) }
+                }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: "Source unavailable") } }
         }
     }
@@ -244,11 +276,14 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         Tag("On demand", Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
                         Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
+                            // Films and series apart, as two sections; everything below follows the one chosen.
+                            items(LibraryKind.entries.toList(), key = { "k${it.name}" }) { k -> Pick(k.label, null, k == s.kind && !s.special) { viewModel.setKind(k) } }
+                            item(key = "sources") { Tag("Sources", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(sources, key = { "s${it.id}" }) { src ->
                                 Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special) { viewModel.selectSource(src.id) }
                             }
-                            if (s.libraries.isNotEmpty()) item(key = "libs") { Tag("Collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
-                            items(s.libraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special) { viewModel.selectLibrary(lib.id) } }
+                            if (s.kindLibraries.isNotEmpty()) item(key = "libs") { Tag(if (s.kind == LibraryKind.SERIES) "Series collections" else "Movie collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
+                            items(s.kindLibraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special) { viewModel.selectLibrary(lib.id) } }
                             if (!s.special) {
                                 item(key = "show") { Tag("Show", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                                 items(LibraryFilter.entries.toList(), key = { "f${it.name}" }) { f -> Pick(f.label, null, f == s.filter) { viewModel.setFilter(f) } }
@@ -273,6 +308,10 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                             s.showCalendar -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { Calendar(s.calendar, onOpen) }
                             s.showHistory -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { History(s.history, onOpen) }
                             s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
+                            !s.loading && s.libraries.isNotEmpty() && s.kindLibraries.isEmpty() -> StateMessage(
+                                "No ${s.kind.noun} here",
+                                "${sources.firstOrNull { it.id == s.sourceId }?.name ?: "This source"} has no ${s.kind.noun}. Pick another source on the left.",
+                            )
                             (s.loading || (s.filter != LibraryFilter.ALL && s.nextOffset != null)) && shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                             shown.isEmpty() -> StateMessage(if (s.filter == LibraryFilter.ALL) "Empty" else s.filter.label, s.filter.empty)
                             else -> LazyVerticalGrid(

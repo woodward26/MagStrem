@@ -53,7 +53,13 @@ import javax.inject.Inject
 data class OnNowItem(val channel: Channel, val programme: EpgProgramme)
 
 /** A fixture and the user's channel most likely showing it (null when no channel matched). */
-data class SportsItem(val fixture: Fixture, val channel: ChannelSuggestion?, val favorite: Boolean)
+data class SportsItem(
+    val fixture: Fixture,
+    val channel: ChannelSuggestion?,
+    val favorite: Boolean,
+    /** Artwork the guide gives the programme on that channel right now, when it has any. */
+    val art: String? = null,
+)
 
 /** One slide of the billboard at the top of Home. [channelId] is set when a live picture can play behind it. */
 sealed interface HomeHero {
@@ -95,6 +101,9 @@ data class HomeUiState(
     val teamGames: List<SportsItem> = emptyList(),
     /** Recently added titles from the user's media sources, artwork first. */
     val newTitles: List<MediaItem> = emptyList(),
+    /** Newest films and series across the viewer's media sources, for the "Recently added" rows. */
+    val newMovies: List<MediaItem> = emptyList(),
+    val newSeries: List<MediaItem> = emptyList(),
     val livePreviews: Boolean = true,
     /** Channel currently playing behind the billboard (null when nothing is tuned). */
     val previewChannelId: Long? = null,
@@ -133,6 +142,7 @@ class HomeViewModel @Inject constructor(
     private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
     private val newTitles = MutableStateFlow<List<MediaItem>>(emptyList())
+    private val newByType = MutableStateFlow<Pair<List<MediaItem>, List<MediaItem>>>(emptyList<MediaItem>() to emptyList())
 
     // Live picture behind the billboard: one muted player, tuned after the slide has rested for a moment and
     // stopped before any full-screen playback, so one-stream accounts never need two connections.
@@ -156,8 +166,14 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             mediaSources.observe().collectLatest { sources ->
                 while (true) {
-                    val items = sources.take(3).flatMap { src -> runCatching { library.recentlyAdded(src.id, 12) }.getOrDefault(emptyList()) }
-                    newTitles.value = items.sortedByDescending { it.backdropUrl != null }.take(8)
+                    // Newest films and series per source, then together (sources interleaved, so one big
+                    // library does not hide the others). The billboard takes a few with artwork from them.
+                    val some = sources.take(4)
+                    fun mix(lists: List<List<MediaItem>>) = (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+                    val movies = mix(some.map { src -> runCatching { library.recentlyAdded(src.id, 20, com.magstrem.core.model.MediaType.MOVIE) }.getOrDefault(emptyList()) })
+                    val series = mix(some.map { src -> runCatching { library.recentlyAdded(src.id, 20, com.magstrem.core.model.MediaType.SERIES) }.getOrDefault(emptyList()) })
+                    newByType.value = movies.distinctBy { it.key } to series.distinctBy { it.key }
+                    newTitles.value = (movies.take(6) + series.take(6)).sortedByDescending { it.backdropUrl != null }.take(8)
                     delay(30 * 60_000L)
                 }
             }
@@ -215,9 +231,16 @@ class HomeViewModel @Inject constructor(
         val watch = sports.watchable((live + teamFixtures).distinctBy { it.id })
         fun item(f: Fixture) = SportsItem(f, watch[f.id].orEmpty().firstOrNull { it.evidence != MatchEvidence.POSSIBLE }, fav(f))
         val liveItems = live.map(::item).sortedWith(compareBy({ !it.favorite }, { it.channel == null }, { it.fixture.league.name })).take(16)
+            .map { it.copy(art = it.channel?.let { c -> guideArt(c.channelId) }) }
         val teamItems = teamFixtures.map(::item).sortedWith(compareBy({ it.fixture.status != MatchStatus.LIVE && it.fixture.status != MatchStatus.HALFTIME }, { it.fixture.startMillis }))
         return liveItems to teamItems
     }
+
+    /** The guide's picture for what is on [channelId] now (programme artwork), if it has one. */
+    private suspend fun guideArt(channelId: Long): String? = runCatching {
+        val ch = channels.channel(channelId) ?: return null
+        epg.nowNext(ch.playlistId, ch.remoteId, System.currentTimeMillis()).now?.iconUrl
+    }.getOrNull()
 
     val state: StateFlow<HomeUiState> = combine(playlistFlow, lists, layout, profiles.activeProfile, scheduler.isRefreshing) { pl, l, lay, prof, refreshing ->
         HomeUiState(false, prof, lay, pl, l.recent, l.favorites, emptyList(), l.reminders, l.categories, refreshing)
@@ -227,6 +250,7 @@ class HomeViewModel @Inject constructor(
         .combine(settings.settings) { s, a -> s.copy(posterDepth = a.posterDepth, livePreviews = a.livePreviews) }
         .combine(sportsState) { s, sp -> s.copy(liveSports = sp.first, teamGames = sp.second) }
         .combine(newTitles) { s, t -> s.copy(newTitles = t) }
+        .combine(newByType) { s, n -> s.copy(newMovies = n.first, newSeries = n.second) }
         .combine(previewChannel) { s, c -> s.copy(previewChannelId = c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 

@@ -101,6 +101,35 @@ class XtreamVodClient(
         else -> throw MediaServerException("Item cannot be loaded directly", MediaServerException.Kind.NOT_FOUND)
     }
 
+    // Panels have no "latest" endpoint. The full film and series lists carry the date each was added
+    // ("added", "last_modified", Unix seconds); they are streamed once and only the newest few kept, then
+    // remembered for half an hour.
+    private val recentCache = HashMap<MediaType, Pair<Long, List<MediaItem>>>()
+
+    override fun recentlyAdded(limit: Int): List<MediaItem> {
+        val movies = recentlyAdded(limit, MediaType.MOVIE)
+        val series = recentlyAdded(limit, MediaType.SERIES)
+        return (movies.zip(series) { a, b -> listOf(a, b) }.flatten() + movies.drop(series.size) + series.drop(movies.size)).take(limit)
+    }
+
+    override fun recentlyAdded(limit: Int, type: MediaType): List<MediaItem> {
+        synchronized(recentCache) {
+            recentCache[type]?.let { (at, list) -> if (System.currentTimeMillis() - at < RECENT_TTL_MS && list.size >= limit) return list.take(limit) }
+        }
+        val keep = maxOf(limit, RECENT_KEEP)
+        val newest = java.util.PriorityQueue<Pair<Long, MediaItem>>(keep + 1, compareBy { it.first })
+        val (action, dateKey) = if (type == MediaType.SERIES) "get_series" to "last_modified" else "get_vod_streams" to "added"
+        xtream.actionStream(creds, action) { o ->
+            val added = o.long(dateKey) ?: return@actionStream
+            val item = (if (type == MediaType.SERIES) series(o) else movie(o)) ?: return@actionStream
+            newest.add(added to item)
+            if (newest.size > keep) newest.poll()
+        }
+        val list = newest.sortedByDescending { it.first }.map { it.second }
+        synchronized(recentCache) { recentCache[type] = System.currentTimeMillis() to list }
+        return list.take(limit)
+    }
+
     /** Panels have no search endpoint: searches the categories already loaded this session. */
     override fun search(query: String, limit: Int): List<MediaItem> {
         val q = query.trim().lowercase()
@@ -177,4 +206,9 @@ class XtreamVodClient(
     }
 
     private fun array(e: JsonElement): List<JsonObject> = (e as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+
+    private companion object {
+        const val RECENT_TTL_MS = 30 * 60_000L
+        const val RECENT_KEEP = 40
+    }
 }

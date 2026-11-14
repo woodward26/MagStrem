@@ -258,6 +258,16 @@ class ScreenshotTest {
         shot("10-title-page")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
+        // Films and series are apart: the demo source has films only, and says so under TV series.
+        waitFor("Sintel", 20_000)
+        compose.onAllNodesWithText("TV series").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("No TV series here", 10_000)
+        assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty()
+        shot("09c-on-demand-series")
+        compose.onAllNodesWithText("Movies").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Sintel", 20_000)
         // Into the player from the guide: OK on what is on now plays that channel full screen.
         open("Live guide")
         waitFor("Live sport", 20_000)
@@ -279,7 +289,9 @@ class ScreenshotTest {
         System.err.println("FOCUSED in live games: " + focused())
         shot("07b-player-live-games")
         // Up onto the tabs, Right to the next one: the list changes, focus stays on the tabs.
-        press(Key.DirectionUp, 3)
+        // The list opens on the game being watched, wherever it is in the list: walk up to the tabs.
+        var ups = 0
+        while (!focused().startsWith("Live now") && ups++ < 12) press(Key.DirectionUp)
         assertThat(focused()).startsWith("Live now")
         press(Key.DirectionRight)
         Thread.sleep(600); compose.waitForIdle()
@@ -366,6 +378,8 @@ class ScreenshotTest {
     @Test fun `d-pad - home rows move one item per press and remember their place`() {
         seed()
         waitFor("Live now", 20_000)
+        // Rows that load from the network (recently added titles) arrive a moment later; walk a settled page.
+        waitFor("Recently added movies", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         val hero = focusedNode()
         val heroLabel = hero.label(); val heroTop = hero.boundsInRoot.top

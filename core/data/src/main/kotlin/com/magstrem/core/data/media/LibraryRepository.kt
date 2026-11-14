@@ -53,6 +53,11 @@ class LibraryRepository @Inject constructor(
         progress.attach(sources.client(sourceId).recentlyAdded(limit))
     }
 
+    /** Newest films or series only ([type] MOVIE or SERIES). */
+    suspend fun recentlyAdded(sourceId: Long, limit: Int, type: MediaType): List<MediaItem> = guarded(sourceId) {
+        progress.attach(sources.client(sourceId).recentlyAdded(limit, type))
+    }
+
     /**
      * Other films and series from the same source, closest in genre first. This is the viewer's own library
      * ordered by overlap, not a recommendation service; empty when the source is unreachable.

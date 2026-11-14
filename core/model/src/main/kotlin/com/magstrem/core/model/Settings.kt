@@ -170,6 +170,8 @@ data class Profile(
 
 enum class HomeRow(val title: String) {
     RESUME_MEDIA("Continue watching"),
+    NEW_MOVIES("Recently added movies"),
+    NEW_SERIES("Recently added series"),
     FOR_YOU_NOW("Your usual at this time"),
     FOR_YOU_MEDIA("Recommended for you"),
     CONTINUE_WATCHING("Recent channels"),
@@ -184,7 +186,10 @@ data class HomeRowSetting(val row: HomeRow, val enabled: Boolean)
 object HomeLayoutDefaults {
     val rows: List<HomeRowSetting> = HomeRow.entries.map { HomeRowSetting(it, true) }
 
-    /** Encodes as "ROW:1,ROW:0"; unknown rows are dropped and missing rows appended (forward compatible). */
+    /**
+     * Encodes as "ROW:1,ROW:0"; unknown rows are dropped and rows added in a later version are put back where
+     * they belong by default (after the row that precedes them), switched on (forward compatible).
+     */
     fun encode(rows: List<HomeRowSetting>): String = rows.joinToString(",") { "${it.row.name}:${if (it.enabled) 1 else 0}" }
 
     fun decode(raw: String?): List<HomeRowSetting> {
@@ -193,7 +198,14 @@ object HomeLayoutDefaults {
             val row = HomeRow.entries.firstOrNull { it.name == part.substringBefore(':') } ?: return@mapNotNull null
             HomeRowSetting(row, part.substringAfter(':', "1") != "0")
         }.distinctBy { it.row }
-        return parsed + HomeRow.entries.filter { r -> parsed.none { it.row == r } }.map { HomeRowSetting(it, true) }
+        val result = parsed.toMutableList()
+        for (r in HomeRow.entries) {
+            if (result.any { it.row == r }) continue
+            val before = HomeRow.entries.take(r.ordinal).lastOrNull { p -> result.any { it.row == p } }
+            val at = if (before == null) 0 else result.indexOfFirst { it.row == before } + 1
+            result.add(at, HomeRowSetting(r, true))
+        }
+        return result
     }
 }
 
