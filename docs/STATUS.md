@@ -7,6 +7,34 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.16.0 (2026-11-14): live guide fixes from the user's TV photos
+
+- **Category names no longer cut off.** The guide's category column is wider (204 dp, was 150), and the
+  focused name scrolls (marquee) if it is still longer than the column. [IMPLEMENTED] [TESTED: render]
+- **Moving over a category shows its channels.** Resting on a category for 350 ms switches the grid to that
+  group; the cursor stays in the category column. Going back to All channels starts the list from its top
+  (fixed: rows are keyed by channel, so the list used to stay on the previous group's first channel).
+  [IMPLEMENTED] [TESTED: Robolectric D-pad walk]
+- **No auto-play while browsing.** The guide no longer starts a preview for the focused channel. Its picture
+  window only shows what was watched full screen, still playing, after Back. [IMPLEMENTED] [TESTED]
+- **Back from full screen keeps playing.** When the player was opened from the guide, Back hands the same
+  running player back to the guide (no new connection to the provider); the guide moves its cursor to that
+  channel. Not when timeshift was on, the stream failed, or the player was opened from elsewhere.
+  [IMPLEMENTED] [TESTED: Robolectric, the guide shows the channel as playing after Back] — the absence of a
+  reconnect on a real provider is not device verified.
+- **Live TV section removed** from the menu (it duplicated the guide). Home's category shortcuts now open the
+  guide on that category. Its channel menu moved into the guide's details panel (Menu key, or OK on a later
+  show): Add to / Remove from Favourites, Assign guide data, Hide channel; the panel now also opens on a
+  channel with no guide data. Favourites re-ordering (move up/down) is not in the guide yet. [IMPLEMENTED] [TESTED]
+- **In-player Left panel has a Channels tab**: All channels plus every group; OK opens a group's channels,
+  OK on a channel switches, Back returns to the groups. [IMPLEMENTED] [TESTED: Robolectric D-pad walk]
+
+- **Fixed: OK to bring up the player controls could also press the Guide button** (the key-up of the same
+  press landed on the newly focused button). Found by the new tests; the key-up is now consumed.
+  [IMPLEMENTED] [TESTED]
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.15.0 (2026-11-14): ideas from Nuvio KE, performance pass
 
 Asked for: items 1, 2, 3, 5, 6, 7 and 8 from the Nuvio KE review (GPL-3.0, github.com/Arshad-Kamal/Nuvio-KE, read as

@@ -203,7 +203,7 @@ fun SettingsScreen(
             item {
                 SettingRow(
                     "Live previews", if (state.settings.livePreviews) "On" else "Off", viewModel::toggleLivePreviews,
-                    subtitle = "Plays the featured or focused channel behind Home and Live TV and in the guide's preview window. Off saves data and suits slower TVs. OK on the previewed channel goes full screen without tuning again; any other channel stops the preview first.",
+                    subtitle = "Plays the featured channel, muted, behind the Home billboard. The guide never plays what you browse: its window shows what you were watching full screen, still playing, when you come back to it",
                 )
             }
             item {

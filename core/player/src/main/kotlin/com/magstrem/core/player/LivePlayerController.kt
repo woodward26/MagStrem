@@ -65,10 +65,18 @@ class LivePlayerFactory @Inject constructor(
      * so the full-screen player can take it over through [PlayerHandoff] while it keeps playing.
      */
     fun createPreview(profile: BufferProfile, maxVideoHeight: Int? = null, audible: Boolean = true): LivePlayerController =
+        createDetached(profile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible)).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
+
+    /**
+     * A player that lives on its own rather than with the screen that made it, so it can be handed on through
+     * [PlayerHandoff] while it plays: a preview going full screen, or the full-screen player going back to
+     * the guide's preview window. Whoever holds it last releases it.
+     */
+    fun createDetached(profile: BufferProfile, options: PlayerOptions): LivePlayerController =
         LivePlayerController(
             context, http, CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate), profile, openers,
-            PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible), null, ownsScope = true, audioPolicy = audioPolicy,
-        ).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
+            options, if (options.vodDiskCache) vodCache else null, ownsScope = true, audioPolicy = audioPolicy,
+        )
 }
 
 /**

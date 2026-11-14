@@ -140,7 +140,7 @@ class ScreenshotTest {
         System.err.println("SEED coil: " + probe.map { r -> (r as? coil3.request.ErrorResult)?.throwable?.stackTraceToString()?.take(1500) ?: "ok ${r.image?.width}x${r.image?.height}" })
     }
 
-    private val rail = listOf("Home", "Live guide", "Sports", "Live TV", "On demand", "Recordings", "Search", "Sources & settings")
+    private val rail = listOf("Home", "Live guide", "Sports", "On demand", "Recordings", "Search", "Sources & settings")
 
     /** Opens a section the way a viewer does: Back to Home, Left into the rail, down to the item, OK. */
     private fun open(section: String) {
@@ -241,19 +241,6 @@ class ScreenshotTest {
         shot("05b-match-centre")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        open("Live TV")
-        Thread.sleep(500)
-        shot("06-live-tv")
-        press(Key.DirectionRight, 3)
-        Thread.sleep(600); compose.waitForIdle()
-        System.err.println("FOCUSED in live tv: " + focused())
-        shot("06b-live-tv-moved")
-        press(Key.DirectionLeft, 4)
-        Thread.sleep(700); compose.waitForIdle()
-        System.err.println("FOCUSED in live tv groups: " + focused())
-        shot("06c-live-tv-groups")
-        press(Key.DirectionRight)
-        Thread.sleep(600); compose.waitForIdle()
         open("On demand")
         waitFor("DEMAND", 20_000)
         waitFor("Sintel", 20_000)
@@ -271,12 +258,12 @@ class ScreenshotTest {
         shot("10-title-page")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        // Into the player from Live TV: Home's billboard rotates on its own, so on a slow machine the slide under the
-        // cursor may already be a film by the time OK arrives.
-        open("Live TV")
-        compose.waitUntil(15_000) { focused().startsWith("101") }
-        press(Key.DirectionCenter) // watch ESPN full screen
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Check streams").fetchSemanticsNodes().isEmpty() }
+        // Into the player from the guide: OK on what is on now plays that channel full screen.
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
         shot("07-player")
@@ -302,14 +289,46 @@ class ScreenshotTest {
                 compose.onAllNodesWithText("Ch ", substring = true).fetchSemanticsNodes().isNotEmpty(),
         ).isTrue()
         shot("07c-player-recent")
+        // The last tab lists every category; OK on one shows its channels, Back returns to the categories.
+        var rights = 0
+        while (!focused().startsWith("Channels") && rights++ < 4) { press(Key.DirectionRight); Thread.sleep(300); compose.waitForIdle() }
+        assertThat(focused()).startsWith("Channels")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isNotEmpty() }
+        var steps = 0
+        while (!focused().contains("News") && steps++ < 8) { press(Key.DirectionDown); Thread.sleep(200); compose.waitForIdle() }
+        System.err.println("FOCUSED in player categories: " + focused())
+        assertThat(focused()).contains("News")
+        shot("07d-player-categories")
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("CNN", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("All channels").fetchSemanticsNodes()).isEmpty()
+        shot("07e-player-category-channels")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isNotEmpty() }
+        System.err.println("FOCUSED back in groups: " + focused())
         // Back closes the panel and leaves the picture alone.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         Thread.sleep(800); compose.waitForIdle()
+        System.err.println("FOCUSED after closing the panel: " + focused())
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty() // still in the player
         assertThat(compose.onAllNodesWithText("OK switches channel", substring = true).fetchSemanticsNodes()).isEmpty()
         press(Key.DirectionCenter) // HUD
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())
+        // OK showed the controls and did not also press their first button (Guide).
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
+        assertThat(focused()).startsWith("Guide")
         shot("08-player-hud")
+        // Back to the guide: the channel keeps playing in the guide's window, handed back without a new connection.
+        repeat(3) {
+            if (compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty()) {
+                compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                Thread.sleep(600); compose.waitForIdle()
+            }
+        }
+        waitFor("Live sport", 10_000)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
+        shot("08b-guide-after-full-screen")
     }
 
     // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
@@ -401,49 +420,39 @@ class ScreenshotTest {
         assertFirstOfLine(reentered, "row re-entered from the rail")
     }
 
-    @Test fun `d-pad - live tv, on demand and settings`() {
+    @Test fun `d-pad - live guide, on demand and settings`() {
         seed()
         waitFor("Live now", 20_000)
         Thread.sleep(1000); compose.waitForIdle()
 
-        // Live TV: channel numbers go up by one per press, stop at the last, and come back the same way.
-        open("Live TV")
+        // Live guide: moving over a category shows its channels in the grid; the cursor stays on the categories.
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        assertThat(shown("ESPN")).isTrue()
+        repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
         Thread.sleep(500); compose.waitForIdle()
-        fun number() = focusedNode().label().substringBefore(",").trim().toInt()
-        val firstChannel = number()
-        var n = firstChannel
-        repeat(11) { step(Key.DirectionRight); assertThat(number()).isEqualTo(n + 1); n++ }
-        step(Key.DirectionRight); assertThat(number()).isEqualTo(n)
-        repeat(4) { step(Key.DirectionLeft); assertThat(number()).isEqualTo(n - 1); n-- }
-        // Up reaches the stream check; Down returns to the channel that was left.
-        assertThat(step(Key.DirectionUp).label()).isEqualTo("Check streams")
-        step(Key.DirectionDown); assertThat(number()).isEqualTo(n)
-
-        // Groups are not a drop-down: Left from the first channel slides the list in, on the current group.
-        // Right closes it and returns to the same channel; Left, Left goes on to the menu.
-        while (number() != firstChannel) step(Key.DirectionLeft)
-        fun groupsOpen() = compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty()
-        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
+        assertThat(focused()).startsWith("All channels")
+        var downs = 0
+        while (!focused().startsWith("News") && downs++ < 8) press(Key.DirectionDown)
+        assertThat(focused()).startsWith("News")
+        compose.waitUntil(5_000) { shown("CNN") && !shown("ESPN") }
+        assertThat(focused()).startsWith("News")
+        // Nothing plays while browsing: the guide's picture window stays empty until something was watched full screen.
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes()).isEmpty()
+        // Back up to All channels brings every channel back.
+        while (!focused().startsWith("All channels") && downs-- > -8) press(Key.DirectionUp)
+        runCatching { compose.waitUntil(5_000) { shown("ESPN") } }.onFailure { throw AssertionError("All channels did not come back. Focused: ${focused()}, CNN shown: ${shown("CNN")}", it) }
+        // The channel menu of the old Live TV screen lives in the guide's details panel (Menu, or OK on a later show).
+        press(Key.DirectionRight)
         Thread.sleep(500); compose.waitForIdle()
-        assertThat(focusedNode().label()).isEqualTo("All channels")
-        press(Key.DirectionDown); compose.waitForIdle()
-        assertThat(focusedNode().label()).startsWith("Sports")
-        press(Key.DirectionRight); Thread.sleep(600); compose.waitForIdle()
-        assertThat(groupsOpen()).isFalse()
-        assertThat(number()).isEqualTo(firstChannel)
-        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
-        Thread.sleep(500); compose.waitForIdle()
-        press(Key.DirectionLeft); Thread.sleep(600); compose.waitForIdle()
-        assertWithMessage("Left from the groups list should reach the menu, got ${focused()}").that(focusedNode().boundsInRoot.left < 112f).isTrue()
-        assertThat(groupsOpen()).isFalse()
-        // Picking a group from the list shows its channels and puts the cursor on the first of them.
-        press(Key.DirectionRight); Thread.sleep(400); compose.waitForIdle()
-        press(Key.DirectionLeft); compose.waitUntil(5_000) { groupsOpen() }
-        Thread.sleep(500); compose.waitForIdle()
-        press(Key.DirectionDown); press(Key.DirectionCenter); Thread.sleep(800); compose.waitForIdle()
-        assertThat(groupsOpen()).isFalse()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Sports", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        assertFirstOfLine(focusedNode(), "channels of the picked group")
+        press(Key.Menu)
+        compose.waitUntil(5_000) { shown("Hide channel") }
+        assertThat(shown("Assign guide data")).isTrue()
+        assertThat(shown("Add to Favourites") || shown("Remove from Favourites")).isTrue()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { !shown("Hide channel") }
 
         // On demand: the poster wall keeps its column going down and stops at the end of a line.
         open("On demand")

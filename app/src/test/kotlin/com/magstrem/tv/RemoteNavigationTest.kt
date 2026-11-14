@@ -124,7 +124,7 @@ class RemoteNavigationTest {
         pressAll(listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter))
         compose.waitUntil(10_000) { !has("Who's watching?") }
         assertThat(kotlinx.coroutines.runBlocking { profiles.activeId() }).isEqualTo(kid)
-        // Live TV is off for this profile: no guide or Live TV in the rail.
+        // Live TV is off for this profile: no guide in the rail.
         compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isNotEmpty() }
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live guide")).fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live TV")).fetchSemanticsNodes()).isEmpty()
@@ -148,7 +148,7 @@ class RemoteNavigationTest {
         press(Key.DirectionLeft) // into the navigation rail (the focused item shows its name beside it)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Home").assertIsFocused() // entering the rail lands on the current section
-        // Walk down the rail to the last item (Home, Live guide, Sports, Live TV, On demand, Recordings, Search, Sources & settings).
+        // Walk down the rail to the last item (Home, Live guide, Sports, On demand, Recordings, Search, Sources & settings).
         repeat(10) { press(Key.DirectionDown) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
@@ -169,7 +169,7 @@ class RemoteNavigationTest {
         compose.waitForIdle()
         repeat(10) { press(Key.DirectionUp) } // top of the rail: Home
         compose.onNodeWithContentDescription("Home").assertIsFocused()
-        repeat(5) { press(Key.DirectionDown) } // Home, Live guide, Sports, Live TV, On demand, Recordings
+        repeat(4) { press(Key.DirectionDown) } // Home, Live guide, Sports, On demand, Recordings
         compose.onNodeWithContentDescription("Recordings").assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Save recordings to") // first rows of the screen (the empty-state line is below the fold of a lazy list)

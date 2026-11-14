@@ -101,7 +101,14 @@ private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES, SYNC 
  * Info show the HUD, Menu opens audio tracks, Play/Pause toggles. Back closes HUD/panels first, then exits.
  */
 @Composable
-fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long) -> Unit = {}, viewModel: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(
+    onExit: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onMultiView: (Long) -> Unit = {},
+    /** True when Back returns to a screen that can keep the picture playing (the guide). */
+    keepsPlayingOnExit: () -> Boolean = { false },
+    viewModel: PlayerViewModel = hiltViewModel(),
+) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -111,6 +118,9 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
     val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
     val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
     val thisGame by viewModel.thisGame.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val openGroup by viewModel.openGroup.collectAsStateWithLifecycle()
+    val groupChannels by viewModel.groupChannels.collectAsStateWithLifecycle()
     var sideTab by remember { mutableStateOf(SideTab.LIVE) }
     var sideTabsFocused by remember { mutableStateOf(false) }
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
@@ -153,12 +163,15 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
         if (!ok) rootFocus.requestWhenReady()
     }
 
+    var swallowOkUp by remember { mutableStateOf(false) }
     BackHandler {
         when {
             viewModel.cancelNumeric() -> Unit
+            // In the Channels tab, Back goes from a group's channels to the list of groups first.
+            panel == Panel.GAMES && sideTab == SideTab.CHANNELS && openGroup != null -> viewModel.openGroup(null)
             panel != Panel.NONE -> panel = Panel.NONE
             hudVisible -> hudVisible = false
-            else -> onExit()
+            else -> { if (keepsPlayingOnExit()) viewModel.handBack(); onExit() }
         }
     }
 
@@ -167,7 +180,11 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
             .fillMaxSize()
             .background(Color.Black)
             .onPreviewKeyEvent { event ->
+                // The OK press that brings up the controls moves focus onto their first button; its key-up must not
+                // then press that button too (it would open the guide).
+                if (event.type == KeyEventType.KeyUp && swallowOkUp && isOk(event)) { swallowOkUp = false; return@onPreviewKeyEvent true }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                swallowOkUp = false
                 lastInteraction = System.nanoTime()
                 // Left while just watching opens the side panel (games on now, recent channels, this game elsewhere),
                 // to switch without leaving the picture.
@@ -189,7 +206,7 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
                     PlayerKeyAction.OpenAudio -> { hudVisible = true; panel = Panel.AUDIO }
                     PlayerKeyAction.OpenGuide -> onOpenGuide()
                     PlayerKeyAction.ShowHud -> hudVisible = true
-                    PlayerKeyAction.ConfirmOrShowHud -> if (!viewModel.confirmNumeric()) hudVisible = true
+                    PlayerKeyAction.ConfirmOrShowHud -> if (!viewModel.confirmNumeric()) { swallowOkUp = !hudVisible; hudVisible = true }
                     is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
                 }
                 true
@@ -302,10 +319,11 @@ fun PlayerScreen(onExit: () -> Unit, onOpenGuide: () -> Unit, onMultiView: (Long
         ) {
             SidePanel(
                 tab = sideTab,
-                tabs = listOfNotNull(SideTab.LIVE.takeIf { sportsReady }, SideTab.RECENT, SideTab.GAME.takeIf { thisGame != null }),
+                tabs = listOfNotNull(SideTab.LIVE.takeIf { sportsReady }, SideTab.RECENT, SideTab.GAME.takeIf { thisGame != null }, SideTab.CHANNELS),
                 onTab = { sideTab = it },
                 onTabsFocused = { sideTabsFocused = it },
                 games = liveGames, recent = recentChannels, thisGame = thisGame,
+                groups = groups, openGroup = openGroup, groupChannels = groupChannels, onOpenGroup = viewModel::openGroup,
                 playingId = ui.channel?.id, focus = panelFocus, hideScores = ui.hideScores,
             ) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
         }
@@ -412,7 +430,13 @@ private fun TopBar(ui: LiveUiState, player: PlayerState) {
  * Games on now, grouped by competition, each with the viewer's channel for it: OK switches to that channel
  * without leaving the player. The game being watched is marked. Right or Back close the list.
  */
-private enum class SideTab(val label: String) { LIVE("Live now"), RECENT("Recent"), GAME("This game") }
+private fun isOk(e: androidx.compose.ui.input.key.KeyEvent) = e.key.nativeKeyCode.let {
+    it == android.view.KeyEvent.KEYCODE_DPAD_CENTER || it == android.view.KeyEvent.KEYCODE_ENTER || it == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+}
+
+private fun channelCount(n: Int) = if (n == 1) "1 channel" else "$n channels"
+
+private enum class SideTab(val label: String) { LIVE("Live now"), RECENT("Recent"), GAME("This game"), CHANNELS("Channels") }
 
 /**
  * Left in the full-screen player: switch channel without leaving the picture. Tabs on top (Right walks
@@ -429,6 +453,10 @@ private fun SidePanel(
     games: List<LiveGame>?,
     recent: List<com.magstrem.core.model.Channel>,
     thisGame: ThisGame?,
+    groups: List<com.magstrem.core.model.ChannelCategory>,
+    openGroup: Long?,
+    groupChannels: List<com.magstrem.core.model.Channel>,
+    onOpenGroup: (Long?) -> Unit,
     playingId: Long?,
     focus: FocusRequester,
     hideScores: Boolean,
@@ -445,6 +473,7 @@ private fun SidePanel(
         SideTab.LIVE -> games?.any { it.channel != null } == true
         SideTab.RECENT -> recent.isNotEmpty()
         SideTab.GAME -> thisGame?.others?.isNotEmpty() == true
+        SideTab.CHANNELS -> true
     }
     Column(
         Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
@@ -462,13 +491,36 @@ private fun SidePanel(
                 )
             }
         }
-        Text("OK switches channel · Right closes", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp))
+        Text(
+            if (shown == SideTab.CHANNELS && openGroup == null) "OK opens a group · Right closes" else if (shown == SideTab.CHANNELS) "OK switches channel · Back to the groups"
+            else "OK switches channel · Right closes",
+            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
+        )
         when (shown) {
             SideTab.LIVE -> LiveGamesList(games, playingId, focus.takeIf { listFocusable }, hideScores, takeFocus, onWatch)
             SideTab.RECENT -> ChannelList(
                 recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> " · $c" } ?: "")) to it.logoUrl },
                 empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
             )
+            // Every group of the playlist, then the channels of the one opened (the old Live TV screen, in the player).
+            SideTab.CHANNELS -> if (openGroup == null) {
+                androidx.compose.runtime.key("groups") {
+                    ChannelList(
+                        listOf(Triple(PlayerViewModel.ALL_CHANNELS, "All channels", channelCount(groups.sumOf { it.channelCount })) to null) +
+                            groups.map { Triple(it.id, it.name, channelCount(it.channelCount)) to null },
+                        // Walking the tabs leaves focus on them; coming back from a group's channels lands here.
+                        empty = "No groups in this playlist.", focus = focus, takeFocus = !onTabs, onWatch = { id -> onOpenGroup(id) },
+                    )
+                }
+            } else {
+                Tag(groups.firstOrNull { it.id == openGroup }?.name ?: "All channels", Modifier.padding(bottom = 6.dp, start = 4.dp))
+                androidx.compose.runtime.key("group$openGroup") {
+                    ChannelList(
+                        groupChannels.map { Triple(it.id, it.name, "Ch ${it.number}") to it.logoUrl },
+                        empty = "No channels in this group.", focus = focus.takeIf { groupChannels.isNotEmpty() }, takeFocus = true, onWatch = onWatch,
+                    )
+                }
+            }
             SideTab.GAME -> {
                 thisGame?.let { g -> Tag("Also showing ${g.fixture.shortTitle()}", Modifier.padding(bottom = 6.dp, start = 4.dp)) }
                 ChannelList(

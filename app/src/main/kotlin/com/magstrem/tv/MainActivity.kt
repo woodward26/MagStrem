@@ -206,7 +206,6 @@ private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
-    RailItem("Live TV", MagIcons.Channels, LiveTvRoute()) { it?.hasRoute<LiveTvRoute>() == true },
     RailItem("On demand", MagIcons.OnDemand, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
     RailItem("Recordings", MagIcons.Recordings, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
     RailItem("Search", MagIcons.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
@@ -362,7 +361,8 @@ private fun MagStremApp(
             ) {
                 homeScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
-                    onOpenCategory = { p, c -> nav.navigate(LiveTvRoute(p, c)) },
+                    // The guide is the one place for live channels: a category from Home opens it on that group.
+                    onOpenCategory = { p, c -> nav.navigate(GuideRoute(p, c)) },
                     onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
                     onSwitchProfile = { nav.navigate(ProfilePickerRoute) },
                     onSearch = { nav.navigateTopLevel(SearchRoute()) },
@@ -399,11 +399,14 @@ private fun MagStremApp(
                     // MultiView replaces the full-screen player (frees its decoder and connection).
                     onMultiView = { id -> nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(id)) { popUpTo<PlayerRoute> { inclusive = true } } },
                     onExitMultiView = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
+                    // Back from full screen into the guide keeps the picture running in its preview window.
+                    keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
                 )
                 epgScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onPlayRecording = { nav.navigate(VodPlayerRoute(MediaKey.recording(it).encode(), fromStart = false)) },
                     onBack = { nav.popBackStack() },
+                    onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
                 )
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },

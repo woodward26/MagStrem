@@ -42,6 +42,15 @@ class PlayerHandoff @Inject constructor() {
         return c
     }
 
+    /** The parked player whatever it plays (the full-screen player handed back to the guide), or null. */
+    fun takeAny(): LivePlayerController? {
+        main.removeCallbacks(expire)
+        val c = parked ?: return null
+        parked = null
+        if (c.state.value.phase.let { it == PlaybackPhase.ERROR || it == PlaybackPhase.IDLE }) { c.release(); return null }
+        return c
+    }
+
     private fun drop() {
         main.removeCallbacks(expire)
         parked?.release()

@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -108,7 +109,7 @@ import java.util.Date
 private val ROW_HEIGHT = 36.dp
 private val ROW_GAP = 3.dp
 private val CHANNEL_COLUMN = 188.dp
-private val CATEGORY_COLUMN = 150.dp
+private val CATEGORY_COLUMN = 204.dp
 private val CELL_SHAPE = RoundedCornerShape(5.dp)
 
 /** True for programmes the guide marks as sport. */
@@ -122,7 +123,7 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
  * Play/Pause jumps to now, CH+/CH- page through channels.
  */
 @Composable
-fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewModel()) {
+fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
@@ -148,6 +149,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
     // The focused row holds the third line and the list glides under it, so there is always a row or two of
     // context above and the eye does not have to chase the cursor down the screen.
     LaunchedEffect(s.focusRow) { listState.animateScrollToItem((s.focusRow - 2).coerceAtLeast(0)) }
+    // A new group or filter is a new list: start it from its top. Rows are keyed by channel, so without this the list
+    // would stay on whichever channel was first before (going back to All channels from News would open on CNN).
+    LaunchedEffect(s.playlistId, s.categoryId, s.sportsOnly, s.hdOnly) { listState.scrollToItem((s.focusRow - 2).coerceAtLeast(0)) }
 
     AmbientBackground {
         when {
@@ -167,6 +171,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
                         s, categoryList, categoryFocus,
                         onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
                         onCategory = { viewModel.selectCategory(it); scope.launch { gridFocus.requestWhenReady() } },
+                        onCategoryFocused = viewModel::previewCategory,
                         onSportsOnly = viewModel::toggleSportsOnly,
                         onHdOnly = viewModel::toggleHdOnly,
                         onRight = { scope.launch { gridFocus.requestWhenReady() } },
@@ -239,13 +244,17 @@ fun GuideScreen(onPlay: (Long) -> Unit, viewModel: GuideViewModel = hiltViewMode
         }
         s.details?.let { slot ->
             val row = s.rows.getOrNull(s.focusRow)
-            if (row != null && slot.programme != null) {
-                ProgrammeDetails(slot, row, viewModel.reminderFor(slot.programme!!, row.primary.remoteId) != null, detailsFocus, timeFmt,
-                    recording = viewModel.recordingFor(slot.programme!!, row.primary.remoteId),
+            if (row != null) {
+                val p = slot.programme
+                ProgrammeDetails(slot, row, p != null && viewModel.reminderFor(p, row.primary.remoteId) != null, detailsFocus, timeFmt,
+                    recording = p?.let { viewModel.recordingFor(it, row.primary.remoteId) },
                     onWatch = { play(row.primary.id) },
-                    onReminder = { viewModel.toggleReminder(row, slot.programme!!) },
-                    onRecord = { viewModel.toggleRecording(row, slot.programme!!) },
-                    onRecordSeries = { viewModel.recordSeries(row, slot.programme!!) },
+                    onReminder = { p?.let { viewModel.toggleReminder(row, it) } },
+                    onRecord = { p?.let { viewModel.toggleRecording(row, it) } },
+                    onRecordSeries = { p?.let { viewModel.recordSeries(row, it) } },
+                    onFavorite = { viewModel.toggleFavorite(row) },
+                    onHide = { viewModel.hideChannel(row) },
+                    onAssignGuide = { viewModel.hideDetails(); onAssignGuide(row.primary.id) },
                     onClose = viewModel::hideDetails,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
@@ -359,6 +368,7 @@ private fun CategoryColumn(
     selectedFocus: FocusRequester,
     onPlaylist: (Long) -> Unit,
     onCategory: (Long?) -> Unit,
+    onCategoryFocused: (Long?) -> Unit,
     onSportsOnly: () -> Unit,
     onHdOnly: () -> Unit,
     onRight: () -> Unit,
@@ -379,11 +389,12 @@ private fun CategoryColumn(
         }
         item(key = "all") {
             CategoryItem(MagIcons.Channels, "All channels", null, s.categoryId == null, onClick = { onCategory(null) },
-                modifier = if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier)
+                modifier = (if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(null) })
         }
         items(s.categories, key = { "c${it.id}" }) { c ->
+            // Resting on a group shows its channels in the grid; OK (or Right) then goes into them.
             CategoryItem(categoryIcon(c.name), c.name, c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) },
-                modifier = if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier)
+                modifier = (if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(c.id) })
         }
         item(key = "h-filters") { Tag("Filters", Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp)) }
         item(key = "f-sport") { CategoryItem(MagIcons.Sports, "Live sport", null, s.sportsOnly, onClick = onSportsOnly, toggle = true) }
@@ -400,8 +411,11 @@ private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         val focused = LocalMagFocused.current
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
-            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Text }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A long group name scrolls while focused instead of staying cut off.
+            Text(name, Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600) else Modifier),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Text }, maxLines = 1,
+                overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
             when {
                 toggle && selected -> Text("✓", style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText else MagColors.Sky)
                 count != null -> Text(count.toString(), style = MagType.Badge.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary)
@@ -530,6 +544,14 @@ private fun GuideRow(
     }
 }
 
+/** What the old Live TV screen's channel menu offered: favourite, hide, and matching the channel to guide data. */
+@Composable
+private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: () -> Unit, onAssignGuide: () -> Unit) {
+    MagButton(if (row.primary.isFavorite) "Remove from Favourites" else "Add to Favourites", onFavorite)
+    MagButton("Assign guide data", onAssignGuide)
+    MagButton("Hide channel", onHide)
+}
+
 @Composable
 private fun ProgrammeDetails(
     slot: GuideSlot,
@@ -542,15 +564,30 @@ private fun ProgrammeDetails(
     onReminder: () -> Unit,
     onRecord: () -> Unit,
     onRecordSeries: () -> Unit,
+    onFavorite: () -> Unit,
+    onHide: () -> Unit,
+    onAssignGuide: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
-    val p = slot.programme ?: return
+    val p = slot.programme
     val now = System.currentTimeMillis()
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onReminder() }
     GlassPanel(modifier.fillMaxHeight().width(380.dp).padding(vertical = 16.dp, horizontal = 12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (p == null) {
+                // No guide data for this channel: only the channel and what can be done with it.
+                Text(row.primary.name, style = MaterialTheme.typography.headlineLarge)
+                Text("No programme information for this channel. Assign guide data to match it to a guide source.",
+                    style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
+                    ChannelActions(row, onFavorite, onHide, onAssignGuide)
+                    MagButton("Close", onClose)
+                }
+                return@Column
+            }
             Text(p.title, style = MaterialTheme.typography.headlineLarge)
             p.subTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary) }
             Text(
@@ -585,6 +622,7 @@ private fun ProgrammeDetails(
                     )
                     if (recording == null) MagButton("Record series", onRecordSeries)
                 }
+                ChannelActions(row, onFavorite, onHide, onAssignGuide)
                 MagButton("Close", onClose)
             }
             recording?.let { Text(if (it.state == RecordingState.RECORDING) "● Recording now" else "● Recording scheduled", color = MagColors.Live, style = MaterialTheme.typography.labelLarge) }

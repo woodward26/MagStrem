@@ -4,12 +4,13 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import kotlinx.serialization.Serializable
 
-@Serializable data class GuideRoute(val playlistId: Long = -1)
+/** -1 means "not specified". [categoryId] opens the guide on one group (Home's category row). */
+@Serializable data class GuideRoute(val playlistId: Long = -1, val categoryId: Long = -1)
 @Serializable data class AssignGuideRoute(val channelId: Long)
 @Serializable data object RecordingsRoute
 
-fun NavGraphBuilder.epgScreens(onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit) {
-    composable<GuideRoute> { GuideScreen(onPlay = onPlay) }
+fun NavGraphBuilder.epgScreens(onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit, onAssignGuide: (Long) -> Unit = {}) {
+    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide) }
     composable<RecordingsRoute> { RecordingsScreen(onPlay = onPlayRecording) }
     composable<AssignGuideRoute> { AssignGuideScreen(onDone = onBack) }
 }

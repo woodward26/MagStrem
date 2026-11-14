@@ -31,10 +31,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -168,7 +170,7 @@ class PlayerViewModel @Inject constructor(
             // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
             _controller.value = (
                 handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
-                    ?: factory.create(viewModelScope, prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
+                    ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
                 ).also {
                     it.setAudioDelayMs(prefs.audioDelayMs)
                     it.setLanguagePreferences(prefs.preferredAudioLanguage, prefs.preferredSubtitleLanguage)
@@ -382,6 +384,19 @@ class PlayerViewModel @Inject constructor(
         list.filter { it.id != ui.channel?.id }.take(15)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Side panel "Channels" tab: null lists the groups; a group id (or [ALL_CHANNELS]) lists its channels. */
+    private val _group = MutableStateFlow<Long?>(null)
+    val openGroup: StateFlow<Long?> = _group.asStateFlow()
+    private val playlistId = _ui.map { it.channel?.playlistId }.distinctUntilChanged()
+    val groups: StateFlow<List<com.magstrem.core.model.ChannelCategory>> = playlistId
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else channels.observeCategories(pid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val groupChannels: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(playlistId, _group) { pid, g -> pid to g }
+        .flatMapLatest { (pid, g) -> if (pid == null || g == null) flowOf(emptyList()) else channels.observeChannels(pid, g.takeIf { it != ALL_CHANNELS }) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun openGroup(id: Long?) { _group.value = id }
+
     private val _thisGame = MutableStateFlow<ThisGame?>(null)
     /** Null while unknown or when the guide shows no live game on this channel. */
     val thisGame: StateFlow<ThisGame?> = _thisGame.asStateFlow()
@@ -526,6 +541,19 @@ class PlayerViewModel @Inject constructor(
         _controller.value?.suspendPlayback()
     }
 
+    /**
+     * Leaving full screen for the guide: the running player is handed to the guide's preview window, so the
+     * picture carries on without reconnecting. Not while playing from the timeshift buffer (that buffer stops
+     * with this screen) or after an error.
+     */
+    fun handBack() {
+        val c = _controller.value ?: return
+        if (timeshiftSwitched || c.request?.isLive != true) return
+        if (c.state.value.phase.let { it == PlaybackPhase.ERROR || it == PlaybackPhase.IDLE }) return
+        _controller.value = null
+        handoff.park(c)
+    }
+
     override fun onCleared() {
         flushSession()
         timeshift.stop()
@@ -534,8 +562,10 @@ class PlayerViewModel @Inject constructor(
         _controller.value = null
     }
 
-    private companion object {
-        const val TAG = "MagLive"
-        const val PREFETCH_TTL_MS = 60_000L
+    companion object {
+        private const val TAG = "MagLive"
+        /** [openGroup] value listing every channel of the playlist. */
+        const val ALL_CHANNELS = -1L
+        private const val PREFETCH_TTL_MS = 60_000L
     }
 }
