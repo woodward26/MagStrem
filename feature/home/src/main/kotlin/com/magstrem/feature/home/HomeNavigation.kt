@@ -19,6 +19,7 @@ fun NavGraphBuilder.homeScreen(
     onOpenMedia: (com.magstrem.core.model.MediaItem) -> Unit,
     onOpenFixture: (String) -> Unit,
     onMultiView: (Long) -> Unit,
+    onDeviceSetup: () -> Unit = {},
 ) {
-    composable<HomeRoute> { HomeScreen(onPlay, onOpenCategory, onAddPlaylist, onSwitchProfile, onSearch, onGuide, onPlayReminder, onResume, onOpenMedia, onOpenFixture, onMultiView) }
+    composable<HomeRoute> { HomeScreen(onPlay, onOpenCategory, onAddPlaylist, onSwitchProfile, onSearch, onGuide, onPlayReminder, onResume, onOpenMedia, onOpenFixture, onMultiView, onDeviceSetup = onDeviceSetup) }
 }

@@ -328,11 +328,18 @@ fun StateMessage(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(title, style = MaterialTheme.typography.displaySmall, color = MagColors.Text)
         if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = MagColors.Mute)
-        if (actionLabel != null && onAction != null) MagButton(actionLabel, onClick = onAction, modifier = Modifier.padding(top = 6.dp))
+        if (actionLabel != null && onAction != null) {
+            if (secondaryLabel != null && onSecondary != null) TvButtonRow(Modifier.padding(top = 6.dp)) {
+                MagButton(actionLabel, onClick = onAction)
+                MagButton(secondaryLabel, onClick = onSecondary)
+            } else MagButton(actionLabel, onClick = onAction, modifier = Modifier.padding(top = 6.dp))
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.magstrem.tv
 
+import com.google.common.truth.Truth.assertThat
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -43,6 +44,8 @@ class RemoteNavigationTest {
     }
     @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
 
+    @javax.inject.Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
+
     private fun press(key: Key) = compose.onRoot().performKeyInput { pressKey(key) }
 
     /** Screens load asynchronously (database, settings): wait for the text instead of racing it. */
@@ -55,6 +58,32 @@ class RemoteNavigationTest {
         waitFor("Add M3U playlist")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("Welcome to MagStrem AI")
+    }
+
+    @Test fun `welcome offers TV setup - Right, OK opens it, Apply changes settings and Undo restores them`() {
+        waitFor("Welcome to MagStrem AI")
+        compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
+        press(Key.DirectionRight)
+        compose.waitForIdle()
+        compose.onNodeWithText("Set up for this TV").assertIsFocused()
+        press(Key.DirectionCenter)
+        waitFor("What this TV reports")
+        compose.onNodeWithText("Memory").assertExists() // further findings are below the fold of a lazy list
+        // The test display offers a single refresh rate, so matching the frame rate has nothing to switch to
+        // (the test device also reports no free storage, which adds its own suggestion).
+        fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(10_000) { has("Apply ") }
+        compose.onNodeWithText("Match frame rate").assertExists()
+        hilt.inject()
+        assertThat(kotlinx.coroutines.runBlocking { settings.current().frameRateMode }).isEqualTo(com.magstrem.core.model.FrameRateMode.SEAMLESS)
+        compose.onNodeWithText("Apply ", substring = true).assertIsFocused()
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { has("Nothing to change") }
+        assertThat(kotlinx.coroutines.runBlocking { settings.current().frameRateMode }).isEqualTo(com.magstrem.core.model.FrameRateMode.OFF)
+        compose.onNodeWithText("Undo").requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { has("Apply ") }
+        assertThat(kotlinx.coroutines.runBlocking { settings.current().frameRateMode }).isEqualTo(com.magstrem.core.model.FrameRateMode.SEAMLESS)
     }
 
     @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {

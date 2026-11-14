@@ -108,6 +108,7 @@ fun HomeScreen(
     onOpenMedia: (MediaItem) -> Unit,
     onOpenFixture: (String) -> Unit = {},
     onMultiView: (Long) -> Unit = {},
+    onDeviceSetup: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -119,6 +120,8 @@ fun HomeScreen(
                 message = "Add your IPTV playlist (M3U URL or Xtream Codes login) to get started. MagStrem does not provide any channels.",
                 actionLabel = "Add playlist",
                 onAction = onAddPlaylist,
+                secondaryLabel = "Set up for this TV",
+                onSecondary = onDeviceSetup,
                 modifier = Modifier.align(Alignment.Center),
             )
             else -> {

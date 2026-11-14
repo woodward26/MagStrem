@@ -339,6 +339,7 @@ private fun MagStremApp(
                     onOpenMedia = { nav.navigate(DetailsRoute(it.key.encode())) },
                     onOpenFixture = { nav.navigate(FixtureRoute(it)) },
                     onMultiView = { nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(it)) },
+                    onDeviceSetup = { nav.navigate(com.magstrem.feature.settings.DeviceSetupRoute) },
                 )
                 libraryScreen(
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
@@ -395,6 +396,7 @@ private fun MagStremApp(
                     onOpenCaptions = { nav.navigate(com.magstrem.feature.settings.CaptionSettingsRoute) },
                     onOpenCompanion = { nav.navigate(com.magstrem.feature.settings.CompanionRoute) },
                     onBack = { nav.popBackStack() },
+                    onOpenDeviceSetup = { nav.navigate(com.magstrem.feature.settings.DeviceSetupRoute) },
                 )
             }
             }

@@ -66,6 +66,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val subtitleLang = stringPreferencesKey("preferred_subtitle_language")
         val hideScores = booleanPreferencesKey("hide_scores")
         val passthroughOff = stringPreferencesKey("passthrough_off")
+        val setupUndo = stringPreferencesKey("device_setup_undo")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
         val capModel = stringPreferencesKey("captions_cloud_model")
@@ -179,6 +180,25 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPreferredAudioLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.audioLang) else it[Keys.audioLang] = code }
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
+
+    /**
+     * "Set up for this TV": the values the setup replaced, as `name=value` pairs, so it can be undone; null
+     * when nothing was applied (or it was undone).
+     */
+    val deviceSetupUndo: Flow<Map<String, String>?> = store.data.map { p ->
+        p[Keys.setupUndo]?.split(';')?.mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }?.toMap()
+    }
+
+    /** Writes the settings the device setup owns in one step; [undo] is what to restore later, null clears it. */
+    suspend fun writeDeviceSetup(s: AppSettings, undo: Map<String, String>?) = store.edit {
+        it[Keys.bufferProfile] = s.bufferProfile.name
+        it[Keys.frameRateMode] = s.frameRateMode.name
+        it[Keys.livePreviews] = s.livePreviews
+        it[Keys.posterDepth] = s.posterDepth
+        it[Keys.vodDiskCache] = s.vodDiskCache
+        it[Keys.timeshiftMinutes] = s.timeshiftMinutes.coerceIn(0, 120)
+        if (undo == null) it.remove(Keys.setupUndo) else it[Keys.setupUndo] = undo.entries.joinToString(";") { (k, v) -> "$k=$v" }
+    }
     suspend fun setPassthroughOff(formats: Set<com.magstrem.core.model.PassthroughFormat>) =
         store.edit { it[Keys.passthroughOff] = formats.joinToString(",") { f -> f.name } }
 

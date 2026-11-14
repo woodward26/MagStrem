@@ -48,6 +48,7 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     onOpenCaptions: () -> Unit,
     onOpenCompanion: () -> Unit,
+    onOpenDeviceSetup: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -277,6 +278,9 @@ fun SettingsScreen(
             }
 
             item { SectionTitle("About this device", Modifier.padding(top = 24.dp)) }
+            item {
+                SettingRow("Set up for this TV", null, onOpenDeviceSetup, subtitle = "Reads this TV's memory, display, decoders and storage and suggests buffer, frame-rate and preview settings. One press applies them; Undo brings yours back.")
+            }
             item {
                 SettingRow("Decoder & audio diagnostics", null, onOpenDiagnostics, subtitle = "Hardware decoders, HDR, refresh rates and audio passthrough reported by this TV.")
             }
