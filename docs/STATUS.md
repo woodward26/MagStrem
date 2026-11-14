@@ -7,6 +7,28 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.19.0 (2026-11-14): guide appearance, folding groups, Xtream guide fixes
+
+- **Guide appearance (Settings → TV guide, or "Customise guide" at the end of the guide's groups list):**
+  channel numbers, logos and names on/off (one always stays on), row height (4 sizes), hours on screen (1 to 4),
+  text size (4 sizes), the information area (full / one line / off), the groups column (folds away / always
+  shown), start time in each programme, grey out ended programmes, red dot on live sport, current-time line,
+  clock. Applies at once; the channel column is only as wide as what it shows. [IMPLEMENTED] [TESTED: unit +
+  render]
+- **Groups fold away while browsing.** Right into the grid folds the groups column (the grid widens, and the group
+  shown is named above the channels, "‹ Sports"); Left at the start of the grid slides it back with the cursor
+  on the group shown. [IMPLEMENTED] [TESTED: Robolectric D-pad walk]
+- **Xtream guide not updating — likely cause fixed.** The app-wide HTTP client allowed one call at most 10
+  minutes. A provider's `xmltv.php` is read while it downloads, at the speed the database stores it, so a large
+  guide could be cut off near the end and discarded on every attempt. Guide and playlist downloads now have no
+  total limit (a server silent for 60 s still fails them). [IMPLEMENTED] — not device verified.
+- **Xtream fallback:** channels the downloaded guide has nothing for (broken or partial `xmltv.php`) get the
+  panel's own per-channel listing (`get_short_epg`, now and next) in the guide grid, the player and Home's on-now
+  info; at most 60 channels per screen, four requests at a time, remembered 30 minutes. Not used for sports
+  matching, which reads the downloaded guide only. [IMPLEMENTED] [TESTED: client parsing]
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.18.1 (2026-11-14): player title bar from the user's TV photo
 
 - The score no longer sits under the channel details: it is placed below the title bar, measured, however many

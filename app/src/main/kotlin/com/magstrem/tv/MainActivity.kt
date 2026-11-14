@@ -407,6 +407,7 @@ private fun MagStremApp(
                     onPlayRecording = { nav.navigate(VodPlayerRoute(MediaKey.recording(it).encode(), fromStart = false)) },
                     onBack = { nav.popBackStack() },
                     onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
+                    onCustomize = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
                 )
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
@@ -433,6 +434,7 @@ private fun MagStremApp(
                     onOpenCompanion = { nav.navigate(com.magstrem.feature.settings.CompanionRoute) },
                     onBack = { nav.popBackStack() },
                     onOpenDeviceSetup = { nav.navigate(com.magstrem.feature.settings.DeviceSetupRoute) },
+                    onOpenGuideLook = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
                 )
             }
             }

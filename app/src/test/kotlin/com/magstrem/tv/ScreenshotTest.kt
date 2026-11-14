@@ -224,6 +224,27 @@ class ScreenshotTest {
         press(Key.DirectionRight) // back to the grid, group unchanged
         Thread.sleep(600); compose.waitForIdle()
         check(!focused().startsWith("Sports")) { "Right should return to the grid, got ${focused()}" }
+        // The groups fold away while browsing the grid, naming the group shown; Left brings them back.
+        fun groupsWidth() = compose.onAllNodesWithText("All channels").fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.width } ?: 0f
+        Thread.sleep(600); compose.waitForIdle()
+        check(groupsWidth() < 1f) { "the groups column should fold away in the grid, width ${groupsWidth()}" }
+        assertThat(compose.onAllNodesWithText("‹ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("03c-guide-groups-folded")
+        repeat(4) { if (!focused().contains("All channels") && !focused().startsWith("Sports")) press(Key.DirectionLeft) }
+        Thread.sleep(700); compose.waitForIdle()
+        check(groupsWidth() > 100f) { "Left should unfold the groups, width ${groupsWidth()}, focused ${focused()}" }
+        press(Key.DirectionRight)
+        Thread.sleep(700); compose.waitForIdle()
+        // A look of the viewer's own: no numbers, compact rows, three hours, start times, one-line header.
+        runBlocking {
+            settings.setGuideLook(com.magstrem.core.model.GuideLook(channelNumbers = false, rowSize = com.magstrem.core.model.GuideRowSize.COMPACT,
+                hoursOnScreen = 3f, startTimes = true, header = com.magstrem.core.model.GuideHeaderMode.COMPACT))
+        }
+        Thread.sleep(1200); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("101").fetchSemanticsNodes()).isEmpty()
+        shot("03d-guide-custom-look")
+        runBlocking { settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
+        Thread.sleep(1200); compose.waitForIdle()
         press(Key.DirectionDown, 3)
         press(Key.DirectionRight)
         Thread.sleep(1200); compose.waitForIdle()

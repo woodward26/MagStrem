@@ -31,6 +31,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -198,6 +200,7 @@ class EpgRepository @Inject constructor(
 
     suspend fun nowNext(playlistId: Long, remoteId: String, now: Long = System.currentTimeMillis()): NowNext = withContext(io) {
         val list = epgDao.upcoming(playlistId, remoteId, now, 2).map { it.toModel() }
+            .ifEmpty { panelListing(playlistId, listOf(remoteId))[remoteId].orEmpty().filter { it.stopMillis > now }.take(2) }
         val current = list.firstOrNull()?.takeIf { it.isAiringAt(now) }
         NowNext(current, if (current != null) list.getOrNull(1) else list.firstOrNull())
     }
@@ -213,6 +216,48 @@ class EpgRepository @Inject constructor(
 
     /** Programmes overlapping [from, to) keyed by channel remoteId; chunked below SQLite's variable limit. */
     suspend fun guide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
+        val stored = storedGuide(playlistId, remoteIds, from, to)
+        // Xtream accounts: channels the downloaded guide has nothing for are filled from the panel's own
+        // per-channel listing, so a broken or partial xmltv.php still leaves a usable guide.
+        val missing = remoteIds.distinct().filter { stored[it].isNullOrEmpty() }
+        if (missing.isEmpty()) return@withContext stored
+        val filled = panelListing(playlistId, missing).mapValues { (_, l) -> l.filter { it.stopMillis > from && it.startMillis < to } }.filterValues { it.isNotEmpty() }
+        stored + filled
+    }
+
+    private val panelCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<EpgProgramme>>>()
+
+    /**
+     * Now and next from an Xtream panel's `get_short_epg`, for channels without downloaded guide data. Only for
+     * Xtream playlists (empty otherwise); at most [MAX_PANEL_CHANNELS] channels per call, four requests at a
+     * time; each channel remembered for half an hour.
+     */
+    private suspend fun panelListing(playlistId: Long, remoteIds: List<String>): Map<String, List<EpgProgramme>> {
+        val creds = runCatching { secrets.xtreamCredentials(playlistId) }.getOrNull() ?: return emptyMap()
+        val now = System.currentTimeMillis()
+        val result = HashMap<String, List<EpgProgramme>>()
+        val toFetch = remoteIds.mapNotNull { id ->
+            val cached = panelCache["$playlistId:$id"]
+            if (cached != null && now - cached.first < PANEL_TTL_MS) { result[id] = cached.second; null } else id.toLongOrNull()?.let { id to it }
+        }.take(MAX_PANEL_CHANNELS)
+        if (toFetch.isNotEmpty()) kotlinx.coroutines.coroutineScope {
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            toFetch.map { (id, streamId) ->
+                async {
+                    gate.acquire()
+                    try {
+                        val list = runCatching { xtream.shortEpg(creds, streamId) }.getOrNull() ?: return@async
+                        val programmes = list.map { e -> EpgProgramme(channelId = id, startMillis = e.startMillis, stopMillis = e.stopMillis, title = e.title, description = e.description) }
+                        panelCache["$playlistId:$id"] = now to programmes
+                        synchronized(result) { result[id] = programmes }
+                    } finally { gate.release() }
+                }
+            }.awaitAll()
+        }
+        return result
+    }
+
+    private suspend fun storedGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
         remoteIds.distinct().chunked(900).flatMap { epgDao.guideWindow(playlistId, it, from, to) }
             .groupBy({ it.remoteId }) { r ->
                 EpgProgramme(
@@ -255,6 +300,8 @@ class EpgRepository @Inject constructor(
         const val TAG = "MagEpg"
         const val DAY_MS = 86_400_000L
         const val KEEP_PAST_MS = 6 * 3_600_000L
+        const val PANEL_TTL_MS = 30 * 60_000L
+        const val MAX_PANEL_CHANNELS = 60
         val KEEP = setOf(EpgMappingStatus.CONFIRMED.name, EpgMappingStatus.MANUAL.name)
     }
 }

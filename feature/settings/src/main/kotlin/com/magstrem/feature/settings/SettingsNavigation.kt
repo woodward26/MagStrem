@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object CaptionSettingsRoute
 @Serializable data object CompanionRoute
 @Serializable data object DeviceSetupRoute
+@Serializable data object GuideLookRoute
 
 enum class SourceKind { M3U, XTREAM, EPG }
 
@@ -38,8 +39,10 @@ fun NavGraphBuilder.settingsScreens(
     onOpenCompanion: () -> Unit,
     onBack: () -> Unit,
     onOpenDeviceSetup: () -> Unit = {},
+    onOpenGuideLook: () -> Unit = {},
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook) }
+    composable<GuideLookRoute> { GuideLookScreen() }
     composable<CompanionRoute> { CompanionScreen() }
     composable<DeviceSetupRoute> { DeviceSetupScreen() }
     composable<CaptionSettingsRoute> { CaptionSettingsScreen() }

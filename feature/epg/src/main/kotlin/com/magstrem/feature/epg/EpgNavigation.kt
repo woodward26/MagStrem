@@ -9,8 +9,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class AssignGuideRoute(val channelId: Long)
 @Serializable data object RecordingsRoute
 
-fun NavGraphBuilder.epgScreens(onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit, onAssignGuide: (Long) -> Unit = {}) {
-    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide) }
+fun NavGraphBuilder.epgScreens(onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}) {
+    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize) }
     composable<RecordingsRoute> { RecordingsScreen(onPlay = onPlayRecording) }
     composable<AssignGuideRoute> { AssignGuideScreen(onDone = onBack) }
 }

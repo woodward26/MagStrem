@@ -59,6 +59,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val privateViewing = booleanPreferencesKey("private_viewing")
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
+        val guideLook = stringPreferencesKey("guide_look")
         val pictureInPicture = booleanPreferencesKey("picture_in_picture")
         val pictureMode = stringPreferencesKey("picture_mode")
         val audioDelay = intPreferencesKey("audio_delay_ms")
@@ -103,6 +104,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
+            guideLook = com.magstrem.core.model.GuideLook.decode(p[Keys.guideLook]),
             pictureInPicture = p[Keys.pictureInPicture] ?: d.pictureInPicture,
             pictureMode = enumOr(p[Keys.pictureMode], d.pictureMode),
             audioDelayMs = com.magstrem.core.model.AudioSync.clamp(p[Keys.audioDelay] ?: d.audioDelayMs),
@@ -174,6 +176,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
+    suspend fun setGuideLook(look: com.magstrem.core.model.GuideLook) = store.edit { it[Keys.guideLook] = look.encode() }
     suspend fun setPictureInPicture(enabled: Boolean) = store.edit { it[Keys.pictureInPicture] = enabled }
     suspend fun setPictureMode(mode: com.magstrem.core.model.PictureMode) = store.edit { it[Keys.pictureMode] = mode.name }
     suspend fun setAudioDelayMs(ms: Int) = store.edit { it[Keys.audioDelay] = com.magstrem.core.model.AudioSync.clamp(ms) }

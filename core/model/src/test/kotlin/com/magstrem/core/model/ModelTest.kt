@@ -26,4 +26,15 @@ class ModelTest {
         assertThat(ChannelHealth(true, 14, 1, "1080p60").label).isEqualTo("1080p60 • 14ms")
         assertThat(ChannelHealth(false, null, 1, null).label).isEqualTo("offline")
     }
+
+    @Test fun `guide look round trips, tolerates bad values and keeps one way to tell channels apart`() {
+        val custom = GuideLook(channelNumbers = false, rowSize = GuideRowSize.COMPACT, hoursOnScreen = 3f, textSize = GuideTextSize.LARGE,
+            header = GuideHeaderMode.OFF, categories = GuideCategoryMode.ALWAYS, startTimes = true, dimEnded = false, clock = false)
+        assertThat(GuideLook.decode(custom.encode())).isEqualTo(custom)
+        assertThat(GuideLook.decode(null)).isEqualTo(GuideLook())
+        assertThat(GuideLook.decode("hours=7;row=HUGE;num=0;junk")).isEqualTo(GuideLook(channelNumbers = false))
+        // Numbers, logos and names all off would leave rows nobody can identify: names come back.
+        assertThat(GuideLook.decode("num=0;logo=0;name=0").channelNames).isTrue()
+        assertThat(custom.spanMillis).isEqualTo(3 * 3_600_000L)
+    }
 }

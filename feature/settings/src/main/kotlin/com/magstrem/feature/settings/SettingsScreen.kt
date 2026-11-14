@@ -49,6 +49,7 @@ fun SettingsScreen(
     onOpenCaptions: () -> Unit,
     onOpenCompanion: () -> Unit,
     onOpenDeviceSetup: () -> Unit = {},
+    onOpenGuideLook: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -114,6 +115,7 @@ fun SettingsScreen(
             }
 
             item { SectionTitle("TV guide (EPG)", Modifier.padding(top = 24.dp)) }
+            item { SettingRow("Guide appearance", null, onOpenGuideLook, subtitle = "Channel numbers, logos and names, row height, hours on screen, text size, the groups column and more.") }
             items(state.epgSources, key = { "e${it.id}" }) { s ->
                 val armed = state.pendingDelete == "e:${s.id}"
                 SettingRow(

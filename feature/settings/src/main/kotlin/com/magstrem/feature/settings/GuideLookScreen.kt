@@ -1,0 +1,93 @@
+package com.magstrem.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.designsystem.AmbientBackground
+import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.SectionTitle
+import com.magstrem.core.designsystem.SettingRow
+import com.magstrem.core.model.GuideCategoryMode
+import com.magstrem.core.model.GuideHeaderMode
+import com.magstrem.core.model.GuideLook
+import com.magstrem.core.model.GuideRowSize
+import com.magstrem.core.model.GuideTextSize
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class GuideLookViewModel @Inject constructor(private val settings: SettingsRepository) : ViewModel() {
+    val look: StateFlow<GuideLook> = settings.settings.map { it.guideLook }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GuideLook())
+
+    fun change(update: (GuideLook) -> GuideLook) = viewModelScope.launch { settings.setGuideLook(GuideLook.decode(update(look.value).encode())) }
+}
+
+/** The next value in [list] after [current], wrapping round. */
+internal fun <T> List<T>.after(current: T): T = this[(indexOf(current) + 1) % size]
+
+/**
+ * Guide appearance: every choice applies at once and is kept for next time. OK changes a row to its next
+ * value. At least one of number, logo and name always stays on, so channels can be told apart.
+ */
+@Composable
+fun GuideLookScreen(viewModel: GuideLookViewModel = hiltViewModel()) {
+    val l by viewModel.look.collectAsStateWithLifecycle()
+    fun onOff(v: Boolean) = if (v) "On" else "Off"
+    fun hours(h: Float) = if (h % 1f == 0f) "${h.toInt()} h" else "$h h"
+    AmbientBackground {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().widthIn(max = 1000.dp),
+            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { Text("Guide appearance", style = MaterialTheme.typography.displaySmall) }
+            item { Text("Changes show in the guide straight away. OK switches a row to its next choice.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary) }
+
+            item { SectionTitle("Channels", Modifier.padding(top = 16.dp)) }
+            item { SettingRow("Channel numbers", onOff(l.channelNumbers), { viewModel.change { it.copy(channelNumbers = !it.channelNumbers) } }) }
+            item { SettingRow("Channel logos", onOff(l.channelLogos), { viewModel.change { it.copy(channelLogos = !it.channelLogos) } }) }
+            item {
+                SettingRow("Channel names", onOff(l.channelNames), { viewModel.change { it.copy(channelNames = !it.channelNames) } },
+                    subtitle = if (!l.channelLogos && !l.channelNumbers) "Stays on while numbers and logos are off." else null)
+            }
+
+            item { SectionTitle("Layout", Modifier.padding(top = 16.dp)) }
+            item { SettingRow("Row height", l.rowSize.label, { viewModel.change { it.copy(rowSize = GuideRowSize.entries.after(it.rowSize)) } }, subtitle = "Smaller rows fit more channels on screen.") }
+            item { SettingRow("Hours on screen", hours(l.hoursOnScreen), { viewModel.change { it.copy(hoursOnScreen = GuideLook.HOURS.after(it.hoursOnScreen)) } }) }
+            item { SettingRow("Text size", l.textSize.label, { viewModel.change { it.copy(textSize = GuideTextSize.entries.after(it.textSize)) } }) }
+            item { SettingRow("Information at the top", l.header.label, { viewModel.change { it.copy(header = GuideHeaderMode.entries.after(it.header)) } }) }
+            item {
+                SettingRow("Groups column", l.categories.label, { viewModel.change { it.copy(categories = GuideCategoryMode.entries.after(it.categories)) } },
+                    subtitle = "Folding away: Right into the guide hides the groups for a wider grid; Left brings them back.")
+            }
+
+            item { SectionTitle("Programmes", Modifier.padding(top = 16.dp)) }
+            item { SettingRow("Start time in each programme", onOff(l.startTimes), { viewModel.change { it.copy(startTimes = !it.startTimes) } }) }
+            item { SettingRow("Grey out programmes that have ended", onOff(l.dimEnded), { viewModel.change { it.copy(dimEnded = !it.dimEnded) } }) }
+            item { SettingRow("Red dot on live sport", onOff(l.sportDots), { viewModel.change { it.copy(sportDots = !it.sportDots) } }) }
+            item { SettingRow("Line at the current time", onOff(l.nowLine), { viewModel.change { it.copy(nowLine = !it.nowLine) } }) }
+            item { SettingRow("Clock in the corner", onOff(l.clock), { viewModel.change { it.copy(clock = !it.clock) } }) }
+
+            item { SettingRow("Back to the standard look", null, { viewModel.change { GuideLook() } }, Modifier.padding(top = 16.dp)) }
+        }
+    }
+}

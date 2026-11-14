@@ -76,4 +76,23 @@ class XtreamClientTest {
         assertThat(client.xmltvUrl(creds)).contains("/xmltv.php?username=alice&password=s3cr%20et")
         assertThat(creds.toString()).doesNotContain("s3cr")
     }
+
+    @Test fun `panel listing decodes titles and uses unix times`() {
+        enqueue("""{"epg_listings":[
+            {"title":"Q29sbGVnZSBGb290YmFsbDogU01VIGF0IFdha2UgRm9yZXN0","description":"TGl2ZSBmcm9tIFdpbnN0b24tU2FsZW0u","start":"2026-11-14 12:00:00","start_timestamp":"1794657600","stop_timestamp":"1794668400"},
+            {"title":"Plain title","description":"","start_timestamp":1794668400,"stop_timestamp":"1794672000"},
+            {"title":"","start_timestamp":"1794672000","stop_timestamp":"1794675600"},
+            {"title":"QmFk","start_timestamp":"1794675600","stop_timestamp":"1794675600"}
+        ]}""")
+        val list = client.shortEpg(creds, 42)
+        assertThat(list.map { it.title }).containsExactly("College Football: SMU at Wake Forest", "Plain title").inOrder()
+        assertThat(list.first().description).isEqualTo("Live from Winston-Salem.")
+        assertThat(list.first().startMillis).isEqualTo(1_794_657_600_000L)
+        assertThat(server.takeRequest().url.queryParameter("action")).isEqualTo("get_short_epg")
+        enqueue("[]")
+        assertThat(client.shortEpg(creds, 42)).isEmpty()
+        // Plain words that happen to be valid Base64 stay as they are.
+        assertThat(decode64("News")).isEqualTo("News")
+        assertThat(decode64("TmV3cw==")).isEqualTo("News")
+    }
 }

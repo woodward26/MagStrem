@@ -60,7 +60,12 @@ data class GuideUiState(
     val hdOnly: Boolean = false,
     /** Channel shown in the preview window (null while nothing is tuned). */
     val previewChannelId: Long? = null,
-)
+    /** How the viewer wants the guide to look. */
+    val look: com.magstrem.core.model.GuideLook = com.magstrem.core.model.GuideLook(),
+) {
+    /** Milliseconds of programmes across the grid. */
+    val span: Long get() = look.spanMillis
+}
 
 @HiltViewModel
 class GuideViewModel @Inject constructor(
@@ -136,6 +141,7 @@ class GuideViewModel @Inject constructor(
                 ensureLoaded()
             }
         }
+        viewModelScope.launch { settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l -> _state.update { it.copy(look = l) } } }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
         viewModelScope.launch {
             recorder.observe().collect { r -> _state.update { it.copy(recordings = r.filter { x -> x.state == RecordingState.SCHEDULED || x.state == RecordingState.RECORDING }) } }
@@ -281,7 +287,7 @@ class GuideViewModel @Inject constructor(
         val slots = slotsFor(s.focusRow)
         val i = GuideLayout.indexAt(slots, s.focusAnchor)
         val target = slots.getOrNull(i + delta) ?: return false
-        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, VIEW_SPAN, it.from, it.to)) }
+        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, it.from, it.to)) }
         return true
     }
 
@@ -353,7 +359,6 @@ class GuideViewModel @Inject constructor(
 
     companion object {
         /** Two hours of programme time are visible at once. */
-        const val VIEW_SPAN = 2 * 60 * 60_000L
         private const val CATEGORY_DELAY_MS = 350L
     }
 }

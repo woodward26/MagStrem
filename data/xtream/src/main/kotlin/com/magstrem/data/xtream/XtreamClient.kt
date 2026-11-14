@@ -157,6 +157,26 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
             .addPathSegment("$streamId.$ext").build().toString()
     }
 
+    /**
+     * The panel's own listing for one channel (`get_short_epg`): what is on now and next, used when the panel's
+     * `xmltv.php` is broken, slow, or leaves channels out. Titles and descriptions arrive Base64-encoded; times
+     * as Unix seconds (UTC), which are used in preference to the panel's local-time strings.
+     */
+    fun shortEpg(c: XtreamCredentials, streamId: Long, limit: Int = 12): List<XtreamEpgEntry> {
+        val root = getJson(api(c, "get_short_epg") {
+            addQueryParameter("stream_id", streamId.toString())
+            addQueryParameter("limit", limit.toString())
+        }) as? JsonObject ?: return emptyList()
+        val listings = root["epg_listings"] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        return listings.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val start = o.long("start_timestamp")?.times(1000) ?: return@mapNotNull null
+            val stop = o.long("stop_timestamp")?.times(1000) ?: return@mapNotNull null
+            if (stop <= start) return@mapNotNull null
+            XtreamEpgEntry(start, stop, decode64(o.str("title")) ?: return@mapNotNull null, decode64(o.str("description")))
+        }.sortedBy { it.startMillis }
+    }
+
     /** Raw `player_api.php` action (VOD/series endpoints); callers coerce fields tolerantly. */
     fun action(c: XtreamCredentials, action: String, params: Map<String, String> = emptyMap()): JsonElement =
         getJson(api(c, action) { params.forEach { (k, v) -> addQueryParameter(k, v) } })
@@ -229,3 +249,20 @@ private fun JsonPrimitive.isNullLiteral() = this is JsonNull
 
 private fun JsonObject.long(key: String): Long? = str(key)?.toDoubleOrNull()?.toLong()
 private fun JsonObject.int(key: String): Int? = long(key)?.toInt()
+
+/** One programme from the panel's per-channel listing. */
+data class XtreamEpgEntry(val startMillis: Long, val stopMillis: Long, val title: String, val description: String?)
+
+/** Panels Base64-encode listing text; some send it plain. Blank results count as missing. */
+internal fun decode64(v: String?): String? {
+    if (v.isNullOrBlank()) return null
+    // A plain word can also be valid Base64 ("News"): only accept a decoding that is clean UTF-8 text.
+    val decoded = runCatching {
+        val bytes = java.util.Base64.getDecoder().decode(v.trim())
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    }.getOrNull()?.takeIf { text -> text.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' } }
+    return (decoded ?: v).trim().takeIf { it.isNotEmpty() }
+}
