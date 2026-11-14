@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+@androidx.compose.runtime.Immutable
 sealed interface CategoryFilter {
     data object All : CategoryFilter
     data object Favorites : CategoryFilter

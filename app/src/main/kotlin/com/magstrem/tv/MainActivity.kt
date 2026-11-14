@@ -516,11 +516,9 @@ private fun MagStremApp(
                 main.name, settingsPinError,
                 onSubmit = { pin ->
                     scope.launch {
-                        when (val r = profiles.checkPin(main.id, pin)) {
-                            is com.magstrem.core.data.ProfileRepository.PinResult.Ok -> { settingsPinError = null; settingsUnlockedFor = activeProfile?.id }
-                            is com.magstrem.core.data.ProfileRepository.PinResult.Wrong -> settingsPinError = "Wrong PIN."
-                            is com.magstrem.core.data.ProfileRepository.PinResult.Wait -> settingsPinError = "Too many tries. Wait ${(r.ms + 999) / 1000} s."
-                        }
+                        val r = profiles.checkPin(main.id, pin)
+                        settingsPinError = r.error
+                        if (r.error == null) settingsUnlockedFor = activeProfile?.id
                     }
                 },
                 onCancel = { settingsPinError = null; nav.popBackStack() },

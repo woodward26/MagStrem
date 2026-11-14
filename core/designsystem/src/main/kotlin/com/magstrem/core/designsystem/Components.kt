@@ -45,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -106,11 +109,14 @@ fun MagFocusSurface(
     val scale by androidx.compose.animation.core.animateFloatAsState(
         when { pressed && focused -> focusedScale * MagMotion.Press; focused -> focusedScale; else -> 1f }, MagMotion.lift(), label = "lift",
     )
-    val fill by androidx.compose.animation.animateColorAsState(
-        when { focused -> MagColors.FocusFill; containerBrush != null -> Color.Transparent; else -> container }, MagMotion.quick(), label = "fill",
+    // Fill and ring are drawn here, in the draw phase: their fades then repaint the card without recomposing
+    // it (or anything inside it) on every animation frame. Only the switch of focus itself recomposes.
+    val fill = androidx.compose.animation.animateColorAsState(
+        when { !enabled -> container.copy(alpha = container.alpha * 0.5f); focused -> MagColors.FocusFill; containerBrush != null -> Color.Transparent; else -> container },
+        MagMotion.quick(), label = "fill",
     )
-    val ring by androidx.compose.animation.animateColorAsState(if (focused) MagColors.Sky else border ?: Color.Transparent, MagMotion.quick(), label = "ring")
-    val edge = Border(BorderStroke(if (focused) 2.dp else 1.dp, ring), shape = shape)
+    val ring = androidx.compose.animation.animateColorAsState(if (focused) MagColors.Sky else border ?: Color.Transparent, MagMotion.quick(), label = "ring")
+    val ringWidth = if (focused) 2.dp else 1.dp
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -119,20 +125,36 @@ fun MagFocusSurface(
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = fill,
+            containerColor = Color.Transparent,
             contentColor = MagColors.Text,
-            focusedContainerColor = fill,
+            focusedContainerColor = Color.Transparent,
             focusedContentColor = MagColors.FocusText,
-            pressedContainerColor = fill,
+            pressedContainerColor = Color.Transparent,
             pressedContentColor = MagColors.FocusText,
-            disabledContainerColor = container.copy(alpha = container.alpha * 0.5f),
+            disabledContainerColor = Color.Transparent,
         ),
-        border = ClickableSurfaceDefaults.border(border = if (border != null || focused) edge else Border.None, focusedBorder = edge, pressedBorder = edge),
+        border = ClickableSurfaceDefaults.border(border = Border.None, focusedBorder = Border.None, pressedBorder = Border.None),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(elevationColor = Color.Black.copy(alpha = 0.7f), elevation = 10.dp)),
         interactionSource = source,
     ) {
+        // Inside the surface, so the focus glow stays underneath the card rather than showing through it.
+        Box(Modifier.matchParentSize().drawBehind { drawRect(fill.value) })
         if (containerBrush != null && !focused) Box(Modifier.matchParentSize().background(containerBrush))
         CompositionLocalProvider(LocalMagFocused provides focused) { content() }
+        Box(
+            Modifier.matchParentSize().drawWithCache {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(ringWidth.toPx())
+                // Just inside the edge, like a border: the surface clips to its shape.
+                val inset = stroke.width / 2
+                val ringOutline = shape.createOutline(
+                    androidx.compose.ui.geometry.Size((size.width - stroke.width).coerceAtLeast(0f), (size.height - stroke.width).coerceAtLeast(0f)), layoutDirection, this,
+                )
+                onDrawBehind {
+                    val r = ring.value
+                    if (r.alpha > 0f) translate(inset, inset) { drawOutline(ringOutline, r, style = stroke) }
+                }
+            },
+        )
     }
 }
 

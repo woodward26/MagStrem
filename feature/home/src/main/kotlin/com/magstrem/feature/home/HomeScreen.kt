@@ -162,7 +162,7 @@ private fun HomeContent(
     val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
     com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
     LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item(key = "hero") {
+        item(key = "hero", contentType = "hero") {
             Box(headerScroll.header) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
                 else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
@@ -260,7 +260,9 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
     }
 
 /** A titled horizontal row; re-entering it returns to the card focused last. */
-private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key) {
+// Every shelf is the same shape (title + row of cards): one content type lets Compose reuse a shelf that
+// scrolled away for the next one, instead of building each from nothing.
+private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key, contentType = "shelf") {
     Column {
         SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
         TvLazyRow(

@@ -18,8 +18,8 @@ object MagMotion {
     /** Movement: settles in about a third of a second with a trace of overshoot. */
     fun <T> spring(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 380f)
 
-    /** Focus lift and press: quicker, a little more life. */
-    fun <T> lift(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 520f)
+    /** Focus lift and press: quicker, and settles without visible overshoot (no bounce on every move). */
+    fun <T> lift(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 520f)
 
     fun <T> quick(): TweenSpec<T> = tween(durationMillis = 140, easing = Ease)
     fun <T> standard(): TweenSpec<T> = tween(durationMillis = 260, easing = Ease)

@@ -72,6 +72,14 @@ class ProfileRepository @Inject constructor(
         data object Ok : PinResult
         data object Wrong : PinResult
         data class Wait(val ms: Long) : PinResult
+
+        /** What the PIN pad says after a failed try; null when the PIN was right. */
+        val error: String?
+            get() = when (this) {
+                Ok -> null
+                Wrong -> "Wrong PIN."
+                is Wait -> "Too many tries. Wait ${(ms + 999) / 1000} s."
+            }
     }
 
     /** Checks [pin] against the profile's lock. An unlocked profile always passes. */

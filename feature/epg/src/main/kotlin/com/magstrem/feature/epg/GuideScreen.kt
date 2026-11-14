@@ -492,6 +492,9 @@ private fun GuideRow(
             val focusedIndex = focusedAnchor?.let { GuideLayout.indexAt(slots, it) } ?: -1
             slots.forEachIndexed { i, slot ->
                 if (slot.stop <= viewStart || slot.start >= viewEnd) return@forEachIndexed
+                // Keyed by start time: when the window moves, each cell keeps its own fade instead of inheriting
+                // the state of whatever cell used to sit at that position.
+                androidx.compose.runtime.key(slot.start) {
                 val x = ((maxOf(slot.start, viewStart) - viewStart) * dpPerMs).dp
                 val w: Dp = ((minOf(slot.stop, viewEnd) - maxOf(slot.start, viewStart)) * dpPerMs).dp - 3.dp
                 val focused = i == focusedIndex
@@ -499,11 +502,12 @@ private fun GuideRow(
                 val airing = p?.isAiringAt(now) == true
                 // The highlight fades from cell to cell instead of snapping.
                 val ended = p != null && p.stopMillis <= now
-                val fill by animateColorAsState(
+                // Read while drawing, not composing: the fade repaints the cell without recomposing the row.
+                val fill = animateColorAsState(
                     when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
                 )
                 Row(
-                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight().clip(CELL_SHAPE).background(fill)
+                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight().clip(CELL_SHAPE).drawBehind { drawRect(fill.value) }
                         .then(if (focused) Modifier.border(2.dp, MagColors.Sky, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -519,6 +523,7 @@ private fun GuideRow(
                         if (p.startMillis in reminderStarts) Text("⏰", fontSize = 9.5.sp)
                         if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = MagColors.Live)
                     }
+                }
                 }
             }
         }

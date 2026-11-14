@@ -81,9 +81,7 @@ class ProfilesViewModel @Inject constructor(private val repo: ProfileRepository)
                     else unlockedForEdit += ask.profile.id
                     if (ask is PinAsk.Edit) startEdit(ask.profile)
                 }
-                is com.magstrem.core.data.ProfileRepository.PinResult.Wrong -> editor.value = editor.value.copy(pin = retry(ask, "Wrong PIN."))
-                is com.magstrem.core.data.ProfileRepository.PinResult.Wait ->
-                    editor.value = editor.value.copy(pin = retry(ask, "Too many tries. Wait ${(r.ms + 999) / 1000} s."))
+                else -> editor.value = editor.value.copy(pin = retry(ask, r.error.orEmpty()))
             }
         }
     }
