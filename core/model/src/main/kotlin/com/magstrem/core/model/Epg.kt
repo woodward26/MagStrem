@@ -37,6 +37,11 @@ data class EpgSource(
     val lastRefreshedAt: Long?,
     val lastError: String?,
     val playlistId: Long?,
+    /** Programmes in the active guide of this source; null until counted. */
+    val programmes: Int? = null,
+    /** For a playlist's own guide: its channels linked to guide data, and its channel count. */
+    val matchedChannels: Int? = null,
+    val playlistChannels: Int? = null,
 )
 
 /** How a playlist channel got its EPG channel id. */

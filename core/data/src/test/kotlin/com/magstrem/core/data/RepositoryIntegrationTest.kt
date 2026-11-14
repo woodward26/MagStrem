@@ -142,8 +142,17 @@ class RepositoryIntegrationTest {
 
         // Guide from the playlist header's url-tvg: exact tvg-id for CNN, fuzzy for BBC News.
         xmltvBody = guide()
-        val results = epg.refreshAll()
+        val progress = mutableListOf<String>()
+        val results = epg.refreshAll { progress += it }
         assertThat(results.single().error).isNull()
+        // The viewer sees what the refresh is doing, and the source says what it delivered.
+        assertThat(progress.first()).startsWith("Downloading")
+        assertThat(progress.any { it.startsWith("Reading") }).isTrue()
+        assertThat(progress.last()).startsWith("Matching")
+        val source = epg.observeSourcesWithStats().first().single()
+        assertThat(source.programmes).isGreaterThan(0)
+        assertThat(source.matchedChannels).isEqualTo(2)
+        assertThat(source.playlistChannels).isEqualTo(2)
         val cnn = channels.zapList(id).first { it.name == "CNN HD" }
         val bbcAfter = channels.zapList(id).first { it.name.contains("BBC") }
         assertThat(cnn.epgChannelId).isEqualTo("CNN.us")

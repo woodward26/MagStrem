@@ -119,7 +119,7 @@ fun SettingsScreen(
                 SettingRow(
                     title = s.name,
                     value = if (armed) "Press again to remove" else null,
-                    subtitle = s.lastError?.let { "Failed: $it" } ?: s.lastRefreshedAt?.let { "${s.url} · updated ${fmt.format(Date(it))}" } ?: s.url,
+                    subtitle = guideSourceLine(s, fmt),
                     onClick = { viewModel.deleteEpgSource(s.id) },
                 )
             }
@@ -129,6 +129,13 @@ fun SettingsScreen(
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MagButton("Add XMLTV source", { onAddSource(SourceKind.EPG) })
                         MagButton("Update guide now", viewModel::refreshEpg)
+                    }
+                    // Right under the button, so pressing it visibly does something.
+                    state.epgStatus?.let { status ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LoadingSpinner(size = 18.dp)
+                            Text(status, style = MaterialTheme.typography.bodyLarge, color = MagColors.Sky)
+                        }
                     }
                 }
             }
@@ -316,4 +323,17 @@ private fun BufferProfile.label() = when (this) {
     BufferProfile.LOW_LATENCY -> "Low latency"
     BufferProfile.BALANCED -> "Balanced"
     BufferProfile.STABLE -> "Stable"
+}
+
+/**
+ * One guide source's status: when it last worked (or why it failed), how many programmes it holds, and for a
+ * playlist's own guide how many of its channels are linked to guide data, so an empty guide explains itself.
+ */
+internal fun guideSourceLine(s: com.magstrem.core.model.EpgSource, fmt: java.text.DateFormat): String {
+    val parts = mutableListOf<String>()
+    if (s.lastError != null) parts += "Last update failed: ${s.lastError}"
+    s.lastRefreshedAt?.let { parts += "updated ${fmt.format(Date(it))}" } ?: if (s.lastError == null) parts += "not downloaded yet" else Unit
+    s.programmes?.let { parts += "%,d programmes".format(it) }
+    if (s.matchedChannels != null && s.playlistChannels != null && s.playlistChannels!! > 0) parts += "%,d of %,d channels matched".format(s.matchedChannels, s.playlistChannels)
+    return (listOf(s.url) + parts).joinToString(" · ")
 }

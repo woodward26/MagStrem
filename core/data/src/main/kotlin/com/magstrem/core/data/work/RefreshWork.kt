@@ -13,6 +13,12 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.ForegroundInfo
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.work.workDataOf
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.PlaylistRepository
@@ -23,6 +29,7 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -58,10 +65,39 @@ class EpgRefreshWorker @AssistedInject constructor(
     private val recordings: RecordingRepository,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val results = epg.refreshAll()
+        // A provider's full guide can take longer than the ten minutes Android gives ordinary background work,
+        // after which the refresh would be stopped and thrown away, again and again. As a foreground task (with
+        // a quiet notification) it may run to the end. Not allowed from the background on newer Android; then
+        // it runs as ordinary work.
+        runCatching { setForeground(RefreshNotice.info(applicationContext, "Updating TV guide")) }
+        var last = 0L
+        val results = epg.refreshAll { line ->
+            val now = System.currentTimeMillis()
+            if (now - last >= 700) { last = now; runCatching { setProgress(workDataOf(KEY_STATUS to line)) } }
+        }
         // New guide data may contain new airings for series recordings.
         runCatching { recordings.applySeriesRules() }
         return if (results.isNotEmpty() && results.all { it.error != null } && runAttemptCount < 3) Result.retry() else Result.success()
+    }
+
+    companion object { const val KEY_STATUS = "status" }
+}
+
+/** The quiet notification a long refresh runs under. */
+internal object RefreshNotice {
+    private const val CHANNEL = "refresh"
+    private const val ID = 0x6E0
+
+    fun info(context: Context, text: String): ForegroundInfo {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Playlist and guide updates", NotificationManager.IMPORTANCE_MIN))
+        val n = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(ID, n)
     }
 }
 
@@ -93,8 +129,42 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
         wm.beginUniqueWork(ON_DEMAND, ExistingWorkPolicy.APPEND_OR_REPLACE, playlist).then(epg).enqueue()
     }
 
+    /**
+     * Updates the guide now. A refresh that is already running carries on; one that is only waiting (for a
+     * retry after a failure, say) is replaced, so pressing the button always starts something.
+     */
     fun refreshEpgNow() {
-        wm.enqueueUniqueWork(ON_DEMAND_EPG, ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<EpgRefreshWorker>().setConstraints(network).build())
+        val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
+            .setConstraints(network)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        // Looking up the current work blocks briefly, so it is done off the caller's (often the main) thread.
+        background.launch {
+            val running = runCatching { wm.getWorkInfosForUniqueWork(ON_DEMAND_EPG).get(5, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+                .any { it.state == WorkInfo.State.RUNNING }
+            wm.enqueueUniqueWork(ON_DEMAND_EPG, if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    /**
+     * What the guide refresh is doing right now, for the viewer: "Reading … 40,000 programmes", "Waiting for a
+     * network connection", or null when no guide refresh is queued or running.
+     */
+    val epgStatus: Flow<String?> = combine(
+        wm.getWorkInfosForUniqueWorkFlow(ON_DEMAND),
+        wm.getWorkInfosForUniqueWorkFlow(ON_DEMAND_EPG),
+        wm.getWorkInfosForUniqueWorkFlow(PERIODIC_EPG),
+    ) { a, b, c ->
+        val all = a + b + c
+        val running = all.firstOrNull { it.state == WorkInfo.State.RUNNING && it.tags.any { t -> t.endsWith("EpgRefreshWorker") } }
+        when {
+            running != null -> running.progress.getString(EpgRefreshWorker.KEY_STATUS) ?: "Updating the guide…"
+            all.any { it.state == WorkInfo.State.RUNNING } -> "Updating the playlist first…"
+            (b).any { it.state == WorkInfo.State.ENQUEUED } -> if (b.any { it.runAttemptCount > 0 }) "Guide download failed, trying again shortly…" else "Waiting for a network connection…"
+            else -> null
+        }
     }
 
     /** True while any refresh is queued or running — drives progress indicators. */

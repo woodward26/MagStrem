@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -124,6 +127,14 @@ class GuideViewModel @Inject constructor(
                     ensureLoaded()
                     focusPreviewedChannel()
                 }
+        }
+        // A guide refresh that finishes while the guide is open (or since it was last loaded) brings new
+        // programmes: forget what was loaded so the rows on screen are read again.
+        viewModelScope.launch {
+            epg.observeSources().map { list -> list.map { it.id to it.lastRefreshedAt } }.distinctUntilChanged().drop(1).collect {
+                loadMutex.withLock { loaded.clear() }
+                ensureLoaded()
+            }
         }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
         viewModelScope.launch {

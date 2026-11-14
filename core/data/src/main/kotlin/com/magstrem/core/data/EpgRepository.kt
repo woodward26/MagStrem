@@ -53,6 +53,26 @@ class EpgRepository @Inject constructor(
         list.map { EpgSource(it.id, it.name, it.url?.let(Redaction::url) ?: "Provider guide (Xtream)", it.enabled, it.lastRefreshedAt, it.lastError, it.playlistId) }
     }
 
+    /**
+     * [observeSources] with what each one actually delivers: programmes stored, and for a playlist's own guide
+     * how many of its channels are linked to guide data. Counted when the source list changes (a refresh
+     * finishing updates it), not on every programme write.
+     */
+    fun observeSourcesWithStats(): Flow<List<EpgSource>> = observeSources().map { list ->
+        withContext(io) {
+            val programmes = runCatching { epgDao.programmeCounts().associate { it.sourceId to it.n } }.getOrDefault(emptyMap())
+            val matched = runCatching { epgDao.matchedChannelCounts().associate { it.sourceId to it.n } }.getOrDefault(emptyMap())
+            val totals = runCatching { playlistDao.getAll().associate { it.id to channelDao.countForPlaylist(it.id) } }.getOrDefault(emptyMap())
+            list.map { s ->
+                s.copy(
+                    programmes = programmes[s.id] ?: 0,
+                    matchedChannels = s.playlistId?.let { matched[it] ?: 0 },
+                    playlistChannels = s.playlistId?.let { totals[it] },
+                )
+            }
+        }
+    }
+
     fun observeSuggestions(): Flow<List<EpgSuggestion>> = epgDao.observeSuggestions().map { rows ->
         rows.map { EpgSuggestion(it.playlistId, it.remoteId, it.channelName, it.xmltvId, it.epgNames?.substringBefore('\n'), it.confidence, it.reason) }
     }
@@ -63,14 +83,16 @@ class EpgRepository @Inject constructor(
 
     suspend fun deleteSource(id: Long) = withContext(io) { epgDao.deleteSource(id) }
 
-    suspend fun refreshAll(): List<EpgRefreshResult> = withContext(io) {
-        val results = epgDao.enabledSources().map { refresh(it) }
+    /** Refreshes every enabled source. [onProgress] gets a short line for the viewer ("Reading … 40,000 programmes"). */
+    suspend fun refreshAll(onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
+        val results = epgDao.enabledSources().map { refresh(it, onProgress) }
+        onProgress("Matching channels to the guide…")
         epgDao.pruneEndedBefore(System.currentTimeMillis() - KEEP_PAST_MS)
         rematchAll()
         results
     }
 
-    private suspend fun refresh(source: EpgSourceEntity): EpgRefreshResult {
+    private suspend fun refresh(source: EpgSourceEntity, onProgress: suspend (String) -> Unit = {}): EpgRefreshResult {
         val generation = maxOf(System.nanoTime(), source.activeGeneration + 1)
         val prefs = settings.current()
         val now = System.currentTimeMillis()
@@ -78,6 +100,9 @@ class EpgRepository @Inject constructor(
         return try {
             val url = resolveUrl(source) ?: throw IllegalStateException("No guide URL available for this source")
             val ua = source.playlistId?.let { playlistDao.get(it)?.userAgent }
+            onProgress("Downloading ${source.name}…")
+            var read = 0
+            var lastShown = 0
             val report = fetcher.fetch(url, ua) { stream ->
                 pipeBatched<Any, XmltvParser.Report>(
                     batchSize = 1_000,
@@ -87,6 +112,11 @@ class EpgRepository @Inject constructor(
                         val programmes = batch.filterIsInstance<EpgProgramme>()
                         if (channels.isNotEmpty()) epgDao.insertChannels(channels.distinctBy { it.id }.map { EpgChannelEntity(source.id, it.id, generation, it.displayNames.joinToString("\n"), it.iconUrl) })
                         if (programmes.isNotEmpty()) epgDao.insertProgrammes(programmes.map { it.toEntity(source.id, generation) })
+                        read += programmes.size
+                        if (read - lastShown >= 10_000 || lastShown == 0 && read > 0) {
+                            lastShown = read
+                            onProgress("Reading ${source.name}: ${"%,d".format(read)} programmes")
+                        }
                     },
                 )
             }

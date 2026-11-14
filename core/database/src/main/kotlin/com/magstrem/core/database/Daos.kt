@@ -63,6 +63,9 @@ interface PlaylistDao {
 
 @Dao
 interface ChannelDao {
+    @Query("SELECT COUNT(*) FROM channel c JOIN playlist pl ON pl.id = c.playlistId AND c.generation = pl.activeGeneration WHERE c.playlistId = :playlistId")
+    suspend fun countForPlaylist(playlistId: Long): Int
+
     @Insert
     suspend fun insertChannels(channels: List<ChannelEntity>)
 
@@ -192,6 +195,14 @@ interface EpgDao {
 
     @Query("SELECT * FROM epg_source WHERE enabled = 1 ORDER BY id")
     suspend fun enabledSources(): List<EpgSourceEntity>
+
+    /** Programmes in each source's active guide (what the guide screen can show). */
+    @Query("SELECT p.sourceId AS sourceId, COUNT(*) AS n FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration GROUP BY p.sourceId")
+    suspend fun programmeCounts(): List<SourceCount>
+
+    /** Channels of each playlist linked to a guide channel that is used (exact, automatic or confirmed). */
+    @Query("SELECT playlistId AS sourceId, COUNT(*) AS n FROM epg_mapping WHERE status IN ('EXACT', 'AUTO', 'CONFIRMED', 'MANUAL') GROUP BY playlistId")
+    suspend fun matchedChannelCounts(): List<SourceCount>
 
     @Query("SELECT * FROM epg_source WHERE id = :id")
     suspend fun source(id: Long): EpgSourceEntity?
@@ -435,3 +446,6 @@ interface StreamHealthDao {
         upsert(current.copy(lastVideo = video ?: current.lastVideo, lastStartupMs = startupMs ?: current.lastStartupMs, lastPlayedAt = at))
     }
 }
+
+/** A count per id (source or playlist), for guide status lines. */
+data class SourceCount(val sourceId: Long, val n: Int)

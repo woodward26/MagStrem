@@ -28,6 +28,8 @@ data class SettingsUiState(
     val suggestionCount: Int = 0,
     /** Item awaiting a second press to confirm deletion ("p:<id>" or "e:<id>"). */
     val pendingDelete: String? = null,
+    /** What the guide refresh is doing now ("Reading … 40,000 programmes"), null when idle. */
+    val epgStatus: String? = null,
 )
 
 @HiltViewModel
@@ -45,10 +47,11 @@ class SettingsViewModel @Inject constructor(
     private val pendingDelete = MutableStateFlow<String?>(null)
 
     val state: StateFlow<SettingsUiState> = combine(
-        playlists.observe(), epg.observeSources(), settingsRepo.settings, scheduler.isRefreshing,
+        playlists.observe(), epg.observeSourcesWithStats(), settingsRepo.settings, scheduler.isRefreshing,
         epg.observeSuggestions().map { it.size },
     ) { pl, src, s, refreshing, suggestions -> SettingsUiState(pl, src, s, refreshing, suggestions) }
         .combine(pendingDelete) { s, pending -> s.copy(pendingDelete = pending) }
+        .combine(scheduler.epgStatus) { s, status -> s.copy(epgStatus = status) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun refreshPlaylist(id: Long) = scheduler.refreshNow(id)
