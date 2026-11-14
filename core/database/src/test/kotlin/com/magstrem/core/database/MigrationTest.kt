@@ -101,9 +101,22 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v7 validates`() {
+    @Test fun `v7 to v8 adds the profile lock and keeps profiles unlocked`() {
+        helper.createDatabase(DB8, 7).use { db -> db.execSQL("INSERT INTO profile (id, name, colorIndex, createdAt) VALUES (1, 'Main', 0, 0)") }
+        helper.runMigrationsAndValidate(DB8, 8, true, MIGRATION_7_8).use { db ->
+            db.query("SELECT name, pinHash, pinSalt, liveTvOff FROM profile").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getString(0)).isEqualTo("Main")
+                assertThat(c.isNull(1)).isTrue()
+                assertThat(c.isNull(2)).isTrue()
+                assertThat(c.getInt(3)).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test fun `full chain v1 to v8 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 7, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 8, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).close()
     }
 
     private companion object {
@@ -114,5 +127,6 @@ class MigrationTest {
         const val DB5 = "migration-test-5"
         const val DB6 = "migration-test-6"
         const val DB7 = "migration-test-7"
+        const val DB8 = "migration-test-8"
     }
 }

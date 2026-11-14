@@ -23,7 +23,7 @@ class ProfileRepository @Inject constructor(
     private val settings: SettingsRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
-    val profiles: Flow<List<Profile>> = dao.observeAll().map { list -> list.map { it.toModel() } }
+    val profiles: Flow<List<Profile>> = dao.observeAll().map { list -> list.mapIndexed { i, e -> e.toModel(main = i == 0) } }
 
     /**
      * The active profile id, always pointing at an existing profile: a stale or missing selection falls
@@ -55,9 +55,54 @@ class ProfileRepository @Inject constructor(
         true
     }
 
-    suspend fun switchTo(id: Long) = settings.setActiveProfile(id)
+    /** Switching profile locks the others again: leaving a locked profile means its PIN is needed to come back. */
+    suspend fun switchTo(id: Long) {
+        _unlocked.value = if (id in _unlocked.value) setOf(id) else emptySet()
+        settings.setActiveProfile(id)
+    }
 
-    private fun ProfileEntity.toModel() = Profile(id, name, colorIndex)
+    private val attempts = com.magstrem.core.common.PinAttempts()
+
+    private val _unlocked = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
+    /** Locked profiles opened with their PIN since the app started (in memory only: a restart asks again). */
+    val unlockedThisSession: kotlinx.coroutines.flow.StateFlow<Set<Long>> = _unlocked
+
+    /** Result of a PIN check: right, wrong, or tried too often (with how long to wait). */
+    sealed interface PinResult {
+        data object Ok : PinResult
+        data object Wrong : PinResult
+        data class Wait(val ms: Long) : PinResult
+    }
+
+    /** Checks [pin] against the profile's lock. An unlocked profile always passes. */
+    suspend fun checkPin(id: Long, pin: String): PinResult = withContext(io) {
+        val e = dao.get(id) ?: return@withContext PinResult.Wrong
+        val hash = e.pinHash
+        val salt = e.pinSalt
+        if (hash == null || salt == null) return@withContext PinResult.Ok
+        attempts.waitMs(id).takeIf { it > 0 }?.let { return@withContext PinResult.Wait(it) }
+        if (com.magstrem.core.common.ProfilePin.matches(pin, com.magstrem.core.common.ProfilePin.Stored(hash, salt))) {
+            attempts.succeeded(id); _unlocked.value = _unlocked.value + id; PinResult.Ok
+        } else {
+            attempts.failed(id)
+            attempts.waitMs(id).takeIf { it > 0 }?.let { PinResult.Wait(it) } ?: PinResult.Wrong
+        }
+    }
+
+    /** Sets (or with null, removes) the profile's PIN. Only the hash and salt are stored. */
+    suspend fun setPin(id: Long, pin: String?) = withContext(io) {
+        if (pin == null) dao.setPin(id, null, null)
+        else com.magstrem.core.common.ProfilePin.hash(pin).let { dao.setPin(id, it.hash, it.salt) }
+        // Whoever just set it knows it: the profile stays open for this session.
+        _unlocked.value = _unlocked.value + id
+    }
+
+    suspend fun setLiveTvOff(id: Long, off: Boolean) = withContext(io) { dao.setLiveTvOff(id, off) }
+
+    /** The first profile; when it is locked, other profiles need its PIN to open Settings. */
+    suspend fun mainProfile(): Profile? = withContext(io) { dao.getAll().firstOrNull()?.toModel(true) }
+
+    private fun ProfileEntity.toModel(main: Boolean = false) = Profile(id, name, colorIndex, locked = pinHash != null, liveTvOff = liveTvOff, isMain = main)
 
     /** Private viewing: no watch history, progress or recent channels are written while it is on. */
     suspend fun isPrivateViewing(): Boolean = settings.current().privateViewing

@@ -81,6 +81,14 @@ data class ProfileEntity(
     val name: String,
     val colorIndex: Int,
     val createdAt: Long,
+    /** PBKDF2 hash of the profile's remote-key PIN (Base64), null when the profile is not locked. Never the PIN itself. */
+    val pinHash: String? = null,
+    val pinSalt: String? = null,
+    /**
+     * Live TV (guide, channels, live sport) hidden for this profile. Needs an SQL default: the fresh-install
+     * seed inserts the default profile without naming this column.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "0") val liveTvOff: Boolean = false,
 )
 
 /** Per-profile channel preferences, keyed by the stable id so they survive playlist refreshes. */

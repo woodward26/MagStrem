@@ -156,7 +156,17 @@ enum class SubtitleColor(val label: String, val argb: Long) { WHITE("White", 0xF
 /** Where the timeshift buffer and recordings are written. */
 data class StorageLocation(val id: String, val label: String, val path: String, val freeBytes: Long, val totalBytes: Long, val removable: Boolean)
 
-data class Profile(val id: Long, val name: String, val colorIndex: Int)
+data class Profile(
+    val id: Long,
+    val name: String,
+    val colorIndex: Int,
+    /** A remote-key PIN is needed to switch to this profile (and, for the main profile, to open Settings from others). */
+    val locked: Boolean = false,
+    /** Live TV (guide, channels, live sport) is hidden for this profile. */
+    val liveTvOff: Boolean = false,
+    /** The first profile: owns Settings when it is locked. */
+    val isMain: Boolean = false,
+)
 
 enum class HomeRow(val title: String) {
     RESUME_MEDIA("Continue watching"),

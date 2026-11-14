@@ -105,3 +105,12 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("ALTER TABLE `channel` ADD COLUMN `drmJson` TEXT")
     }
 }
+
+/** v8: profile lock (PIN hash and salt) and Live TV off per profile. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `profile` ADD COLUMN `pinHash` TEXT")
+        db.execSQL("ALTER TABLE `profile` ADD COLUMN `pinSalt` TEXT")
+        db.execSQL("ALTER TABLE `profile` ADD COLUMN `liveTvOff` INTEGER NOT NULL DEFAULT 0")
+    }
+}

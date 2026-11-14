@@ -18,6 +18,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.flow.first
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -45,6 +46,7 @@ class RemoteNavigationTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
 
     @javax.inject.Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
+    @javax.inject.Inject lateinit var profiles: com.magstrem.core.data.ProfileRepository
 
     private fun press(key: Key) = compose.onRoot().performKeyInput { pressKey(key) }
 
@@ -84,6 +86,60 @@ class RemoteNavigationTest {
         press(Key.DirectionCenter)
         compose.waitUntil(10_000) { has("Apply ") }
         assertThat(kotlinx.coroutines.runBlocking { settings.current().frameRateMode }).isEqualTo(com.magstrem.core.model.FrameRateMode.SEAMLESS)
+    }
+
+    private fun pressAll(keys: List<Key>) = keys.forEach { press(it); compose.waitForIdle() }
+
+    @Test fun `profile pin - wrong presses refused, right ones switch, settings locked to the main profile, live tv off`() {
+        waitFor("Welcome to MagStrem AI")
+        hilt.inject()
+        val kid = kotlinx.coroutines.runBlocking {
+            // A fresh install has its default profile (this once failed silently when a new column lacked a default).
+            assertThat(profiles.profiles.first().map { it.name }).containsExactly("Main")
+            val main = profiles.mainProfile()!!.id
+            profiles.switchTo(main)
+            profiles.setPin(main, "UUDD")
+            val kid = profiles.create("Kids", 2)
+            profiles.setPin(kid, "LRLR")
+            profiles.setLiveTvOff(kid, true)
+            profiles.switchTo(main) // leaves the freshly locked kids' profile locked for this session
+            kid
+        }
+        fun has(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        // The kids' profile becomes the active one (as if the app had closed on it): it is locked and was not
+        // opened with its PIN in this session, so the picker takes over.
+        kotlinx.coroutines.runBlocking { profiles.switchTo(kid) }
+        compose.waitUntil(10_000) { has("Who's watching?") }
+        compose.waitUntil(10_000) { has("Kids") }
+        // Entering the row lands on its first card (Main); Right walks to Kids.
+        compose.onNode(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasText("Main", substring = true)).requestFocus()
+        pressAll(listOf(Key.DirectionRight))
+        compose.onNode(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.hasText("Kids", substring = true)).assertIsFocused()
+        pressAll(listOf(Key.DirectionCenter))
+        compose.waitUntil(10_000) { has("Enter the PIN") }
+        assertThat(has("Main")).isTrue() // the card behind the pad
+        compose.onNodeWithContentDescription("PIN entry, 0 presses").assertIsFocused()
+        pressAll(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
+        compose.waitUntil(10_000) { has("Wrong PIN") }
+        pressAll(listOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter))
+        compose.waitUntil(10_000) { !has("Who's watching?") }
+        assertThat(kotlinx.coroutines.runBlocking { profiles.activeId() }).isEqualTo(kid)
+        // Live TV is off for this profile: no guide or Live TV in the rail.
+        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Home")).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live guide")).fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live TV")).fetchSemanticsNodes()).isEmpty()
+        // Settings belong to the locked main profile.
+        compose.onNodeWithContentDescription("Home").requestFocus()
+        repeat(10) { press(Key.DirectionDown) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
+        pressAll(listOf(Key.DirectionCenter))
+        compose.waitUntil(10_000) { has("Settings are locked") }
+        pressAll(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionUp, Key.DirectionUp, Key.DirectionCenter))
+        compose.waitUntil(10_000) { has("Wrong PIN") }
+        pressAll(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
+        compose.waitUntil(10_000) { !has("Settings are locked") }
+        compose.waitUntil(10_000) { has("Phone & web setup") }
     }
 
     @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {

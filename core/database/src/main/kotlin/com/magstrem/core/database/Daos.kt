@@ -381,6 +381,12 @@ interface ProfileDao {
     @Query("UPDATE profile SET name = :name, colorIndex = :colorIndex WHERE id = :id")
     suspend fun update(id: Long, name: String, colorIndex: Int)
 
+    @Query("UPDATE profile SET pinHash = :hash, pinSalt = :salt WHERE id = :id")
+    suspend fun setPin(id: Long, hash: String?, salt: String?)
+
+    @Query("UPDATE profile SET liveTvOff = :off WHERE id = :id")
+    suspend fun setLiveTvOff(id: Long, off: Boolean)
+
     @Query("DELETE FROM profile WHERE id = :id")
     suspend fun delete(id: Long)
 }

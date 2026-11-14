@@ -50,6 +50,9 @@ fun ProfileAvatar(profile: Profile, size: androidx.compose.ui.unit.Dp = 96.dp) {
 @Composable
 fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: ProfilesViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    // Leaving the picker with Back would land in a locked profile without its PIN: leave the app instead.
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    androidx.activity.compose.BackHandler(enabled = s.pin == null && viewModel.mustPick()) { activity?.finish() }
     AmbientBackground {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(32.dp)) {
             Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
@@ -59,14 +62,29 @@ fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: P
                         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             ProfileAvatar(p)
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (p.id == s.activeId) Text("Current", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                            Text(
+                                listOfNotNull("Current".takeIf { p.id == s.activeId }, "PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary,
+                            )
                         }
                     }
                 }
             }
             MagButton("Manage profiles", onManage)
         }
+        s.pin?.let { ask -> ProfilePinPad(ask, viewModel) }
     }
+}
+
+@Composable
+private fun ProfilePinPad(ask: PinAsk, viewModel: ProfilesViewModel) {
+    val (title, message) = when (ask) {
+        is PinAsk.Unlock -> ask.profile.name to "Enter the PIN with the arrow keys (or number keys)."
+        is PinAsk.Edit -> "Change ${ask.profile.name}" to "Enter this profile's PIN to change it."
+        is PinAsk.Choose -> if (ask.first == null) "New PIN for ${ask.profile.name}" to "Press 4 to 8 arrow or number keys, then OK. Remember the order."
+        else "Once more" to "Enter the same presses again to confirm."
+    }
+    com.magstrem.core.designsystem.PinPad(title, message, onSubmit = viewModel::submitPin, onCancel = viewModel::cancelPin, error = ask.error)
 }
 
 @Composable
@@ -85,7 +103,11 @@ fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         ProfileAvatar(p, 56.dp)
                         Text(p.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        MagButton("Edit", { viewModel.startEdit(p) })
+                        if (p.locked || p.liveTvOff) Text(
+                            listOfNotNull("PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }, "Settings locked".takeIf { p.isMain && p.locked }).joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary,
+                        )
+                        MagButton("Edit", { viewModel.requestEdit(p) })
                         MagButton(if (s.pendingDelete == p.id) "Press again to delete" else "Delete", { viewModel.delete(p) }, enabled = s.profiles.size > 1)
                     }
                 }
@@ -102,6 +124,19 @@ fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
                                 MagButton("Change colour", viewModel::nextColor)
                             }
                             TvTextField(s.draftName, viewModel::setName, "Name", Modifier.width(520.dp), onImeAction = { viewModel.save() })
+                            if (editing.id != 0L) {
+                                Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    MagButton(if (editing.locked) "Change PIN" else "Set a PIN", viewModel::choosePin)
+                                    if (editing.locked) MagButton("Remove PIN", { viewModel.removePin() })
+                                    MagButton(if (editing.liveTvOff) "Live TV: off" else "Live TV: on", { viewModel.toggleLiveTv() })
+                                }
+                                Text(
+                                    "A PIN is a sequence of remote presses asked before switching to this profile." +
+                                        (if (editing.isMain) " On this first profile it also locks Settings for the other profiles." else "") +
+                                        " It keeps children out; it is not strong security. Live TV off hides the guide, channels and live sport for this profile.",
+                                    style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                                )
+                            }
                             Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 MagButton("Save", { viewModel.save() })
                                 MagButton("Cancel", viewModel::cancelEdit)
@@ -111,5 +146,6 @@ fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
                 }
             }
         }
+        s.pin?.let { ask -> ProfilePinPad(ask, viewModel) }
     }
 }

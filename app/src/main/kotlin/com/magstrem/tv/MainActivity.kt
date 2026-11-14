@@ -260,6 +260,39 @@ private fun MagStremApp(
     val showTicker = tickerWanted && tickerItems.isNotEmpty()
     val topLevelScreen = railItems.any { it.matches(destination) }
 
+    // Profile limits: Live TV can be off for a profile, and a locked first profile owns Settings.
+    val activeProfile by profiles.activeProfile.collectAsState(initial = null)
+    val allProfiles by profiles.profiles.collectAsState(initial = emptyList())
+    val liveTvOff = activeProfile?.liveTvOff == true
+    val main = allProfiles.firstOrNull()
+    val settingsLocked = main != null && main.locked && activeProfile != null && activeProfile?.id != main.id
+    // Settings opened with the main PIN stay open for this profile until it changes.
+    var settingsUnlockedFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    var settingsPinError by remember { mutableStateOf<String?>(null) }
+    val route = destination?.route.orEmpty()
+    val inSettings = route.startsWith("com.magstrem.feature.settings.") || destination?.hasRoute<com.magstrem.feature.profiles.ManageProfilesRoute>() == true ||
+        destination?.hasRoute<com.magstrem.feature.sports.SportsSettingsRoute>() == true
+    val askSettingsPin = inSettings && settingsLocked && settingsUnlockedFor != activeProfile?.id
+    val liveRoute = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true ||
+        destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
+        destination?.hasRoute<SportsRoute>() == true
+    var notice by remember { mutableStateOf<String?>(null) }
+    // A locked profile (for example the one in use when the app last closed) opens only through the picker.
+    val unlocked by profiles.unlockedThisSession.collectAsState()
+    val onPicker = destination?.hasRoute<ProfilePickerRoute>() == true
+    LaunchedEffect(activeProfile?.id, activeProfile?.locked, unlocked, onPicker, destination) {
+        val p = activeProfile ?: return@LaunchedEffect
+        if (destination != null && p.locked && p.id !in unlocked && !onPicker) nav.navigate(ProfilePickerRoute) { launchSingleTop = true }
+    }
+    LaunchedEffect(liveRoute, liveTvOff) {
+        if (liveRoute && liveTvOff) {
+            notice = "Live TV is off for ${activeProfile?.name ?: "this profile"}."
+            nav.popBackStack()
+        }
+    }
+    LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(4_000); notice = null } }
+    val visibleRail = if (liveTvOff) railItems.filter { it.route != GuideRoute() && it.route != LiveTvRoute() && it.route != SportsRoute } else railItems
+
     fun openLink(link: ChannelLink) = scope.launch {
         val channel = channels.channelByRemoteId(link.playlistId, link.remoteId) ?: return@launch
         nav.navigate(PlayerRoute(channel.id)) { launchSingleTop = true }
@@ -403,7 +436,7 @@ private fun MagStremApp(
         }
         if (!fullScreen) {
             SideRail(
-                items = railItems,
+                items = visibleRail,
                 destination = destination,
                 onSelect = { item ->
                     nav.navigateTopLevel(item.route)
@@ -425,7 +458,8 @@ private fun MagStremApp(
         //  - rail focused after choosing a screen: step right into it once the screen change has finished and
         //    something there can take focus. Stepping right never disturbs focus when nothing is there yet,
         //    unlike asking an empty screen for focus, which takes it off the rail and leaves it nowhere.
-        LaunchedEffect(wantContent, contentFocused, railFocused, settled, entry, fullScreen) {
+        LaunchedEffect(wantContent, contentFocused, railFocused, settled, entry, fullScreen, askSettingsPin) {
+            if (askSettingsPin) return@LaunchedEffect // the PIN pad holds focus
             if (contentFocused) { if (settled) wantContent = false; return@LaunchedEffect }
             if (railFocused && !wantContent) return@LaunchedEffect
             // Timed in real time, not frames: a source can take seconds to answer however fast the screen draws.
@@ -477,7 +511,34 @@ private fun MagStremApp(
                 }
             }
         }
+        if (askSettingsPin && main != null) {
+            SettingsPinPad(
+                main.name, settingsPinError,
+                onSubmit = { pin ->
+                    scope.launch {
+                        when (val r = profiles.checkPin(main.id, pin)) {
+                            is com.magstrem.core.data.ProfileRepository.PinResult.Ok -> { settingsPinError = null; settingsUnlockedFor = activeProfile?.id }
+                            is com.magstrem.core.data.ProfileRepository.PinResult.Wrong -> settingsPinError = "Wrong PIN."
+                            is com.magstrem.core.data.ProfileRepository.PinResult.Wait -> settingsPinError = "Too many tries. Wait ${(r.ms + 999) / 1000} s."
+                        }
+                    }
+                },
+                onCancel = { settingsPinError = null; nav.popBackStack() },
+            )
+        }
+        notice?.let { n ->
+            GlassPanel(Modifier.align(Alignment.TopCenter).padding(top = 32.dp).width(560.dp)) { Text(n, style = MaterialTheme.typography.bodyLarge) }
+        }
     }
+}
+
+/** The main profile's PIN, asked when another profile opens Settings. Back leaves Settings. */
+@Composable
+private fun SettingsPinPad(mainName: String, error: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
+    com.magstrem.core.designsystem.PinPad(
+        "Settings are locked", "Enter $mainName's PIN with the arrow keys (or number keys).",
+        onSubmit = onSubmit, onCancel = onCancel, error = error,
+    )
 }
 
 private fun NavHostController.navigateTopLevel(route: Any) = navigate(route) {
