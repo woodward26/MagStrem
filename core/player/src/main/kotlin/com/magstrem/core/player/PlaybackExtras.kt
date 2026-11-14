@@ -66,13 +66,16 @@ internal class MagRenderersFactory(
     private val gain: GainAudioProcessor,
     private val tap: AudioTapProcessor = AudioTapProcessor(),
     private val delay: AudioDelayProcessor = AudioDelayProcessor(),
+    private val policy: AudioOutputPolicy? = null,
 ) : NextRenderersFactory(context) {
-    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-        DefaultAudioSink.Builder(context)
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+        val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             // Tap first: captions hear the original level, in step with the stream; the sync shift comes last.
             .setAudioProcessors(arrayOf(tap, gain, delay))
             .build()
+        return if (policy != null) PolicyAudioSink(sink, policy) else sink
+    }
 }
 
 /**

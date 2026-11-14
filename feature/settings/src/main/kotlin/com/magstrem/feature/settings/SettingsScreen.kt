@@ -242,6 +242,19 @@ fun SettingsScreen(
                 )
             }
 
+            item { SectionTitle("Sound to your receiver", Modifier.padding(top = 24.dp)) }
+            item {
+                Text(
+                    "Dolby and DTS sound is normally passed untouched to a receiver or soundbar that says it can play it. " +
+                        "If a format gives silence or crackle, set it to be decoded on this TV instead. Applies from the next channel or film. " +
+                        "With Bluetooth headphones connected everything is decoded automatically.",
+                    style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                )
+            }
+            items(com.magstrem.core.model.PassthroughFormat.entries.toList(), key = { "pt-" + it.name }) { f ->
+                SettingRow(f.label, if (f in state.settings.passthroughOff) "Decode on this TV" else "Send to receiver", { viewModel.togglePassthrough(f) })
+            }
+
             item { SectionTitle("Subtitles", Modifier.padding(top = 24.dp)) }
             item {
                 SettingRow(

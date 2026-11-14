@@ -111,6 +111,8 @@ class MediaServerClientsTest {
 
         // Verified badges come from the file's stream analysis on the detail call.
         assertThat(c.item("m1").quality!!.badges).containsExactly("4K", "Dolby Vision", "Dolby Atmos").inOrder()
+        // The "Ready" line on the title page: what the file is, from the same analysis (3840×1600 is still 2160p).
+        assertThat(c.item("m1").quality!!.readyLine).isEqualTo("2160p HEVC · Dolby Vision · Dolby TrueHD 7.1 · Atmos · 58.3 GB")
         assertThat(matrix.quality).isNull() // list calls carry no stream info: no badges rather than guesses
         val upcoming = c.upcoming().single()
         assertThat(upcoming.displayTitle).isEqualTo("S2 E9 · Return")
@@ -158,6 +160,7 @@ class MediaServerClientsTest {
         assertThat(stream.subtitles.map { it.label to it.mimeType }).containsExactly("English (SRT External)" to "application/x-subrip")
         assertThat(stream.subtitles.single().url).contains("/plex/library/streams/77?X-Plex-Token=serverToken")
         assertThat(c.item("101").quality!!.badges).containsExactly("4K", "HDR10").inOrder() // EAC3 5.1 is not Atmos
+        assertThat(c.item("101").quality!!.readyLine).isEqualTo("2160p HEVC · HDR10 · Dolby Digital+ 5.1 · 21.4 GB")
         val hls = c.transcode(movie)
         assertThat(hls.url).contains("/plex/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F101")
         assertThat(hls.url).contains("protocol=hls")
@@ -225,14 +228,14 @@ class MediaServerClientsTest {
             "thumb":"/library/metadata/101/thumb/1","duration":8160000,"viewOffset":300000,"Genre":[{"tag":"Action"}],
             "Guid":[{"id":"imdb://tt0133093"},{"id":"tmdb://603"}]}]}}"""
         const val PLEX_MOVIE_DETAIL = """{"MediaContainer":{"Metadata":[{"ratingKey":"101","type":"movie","title":"The Matrix","duration":8160000,
-            "Media":[{"videoResolution":"4k","Part":[{"key":"/library/parts/555/file.mkv","Stream":[
+            "Media":[{"videoResolution":"4k","width":3840,"height":2160,"videoCodec":"hevc","audioCodec":"eac3","audioChannels":6,"Part":[{"key":"/library/parts/555/file.mkv","size":21400000000,"Stream":[
               {"streamType":1,"codec":"hevc","colorTrc":"smpte2084"},
               {"streamType":2,"codec":"eac3","displayTitle":"English (EAC3 5.1)"},
               {"streamType":3,"codec":"subrip","displayTitle":"English (SubRip)","languageCode":"eng"},
               {"streamType":3,"codec":"srt","key":"/library/streams/77","displayTitle":"English (SRT External)","languageCode":"eng"}]}]}]}]}}"""
-        const val JF_MATRIX_SOURCES = """{"Id":"m1","Name":"The Matrix","Type":"Movie","MediaSources":[{"Id":"ms1","MediaStreams":[
-            {"Type":"Video","Index":0,"Width":3840,"Height":1600,"VideoRange":"HDR","VideoRangeType":"DOVIWithHDR10"},
-            {"Type":"Audio","Index":1,"DisplayTitle":"English - Dolby TrueHD + Dolby Atmos - 7.1 - Default"},
+        const val JF_MATRIX_SOURCES = """{"Id":"m1","Name":"The Matrix","Type":"Movie","MediaSources":[{"Id":"ms1","Size":58300000000,"MediaStreams":[
+            {"Type":"Video","Index":0,"Codec":"hevc","Width":3840,"Height":1600,"VideoRange":"HDR","VideoRangeType":"DOVIWithHDR10"},
+            {"Type":"Audio","Index":1,"Codec":"truehd","Channels":8,"IsDefault":true,"DisplayTitle":"English - Dolby TrueHD + Dolby Atmos - 7.1 - Default"},
             {"Type":"Subtitle","Index":2,"Language":"fre","DisplayTitle":"French","IsExternal":false,"IsTextSubtitleStream":true},
             {"Type":"Subtitle","Index":3,"Language":"eng","DisplayTitle":"English - SRT - External","IsExternal":true,"IsTextSubtitleStream":true},
             {"Type":"Subtitle","Index":4,"Language":"eng","DisplayTitle":"English - PGS","IsExternal":false,"IsTextSubtitleStream":false}]}]}"""

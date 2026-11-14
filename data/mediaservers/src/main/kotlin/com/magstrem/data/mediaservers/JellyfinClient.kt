@@ -219,7 +219,9 @@ class JellyfinClient(
             type = type,
             title = o.str("Name") ?: "Untitled",
             premiereAt = o.str("PremiereDate")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() },
-            quality = QualityInfo.jellyfin(o.arr("MediaSources").firstOrNull()?.objOrNull()?.arr("MediaStreams").orEmpty().mapNotNull { it.objOrNull() }),
+            quality = o.arr("MediaSources").firstOrNull()?.objOrNull().let { src ->
+                QualityInfo.jellyfin(src?.arr("MediaStreams").orEmpty().mapNotNull { it.objOrNull() }, src)
+            },
             year = o.int("ProductionYear"),
             overview = o.str("Overview"),
             posterUrl = poster,

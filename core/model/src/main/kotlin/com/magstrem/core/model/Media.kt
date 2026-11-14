@@ -12,9 +12,51 @@ enum class MediaSourceType(val label: String) {
 }
 
 /** Verified technical badges: only set from a media server's stream analysis of the actual file. */
-data class MediaQuality(val uhd: Boolean = false, val hdr: HdrFormat? = null, val atmos: Boolean = false) {
+data class MediaQuality(
+    val uhd: Boolean = false,
+    val hdr: HdrFormat? = null,
+    val atmos: Boolean = false,
+    /** Picture width and height of the file in pixels. */
+    val width: Int? = null,
+    val height: Int? = null,
+    /** "HEVC", "H.264", "AV1". */
+    val videoCodec: String? = null,
+    /** The main sound track: "Dolby TrueHD 7.1", "Dolby Digital+ 5.1". */
+    val audio: String? = null,
+    val sizeBytes: Long? = null,
+) {
     val badges: List<String> get() = listOfNotNull("4K".takeIf { uhd }, hdr?.label, "Dolby Atmos".takeIf { atmos })
     val isEmpty: Boolean get() = badges.isEmpty()
+
+    /** "2160p", "1080p": named by width as well, so a 3840×1600 widescreen film is still 2160p. */
+    val resolution: String?
+        get() {
+            val w = width ?: 0
+            val h = height ?: 0
+            return when {
+                w <= 0 && h <= 0 -> "2160p".takeIf { uhd }
+                w >= 3_800 || h >= 2_100 -> "2160p"
+                w >= 2_500 || h >= 1_400 -> "1440p"
+                w >= 1_900 || h >= 1_000 -> "1080p"
+                w >= 1_200 || h >= 700 -> "720p"
+                else -> "SD"
+            }
+        }
+
+    /**
+     * What will play, before pressing play: "2160p HEVC · Dolby Vision · Dolby TrueHD 7.1 · Atmos · 58.3 GB".
+     * Null when the server told us nothing about the file.
+     */
+    val readyLine: String?
+        get() = listOfNotNull(
+            listOfNotNull(resolution, videoCodec).joinToString(" ").ifEmpty { null },
+            hdr?.label,
+            audio,
+            "Atmos".takeIf { atmos && audio?.contains("Atmos", ignoreCase = true) != true },
+            sizeBytes?.takeIf { it > 0 }?.let { b ->
+                if (b >= 1_000_000_000) "%.1f GB".format(java.util.Locale.ROOT, b / 1e9) else "${b / 1_000_000} MB"
+            },
+        ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 enum class HdrFormat(val label: String) { DOLBY_VISION("Dolby Vision"), HDR10_PLUS("HDR10+"), HDR10("HDR10"), HLG("HLG") }

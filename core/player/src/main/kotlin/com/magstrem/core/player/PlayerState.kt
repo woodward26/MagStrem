@@ -34,6 +34,26 @@ data class VideoInfo(
     val shortLabel: String?
         get() = height.takeIf { it > 0 }?.let { h -> "${h}p" + (frameRate?.takeIf { it > 0 }?.let { Math.round(it).toString() } ?: "") }
 
+    /** "4K", "1080p", "720p", "SD": the usual name for the picture height. */
+    val resolutionLabel: String?
+        get() = when {
+            height <= 0 -> null
+            height >= 2000 || width >= 3800 -> "4K"
+            height >= 1300 -> "1440p"
+            height >= 1000 || width >= 1900 -> "1080p"
+            height >= 700 -> "720p"
+            else -> "SD"
+        }
+
+    /** Short facts for badges, most telling first: resolution, HDR format, frame rate, codec. */
+    val badges: List<String>
+        get() = listOfNotNull(
+            resolutionLabel,
+            hdr,
+            frameRate?.takeIf { it > 0 }?.let { "${Math.round(it)} fps" },
+            codec,
+        )
+
     /** "1920×1080 • 50fps • HEVC • HDR10" */
     val summary: String
         get() = listOfNotNull(
@@ -50,6 +70,8 @@ data class PlayerState(
     val error: String? = null,
     val video: VideoInfo? = null,
     val audioSummary: String? = null,
+    /** How the sound leaves the box: "PCM 5.1 (decoded) · HDMI" or "Dolby Digital+ bitstream · HDMI"; null until audio starts. */
+    val audioOutput: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val textTracks: List<TrackOption> = emptyList(),
     val subtitlesEnabled: Boolean = false,

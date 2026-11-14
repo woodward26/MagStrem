@@ -147,6 +147,10 @@ class MediaRepositoriesTest {
         // Crossing 92 % marks it watched and removes it from Continue Watching.
         progress.save(movie, 7_600_000, 8_160_000, PlaybackState.STOPPED)
         assertThat(progress.observeContinueWatching().first()).isEmpty()
+        // History keeps the finished film (Continue watching drops it), marked as watched.
+        val history = progress.observeHistory().first()
+        assertThat(history.map { it.title }).containsExactly("The Matrix")
+        assertThat(history.single().progress.completed).isTrue()
         assertThat(library.playback(library.item(movie.key), fromStart = false).startPositionMs).isEqualTo(0)
 
         // Deleting the source removes its secrets and progress.

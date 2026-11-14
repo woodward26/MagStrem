@@ -65,6 +65,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val audioLang = stringPreferencesKey("preferred_audio_language")
         val subtitleLang = stringPreferencesKey("preferred_subtitle_language")
         val hideScores = booleanPreferencesKey("hide_scores")
+        val passthroughOff = stringPreferencesKey("passthrough_off")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
         val capModel = stringPreferencesKey("captions_cloud_model")
@@ -107,6 +108,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             preferredAudioLanguage = p[Keys.audioLang]?.takeIf { it.isNotBlank() },
             preferredSubtitleLanguage = p[Keys.subtitleLang]?.takeIf { it.isNotBlank() },
             hideScores = p[Keys.hideScores] ?: d.hideScores,
+            passthroughOff = p[Keys.passthroughOff]?.split(',')
+                ?.mapNotNull { n -> com.magstrem.core.model.PassthroughFormat.entries.firstOrNull { it.name == n } }?.toSet() ?: d.passthroughOff,
             captions = CaptionSettings(
                 provider = enumOr(p[Keys.capProvider], d.captions.provider),
                 cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
@@ -176,6 +179,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPreferredAudioLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.audioLang) else it[Keys.audioLang] = code }
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
+    suspend fun setPassthroughOff(formats: Set<com.magstrem.core.model.PassthroughFormat>) =
+        store.edit { it[Keys.passthroughOff] = formats.joinToString(",") { f -> f.name } }
 
     /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
     suspend fun setCaptions(c: CaptionSettings) = store.edit {

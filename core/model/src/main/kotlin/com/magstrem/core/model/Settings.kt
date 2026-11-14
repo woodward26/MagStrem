@@ -56,8 +56,22 @@ data class AppSettings(
     val preferredSubtitleLanguage: String? = null,
     /** Spoiler-free: no scores anywhere (ticker, sports pages, the player, alerts). */
     val hideScores: Boolean = false,
+    /** Sound formats never sent to the receiver untouched: the TV decodes them instead. */
+    val passthroughOff: Set<PassthroughFormat> = emptySet(),
     val captions: CaptionSettings = CaptionSettings(),
 )
+
+/**
+ * Encoded sound formats a receiver or soundbar can take untouched. Some devices claim one and then play
+ * silence; switching it off here makes the TV decode that format.
+ */
+enum class PassthroughFormat(val label: String) {
+    AC3("Dolby Digital"),
+    EAC3("Dolby Digital Plus and Atmos"),
+    DTS("DTS"),
+    DTS_HD("DTS-HD and DTS:X"),
+    TRUEHD("Dolby TrueHD"),
+}
 
 /** Picture fill, mapped to the video view's resize modes. */
 enum class PictureMode(val label: String) {

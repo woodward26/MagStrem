@@ -397,7 +397,8 @@ private fun TopBar(ui: LiveUiState, player: PlayerState) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(ui.nowNext.now?.title ?: channel.name, style = MaterialTheme.typography.headlineMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Tag(listOfNotNull(channel.name, channel.number.toString(), player.video?.summary?.takeIf { it.isNotEmpty() }, player.audioSummary?.takeIf { it.isNotEmpty() }).joinToString(" · "), Modifier.padding(top = 3.dp))
+            Tag(listOf(channel.name, channel.number.toString()).joinToString(" · "), Modifier.padding(top = 3.dp))
+            if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 6.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()

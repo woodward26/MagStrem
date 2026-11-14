@@ -192,6 +192,14 @@ private fun Header(item: MediaItem, s: DetailsUiState, playFocus: FocusRequester
             )
             item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
         }
+        // What the file is, from the server's own analysis of it, before pressing play.
+        item.quality?.readyLine?.let { line ->
+            Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("READY", style = MagType.Tag, color = MagColors.Ok)
+                Text(line, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            hdrNote(item.quality?.hdr)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp)) }
+        }
         item.overview?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
         }
@@ -275,3 +283,25 @@ private fun Similar(titles: List<MetadataTitle>, onSearch: (String) -> Unit) {
     }
 }
 
+/**
+ * A plain statement when the file's HDR format is one this TV's display does not report: the picture will
+ * then not be shown in that format. Null when the display supports it, or says nothing about HDR at all.
+ */
+@Composable
+private fun hdrNote(hdr: com.magstrem.core.model.HdrFormat?): String? {
+    hdr ?: return null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val types = remember {
+        runCatching {
+            @Suppress("DEPRECATION")
+            (context.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.hdrCapabilities?.supportedHdrTypes?.toSet()
+        }.getOrNull()
+    } ?: return null
+    val needed = when (hdr) {
+        com.magstrem.core.model.HdrFormat.DOLBY_VISION -> android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION
+        com.magstrem.core.model.HdrFormat.HDR10 -> android.view.Display.HdrCapabilities.HDR_TYPE_HDR10
+        com.magstrem.core.model.HdrFormat.HLG -> android.view.Display.HdrCapabilities.HDR_TYPE_HLG
+        com.magstrem.core.model.HdrFormat.HDR10_PLUS -> 4 // HDR_TYPE_HDR10_PLUS (API 29)
+    }
+    return if (needed in types) null else "This TV does not report ${hdr.label} support, so the picture will not be shown in ${hdr.label}."
+}

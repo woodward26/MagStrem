@@ -35,6 +35,11 @@ class ProgressRepository @Inject constructor(
         dao.observeInProgress(pid, WatchProgress.MIN_RESUME_MS, limit).map { list -> list.map { it.toEntry() } }
     }
 
+    /** What this profile watched on demand (started or finished), most recent first. */
+    fun observeHistory(limit: Int = 120): Flow<List<ResumeEntry>> = profiles.activeProfileId.flatMapLatest { pid ->
+        dao.observeHistory(pid, limit).map { list -> list.map { it.toEntry() } }
+    }
+
     /** Local progress merged with the server's view; the winner is persisted locally. */
     suspend fun resolve(item: MediaItem): WatchProgress? = withContext(io) {
         val pid = profiles.activeId()

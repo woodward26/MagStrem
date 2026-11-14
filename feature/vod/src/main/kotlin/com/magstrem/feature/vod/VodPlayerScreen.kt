@@ -3,6 +3,7 @@ package com.magstrem.feature.vod
 import androidx.compose.foundation.horizontalScroll
 import com.magstrem.core.designsystem.tvRow
 import com.magstrem.core.designsystem.tvRowGroup
+import com.magstrem.core.designsystem.requestWhenReady
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -97,18 +98,22 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
     val rootFocus = remember { FocusRequester() }
     val controlsFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
+    val mismatchFocus = remember { FocusRequester() }
+    val asking = ui.runtimeMismatch != null
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
     LaunchedEffect(controls, lastKey, player.phase, panel) {
         if (controls && panel == VodPanel.NONE && player.phase == PlaybackPhase.PLAYING) { kotlinx.coroutines.delay(5_000); controls = false }
     }
-    LaunchedEffect(controls, panel) {
+    LaunchedEffect(controls, panel, asking) {
+        if (asking) { controls = false; panel = VodPanel.NONE; mismatchFocus.requestWhenReady(); return@LaunchedEffect }
         runCatching { when { panel != VodPanel.NONE -> panelFocus.requestFocus(); controls -> controlsFocus.requestFocus(); else -> rootFocus.requestFocus() } }
     }
 
     BackHandler {
         when {
+            asking -> onExit()
             ui.nextCountdown != null -> viewModel.cancelAutoplay()
             panel != VodPanel.NONE -> panel = VodPanel.NONE
             controls -> controls = false
@@ -121,6 +126,8 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastKey = System.nanoTime()
+                // The wrong-file question owns the remote until it is answered.
+                if (asking) return@onPreviewKeyEvent false
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
                     KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-30_000); controls = true; true }
@@ -154,7 +161,25 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
             }
         }
 
-        AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+        ui.runtimeMismatch?.let { m ->
+            val check = com.magstrem.core.playback.RuntimeCheck
+            GlassPanel(Modifier.align(Alignment.Center).width(600.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This may be the wrong file", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "${ui.item?.displayTitle ?: "This title"} is listed at ${check.label(m.listedMs)}, but this file runs ${check.label(m.fileMs)}. " +
+                            "A source sometimes serves a different title under the same name; it can also be an extended cut or a wrong listing.",
+                        color = MagColors.TextSecondary,
+                    )
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MagButton("Play it anyway", { viewModel.acceptRuntimeMismatch() }, Modifier.focusRequester(mismatchFocus))
+                        MagButton("Go back", onExit)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(controls && !asking, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             val item = ui.item
             val duration = ui.durationMs ?: item?.runtimeMs ?: 0
             Column(
@@ -199,7 +224,7 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                     MagButton("AI captions", { viewModel.toggleCaptions() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
                 }
-                player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Text(it + (player.audioSummary?.let { a -> " • $a" } ?: ""), style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary) }
+                com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput)
             }
         }
 

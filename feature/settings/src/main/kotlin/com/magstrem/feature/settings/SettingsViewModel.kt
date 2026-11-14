@@ -131,6 +131,10 @@ class SettingsViewModel @Inject constructor(
     fun setAudioLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredAudioLanguage(code) }
     fun setSubtitleLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredSubtitleLanguage(code) }
     fun toggleHideScores() = viewModelScope.launch { settingsRepo.setHideScores(!state.value.settings.hideScores) }
+    fun togglePassthrough(format: com.magstrem.core.model.PassthroughFormat) = viewModelScope.launch {
+        val off = state.value.settings.passthroughOff
+        settingsRepo.setPassthroughOff(if (format in off) off - format else off + format)
+    }
     fun togglePosterDepth() = viewModelScope.launch { settingsRepo.setPosterDepth(!state.value.settings.posterDepth) }
     fun togglePrivateViewing() = viewModelScope.launch { settingsRepo.setPrivateViewing(!state.value.settings.privateViewing) }
 

@@ -95,12 +95,35 @@ data class LibraryUiState(
     /** Upcoming-episodes calendar; null until loaded. */
     val calendar: List<MediaItem>? = null,
     val showCalendar: Boolean = false,
-)
+    /** What this profile watched, most recent first; null until loaded. */
+    val history: List<com.magstrem.core.model.ResumeEntry>? = null,
+    val showHistory: Boolean = false,
+    val filter: LibraryFilter = LibraryFilter.ALL,
+) {
+    /** Calendar and History replace the title wall. */
+    val special: Boolean get() = showCalendar || showHistory
+
+    /** The titles of the open collection that pass [filter]. Folders always show, so they stay browsable. */
+    val shown: List<MediaItem>
+        get() = when (filter) {
+            LibraryFilter.ALL -> items
+            LibraryFilter.UNWATCHED -> items.filter { it.type == MediaType.FOLDER || (it.progress == null && !it.serverCompleted && (it.serverPositionMs ?: 0) == 0L) }
+            LibraryFilter.STARTED -> items.filter { it.type == MediaType.FOLDER || it.progress?.completed == false }
+        }
+}
+
+/** Which titles of a collection the wall shows. Applies to what has been loaded; more loads as you scroll. */
+enum class LibraryFilter(val label: String, val empty: String) {
+    ALL("Everything", "Nothing playable here."),
+    UNWATCHED("Not watched yet", "Everything loaded so far has been started or watched."),
+    STARTED("Started", "Nothing in progress here."),
+}
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val sources: MediaSourceRepository,
     private val library: LibraryRepository,
+    private val progress: com.magstrem.core.data.media.ProgressRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(LibraryUiState())
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
@@ -116,8 +139,18 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    private var historyJob: Job? = null
+
+    fun showHistory() {
+        _state.update { it.copy(showHistory = true, showCalendar = false, sourceId = null, libraryId = null) }
+        if (historyJob?.isActive == true) return
+        historyJob = viewModelScope.launch { progress.observeHistory().collect { list -> _state.update { it.copy(history = list) } } }
+    }
+
+    fun setFilter(filter: LibraryFilter) = _state.update { it.copy(filter = filter) }
+
     fun showCalendar() {
-        _state.update { it.copy(showCalendar = true, sourceId = null, libraryId = null) }
+        _state.update { it.copy(showCalendar = true, showHistory = false, sourceId = null, libraryId = null) }
         viewModelScope.launch {
             val list = runCatching { library.upcoming() }.getOrDefault(emptyList())
             _state.update { it.copy(calendar = list) }
@@ -125,7 +158,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun selectSource(id: Long) {
-        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar) }
+        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar, history = it.history, filter = it.filter) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.libraries(id) }
@@ -136,7 +169,7 @@ class LibraryViewModel @Inject constructor(
 
     fun selectLibrary(libraryId: String) {
         val sid = _state.value.sourceId ?: return
-        _state.update { it.copy(libraryId = libraryId, folders = emptyList(), items = emptyList(), nextOffset = null, loading = true, error = null) }
+        _state.update { it.copy(libraryId = libraryId, folders = emptyList(), items = emptyList(), nextOffset = null, loading = true, error = null, showCalendar = false, showHistory = false) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.page(sid, libraryId, 0) }
@@ -194,7 +227,10 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
             else -> {
                 // The title under the cursor fills the top of the screen: artwork behind, what it is in front.
                 var focusedItem by remember { mutableStateOf<MediaItem?>(null) }
-                val hero = focusedItem?.takeIf { f -> s.items.any { it.key == f.key } } ?: s.items.firstOrNull()
+                val shown = s.shown
+                val hero = focusedItem?.takeIf { f -> shown.any { it.key == f.key } } ?: shown.firstOrNull()
+                // A filter can leave few of the loaded titles: fetch on until the wall has something to show.
+                LaunchedEffect(s.filter, shown.size, s.nextOffset, s.loading) { if (s.filter != LibraryFilter.ALL && shown.size < 24 && !s.loading) viewModel.loadMore() }
                 Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
                     if (url != null) Box(Modifier.fillMaxSize()) {
                         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
@@ -208,36 +244,45 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         Tag("On demand", Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
                         Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
-                            item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
                             items(sources, key = { "s${it.id}" }) { src ->
-                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.showCalendar) { viewModel.selectSource(src.id) }
+                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special) { viewModel.selectSource(src.id) }
                             }
                             if (s.libraries.isNotEmpty()) item(key = "libs") { Tag("Collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
-                            items(s.libraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.showCalendar) { viewModel.selectLibrary(lib.id) } }
+                            items(s.libraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special) { viewModel.selectLibrary(lib.id) } }
+                            if (!s.special) {
+                                item(key = "show") { Tag("Show", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
+                                items(LibraryFilter.entries.toList(), key = { "f${it.name}" }) { f -> Pick(f.label, null, f == s.filter) { viewModel.setFilter(f) } }
+                            }
+                            item(key = "yours") { Tag("Yours", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
+                            item(key = "history") { Pick("History", "What you watched", s.showHistory) { viewModel.showHistory() } }
+                            item(key = "calendar") { Pick("Calendar", "Upcoming episodes", s.showCalendar) { viewModel.showCalendar() } }
                         }
                     }
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
-                        if (!s.showCalendar) {
+                        if (!s.special) {
                             Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {
                                 Crossfade(hero, animationSpec = MagMotion.quick(), label = "hero") { m -> if (m != null) TitleHeader(m) }
                             }
                         }
                         if (s.folders.isNotEmpty()) Text(s.folders.joinToString(" › ") { it.title }, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
-                        else if (!s.showCalendar) s.libraries.firstOrNull { it.id == s.libraryId }?.let { SectionTitle(it.name, Modifier.padding(start = 2.dp)) }
+                        else if (!s.special) s.libraries.firstOrNull { it.id == s.libraryId }?.let {
+                            SectionTitle(if (s.filter == LibraryFilter.ALL) it.name else "${it.name} · ${s.filter.label}", Modifier.padding(start = 2.dp))
+                        }
                         when {
                             s.showCalendar -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { Calendar(s.calendar, onOpen) }
+                            s.showHistory -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { History(s.history, onOpen) }
                             s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
-                            s.loading && s.items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
-                            s.items.isEmpty() -> StateMessage("Empty", "Nothing playable here.")
+                            (s.loading || (s.filter != LibraryFilter.ALL && s.nextOffset != null)) && shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
+                            shown.isEmpty() -> StateMessage(if (s.filter == LibraryFilter.ALL) "Empty" else s.filter.label, s.filter.empty)
                             else -> LazyVerticalGrid(
                                 columns = GridCells.Adaptive(118.dp),
                                 contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 30.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                itemsIndexed(s.items, key = { _, it -> it.key.encode() }) { index, item ->
-                                    if (index >= s.items.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
+                                itemsIndexed(shown, key = { _, it -> it.key.encode() }) { index, item ->
+                                    if (index >= shown.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
                                     com.magstrem.core.designsystem.ComposedPoster(
                                         title = item.title,
                                         imageUrl = item.posterUrl,
@@ -281,6 +326,36 @@ private fun TitleHeader(m: MediaItem) {
         }
         m.overview?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = MagColors.Mute, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+        }
+    }
+}
+
+/**
+ * What this profile watched on demand, most recent first: finished titles and those still in progress. Kept
+ * on this TV (and on the media server where it tracks progress); nothing is listed while Private viewing is on.
+ */
+@Composable
+private fun History(entries: List<com.magstrem.core.model.ResumeEntry>?, onOpen: (MediaItem) -> Unit) {
+    when {
+        entries == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
+        entries.isEmpty() -> StateMessage("Nothing watched yet", "Films and episodes you start appear here, most recent first.")
+        else -> {
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            val day = androidx.compose.runtime.remember(locale) { java.text.SimpleDateFormat("EEEE d MMMM", locale) }
+            val groups = entries.groupBy { day.format(java.util.Date(it.progress.updatedAt)) }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(12.dp)) {
+                groups.forEach { (label, list) ->
+                    item(key = "d$label") { Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
+                    items(list, key = { "h" + it.key.encode() }) { e ->
+                        val episode = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber} · ${e.title}" else e.title
+                        Pick(
+                            listOfNotNull(e.seriesTitle, episode).joinToString(" — "),
+                            if (e.progress.completed) "Watched" else "${(e.progress.fraction * 100).toInt()}% watched",
+                            selected = false,
+                        ) { onOpen(MediaItem(e.key, e.type, e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, seriesTitle = e.seriesTitle, seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber)) }
+                    }
+                }
+            }
         }
     }
 }

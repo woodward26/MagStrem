@@ -23,6 +23,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var captionProviders: com.magstrem.core.data.CaptionProviders
     @Inject lateinit var progress: com.magstrem.core.data.media.ProgressRepository
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
+    @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
+    @Inject lateinit var audioPolicy: com.magstrem.core.player.AudioOutputPolicy
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -34,6 +36,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
         captionProviders.onDevice = {
             if (com.magstrem.core.player.OnDeviceSpeechTranscriber.isAvailable(this)) com.magstrem.core.player.OnDeviceSpeechTranscriber(this) else null
         }
+        // Every player follows the viewer's choice of sound formats to decode on the TV.
+        appScope.launch { settings.settings.collect { audioPolicy.passthroughOff = it.passthroughOff } }
         // Positions saved while a media server was unreachable are pushed on the next launch.
         appScope.launch { runCatching { progress.syncPending() } }
     }

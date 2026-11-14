@@ -55,9 +55,10 @@ class LivePlayerFactory @Inject constructor(
     private val http: OkHttpClient,
     private val openers: Set<@JvmSuppressWildcards SeekableSourceOpener>,
     private val vodCache: VodCache,
+    private val audioPolicy: AudioOutputPolicy,
 ) {
     fun create(scope: CoroutineScope, profile: BufferProfile, options: PlayerOptions = PlayerOptions()): LivePlayerController =
-        LivePlayerController(context, http, scope, profile, openers, options, if (options.vodDiskCache) vodCache else null)
+        LivePlayerController(context, http, scope, profile, openers, options, if (options.vodDiskCache) vodCache else null, audioPolicy = audioPolicy)
 
     /**
      * A small live preview (guide, Live TV, Home). It lives on its own, not tied to the screen that made it,
@@ -66,7 +67,7 @@ class LivePlayerFactory @Inject constructor(
     fun createPreview(profile: BufferProfile, maxVideoHeight: Int? = null, audible: Boolean = true): LivePlayerController =
         LivePlayerController(
             context, http, CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate), profile, openers,
-            PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible), null, ownsScope = true,
+            PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible), null, ownsScope = true, audioPolicy = audioPolicy,
         ).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
 }
 
@@ -107,6 +108,8 @@ class LivePlayerController internal constructor(
     private val vodCache: VodCache? = null,
     /** The controller made [scope] for itself and cancels it on [release]. */
     private val ownsScope: Boolean = false,
+    /** Which encoded sound formats may go to the receiver untouched; null in tests that do not care. */
+    private val audioPolicy: AudioOutputPolicy? = null,
 ) {
     val player: ExoPlayer
     private val appContext = context.applicationContext
@@ -148,6 +151,17 @@ class LivePlayerController internal constructor(
 
         override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
             _state.update { it.copy(bandwidthKbps = bitrateEstimate / 1000) }
+        }
+
+        // The audio track the player really opened: this, not the stream's format, says whether the sound is
+        // decoded here (PCM) or handed to the receiver as a bitstream.
+        override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+            val out = AudioOutputPolicy.Rules.describeOutput(audioTrackConfig.encoding, Integer.bitCount(audioTrackConfig.channelConfig), audioPolicy?.route())
+            _state.update { it.copy(audioOutput = out) }
+        }
+
+        override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+            _state.update { it.copy(audioOutput = null) }
         }
     }
 
@@ -213,7 +227,7 @@ class LivePlayerController internal constructor(
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain, tap, audioDelay).setDecoderManager(decoders)
+        val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
@@ -410,7 +424,7 @@ class LivePlayerController internal constructor(
         _state.update {
             PlayerState(
                 phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled,
-                volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed, audioDelayMs = it.audioDelayMs,
+                volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed, audioDelayMs = it.audioDelayMs, audioOutput = it.audioOutput,
                 videoDecoder = it.videoDecoder, audioDecoder = it.audioDecoder,
             )
         }
@@ -511,6 +525,9 @@ class LivePlayerController internal constructor(
             player.play()
         }
     }
+
+    /** Pauses without the live-edge handling of [togglePause]; no effect when already paused. */
+    fun pause() = player.pause()
 
     /** Jumps to the live edge (timeshift) and resumes. */
     fun goLive() {

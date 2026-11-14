@@ -282,6 +282,20 @@ fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Col
     )
 }
 
+/**
+ * What is playing, as small outlined badges: the picture first (resolution, HDR format, frame rate, codec),
+ * then the sound format, then how the sound leaves the box (decoded here, or sent on as a bitstream).
+ */
+@Composable
+fun StreamBadges(picture: List<String>, sound: String?, output: String?, modifier: Modifier = Modifier) {
+    if (picture.isEmpty() && sound.isNullOrEmpty() && output.isNullOrEmpty()) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        picture.forEach { OutlineBadge(it, color = MagColors.Sky) }
+        sound?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it) }
+        output?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, color = if ("bitstream" in it) MagColors.Ok else Color(0xFFCFD2DE)) }
+    }
+}
+
 /** Source label on artwork ("XTREAM", "STREMIO"). */
 @Composable
 fun SourceBadge(text: String, modifier: Modifier = Modifier) {

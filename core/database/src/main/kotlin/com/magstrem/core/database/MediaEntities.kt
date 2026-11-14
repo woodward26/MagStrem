@@ -101,6 +101,10 @@ interface WatchProgressDao {
     @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND completed = 0 AND positionMs >= :minPositionMs ORDER BY updatedAt DESC LIMIT :limit")
     fun observeInProgress(profileId: Long, minPositionMs: Long, limit: Int): Flow<List<WatchProgressEntity>>
 
+    /** History: everything this profile started or finished, most recent first. */
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId ORDER BY updatedAt DESC LIMIT :limit")
+    fun observeHistory(profileId: Long, limit: Int): Flow<List<WatchProgressEntity>>
+
     @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND sourceId = :sourceId AND itemId IN (:itemIds)")
     suspend fun getMany(profileId: Long, sourceId: Long, itemIds: List<String>): List<WatchProgressEntity>
 

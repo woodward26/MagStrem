@@ -152,3 +152,49 @@ object EpisodeNavigator {
         return if (sort == Sort.NEWEST) ordered.reversed() else ordered
     }
 }
+
+/**
+ * Wrong-file check for films and episodes: a file that runs clearly longer or shorter than the title's listed
+ * runtime is usually a different title served under the same name (a 23-minute cartoon episode that arrives as
+ * a 64-minute drama). The viewer is asked before the file plays on; nothing is rejected on this alone, because
+ * extended cuts and sloppy listings exist too.
+ *
+ * Only meaningful where the listed runtime does not come from the file itself: a media server that analysed
+ * the file reports the file's own length, so the two always agree there.
+ */
+object RuntimeCheck {
+    /** Off by more than this share of the listed runtime, either way, asks. */
+    const val TOLERANCE = 0.10
+
+    /** Listed runtimes are whole minutes, so short titles get at least this much slack. */
+    const val MIN_SLACK_MS = 60_000L
+
+    /** Below this the listing is too coarse to judge (clips, trailers, extras). */
+    const val MIN_LISTED_MS = 5 * 60_000L
+
+    /** The question rewinds to the start, so it is only asked this early in playback. */
+    const val ASK_WITHIN_MS = 60_000L
+
+    data class Mismatch(val fileMs: Long, val listedMs: Long) {
+        val longer: Boolean get() = fileMs > listedMs
+    }
+
+    /**
+     * @param fileMs the file's real length once the player knows it
+     * @param listedMs the title's listed runtime
+     * @param resumed playback started from a saved position: the viewer already accepted this file
+     */
+    fun evaluate(fileMs: Long?, listedMs: Long?, resumed: Boolean): Mismatch? {
+        if (resumed) return null
+        val listed = listedMs?.takeIf { it >= MIN_LISTED_MS } ?: return null
+        val file = fileMs?.takeIf { it > 0 } ?: return null
+        val slack = maxOf((listed * TOLERANCE).toLong(), MIN_SLACK_MS)
+        return if (abs(file - listed) > slack) Mismatch(file, listed) else null
+    }
+
+    /** "23 min", "1 h 04 min". */
+    fun label(ms: Long): String {
+        val minutes = (ms + 30_000) / 60_000
+        return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"
+    }
+}

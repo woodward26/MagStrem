@@ -59,6 +59,8 @@ data class VodUiState(
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
     val pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
+    /** The file runs clearly longer or shorter than the title's listed runtime: playback waits for the viewer. */
+    val runtimeMismatch: com.magstrem.core.playback.RuntimeCheck.Mismatch? = null,
     /** Pending scrub position (seek happens when the remote goes quiet). */
     val scrubTargetMs: Long? = null,
     /** Keyframe thumbnail for [scrubTargetMs], when the source allows previews. */
@@ -112,6 +114,7 @@ class VodPlayerViewModel @Inject constructor(
                 val c = _controller.value ?: continue
                 if (c.isPlaying) playedMs += 1_000
                 _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs) }
+                checkRuntime(c)
             }
         }
         viewModelScope.launch {
@@ -142,6 +145,32 @@ class VodPlayerViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** The item whose length was already compared with its listing (asked once per file). */
+    private var runtimeJudged: MediaKey? = null
+
+    /**
+     * Wrong-file check, once per item as soon as the file's length is known: a clear mismatch with the listed
+     * runtime pauses at the start and asks. Not for transcodes (their length is the server's estimate) and not
+     * for a film the viewer is resuming.
+     */
+    private fun checkRuntime(c: com.magstrem.core.player.LivePlayerController) {
+        val item = _ui.value.item ?: return
+        val duration = c.durationMs ?: return
+        if (runtimeJudged == item.key) return
+        runtimeJudged = item.key
+        if (_ui.value.transcoded || c.positionMs > com.magstrem.core.playback.RuntimeCheck.ASK_WITHIN_MS) return
+        val mismatch = com.magstrem.core.playback.RuntimeCheck.evaluate(duration, item.runtimeMs, resumed = (request?.startPositionMs ?: 0) > 0) ?: return
+        c.pause()
+        c.seekTo(0)
+        _ui.update { it.copy(runtimeMismatch = mismatch) }
+    }
+
+    /** The viewer looked at the mismatch and wants this file anyway. */
+    fun acceptRuntimeMismatch() {
+        _ui.update { it.copy(runtimeMismatch = null) }
+        _controller.value?.let { if (!it.isPlaying) it.togglePause() }
     }
 
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
