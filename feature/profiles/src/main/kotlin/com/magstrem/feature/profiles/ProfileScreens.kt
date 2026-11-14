@@ -51,7 +51,7 @@ fun ProfileAvatar(profile: Profile, size: androidx.compose.ui.unit.Dp = 96.dp) {
 fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: ProfilesViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Leaving the picker with Back would land in a locked profile without its PIN: leave the app instead.
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
     androidx.activity.compose.BackHandler(enabled = s.pin == null && viewModel.mustPick()) { activity?.finish() }
     AmbientBackground {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(32.dp)) {

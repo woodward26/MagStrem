@@ -25,6 +25,11 @@ smoothness. Still **not run on a TV**.
 | Fixed during the work: the new profile column first had no SQL default, which made the fresh-install seed of the default profile fail silently | [TESTED] | Caught by `ChannelDaoTest`; the column now has `DEFAULT 0` and the test asserts the default profile exists |
 | Performance: focus fades on every card, button and chip now repaint in the draw phase instead of recomposing on each frame; guide cell fades likewise, and cells keyed; stability config widened (Home and Live TV state now stable); Home shelves share a content type; calmer focus lift | [IMPLEMENTED] | Diagnosis and fixes in `docs/perf-audit-2026-11-14.md` (compiler reports: 107/107 composables skippable). **No frame-time numbers**: Macrobenchmark needs a TV |
 
+**Gate 0.15.0 (2026-11-14)**: `./gradlew test --rerun-tasks --max-workers=2`: 257 tests, 0 failures, 4 skipped
+(Samba ×2, live ESPN, one media test needing a server). Lint 0 errors (one found and fixed: the picker now gets its
+activity safely). Clean release build without the build cache: all 30 `@HiltViewModel` classes have generated Hilt
+modules; `scripts/verify-release.sh` PASS; APK 21.1 MB.
+
 Not done from the list: item 4 (country and language filters), as chosen.
 
 ## 0.14.0 (2026-11-12): ideas from VesperTV
