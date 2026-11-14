@@ -7,6 +7,26 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.15.0 (2026-11-14): ideas from Nuvio KE, performance pass
+
+Asked for: items 1, 2, 3, 5, 6, 7 and 8 from the Nuvio KE review (GPL-3.0, github.com/Arshad-Kamal/Nuvio-KE, read as
+a reference only), then whatever compose-performance-skills, impeccable and the code-review skill could do for
+smoothness. Still **not run on a TV**.
+
+| Area | Status | Notes |
+|---|---|---|
+| Wrong-file warning: a film or episode running more than 10 % (at least a minute) longer or shorter than its listed runtime pauses at the start and asks "Play it anyway / Go back"; not for resumed playback, transcodes or clips under 5 min | [IMPLEMENTED] [TESTED] rule | `RuntimeCheckTest`. The overlay itself is not driven by a test. Where a media server reports the file's own length, the two always agree, so this mostly catches add-on and Xtream sources |
+| Sound to the receiver: each of Dolby Digital, Dolby Digital Plus/Atmos, DTS, DTS-HD/DTS:X, TrueHD can be set to "Decode on this TV"; with Bluetooth audio connected everything is decoded; player badges show how the sound really leaves the box (PCM decoded or bitstream, and HDMI / Bluetooth / speakers) | [IMPLEMENTED] [TESTED] rules | `AudioOutputPolicyTest` (format rules, Bluetooth, output labels, and the audio sink refusing a switched-off format so the player decodes it). Real receivers not tested |
+| Picture badges in both players: resolution, HDR format, frame rate, codec, sound format, sound output | [IMPLEMENTED] | Replaces the text line; shown when "stream details" is on |
+| Title page "Ready" line from the media server's analysis of the file: resolution and codec, HDR, main sound track, size; a note when the TV does not report the file's HDR format | [IMPLEMENTED] [TESTED] data | `MediaServerClientsTest` (Jellyfin: "2160p HEVC · Dolby Vision · Dolby TrueHD 7.1 · Atmos · 58.3 GB"; Plex: "2160p HEVC · HDR10 · Dolby Digital+ 5.1 · 21.4 GB"). Only sources that analyse files (Jellyfin, Emby, Plex) have it |
+| On demand: History (what this profile watched, by day) and a Show filter (Everything / Not watched yet / Started) | [IMPLEMENTED] [TESTED] | `MediaRepositoriesTest` (finished film stays in History), `LibraryFilterTest`. The filter applies to titles loaded so far and keeps loading while few match |
+| Set up for this TV: reads memory, display (HDR, refresh rates), hardware decoders, sound pass-through and free storage; suggests buffer, frame-rate matching, previews, poster effect, disk cache and timeshift, each with a reason; Apply and Undo; offered on the welcome screen and in Settings | [IMPLEMENTED] [TESTED] | `DeviceSetupTest` (rules, undo), `RemoteNavigationTest` (welcome → setup → Apply → Undo with the remote). Suggestions are rules of thumb from what Android reports, not measurements |
+| Profile PIN: 4 to 8 remote presses (arrows or digits), stored only as a salted PBKDF2 hash, wrong tries back off 30 s → 15 min; asked when switching to a locked profile or launching with one active; switching away locks it again. A locked first profile also locks Settings for the others. Live TV can be turned off per profile (guide, Live TV, Sports leave the rail; live screens are refused) | [IMPLEMENTED] [TESTED] | `ProfileLockTest`, `MigrationTest` 7→8, and a remote-only end-to-end test (picker, wrong then right PIN, rail without live TV, Settings PIN). A household lock: four arrow presses are 256 combinations |
+| Fixed during the work: the new profile column first had no SQL default, which made the fresh-install seed of the default profile fail silently | [TESTED] | Caught by `ChannelDaoTest`; the column now has `DEFAULT 0` and the test asserts the default profile exists |
+| Performance: focus fades on every card, button and chip now repaint in the draw phase instead of recomposing on each frame; guide cell fades likewise, and cells keyed; stability config widened (Home and Live TV state now stable); Home shelves share a content type; calmer focus lift | [IMPLEMENTED] | Diagnosis and fixes in `docs/perf-audit-2026-11-14.md` (compiler reports: 107/107 composables skippable). **No frame-time numbers**: Macrobenchmark needs a TV |
+
+Not done from the list: item 4 (country and language filters), as chosen.
+
 ## 0.14.0 (2026-11-12): ideas from VesperTV
 
 Asked for: anything from the open-source VesperTV player (GPL-3.0, github.com/NoXqc/VesperTV, a Flutter app) that
