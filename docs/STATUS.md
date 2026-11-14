@@ -7,6 +7,15 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.18.1 (2026-11-14): player title bar from the user's TV photo
+
+- The score no longer sits under the channel details: it is placed below the title bar, measured, however many
+  lines the bar takes; the live stats card lines up with it. [IMPLEMENTED] [TESTED: render]
+- Beside the channel name: what is on, from the guide; on a channel without guide data, the game the sports
+  data places on it ("NCAA Football · SMU v Wake Forest"). Under it: channel number, programme times and time
+  left. [IMPLEMENTED] [TESTED: render]
+- Stream pills (4K, HDR10, HEVC, sound) are larger in the player (13 sp, was 9). [IMPLEMENTED]
+
 ## 0.18.0 (2026-11-14): sports games matched to channels through the guide
 
 - **The guide decides which of the viewer's channels show a game.** Games in progress are matched against

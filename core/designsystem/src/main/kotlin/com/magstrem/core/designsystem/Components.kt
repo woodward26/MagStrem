@@ -297,11 +297,12 @@ fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.
 
 /** Outlined monospace badge ("HD", "5.1", "CATCH-UP" in amber, "LIVE SPORT" in red). */
 @Composable
-fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Color(0xFFCFD2DE)) {
-    val shape = RoundedCornerShape(6.dp)  // small
+fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Color(0xFFCFD2DE), large: Boolean = false) {
+    val shape = RoundedCornerShape(if (large) 8.dp else 6.dp)
     Text(
-        text.uppercase(), style = MagType.Badge, color = color, maxLines = 1,
-        modifier = modifier.border(1.dp, if (color == Color(0xFFCFD2DE)) Color(0x4DFFFFFF) else color, shape).padding(horizontal = 6.dp, vertical = 2.dp),
+        text.uppercase(), style = if (large) MagType.Badge.copy(fontSize = 13.sp) else MagType.Badge, color = color, maxLines = 1,
+        modifier = modifier.border(1.dp, if (color == Color(0xFFCFD2DE)) Color(0x4DFFFFFF) else color, shape)
+            .padding(horizontal = if (large) 9.dp else 6.dp, vertical = if (large) 4.dp else 2.dp),
     )
 }
 
@@ -310,12 +311,12 @@ fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Col
  * then the sound format, then how the sound leaves the box (decoded here, or sent on as a bitstream).
  */
 @Composable
-fun StreamBadges(picture: List<String>, sound: String?, output: String?, modifier: Modifier = Modifier) {
+fun StreamBadges(picture: List<String>, sound: String?, output: String?, modifier: Modifier = Modifier, large: Boolean = false) {
     if (picture.isEmpty() && sound.isNullOrEmpty() && output.isNullOrEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        picture.forEach { OutlineBadge(it, color = MagColors.Sky) }
-        sound?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it) }
-        output?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, color = if ("bitstream" in it) MagColors.Ok else Color(0xFFCFD2DE)) }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (large) 8.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        picture.forEach { OutlineBadge(it, color = MagColors.Sky, large = large) }
+        sound?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, large = large) }
+        output?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, color = if ("bitstream" in it) MagColors.Ok else Color(0xFFCFD2DE), large = large) }
     }
 }
 

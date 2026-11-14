@@ -13,6 +13,7 @@ import com.magstrem.core.designsystem.StatusPill
 import com.magstrem.core.designsystem.Tag
 import com.magstrem.core.designsystem.abbr
 import com.magstrem.core.designsystem.scoreBug
+import androidx.compose.ui.layout.onSizeChanged
 import com.magstrem.core.designsystem.statusText
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.border
@@ -256,16 +257,22 @@ fun PlayerScreen(
             if (before != null && scoreLine != null && before != scoreLine) { scoreFlash = true; kotlinx.coroutines.delay(8_000); scoreFlash = false }
         }
         val scoreShown = scoreboard != null && !ui.hideScores && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
+        // The score sits under the title bar when that is up, measured, so it never covers the channel details
+        // however many lines they take.
+        val topBarShown = (hudVisible || bannerVisible) && panel != Panel.GAMES
+        var topBarPx by remember { mutableStateOf(0) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val belowTopBar = if (topBarShown && topBarPx > 0) with(density) { topBarPx.toDp() } - 30.dp else if (topBarShown) 120.dp else 24.dp
         AnimatedVisibility(
             scoreShown, modifier = Modifier.align(Alignment.TopStart),
             enter = fadeIn(MagMotion.quick()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { -it / 2 },
             exit = fadeOut(MagMotion.quick()),
         ) {
-            scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = if (hudVisible || bannerVisible) 75.dp else 24.dp)) }
+            scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar)) }
         }
-        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = 75.dp)) }
-        AnimatedVisibility(visible = (hudVisible || bannerVisible) && panel != Panel.GAMES, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            TopBar(ui, player)
+        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
+        AnimatedVisibility(visible = topBarShown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            TopBar(ui, player, scoreboard?.fixture, Modifier.onSizeChanged { topBarPx = it.height })
         }
 
         AnimatedVisibility(
@@ -405,18 +412,36 @@ private fun LiveStatsCard(d: com.magstrem.core.model.FixtureDetail, modifier: Mo
     }
 }
 
-/** Title bar over the picture: what is on, the channel, LIVE and the stream quality. */
+/**
+ * Title bar over the picture: the channel, and beside it what is on (from the guide, or the game the sports
+ * data places on this channel when it has no guide), then times, LIVE and the stream quality.
+ */
 @Composable
-private fun TopBar(ui: LiveUiState, player: PlayerState) {
+private fun TopBar(ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, modifier: Modifier = Modifier) {
     val channel = ui.channel ?: return
+    val now = ui.nowNext.now
+    val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
+    val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     Row(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xDD000000), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
+        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xDD000000), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(ui.nowNext.now?.title ?: channel.name, style = MaterialTheme.typography.headlineMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Tag(listOf(channel.name, channel.number.toString()).joinToString(" · "), Modifier.padding(top = 3.dp))
-            if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 6.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(channel.name, style = MaterialTheme.typography.headlineMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (show != null) Text(
+                    "   $show", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            val detail = listOfNotNull(
+                "Ch ${channel.number}",
+                now?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))}" },
+                now?.let { p -> ((p.stopMillis - System.currentTimeMillis()) / 60_000).takeIf { it > 0 }?.let { "$it min left" } },
+                now?.subTitle ?: now?.episodeNumber,
+            )
+            Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()
