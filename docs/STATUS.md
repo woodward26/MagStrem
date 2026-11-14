@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.18.0 (2026-11-14): sports games matched to channels through the guide
+
+- **The guide decides which of the viewer's channels show a game.** Games in progress are matched against
+  what each channel's guide has on now (not only at the provider's kick-off time, so a pre-game block running
+  into the game counts). A channel the sports data lists as broadcaster is only suggested when its own guide
+  does not show something else at that time, and always ranks below channels whose guide names the game.
+  Event channels (named after the game) keep their place. [IMPLEMENTED] [TESTED: matcher unit tests]
+- **Sports hub lists every matched channel** ("ESPN +2"), marks a listing that comes only from the sports data
+  ("· listed broadcaster"), and says "not found in your guide" when none of the viewer's channels shows it.
+  [IMPLEMENTED]
+- **Guide current from the start.** When the app opens (and when the Sports hub opens) the guide is downloaded
+  again if it was never downloaded, is more than 12 hours old, or runs out within 6 hours. Sports hub and
+  Home's Live now row match channels again the moment a guide update finishes, and the hub shows "Updating the
+  TV guide to find the channels showing these games" with progress meanwhile. [IMPLEMENTED] [TESTED: staleness
+  rule in the repository integration test] — not device verified.
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.17.0 (2026-11-14): guide updates, Home artwork, films and series apart
 
 - **Guide update could never finish on a large provider guide.** Android stops ordinary background work after

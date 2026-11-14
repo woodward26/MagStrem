@@ -196,6 +196,10 @@ interface EpgDao {
     @Query("SELECT * FROM epg_source WHERE enabled = 1 ORDER BY id")
     suspend fun enabledSources(): List<EpgSourceEntity>
 
+    /** Where the active guide of the enabled sources ends; null when there is none. */
+    @Query("SELECT MAX(p.stopMillis) FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration WHERE s.enabled = 1")
+    suspend fun activeGuideEnd(): Long?
+
     /** Programmes in each source's active guide (what the guide screen can show). */
     @Query("SELECT p.sourceId AS sourceId, COUNT(*) AS n FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration GROUP BY p.sourceId")
     suspend fun programmeCounts(): List<SourceCount>

@@ -20,20 +20,34 @@ data class SportsGuideEntry(
     val stopMillis: Long,
 )
 
-data class FixtureChannelMatch(val channelId: Long, val confidence: Double, val evidence: MatchEvidence, val reason: String)
+data class FixtureChannelMatch(
+    val channelId: Long,
+    val confidence: Double,
+    val evidence: MatchEvidence,
+    val reason: String,
+    /** True when the channel's own guide shows the game (the strongest kind of evidence the app has). */
+    val fromGuide: Boolean = false,
+)
 
 /**
  * Finds channels that are actually showing a fixture, from evidence only:
  *  - a guide programme airing at kick-off that names both teams (strong), one team plus the
  *    competition or a sports category (likely), or only the competition (possible);
  *  - an IPTV "event channel" whose name names both teams (strong);
- *  - a broadcaster the sports data lists for the fixture, matching the channel name and region (likely).
+ *  - a broadcaster the sports data lists for the fixture, matching the channel name and region (likely,
+ *    below any guide evidence).
  * A channel is never suggested because of its brand alone ("Sports Network 1"): that would be a guess.
+ * The guide outranks a listed broadcaster, and a listed broadcaster whose own guide shows something else at
+ * that time (a news programme, another game) is not suggested at all. Event channels keep their place: their
+ * guide is often a placeholder.
+ *
+ * For a game in progress, [now] also counts: whatever the guide has on air now, even when the programme
+ * started well before the provider's kick-off time (pre-game shows run into the game).
  * Channels from the viewer's preferred feeds (country/language prefixes) rank first among equals.
  */
 class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()) {
 
-    fun match(fixture: Fixture, channels: List<SportsChannel>, guide: List<SportsGuideEntry>): List<FixtureChannelMatch> {
+    fun match(fixture: Fixture, channels: List<SportsChannel>, guide: List<SportsGuideEntry>, now: Long = System.currentTimeMillis()): List<FixtureChannelMatch> {
         val home = TeamForms.of(fixture.home)
         val away = TeamForms.of(fixture.away)
         val league = TeamForms.league(fixture.league)
@@ -46,22 +60,30 @@ class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()
             if (prev == null || m.confidence > prev.confidence) best[m.channelId] = m
         }
 
+        val live = fixture.status.isLive
+        // Channels whose guide has something on at the moment that matters, and whether it is this game.
+        val guideSays = HashMap<Long, Boolean>()
         for (g in guide) {
-            if (g.stopMillis <= windowStart || g.startMillis >= windowEnd) continue
-            // The programme must cover kick-off (or start within the window), not merely touch it.
-            if (!(g.startMillis <= fixture.startMillis + 10 * 60_000 && g.stopMillis > fixture.startMillis)) continue
+            val atKickOff = g.startMillis <= fixture.startMillis + 10 * 60_000 && g.stopMillis > fixture.startMillis &&
+                g.stopMillis > windowStart && g.startMillis < windowEnd
+            val onNow = live && g.startMillis <= now && g.stopMillis > now
+            // The programme must cover kick-off (or, for a game in progress, be on now), not merely touch it.
+            if (!atKickOff && !onNow) continue
             val text = TeamForms.tokens(listOfNotNull(g.title, g.subTitle, g.description).joinToString(" "))
             val h = home.any { text.containsPhrase(it) }
             val a = away.any { text.containsPhrase(it) }
             val l = league.any { text.containsPhrase(it) }
             val sporty = g.categories.any { c -> SPORT_CATEGORIES.any { c.contains(it, ignoreCase = true) } }
             val label = "Guide: “${g.title}”"
+            guideSays[g.channelId] = (guideSays[g.channelId] ?: false) || h || a
             when {
-                h && a -> offer(FixtureChannelMatch(g.channelId, 0.95, MatchEvidence.STRONG, label))
-                (h || a) && (l || sporty) -> offer(FixtureChannelMatch(g.channelId, if (l) 0.8 else 0.7, MatchEvidence.LIKELY, label))
-                l && !h && !a -> offer(FixtureChannelMatch(g.channelId, 0.5, MatchEvidence.POSSIBLE, "$label (competition only)"))
+                h && a -> offer(FixtureChannelMatch(g.channelId, 0.95, MatchEvidence.STRONG, label, fromGuide = true))
+                (h || a) && (l || sporty) -> offer(FixtureChannelMatch(g.channelId, if (l) 0.8 else 0.7, MatchEvidence.LIKELY, label, fromGuide = true))
+                l && !h && !a -> offer(FixtureChannelMatch(g.channelId, 0.5, MatchEvidence.POSSIBLE, "$label (competition only)", fromGuide = true))
             }
         }
+        // A channel whose guide shows something else then is not showing this game, whatever its name says.
+        fun contradicted(channelId: Long) = guideSays[channelId] == false
         val broadcasters = fixture.broadcasts.mapNotNull { b ->
             NameNormalizer.normalize(b.name).compact.takeIf { it.length >= 2 }?.let { it to b }
         }
@@ -74,7 +96,7 @@ class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()
             val n = NameNormalizer.normalize(c.name)
             broadcasters.firstOrNull { (compact, b) ->
                 compact == n.compact && (b.region == null || n.country == null || b.region.equals(n.country, ignoreCase = true))
-            }?.let { (_, b) -> offer(FixtureChannelMatch(c.channelId, 0.75, MatchEvidence.LIKELY, "Listed broadcaster: ${b.name}" + (b.region?.let { " (${it.uppercase()})" } ?: ""))) }
+            }?.takeUnless { contradicted(c.channelId) }?.let { (_, b) -> offer(FixtureChannelMatch(c.channelId, 0.68, MatchEvidence.LIKELY, "Listed broadcaster: ${b.name}" + (b.region?.let { " (${it.uppercase()})" } ?: ""))) }
         }
 
         val byId = channels.associateBy { it.channelId }

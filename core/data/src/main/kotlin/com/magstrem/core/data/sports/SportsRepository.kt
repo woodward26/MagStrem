@@ -280,8 +280,9 @@ class SportsRepository @Inject constructor(
         }
         if (logical.isEmpty()) return@withContext emptyMap()
         val sportsChannels = logical.map { SportsChannel(it.primary.id, it.primary.name, it.primary.number, it.primary.logoUrl) }
-        val from = fixtures.minOf { it.startMillis } - 30 * 60_000
-        val to = fixtures.maxOf { it.startMillis } + 120 * 60_000
+        val nowMs = System.currentTimeMillis()
+        val from = minOf(fixtures.minOf { it.startMillis } - 30 * 60_000, if (fixtures.any { it.status.isLive }) nowMs - 60_000 else Long.MAX_VALUE)
+        val to = maxOf(fixtures.maxOf { it.startMillis } + 120 * 60_000, if (fixtures.any { it.status.isLive }) nowMs + 60_000 else Long.MIN_VALUE)
         val guideAll = epgDao.programmesAround(from, to).mapNotNull { p ->
             val ch = primaryOf[p.playlistId to p.remoteId] ?: return@mapNotNull null
             SportsGuideEntry(ch.id, p.title, p.subTitle, p.description, p.categories?.split('\n').orEmpty(), p.startMillis, p.stopMillis)
@@ -289,11 +290,15 @@ class SportsRepository @Inject constructor(
         val feeds = settings.sportsFeeds.first().toSet()
         val byId = logical.associateBy { it.primary.id }
         val matcher = FixtureChannelMatcher(feeds)
+        val now = System.currentTimeMillis()
         val all = fixtures.associate { fixture ->
-            val window = guideAll.filter { it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000 }
-            fixture.id to matcher.match(fixture, sportsChannels, window).mapNotNull { m ->
+            val window = guideAll.filter {
+                (it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000) ||
+                    (fixture.status.isLive && it.startMillis <= now && it.stopMillis > now)
+            }
+            fixture.id to matcher.match(fixture, sportsChannels, window, now).mapNotNull { m ->
                 val c = byId[m.channelId]?.primary ?: return@mapNotNull null
-                ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason)
+                ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason, m.fromGuide)
             }
         }
         // A channel shows one game at a time: when two simultaneous fixtures claim it, the one with the stronger

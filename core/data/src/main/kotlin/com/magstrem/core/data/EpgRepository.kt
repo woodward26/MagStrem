@@ -83,6 +83,22 @@ class EpgRepository @Inject constructor(
 
     suspend fun deleteSource(id: Long) = withContext(io) { epgDao.deleteSource(id) }
 
+    /**
+     * Whether the guide should be downloaded again now: a source never downloaded, one last updated more than
+     * [maxAgeMs] ago (or that failed since), or a guide that runs out within [aheadMs] (live games and the
+     * guide screen need what is on now and next).
+     */
+    suspend fun needsRefresh(now: Long = System.currentTimeMillis(), maxAgeMs: Long = 12 * 3_600_000L, aheadMs: Long = 6 * 3_600_000L): Boolean = withContext(io) {
+        val sources = epgDao.enabledSources()
+        if (sources.isEmpty()) return@withContext false
+        if (sources.any { s -> s.lastRefreshedAt.let { it == null || now - it > maxAgeMs } }) return@withContext true
+        val end = epgDao.activeGuideEnd() ?: return@withContext true
+        end < now + aheadMs
+    }
+
+    /** Changes whenever a guide refresh finishes (or a source is added or removed). */
+    val updates: Flow<List<Pair<Long, Long?>>> get() = epgDao.observeSources().map { list -> list.map { it.id to it.lastRefreshedAt } }
+
     /** Refreshes every enabled source. [onProgress] gets a short line for the viewer ("Reading … 40,000 programmes"). */
     suspend fun refreshAll(onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
         val results = epgDao.enabledSources().map { refresh(it, onProgress) }

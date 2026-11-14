@@ -47,6 +47,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -216,7 +219,10 @@ class HomeViewModel @Inject constructor(
             sports.observeFavorites().collectLatest { favs ->
                 while (true) {
                     sportsState.value = runCatching { loadSports(favs) }.getOrDefault(sportsState.value)
-                    delay(60_000)
+                    // Every minute, or at once when a guide update finishes (games then find their channels).
+                    kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                        epg.updates.distinctUntilChanged().drop(1).first()
+                    }
                 }
             }
         }

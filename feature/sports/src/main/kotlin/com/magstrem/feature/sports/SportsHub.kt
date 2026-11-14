@@ -97,6 +97,13 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                 MagChip("›", selected = false, onClick = { viewModel.shiftDay(1) })
                 MagChip("Sources", selected = false, onClick = onOpenSettings, icon = MagIcons.Settings)
             }
+            // While the guide downloads, games may not have their channels yet: say so instead of showing none.
+            s.guideStatus?.let { status ->
+                Row(Modifier.padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LoadingSpinner(size = 16.dp)
+                    Text("Updating the TV guide to find the channels showing these games · $status", style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky, maxLines = 1)
+                }
+            }
             when {
                 s.configured == false -> StateMessage("Sports data is off", "Turn on ESPN or add a football-data.org / TheSportsDB key in Sources.", actionLabel = "Sports sources", onAction = onOpenSettings)
                 s.loading && s.fixtures.isEmpty() -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
@@ -109,11 +116,17 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
                     items(s.visible, key = { it.id }) { f ->
-                        val ch = s.channels[f.id]
+                        val chs = s.channels[f.id].orEmpty()
+                        val ch = chs.firstOrNull()
                         val reminded = f.id in s.reminders
                         ScoreCard(
                             fixture = f,
-                            footer = ch?.channelName ?: f.broadcasts.firstOrNull()?.name ?: f.venue,
+                            // Channels from the viewer's guide; otherwise what the sports data says, marked as such.
+                            footer = when {
+                                ch != null -> ch.channelName + (if (chs.size > 1) " +${chs.size - 1}" else "") + (if (!ch.fromGuide) " · listed broadcaster" else "")
+                                f.broadcasts.isNotEmpty() -> f.broadcasts.first().name + " · not found in your guide"
+                                else -> f.venue
+                            },
                             action = when {
                                 f.isLiveNow && ch != null -> "▶ Watch · Stats"
                                 f.isLiveNow -> "Stats"

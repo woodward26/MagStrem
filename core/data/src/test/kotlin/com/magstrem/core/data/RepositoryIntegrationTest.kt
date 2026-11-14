@@ -142,6 +142,8 @@ class RepositoryIntegrationTest {
 
         // Guide from the playlist header's url-tvg: exact tvg-id for CNN, fuzzy for BBC News.
         xmltvBody = guide()
+        // Never downloaded: the app updates the guide when it opens.
+        assertThat(epg.needsRefresh()).isTrue()
         val progress = mutableListOf<String>()
         val results = epg.refreshAll { progress += it }
         assertThat(results.single().error).isNull()
@@ -153,6 +155,10 @@ class RepositoryIntegrationTest {
         assertThat(source.programmes).isGreaterThan(0)
         assertThat(source.matchedChannels).isEqualTo(2)
         assertThat(source.playlistChannels).isEqualTo(2)
+        // Just downloaded and covering now: nothing to do. Old, or running out soon: update.
+        assertThat(epg.needsRefresh(aheadMs = 0)).isFalse()
+        assertThat(epg.needsRefresh(now = System.currentTimeMillis() + 13 * 3_600_000L, aheadMs = 0)).isTrue()
+        assertThat(epg.needsRefresh(aheadMs = 30L * 86_400_000L)).isTrue()
         val cnn = channels.zapList(id).first { it.name == "CNN HD" }
         val bbcAfter = channels.zapList(id).first { it.name.contains("BBC") }
         assertThat(cnn.epgChannelId).isEqualTo("CNN.us")

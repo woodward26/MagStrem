@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -40,8 +42,13 @@ data class HubUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val liveOnly: Boolean = false,
-    /** Best channel per fixture id, when one of the user's channels shows it. */
-    val channels: Map<String, ChannelSuggestion> = emptyMap(),
+    /**
+     * The viewer's channels showing each fixture, best first: those whose guide shows the game, then a listed
+     * broadcaster on a channel without guide data at that time. Never a channel whose guide shows something else.
+     */
+    val channels: Map<String, List<ChannelSuggestion>> = emptyMap(),
+    /** What the guide update is doing ("Reading … programmes"), while one runs; null otherwise. */
+    val guideStatus: String? = null,
 ) {
     val sports: List<Sport> get() = fixtures.map { it.sport }.distinct().sortedBy { it.ordinal }
     val liveCount: Int get() = fixtures.count { it.status.isLive }
@@ -52,11 +59,23 @@ data class HubUiState(
 }
 
 @HiltViewModel
-class SportsHubViewModel @Inject constructor(private val sports: SportsRepository) : ViewModel() {
+class SportsHubViewModel @Inject constructor(
+    private val sports: SportsRepository,
+    private val epg: com.magstrem.core.data.EpgRepository,
+    private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
+) : ViewModel() {
     private val base = MutableStateFlow(HubUiState())
     val state: StateFlow<HubUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds(), sports.lastError) { s, fav, rem, err ->
         s.copy(favorites = fav, reminders = rem, error = err)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HubUiState())
+    }.combine(scheduler.epgStatus) { s, g -> s.copy(guideStatus = g) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HubUiState())
+
+    init {
+        // The guide is how games are matched to channels: an old or missing guide is updated on opening, and
+        // the channels are worked out again the moment an update finishes.
+        scheduler.refreshEpgIfStale(epg)
+        viewModelScope.launch { epg.updates.distinctUntilChanged().drop(1).collect { matchChannels() } }
+    }
     private var job: Job? = null
 
     init { load() }
@@ -77,13 +96,20 @@ class SportsHubViewModel @Inject constructor(private val sports: SportsRepositor
             do {
                 val list = sports.fixtures(base.value.date, ZoneId.systemDefault())
                 base.update { it.copy(fixtures = list, loading = false) }
-                // Channels only matter for games that are on or about to be.
-                val soon = list.filter { it.status.isLive || it.startMillis in System.currentTimeMillis()..(System.currentTimeMillis() + 6 * 3_600_000L) }
-                val watch = runCatching { sports.watchable(soon) }.getOrDefault(emptyMap())
-                base.update { st -> st.copy(channels = watch.mapNotNull { (id, l) -> l.firstOrNull { it.evidence != com.magstrem.core.model.MatchEvidence.POSSIBLE }?.let { id to it } }.toMap()) }
+                matchChannels()
                 if (base.value.date != LocalDate.now()) break
                 delay(60_000)
             } while (true)
+        }
+    }
+
+    /** Channels only matter for games that are on or about to be. */
+    private suspend fun matchChannels() {
+        val now = System.currentTimeMillis()
+        val soon = base.value.fixtures.filter { it.status.isLive || it.startMillis in now..(now + 6 * 3_600_000L) }
+        val watch = runCatching { sports.watchable(soon) }.getOrDefault(emptyMap())
+        base.update { st ->
+            st.copy(channels = watch.mapValues { (_, l) -> l.filter { it.evidence != com.magstrem.core.model.MatchEvidence.POSSIBLE } }.filterValues { it.isNotEmpty() })
         }
     }
 

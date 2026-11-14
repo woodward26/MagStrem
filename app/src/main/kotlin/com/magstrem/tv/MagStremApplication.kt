@@ -20,6 +20,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var okHttp: OkHttpClient
     @Inject lateinit var scheduler: RefreshScheduler
+    @Inject lateinit var epg: com.magstrem.core.data.EpgRepository
     @Inject lateinit var captionProviders: com.magstrem.core.data.CaptionProviders
     @Inject lateinit var progress: com.magstrem.core.data.media.ProgressRepository
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     override fun onCreate() {
         super.onCreate()
         scheduler.schedulePeriodic()
+        // Live games are matched to channels through the guide: make sure it is current from the start.
+        scheduler.refreshEpgIfStale(epg)
         // On-device captions need Android's recogniser, which lives in the player layer.
         captionProviders.onDevice = {
             if (com.magstrem.core.player.OnDeviceSpeechTranscriber.isAvailable(this)) com.magstrem.core.player.OnDeviceSpeechTranscriber(this) else null

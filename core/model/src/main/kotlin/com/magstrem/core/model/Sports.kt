@@ -141,6 +141,8 @@ data class ChannelSuggestion(
     val evidence: MatchEvidence,
     /** Human-readable reason, e.g. "Guide: 'Premier League: Arsenal v Chelsea' 20:00". */
     val reason: String,
+    /** The channel's own guide shows the game (rather than the sports data naming a broadcaster). */
+    val fromGuide: Boolean = false,
 )
 
 data class FavoriteTeam(val provider: SportsProviderId, val teamId: String, val name: String, val badgeUrl: String?)

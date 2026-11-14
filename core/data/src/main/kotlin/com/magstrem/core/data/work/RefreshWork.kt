@@ -130,6 +130,14 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
     }
 
     /**
+     * When the app opens: downloads the guide again if it is missing, old, or about to run out, so live games
+     * can be matched to the channels actually showing them. Nothing happens when it is fresh.
+     */
+    fun refreshEpgIfStale(epg: EpgRepository) {
+        background.launch { if (runCatching { epg.needsRefresh() }.getOrDefault(false)) refreshEpgNow() }
+    }
+
+    /**
      * Updates the guide now. A refresh that is already running carries on; one that is only waiting (for a
      * retry after a failure, say) is replaced, so pressing the button always starts something.
      */

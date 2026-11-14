@@ -83,4 +83,29 @@ class FixtureChannelMatcherTest {
         assertThat(r.map { it.channelId to it.evidence }).containsExactly(10L to MatchEvidence.LIKELY, 12L to MatchEvidence.LIKELY)
         assertThat(r.first().reason).isEqualTo("Listed broadcaster: NFL Net (US)")
     }
+
+    @Test fun `a game in progress is found on what the guide has on now`() {
+        val now = ko + 50 * m
+        val live = fixture.copy(status = MatchStatus.LIVE)
+        // The guide's block started an hour before the provider's kick-off (pre-game show running into the game).
+        val guide = listOf(g(1, "Super Sunday", start = ko - 60 * m, stop = ko - 20 * m), g(1, "Live: Man Utd v Arsenal", start = ko - 20 * m, stop = ko + 150 * m))
+        val noEvent = channels.filter { it.channelId != 3L } // without the event channel named after the game
+        val r = FixtureChannelMatcher().match(live, noEvent, guide, now)
+        assertThat(r.single().channelId).isEqualTo(1L)
+        assertThat(r.single().fromGuide).isTrue()
+        // The same programme starting long before kick-off is not used for a game that has not started.
+        val early = listOf(g(1, "Live: Man Utd v Arsenal", start = ko - 90 * m, stop = ko - 5 * m))
+        assertThat(FixtureChannelMatcher().match(fixture, noEvent, early, ko - 100 * m)).isEmpty()
+    }
+
+    @Test fun `a listed broadcaster whose guide shows something else is not suggested`() {
+        val withTv = fixture.copy(broadcasts = listOf(com.magstrem.core.model.Broadcast("Sports Network 2", "uk")))
+        val channels = channels.filter { it.channelId != 3L } // without the event channel named after the game
+        // Its guide says something else at kick-off: not this game.
+        val contradicted = FixtureChannelMatcher().match(withTv, channels, listOf(g(5, "Darts: World Championship")))
+        assertThat(contradicted).isEmpty()
+        // No guide data for that channel at that time: the listing still counts, below the guide's own matches.
+        val unknown = FixtureChannelMatcher().match(withTv, channels, listOf(g(1, "Live: Man Utd v Arsenal", cats = listOf("Sport"))))
+        assertThat(unknown.map { it.channelId to it.fromGuide }).containsExactly(1L to true, 5L to false).inOrder()
+    }
 }
