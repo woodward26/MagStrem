@@ -61,6 +61,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val livePreviews = booleanPreferencesKey("live_previews")
         val guideLook = stringPreferencesKey("guide_look")
         val vodEngine = stringPreferencesKey("vod_engine")
+        val remoteButtons = stringPreferencesKey("remote_buttons")
         val mpvPicture = stringPreferencesKey("mpv_picture")
         val mpvDeband = booleanPreferencesKey("mpv_deband")
         val mpvScaling = stringPreferencesKey("mpv_scaling")
@@ -110,6 +111,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             guideLook = com.magstrem.core.model.GuideLook.decode(p[Keys.guideLook]),
             vodEngine = enumOr(p[Keys.vodEngine], d.vodEngine),
+            remoteButtons = com.magstrem.core.model.RemoteButtons.decode(p[Keys.remoteButtons]),
             mpv = com.magstrem.core.model.MpvSettings(
                 picture = enumOr(p[Keys.mpvPicture], d.mpv.picture),
                 deband = p[Keys.mpvDeband] ?: d.mpv.deband,
@@ -188,6 +190,12 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
     suspend fun setGuideLook(look: com.magstrem.core.model.GuideLook) = store.edit { it[Keys.guideLook] = look.encode() }
     suspend fun setVodEngine(engine: com.magstrem.core.model.VodEngine) = store.edit { it[Keys.vodEngine] = engine.name }
+    /** Sets what [keyCode] does; null gives the button back its normal use. */
+    suspend fun setRemoteButton(keyCode: Int, action: com.magstrem.core.model.RemoteAction?) = store.edit {
+        val map = com.magstrem.core.model.RemoteButtons.decode(it[Keys.remoteButtons]).toMutableMap()
+        if (action == null) map.remove(keyCode) else if (com.magstrem.core.model.RemoteButtons.canRemap(keyCode)) map[keyCode] = action
+        it[Keys.remoteButtons] = com.magstrem.core.model.RemoteButtons.encode(map)
+    }
     suspend fun setMpvSettings(m: com.magstrem.core.model.MpvSettings) = store.edit {
         it[Keys.mpvPicture] = m.picture.name
         it[Keys.mpvDeband] = m.deband

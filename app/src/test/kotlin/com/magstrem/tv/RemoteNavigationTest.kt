@@ -142,6 +142,41 @@ class RemoteNavigationTest {
         compose.waitUntil(10_000) { has("Phone & web setup") }
     }
 
+    @Test fun `remote buttons - learn the red button, give it a job, and it does it from anywhere`() {
+        val red = androidx.compose.ui.input.key.Key(android.view.KeyEvent.KEYCODE_PROG_RED)
+        waitFor("Add playlist")
+        compose.onNodeWithText("Add playlist").requestFocus()
+        press(Key.DirectionLeft)
+        compose.waitForIdle()
+        repeat(10) { press(Key.DirectionDown) }
+        compose.waitForIdle()
+        press(Key.DirectionCenter) // Sources & settings
+        waitFor("Remote buttons")
+        compose.onNodeWithText("Remote buttons").requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Press a button to set it")
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("Press the button you want to set")
+        // An arrow is refused: the app must stay usable.
+        press(Key.DirectionUp)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("keeps its normal use", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        press(red)
+        waitFor("Normal use")
+        compose.onNodeWithText("Open Recordings").requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Open Recordings").fetchSemanticsNodes().size == 1 } // picker closed, row shows the job
+        compose.onNodeWithText("Red button").assertExists()
+        // Back to Home, then the red button opens Recordings.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Home").requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Add playlist")
+        press(red)
+        waitFor("Save recordings to")
+    }
+
     @Test fun `rail navigation with the D-pad reaches settings and its rows take focus`() {
         waitFor("Add playlist")
         compose.onNodeWithText("Add playlist").requestFocus()

@@ -42,6 +42,8 @@ data class AppSettings(
     val privateViewing: Boolean = false,
     /** 3D-style depth effect on poster rows (off by default: performance first on TV hardware). */
     val posterDepth: Boolean = false,
+    /** The viewer's remote buttons: key code → what it does (see [RemoteButtons]). */
+    val remoteButtons: Map<Int, RemoteAction> = emptyMap(),
     /** Player for films and episodes: the standard one, or mpv. */
     val vodEngine: VodEngine = VodEngine.STANDARD,
     val mpv: MpvSettings = MpvSettings(),

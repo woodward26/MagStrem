@@ -70,8 +70,11 @@ class MpvPlayerViewModel @Inject constructor(
     private val gate: PlaybackGate,
     private val audioPolicy: AudioOutputPolicy,
     private val watchHistory: WatchHistoryRepository,
+    remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+    /** Remapped remote buttons pressed while this player is on screen. */
+    val remoteActions = remoteCommands.actions
     private val _player = MutableStateFlow<MpvPlayer?>(null)
     val player: StateFlow<MpvPlayer?> = _player.asStateFlow()
     val state: StateFlow<MpvState> = _player.flatMapLatest { it?.state ?: flowOf(MpvState()) }.stateIn(viewModelScope, SharingStarted.Eagerly, MpvState())

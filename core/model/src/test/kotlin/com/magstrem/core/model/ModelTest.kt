@@ -37,4 +37,16 @@ class ModelTest {
         assertThat(GuideLook.decode("num=0;logo=0;name=0").channelNames).isTrue()
         assertThat(custom.spanMillis).isEqualTo(3 * 3_600_000L)
     }
+
+    @Test fun `remote buttons keep the keys that move around the app and round trip the rest`() {
+        assertThat(RemoteButtons.canRemap(RemoteButtons.RED)).isTrue()
+        assertThat(RemoteButtons.canRemap(RemoteButtons.CHANNEL_UP)).isTrue()
+        listOf(19, 20, 21, 22, 23, 66, 4, 3, 24, 25, 164, 26, 7, 16).forEach { assertThat(RemoteButtons.canRemap(it)).isFalse() }
+        val map = mapOf(RemoteButtons.RED to RemoteAction.GUIDE, RemoteButtons.LAST_CHANNEL to RemoteAction.LAST_CHANNEL, 200 to RemoteAction.RECORD)
+        assertThat(RemoteButtons.decode(RemoteButtons.encode(map))).isEqualTo(map)
+        // A protected key or an unknown action in stored data is ignored.
+        assertThat(RemoteButtons.decode("23=GUIDE;183=SPORTS;184=BOGUS")).isEqualTo(mapOf(183 to RemoteAction.SPORTS))
+        assertThat(RemoteButtons.name(183)).isEqualTo("Red button")
+        assertThat(RemoteButtons.name(200)).isEqualTo("Button 13")
+    }
 }

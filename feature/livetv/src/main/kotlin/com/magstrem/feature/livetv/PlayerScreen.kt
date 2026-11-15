@@ -165,6 +165,32 @@ fun PlayerScreen(
     }
 
     var swallowOkUp by remember { mutableStateOf(false) }
+    // Remote buttons the viewer set up in Settings → Remote buttons.
+    LaunchedEffect(Unit) {
+        viewModel.remoteActions.collect { a ->
+            when (a) {
+                com.magstrem.core.model.RemoteAction.CHANNEL_UP -> viewModel.channelUp()
+                com.magstrem.core.model.RemoteAction.CHANNEL_DOWN -> viewModel.channelDown()
+                com.magstrem.core.model.RemoteAction.LAST_CHANNEL -> viewModel.previousChannel()
+                com.magstrem.core.model.RemoteAction.PLAY_PAUSE -> viewModel.togglePause()
+                com.magstrem.core.model.RemoteAction.INFO -> { panel = Panel.NONE; hudVisible = !hudVisible }
+                com.magstrem.core.model.RemoteAction.AUDIO_TRACK -> { hudVisible = true; panel = Panel.AUDIO }
+                com.magstrem.core.model.RemoteAction.SUBTITLES -> { hudVisible = true; panel = Panel.SUBTITLES }
+                com.magstrem.core.model.RemoteAction.LIVE_GAMES -> if (panel == Panel.GAMES) panel = Panel.NONE else {
+                    if (sportsReady) viewModel.loadLiveGames()
+                    sideTab = if (sportsReady) SideTab.LIVE else SideTab.RECENT
+                    hudVisible = false
+                    panel = Panel.GAMES
+                }
+                com.magstrem.core.model.RemoteAction.PICTURE_MODE -> viewModel.cyclePictureMode()
+                com.magstrem.core.model.RemoteAction.RECORD -> viewModel.recordCurrent()
+                com.magstrem.core.model.RemoteAction.FAVOURITE -> viewModel.toggleFavorite()
+                com.magstrem.core.model.RemoteAction.MULTIVIEW -> ui.channel?.let { onMultiView(it.id) }
+                else -> Unit
+            }
+        }
+    }
+
     BackHandler {
         when {
             viewModel.cancelNumeric() -> Unit

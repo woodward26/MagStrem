@@ -88,6 +88,7 @@ class PlayerViewModel @Inject constructor(
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
+    remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) : ViewModel() {
     /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
@@ -248,7 +249,17 @@ class PlayerViewModel @Inject constructor(
         _ui.update { it.copy(pinnedRemoteId = pinned, throughputKbps = estimate, networkKind = streamChoice.networkKind()) }
     }
 
+    /** Remapped remote buttons pressed while this player is on screen. */
+    val remoteActions: kotlinx.coroutines.flow.SharedFlow<com.magstrem.core.model.RemoteAction> = remoteCommands.actions
+
+    /** The channel watched before the current one, for "previous channel". */
+    private var previousChannel: Channel? = null
+
+    /** Back to the channel watched before this one (and again to return): the classic "Last" button. */
+    fun previousChannel() { previousChannel?.let { tune(it, userInitiated = true) } }
+
     private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null) {
+        _ui.value.channel?.takeIf { it.id != channel.id && userInitiated }?.let { previousChannel = it }
         tuneJob?.cancel()
         flushSession()
         session = channel to System.currentTimeMillis()

@@ -7,6 +7,22 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.21.0 (2026-11-15): remote buttons
+
+- **Settings → Remote buttons:** give any remote button a job. "Press a button to set it" learns whatever the
+  remote sends (colour keys, CH±, Info, Menu, CC, Record, Last, numbered extra keys...); common buttons are
+  listed ready to set. Jobs anywhere: open the guide, Home, Sports, On demand, Recordings, Search, Settings, play
+  the last channel. While watching: channel up/down, previous channel, play/pause, info bar, audio track,
+  subtitles, the live games panel, picture size, record, favourite, MultiView. A changed button does only its new
+  job; "Normal use" gives it back. [IMPLEMENTED] [TESTED: unit + Robolectric (learn the red button, set it, press
+  it from Home)]
+- Never remappable, so the app always stays usable: arrows, OK/Enter, Back, Home, Escape, power, volume, mute,
+  sleep/wake and the number keys (channel numbers). Settings stays behind the main profile's PIN when a button
+  opens it. On-demand players (standard and mpv) take play/pause, info, audio and subtitles.
+- **Previous channel** in the live player (the classic "Last" button). [IMPLEMENTED]
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.20.0 (2026-11-15): mpv as a second player for films and series
 
 - **Settings → Player for films and series: Standard (ExoPlayer) or mpv.** Live TV always uses the standard

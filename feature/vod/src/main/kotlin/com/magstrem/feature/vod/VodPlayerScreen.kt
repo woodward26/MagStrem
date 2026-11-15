@@ -139,6 +139,19 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
         runCatching { when { panel != VodPanel.NONE -> panelFocus.requestFocus(); controls -> controlsFocus.requestFocus(); else -> rootFocus.requestFocus() } }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.remoteActions.collect { a ->
+            when (a) {
+                com.magstrem.core.model.RemoteAction.PLAY_PAUSE -> { viewModel.togglePause(); controls = true }
+                com.magstrem.core.model.RemoteAction.INFO -> { panel = VodPanel.NONE; controls = !controls }
+                com.magstrem.core.model.RemoteAction.AUDIO_TRACK -> { controls = true; panel = VodPanel.AUDIO }
+                com.magstrem.core.model.RemoteAction.SUBTITLES -> { controls = true; panel = VodPanel.SUBTITLES }
+                com.magstrem.core.model.RemoteAction.PICTURE_MODE -> viewModel.cyclePictureMode()
+                else -> Unit
+            }
+        }
+    }
+
     BackHandler {
         when {
             asking -> onExit()

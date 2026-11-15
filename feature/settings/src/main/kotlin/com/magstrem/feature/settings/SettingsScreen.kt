@@ -50,6 +50,7 @@ fun SettingsScreen(
     onOpenCompanion: () -> Unit,
     onOpenDeviceSetup: () -> Unit = {},
     onOpenGuideLook: () -> Unit = {},
+    onOpenRemoteButtons: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -72,6 +73,7 @@ fun SettingsScreen(
             }
 
             item { SettingRow("Phone & web setup", null, onOpenCompanion, subtitle = "Add playlists, guides, favourites and profiles from your phone, on your own network (pair with a code or QR).") }
+            item { SettingRow("Remote buttons", null, onOpenRemoteButtons, subtitle = "Give your remote's buttons the jobs you want: colour keys, CH±, Info, Menu, CC, Record and more.") }
             item { SectionTitle("Profile", Modifier.padding(top = 16.dp)) }
             item { SettingRow("Profiles", null, onOpenProfiles, subtitle = "Add, rename or remove profiles. Each has its own favourites, history and home layout.") }
             item { SettingRow("Home screen layout", null, onOpenHomeLayout, subtitle = "Choose and order the rows on Home for this profile.") }

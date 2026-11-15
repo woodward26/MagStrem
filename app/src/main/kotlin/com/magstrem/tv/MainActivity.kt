@@ -47,6 +47,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.magstrem.core.model.RemoteAction
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var scoreAlerts: ScoreAlertMonitor
     @Inject lateinit var recordingScheduler: com.magstrem.core.data.recording.RecordingScheduler
     @Inject lateinit var playlists: com.magstrem.core.data.PlaylistRepository
+    @Inject lateinit var remoteCommands: com.magstrem.core.data.RemoteCommands
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -188,7 +192,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.player.LocalPipHost provides pip,
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands)
                 }
             }
         }
@@ -223,6 +227,7 @@ private fun MagStremApp(
     pendingLink: MutableStateFlow<ChannelLink?>,
     pendingFixture: MutableStateFlow<String?>,
     firstLaunch: Boolean,
+    remoteCommands: com.magstrem.core.data.RemoteCommands,
 ) {
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
     // In a picture-in-picture window only the video shows: no banners.
@@ -321,8 +326,43 @@ private fun MagStremApp(
     LaunchedEffect(Unit) { pendingFixture.collect { id -> if (id != null) { pendingFixture.value = null; nav.navigate(FixtureRoute(id)) } } }
     LaunchedEffect(alert) { if (alert != null) { kotlinx.coroutines.delay(20_000); alert = null } }
 
+    // The viewer's own remote buttons (Settings → Remote buttons).
+    val remoteMap by remember { settings.settings.map { it.remoteButtons }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptyMap())
+    val capturing by remoteCommands.capturing.collectAsStateWithLifecycle()
+    val livePlayer = destination?.hasRoute<PlayerRoute>() == true
+    val anyPlayer = livePlayer || destination?.hasRoute<VodPlayerRoute>() == true
+    val remoteScope = rememberCoroutineScope()
+    fun runRemote(action: com.magstrem.core.model.RemoteAction) {
+        when {
+            action == RemoteAction.NOTHING -> Unit
+            // In a player, its own actions (and Back to the last channel) are carried out by the player.
+            anyPlayer && (action.inPlayer || action == RemoteAction.LAST_CHANNEL) -> remoteCommands.send(action)
+            action.inPlayer -> Unit // nothing playing: nothing to pause, record or switch
+            action == RemoteAction.LAST_CHANNEL -> remoteScope.launch { settings.current().lastChannelId?.let { id -> nav.navigate(PlayerRoute(id)) { launchSingleTop = true } } }
+            else -> {
+                val route: Any? = when (action) {
+                    RemoteAction.GUIDE -> GuideRoute().takeUnless { liveTvOff }
+                    RemoteAction.HOME -> HomeRoute
+                    RemoteAction.SPORTS -> SportsRoute.takeUnless { liveTvOff }
+                    RemoteAction.ON_DEMAND -> LibraryRoute
+                    RemoteAction.RECORDINGS -> RecordingsRoute
+                    RemoteAction.SEARCH -> SearchRoute()
+                    RemoteAction.SETTINGS -> SettingsRoute // still behind the main profile's PIN when that is set
+                    else -> null
+                }
+                route?.let { nav.navigateTopLevel(it); wantContent = true }
+            }
+        }
+    }
+
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            val code = e.key.nativeKeyCode
+            // A remapped button does its new job everywhere, its normal one nowhere (both press and release).
+            if (!capturing && !inPip) remoteMap[code]?.let { action ->
+                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) runRemote(action)
+                return@onPreviewKeyEvent true
+            }
             // While a banner is shown, OK opens it and Back dismisses it; other keys pass through.
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             wantContent = false
@@ -438,6 +478,7 @@ private fun MagStremApp(
                     onBack = { nav.popBackStack() },
                     onOpenDeviceSetup = { nav.navigate(com.magstrem.feature.settings.DeviceSetupRoute) },
                     onOpenGuideLook = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
+                    onOpenRemoteButtons = { nav.navigate(com.magstrem.feature.settings.RemoteButtonsRoute) },
                 )
             }
             }

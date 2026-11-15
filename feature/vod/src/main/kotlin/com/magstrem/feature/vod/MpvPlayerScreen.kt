@@ -94,6 +94,18 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
             else -> rootFocus.requestWhenReady()
         }
     }
+    LaunchedEffect(Unit) {
+        viewModel.remoteActions.collect { a ->
+            when (a) {
+                com.magstrem.core.model.RemoteAction.PLAY_PAUSE -> { viewModel.togglePause(); controls = true }
+                com.magstrem.core.model.RemoteAction.INFO -> { panel = MpvPanel.NONE; controls = !controls }
+                com.magstrem.core.model.RemoteAction.AUDIO_TRACK -> { controls = true; panel = MpvPanel.AUDIO }
+                com.magstrem.core.model.RemoteAction.SUBTITLES -> { controls = true; panel = MpvPanel.SUBTITLES }
+                else -> Unit
+            }
+        }
+    }
+
     BackHandler {
         when {
             failed -> onExit()

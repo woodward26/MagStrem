@@ -82,8 +82,11 @@ class VodPlayerViewModel @Inject constructor(
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
+    remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+    /** Remapped remote buttons pressed while this player is on screen. */
+    val remoteActions = remoteCommands.actions
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
     val controller: StateFlow<LivePlayerController?> = _controller.asStateFlow()
     val playerState: StateFlow<PlayerState> = _controller.flatMapLatest { it?.state ?: flowOf(PlayerState()) }
