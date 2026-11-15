@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.20.0 (2026-11-15): mpv as a second player for films and series
+
+- **Settings → Player for films and series: Standard (ExoPlayer) or mpv.** Live TV always uses the standard
+  player. With mpv: resume, progress saved and reported to media servers, next-episode countdown, audio and
+  subtitle tracks (embedded and side-loaded), subtitle and sound timing, speed, refresh-rate matching, the
+  viewer's subtitle look, sound passthrough following the "Sound to your receiver" choices (decoded on
+  Bluetooth). [IMPLEMENTED] — **mpv has not played anything yet: the native library cannot run in this build
+  environment. Needs a TV.**
+- **mpv picture modes:** Enhanced (GPU: all subtitles incl. styled ASS, debanding, scaling Fast/High quality;
+  HDR is tone-mapped to SDR) or Direct (the TV's decoder draws straight to the screen: HDR reaches the TV,
+  lightest, but mpv cannot show subtitles). Deband and scaling also switchable in the player. [IMPLEMENTED]
+- **Either player hands over to the other:** the standard player's "Can't play this title" offers "Try with
+  mpv"; mpv offers "Play with the standard player" when it cannot open a source (network shares, DRM streams)
+  or cannot run on the TV. [IMPLEMENTED] [TESTED: Robolectric, the "cannot run" path and the switch]
+- **How it is packaged:** libmpv-android 1.0.0 (MIT wrapper; mpv GPL; its own FFmpeg 8, GPL v3 build). The app
+  already ships FFmpeg 9 for the standard player under the same file names, and Android loads one library per
+  name, so at build time mpv's FFmpeg copies are renamed (`libavcodec.so` → `libmvcodec.so`, ...) and every
+  reference to them rewritten in place, same length, so the files keep their 16 KB alignment
+  (`core/mpv/build.gradle.kts`). arm64-v8a and armeabi-v7a. APK grows by the mpv libraries (see the gate line).
+  Mpv-infinity was not used: its terms do not allow reusing its code. [IMPLEMENTED] [TESTED: config and track
+  reading unit tests; renamed libraries checked with readelf]
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh` (17 arm64 libraries,
+all 16 KB aligned). APK 69 MB (was 21 MB): mpv and its FFmpeg for two processor types, stored uncompressed as
+16 KB alignment requires. Not run on a TV.
+
 ## 0.19.0 (2026-11-14): guide appearance, folding groups, Xtream guide fixes
 
 - **Guide appearance (Settings → TV guide, or "Customise guide" at the end of the guide's groups list):**

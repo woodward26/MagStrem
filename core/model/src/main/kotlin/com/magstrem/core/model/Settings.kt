@@ -42,6 +42,9 @@ data class AppSettings(
     val privateViewing: Boolean = false,
     /** 3D-style depth effect on poster rows (off by default: performance first on TV hardware). */
     val posterDepth: Boolean = false,
+    /** Player for films and episodes: the standard one, or mpv. */
+    val vodEngine: VodEngine = VodEngine.STANDARD,
+    val mpv: MpvSettings = MpvSettings(),
     /** How the TV guide looks (numbers, logos, row height, hours on screen, ...). */
     val guideLook: GuideLook = GuideLook(),
     /** Play the focused or featured channel behind Home, Live TV and in the guide's preview window. */

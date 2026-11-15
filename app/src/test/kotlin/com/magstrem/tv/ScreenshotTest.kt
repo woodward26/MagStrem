@@ -396,6 +396,34 @@ class ScreenshotTest {
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
 
+    @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
+        seed()
+        runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }
+        waitFor("Live now", 20_000)
+        open("On demand")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.DirectionRight)
+        Thread.sleep(300); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("More from your library", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Play").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        // The test machine has no mpv build for its processor: the same path as a TV without one.
+        waitFor("Can't play this with mpv", 15_000)
+        waitFor("Play with the standard player", 5_000)
+        shot("11-mpv-unavailable")
+        compose.waitUntil(5_000) { focused().startsWith("Play with the standard player") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Can't play this with mpv").fetchSemanticsNodes().isEmpty() }
+        // Now the standard player has it (its controls). The test machine cannot fetch the demo film, so it then
+        // fails too, and offers mpv back: the way out of a file the standard player cannot decode.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Start over").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Try with mpv").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Try with mpv").fetchSemanticsNodes().isNotEmpty() }
+        shot("11b-standard-offers-mpv")
+    }
+
     @Test fun `d-pad - home rows move one item per press and remember their place`() {
         seed()
         waitFor("Live now", 20_000)

@@ -383,7 +383,10 @@ private fun MagStremApp(
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
                     onSearch = { nav.navigate(SearchRoute(it)) },
                 )
-                vodPlayerScreen(onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) })
+                vodPlayerScreen(
+                    onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
+                    onSwitch = { route -> nav.navigate(route) { popUpTo<VodPlayerRoute> { inclusive = true } } },
+                )
                 sportsScreens(
                     onOpenFixture = { nav.navigate(FixtureRoute(it)) },
                     onOpenTable = { id, name -> nav.navigate(LeagueTableRoute(id, name)) },

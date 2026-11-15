@@ -103,6 +103,19 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setFrameRateMode(all[(state.value.settings.frameRateMode.ordinal + 1) % all.size])
     }
 
+    fun cycleVodEngine() = viewModelScope.launch {
+        settingsRepo.setVodEngine(next(com.magstrem.core.model.VodEngine.entries, state.value.settings.vodEngine))
+    }
+    fun cycleMpvPicture() = viewModelScope.launch {
+        val m = state.value.settings.mpv
+        settingsRepo.setMpvSettings(m.copy(picture = next(com.magstrem.core.model.MpvPicture.entries, m.picture)))
+    }
+    fun toggleMpvDeband() = viewModelScope.launch { state.value.settings.mpv.let { settingsRepo.setMpvSettings(it.copy(deband = !it.deband)) } }
+    fun cycleMpvScaling() = viewModelScope.launch {
+        val m = state.value.settings.mpv
+        settingsRepo.setMpvSettings(m.copy(scaling = next(com.magstrem.core.model.MpvScaling.entries, m.scaling)))
+    }
+
     private fun <E : Enum<E>> next(values: List<E>, current: E) = values[(current.ordinal + 1) % values.size]
 
     fun cycleSubtitleSize() = viewModelScope.launch {

@@ -60,6 +60,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
         val guideLook = stringPreferencesKey("guide_look")
+        val vodEngine = stringPreferencesKey("vod_engine")
+        val mpvPicture = stringPreferencesKey("mpv_picture")
+        val mpvDeband = booleanPreferencesKey("mpv_deband")
+        val mpvScaling = stringPreferencesKey("mpv_scaling")
         val pictureInPicture = booleanPreferencesKey("picture_in_picture")
         val pictureMode = stringPreferencesKey("picture_mode")
         val audioDelay = intPreferencesKey("audio_delay_ms")
@@ -105,6 +109,12 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             guideLook = com.magstrem.core.model.GuideLook.decode(p[Keys.guideLook]),
+            vodEngine = enumOr(p[Keys.vodEngine], d.vodEngine),
+            mpv = com.magstrem.core.model.MpvSettings(
+                picture = enumOr(p[Keys.mpvPicture], d.mpv.picture),
+                deband = p[Keys.mpvDeband] ?: d.mpv.deband,
+                scaling = enumOr(p[Keys.mpvScaling], d.mpv.scaling),
+            ),
             pictureInPicture = p[Keys.pictureInPicture] ?: d.pictureInPicture,
             pictureMode = enumOr(p[Keys.pictureMode], d.pictureMode),
             audioDelayMs = com.magstrem.core.model.AudioSync.clamp(p[Keys.audioDelay] ?: d.audioDelayMs),
@@ -177,6 +187,12 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
     suspend fun setGuideLook(look: com.magstrem.core.model.GuideLook) = store.edit { it[Keys.guideLook] = look.encode() }
+    suspend fun setVodEngine(engine: com.magstrem.core.model.VodEngine) = store.edit { it[Keys.vodEngine] = engine.name }
+    suspend fun setMpvSettings(m: com.magstrem.core.model.MpvSettings) = store.edit {
+        it[Keys.mpvPicture] = m.picture.name
+        it[Keys.mpvDeband] = m.deband
+        it[Keys.mpvScaling] = m.scaling.name
+    }
     suspend fun setPictureInPicture(enabled: Boolean) = store.edit { it[Keys.pictureInPicture] = enabled }
     suspend fun setPictureMode(mode: com.magstrem.core.model.PictureMode) = store.edit { it[Keys.pictureMode] = mode.name }
     suspend fun setAudioDelayMs(ms: Int) = store.edit { it[Keys.audioDelay] = com.magstrem.core.model.AudioSync.clamp(ms) }

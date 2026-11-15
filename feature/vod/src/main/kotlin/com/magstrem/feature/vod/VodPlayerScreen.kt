@@ -69,11 +69,36 @@ import com.magstrem.core.player.PlayerVideoSurface
 import com.magstrem.core.playback.PlaybackSpeeds
 import com.magstrem.core.player.TrackOption
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.flow.stateIn
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 
-@Serializable data class VodPlayerRoute(val key: String, val fromStart: Boolean = false)
+/** [engine]: a [com.magstrem.core.model.VodEngine] name to use for this title; null follows the setting. */
+@Serializable data class VodPlayerRoute(val key: String, val fromStart: Boolean = false, val engine: String? = null)
 
-fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit) {
-    composable<VodPlayerRoute> { VodPlayerScreen(onExit) }
+/** Which player a title opens in: the one asked for, else the viewer's setting. */
+@dagger.hilt.android.lifecycle.HiltViewModel
+class PlayerChoiceViewModel @javax.inject.Inject constructor(
+    savedState: androidx.lifecycle.SavedStateHandle,
+    settings: com.magstrem.core.datastore.SettingsRepository,
+) : androidx.lifecycle.ViewModel() {
+    val engine: kotlinx.coroutines.flow.StateFlow<com.magstrem.core.model.VodEngine?> = kotlinx.coroutines.flow.flow {
+        val asked = savedState.get<String>("engine")?.let { n -> com.magstrem.core.model.VodEngine.entries.firstOrNull { it.name == n } }
+        emit(asked ?: settings.current().vodEngine)
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+}
+
+/** [onSwitch] reopens the title in the other player (replacing this screen). */
+fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRoute) -> Unit = {}) {
+    composable<VodPlayerRoute> { entry ->
+        val route: VodPlayerRoute = entry.toRoute()
+        val choice: PlayerChoiceViewModel = hiltViewModel()
+        when (choice.engine.collectAsStateWithLifecycle().value) {
+            null -> Box(Modifier.fillMaxSize().background(Color.Black))
+            com.magstrem.core.model.VodEngine.MPV -> MpvPlayerScreen(onExit, onUseStandard = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.STANDARD.name)) })
+            com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name)) })
+        }
+    }
 }
 
 private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC }
@@ -88,7 +113,7 @@ fun formatTime(ms: Long): String {
  * Fast-forward seek 30 s, Play/Pause toggles, Back hides controls, then exits (position is saved).
  */
 @Composable
-fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltViewModel()) {
+fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, viewModel: VodPlayerViewModel = hiltViewModel()) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -99,6 +124,9 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
     val controlsFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
     val mismatchFocus = remember { FocusRequester() }
+    val errorFocus = remember { FocusRequester() }
+    val failed = (ui.error ?: player.error) != null
+    LaunchedEffect(failed) { if (failed) errorFocus.requestWhenReady() }
     val asking = ui.runtimeMismatch != null
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
@@ -157,6 +185,11 @@ fun VodPlayerScreen(onExit: () -> Unit, viewModel: VodPlayerViewModel = hiltView
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Can't play this title", style = MaterialTheme.typography.headlineSmall)
                     Text(err, color = MagColors.TextSecondary)
+                    // mpv decodes in software what the TV cannot (old codecs, unusual audio): worth a try.
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (onPlayWithMpv != null) MagButton("Try with mpv", onPlayWithMpv, Modifier.focusRequester(errorFocus))
+                        MagButton("Go back", onExit, if (onPlayWithMpv == null) Modifier.focusRequester(errorFocus) else Modifier)
+                    }
                 }
             }
         }

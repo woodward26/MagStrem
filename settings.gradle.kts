@@ -34,6 +34,7 @@ include(":core:database")
 include(":core:datastore")
 include(":core:designsystem")
 include(":core:player")
+include(":core:mpv")
 include(":core:data")
 
 include(":data:playlists")

@@ -231,6 +231,23 @@ fun SettingsScreen(
                     subtitle = "Tilts posters beside the focused one in recommendation rows. Off keeps scrolling smoothest on slower TVs.",
                 )
             }
+            item { SectionTitle("Player for films and series", Modifier.padding(top = 24.dp)) }
+            item {
+                SettingRow("Player", state.settings.vodEngine.label, viewModel::cycleVodEngine,
+                    subtitle = "mpv plays more formats in software (old codecs, unusual audio, styled ASS subtitles) and has its own picture filters. " +
+                        "Live TV always uses the standard player. A title the standard player cannot decode offers \"Try with mpv\".")
+            }
+            if (state.settings.vodEngine == com.magstrem.core.model.VodEngine.MPV) {
+                item {
+                    SettingRow("mpv picture", state.settings.mpv.picture.label, viewModel::cycleMpvPicture,
+                        subtitle = "Enhanced draws on the GPU: all subtitles, debanding, better scaling; HDR is converted to SDR. " +
+                            "Direct hands the picture to the TV: HDR stays HDR and it is lightest, but mpv cannot show subtitles.")
+                }
+                if (state.settings.mpv.picture == com.magstrem.core.model.MpvPicture.ENHANCED) {
+                    item { SettingRow("Debanding", if (state.settings.mpv.deband) "On" else "Off", viewModel::toggleMpvDeband, subtitle = "Smooths colour steps in skies and dark scenes. Costs GPU time; turn off if playback stutters.") }
+                    item { SettingRow("Scaling", state.settings.mpv.scaling.label, viewModel::cycleMpvScaling, subtitle = "High quality sharpens lower-resolution video; Fast suits weaker TVs.") }
+                }
+            }
             item { SectionTitle("Picture and sound", Modifier.padding(top = 24.dp)) }
             item {
                 SettingRow(
