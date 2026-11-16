@@ -48,7 +48,9 @@ restarts** (it shows "Not checked yet" until the first poster or a test). Not de
 a live SpatialPosters server: there is none reachable from the build machine, so the behaviour is tested against a
 local server that answers the way the project's source says it does.
 
-Gate: targeted tests ✓ (16 new: URL builder, breaker, server test, Coil fallback); `assembleDebug` ✓ with no warnings. Full suite, lint and release: see the next commit.
+Gate: `assembleDebug` ✓ (no warnings); full unit suite rerun ✓ (362 tests, 0 failures); lint ✓ (one error in the new
+screen found and fixed: a locale read inside a composable); signed release ✓ (verify-release PASS, 16 KB alignment);
+Hilt view models present ✓.
 
 ## 0.30.0 (2026-11-16): settings in two panes, tunnelled playback, banner timeout, encrypted backup & restore
 

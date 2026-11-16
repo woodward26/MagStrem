@@ -164,8 +164,7 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
                     SwitchRow(
                         "Send my TMDB key to this server", prefs.shareTmdbKey && hasKey, { if (hasKey) viewModel.toggleShareKey() },
                         value = if (hasKey) null else "No TMDB API key saved",
-                        subtitle = "Only for a server set up without its own TMDB key. Your key (API keys screen) goes to this address only, never to image hosts it redirects to; " +
-                            "over plain http only inside your home network. Whoever runs the server can see it.",
+                        subtitle = "Only for a server set up without its own TMDB key. Whoever runs the server can see your key.",
                     )
                 }
             }
@@ -193,6 +192,11 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
                             "SpatialPosters is a free, open-source project (github.com/TheAceOfficials/SpatialPosters) that you run yourself: " +
                                 "one-click on Vercel, or Docker at home. Give it a TMDB key, then type its address here. MagStrem has no poster server of its own and sends nothing anywhere until you set one.",
                             style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                        )
+                        Text(
+                            "\"Send my TMDB key\" sends the key from the API keys screen to this address only, never to an image host it redirects to, " +
+                                "and over plain http only inside your home network.",
+                            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
                         )
                         Text(
                             "Used for films and shows MagStrem knows the TMDB or IMDb id of, in On demand, Home, Search and the title page. Channels, episodes and backdrops keep their own artwork.",
