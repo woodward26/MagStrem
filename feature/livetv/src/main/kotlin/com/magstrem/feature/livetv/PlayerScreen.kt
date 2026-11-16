@@ -23,6 +23,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.CompositionLocalProvider
+import com.magstrem.core.designsystem.LocalBackLayers
+import com.magstrem.core.designsystem.onBackKey
+import com.magstrem.core.designsystem.rememberBackLayers
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -182,6 +186,12 @@ fun PlayerScreen(
         if (!ok) rootFocus.requestWhenReady()
     }
 
+    // The guide this player was opened from is still underneath: go back to it (the picture keeps playing in its
+    // preview) instead of stacking another guide, so Back from that guide never skips past it to Home.
+    val openGuide = {
+        if (keepsPlayingOnExit()) { viewModel.handBack(); onExit() } else onOpenGuide()
+    }
+
     var swallowOkUp by remember { mutableStateOf(false) }
     // Remote buttons the viewer set up in Settings → Remote buttons.
     LaunchedEffect(Unit) {
@@ -200,6 +210,7 @@ fun PlayerScreen(
                     hudVisible = false
                     panel = Panel.GAMES
                 }
+                com.magstrem.core.model.RemoteAction.GUIDE -> openGuide()
                 com.magstrem.core.model.RemoteAction.PICTURE_MODE -> viewModel.cyclePictureMode()
                 com.magstrem.core.model.RemoteAction.RECORD -> viewModel.recordCurrent()
                 com.magstrem.core.model.RemoteAction.FAVOURITE -> viewModel.toggleFavorite()
@@ -209,19 +220,28 @@ fun PlayerScreen(
         }
     }
 
-    BackHandler {
+    // Back peels one layer at a time: an overlay's own popup (versions, quick actions), typed digits, the open
+    // panel, the controls; only on the clean picture does it leave the player. Handled on the key path so it
+    // never races navigation's own back handling (see BackKey.kt).
+    val backLayers = rememberBackLayers()
+    fun onBack(): Boolean {
         when {
+            backLayers.dismissTop() -> Unit
             viewModel.cancelNumeric() -> Unit
             panel != Panel.NONE -> panel = Panel.NONE
             hudVisible -> hudVisible = false
             else -> { if (keepsPlayingOnExit()) viewModel.handBack(); onExit() }
         }
+        return true
     }
+    BackHandler { onBack() }
 
+    CompositionLocalProvider(LocalBackLayers provides backLayers) {
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onBackKey(::onBack)
             .onPreviewKeyEvent { event ->
                 // The OK press that brings up the controls moves focus onto their first button; its key-up must not
                 // then press that button too (it would open the guide).
@@ -241,7 +261,7 @@ fun PlayerScreen(
                     PlayerKeyAction.ChannelDown -> viewModel.channelDown()
                     PlayerKeyAction.TogglePause -> viewModel.togglePause()
                     PlayerKeyAction.OpenAudio -> { hudVisible = true; panel = Panel.AUDIO }
-                    PlayerKeyAction.OpenGuide -> onOpenGuide()
+                    PlayerKeyAction.OpenGuide -> openGuide()
                     PlayerKeyAction.ShowHud -> hudVisible = true
                     PlayerKeyAction.OpenChannelList -> openChannelList()
                     // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
@@ -436,6 +456,7 @@ fun PlayerScreen(
                 Text(notice, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
             }
         }
+    }
     }
 }
 

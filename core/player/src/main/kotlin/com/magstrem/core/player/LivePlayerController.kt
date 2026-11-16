@@ -216,7 +216,8 @@ class LivePlayerController internal constructor(
             when (error.errorCode) {
                 PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     Log.i(TAG, "behind live window, re-syncing")
-                    player.seekToDefaultPosition()
+                    // Live: back to the live edge. Archive: to the oldest part still available, never to live.
+                    if (request.isLive) player.seekToDefaultPosition() else player.seekTo(0)
                     player.prepare()
                 }
                 in RETRYABLE -> {
@@ -463,7 +464,7 @@ class LivePlayerController internal constructor(
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(request.userAgent ?: DEFAULT_UA)
             .setDefaultRequestProperties(request.headers)
-        val cache = vodCache?.cache?.takeIf { !request.isLive && isProgressiveHttp(request.url) }
+        val cache = vodCache?.cache?.takeIf { !request.isLive && !request.archive && isProgressiveHttp(request.url) }
         // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
         val upstream: androidx.media3.datasource.DataSource.Factory = when {
             openers.any { it.canOpen(request.url) } -> androidx.media3.datasource.DataSource.Factory { SeekableSourceDataSource(openers) }
@@ -492,11 +493,17 @@ class LivePlayerController internal constructor(
                     MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs)
                         .setMinPlaybackSpeed(LIVE_MIN_SPEED).setMaxPlaybackSpeed(LIVE_MAX_SPEED).build(),
                 )
+                // Catch-up archives are often served as live-type HLS playlists (`?utc=` shift, sliding archive
+                // windows). Played as on-demand they must not drift towards the live edge: speed stays at 1.0.
+                else setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
                 request.drm?.let { setDrmConfiguration(PlaylistDrm.configuration(it)) }
             }
             .build()
         val source = mediaSource(dataSource, item, PlaylistDrm.sessions(request.drm, http))
-        if (!request.isLive && request.startPositionMs > 0) player.setMediaSource(source, request.startPositionMs) else player.setMediaSource(source)
+        // On-demand always starts at an explicit position, 0 included. Without one, a live-type window (catch-up
+        // served as a live HLS playlist) starts at its default position, the live edge: the archive would
+        // silently play live.
+        if (!request.isLive) player.setMediaSource(source, request.startPositionMs.coerceAtLeast(0)) else player.setMediaSource(source)
         player.prepare()
         player.playWhenReady = true
     }

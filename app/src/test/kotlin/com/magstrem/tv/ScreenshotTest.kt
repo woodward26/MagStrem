@@ -413,11 +413,24 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("‹ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03e-guide-catchup")
         press(Key.DirectionCenter)
-        // The aired programme opens in the on-demand player (seekable), not the live one.
+        // The aired programme opens in the catch-up player (archive scrubber on the programme's clock), not the live one.
         compose.waitUntil(20_000) {
-            compose.onAllNodesWithText("−10 s").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Can't play this title").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Start over").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isNotEmpty()
         }
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
+        Thread.sleep(500); compose.waitForIdle()
+        shot("03f-catchup-player")
+        // Back peels the controls first, then leaves, landing on the guide again (never Home). When the archive could
+        // not be played, the first Back leaves.
+        val failed = compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isNotEmpty()
+        press(Key.Back)
+        Thread.sleep(1_000); compose.waitForIdle()
+        if (!failed) {
+            assertThat(compose.onAllNodesWithText("Start over").fetchSemanticsNodes()).isEmpty()
+            assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
+            press(Key.Back)
+        }
+        waitFor("Live sport", 20_000)
     }
 
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {

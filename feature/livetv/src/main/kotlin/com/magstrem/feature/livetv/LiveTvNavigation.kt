@@ -22,8 +22,12 @@ fun NavGraphBuilder.liveTvScreens(
     onMultiViewMany: (List<Long>) -> Unit = { ids -> ids.firstOrNull()?.let(onMultiView) },
     keepsPlayingOnExit: () -> Boolean = { false },
     onPlayCatchup: (String) -> Unit = {},
+    onExitCatchup: () -> Unit = onExitPlayer,
+    /** "Watch live" from catch-up: the channel as it airs now. */
+    onWatchLive: (channelId: Long) -> Unit = onPlay,
 ) {
     composable<LiveTvRoute> { ChannelBrowserScreen(onPlay = onPlay, onAddPlaylist = onAddPlaylist, onAssignGuide = onAssignGuide) }
     composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer, onOpenGuide = onOpenGuide, onMultiView = onMultiView, onMultiViewMany = onMultiViewMany, keepsPlayingOnExit = keepsPlayingOnExit, onPlayCatchup = onPlayCatchup) }
     composable<MultiViewRoute> { MultiViewScreen(onExit = onExitMultiView) }
+    composable<CatchupRoute> { CatchupPlayerScreen(onExit = onExitCatchup, onWatchLive = onWatchLive) }
 }

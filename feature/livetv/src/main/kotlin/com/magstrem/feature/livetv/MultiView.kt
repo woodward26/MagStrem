@@ -2,6 +2,7 @@ package com.magstrem.feature.livetv
 
 import com.magstrem.core.designsystem.tvRowGroup
 import androidx.activity.compose.BackHandler
+import com.magstrem.core.designsystem.onBackKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -222,15 +223,18 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
     var actionsFor by remember { mutableStateOf<Int?>(null) }
     var focused by remember { mutableIntStateOf(0) }
     val firstCell = remember { FocusRequester() }
-    BackHandler {
+    // Back closes one layer at a time, on the key path ahead of navigation (see BackKey.kt).
+    fun onBack(): Boolean {
         when {
             picking != null -> picking = null
             actionsFor != null -> actionsFor = null
             else -> onExit()
         }
+        return true
     }
+    BackHandler { onBack() }
     LaunchedEffect(s.windows.size) { runCatching { firstCell.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).onBackKey(::onBack)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cells = s.layout.cells()
             s.windows.forEachIndexed { i, w ->

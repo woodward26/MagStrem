@@ -111,8 +111,9 @@ class EpgRepository @Inject constructor(
     suspend fun refreshAll(onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
         val results = epgDao.enabledSources().map { refresh(it, onProgress) }
         onProgress("Matching channels to the guide…")
-        epgDao.pruneEndedBefore(System.currentTimeMillis() - keepPastMs())
-        rematchAll()
+        // Housekeeping after the new guide is live: a failure here must not turn a good refresh into a failed one.
+        runCatching { epgDao.pruneEndedBefore(System.currentTimeMillis() - keepPastMs()) }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "EPG prune failed: ${it.javaClass.simpleName}") }
+        runCatching { rematchAll() }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "EPG rematch failed: ${it.javaClass.simpleName}") }
         results
     }
 

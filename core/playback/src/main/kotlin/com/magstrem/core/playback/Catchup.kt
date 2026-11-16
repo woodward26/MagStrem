@@ -42,17 +42,45 @@ object Catchup {
         val t = type?.trim()?.lowercase().orEmpty()
         val src = source?.trim()?.takeIf { it.isNotEmpty() }
         return when (t) {
-            "default", "" -> src?.let { fill(it, startMs, endMs, nowMs) }
-            "append" -> src?.let { liveUrl + fill(it, startMs, endMs, nowMs) }
-            "shift", "timeshift" -> {
-                val sep = if ('?' in liveUrl) '&' else '?'
-                "$liveUrl${sep}utc=${startMs / 1000}&lutc=${nowMs / 1000}"
-            }
+            // No template: playlists exported by Xtream panels (get.php) mark archive days without saying where the
+            // archive is; their live addresses have the Xtream shape, which says it.
+            "default", "" -> src?.let { fill(it, startMs, endMs, nowMs) } ?: xcAuto(liveUrl, startMs, endMs)
+            // "append" without a template: the common query form, as for "shift".
+            "append" -> src?.let { liveUrl + fill(it, startMs, endMs, nowMs) } ?: shift(liveUrl, startMs, nowMs)
+            "shift", "timeshift" -> shift(liveUrl, startMs, nowMs)
             "flussonic", "flussonic-hls", "flussonic-ts", "fs" -> flussonic(liveUrl, startMs, endMs)
             "xc" -> xcFromLive(liveUrl, startMs, endMs)
-            else -> src?.let { fill(it, startMs, endMs, nowMs) }
+            else -> src?.let { fill(it, startMs, endMs, nowMs) } ?: xcAuto(liveUrl, startMs, endMs)
         }
     }
+
+    private fun shift(liveUrl: String, startMs: Long, nowMs: Long): String {
+        val sep = if ('?' in liveUrl) '&' else '?'
+        return "$liveUrl${sep}utc=${startMs / 1000}&lutc=${nowMs / 1000}"
+    }
+
+    /**
+     * How precisely an archive address can name its start time, in ms: Xtream paths (and templates without
+     * seconds) name the minute, so an archive asked for at 20:14:37 starts at 20:14:00. The player uses this to
+     * place the picture on the programme's timeline after jumping.
+     */
+    fun startGranularityMs(xtream: Boolean, type: String?, source: String?, liveUrl: String = ""): Long {
+        if (xtream) return MINUTE_MS
+        val t = type?.trim()?.lowercase().orEmpty()
+        val src = source?.trim().orEmpty()
+        return when {
+            t == "xc" -> MINUTE_MS
+            t in setOf("shift", "timeshift") || t.startsWith("flussonic") || t == "fs" -> 1_000
+            src.isEmpty() && t == "append" -> 1_000
+            src.isEmpty() -> if (xcAuto(liveUrl, 0, 60_000) != null) MINUTE_MS else 1_000
+            // Seconds since the epoch, or a formatted time that includes seconds.
+            Regex("""\$?\{(utc|start|lutc|now|timestamp)}""").containsMatchIn(src) -> 1_000
+            Regex("""\{S}|\$?\{(utc|start):[^}]*S[^}]*}""").containsMatchIn(src) -> 1_000
+            else -> MINUTE_MS
+        }
+    }
+
+    private const val MINUTE_MS = 60_000L
 
     /** Fills a catch-up template. Unknown placeholders are left as they are. */
     fun fill(template: String, startMs: Long, endMs: Long, nowMs: Long): String {
@@ -98,6 +126,15 @@ object Catchup {
         if (hls != null) return "${hls.groupValues[1]}${hls.groupValues[2]}-$start-$duration.m3u8$q"
         val ts = Regex("""^(.*/)(mpegts|[^/]+\.ts)$""").find(path) ?: return null
         return "${ts.groupValues[1]}timeshift_abs-$start.ts$q"
+    }
+
+    /**
+     * Xtream archive paths guessed from an address that has the Xtream shape beyond doubt: a `/live/` segment or
+     * an explicit port (`http://host:8080/user/pass/123.ts`). Anything else gets no guess.
+     */
+    private fun xcAuto(liveUrl: String, startMs: Long, endMs: Long): String? {
+        val looksXtream = "/live/" in liveUrl || Regex("""^https?://[^/]+:\d+/[^/]+/[^/]+/\d+(\.[a-z0-9]+)?$""", RegexOption.IGNORE_CASE).containsMatchIn(liveUrl)
+        return if (looksXtream) xcFromLive(liveUrl, startMs, endMs) else null
     }
 
     /** `http://host/[live/]user/pass/id[.ext]` → `http://host/timeshift/user/pass/<minutes>/<Y-m-d:H-M>/id.ext` (UTC). */

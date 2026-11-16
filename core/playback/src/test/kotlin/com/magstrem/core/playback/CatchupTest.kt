@@ -53,4 +53,24 @@ class CatchupTest {
         assertThat(Catchup.m3u("http://x/1.ts", "default", null, start, end, now)).isNull()
         assertThat(Catchup.m3u("http://x/weird", "flussonic", null, start, end, now)).isNull()
     }
+
+    @Test fun `archive days without a template use xtream paths only for xtream-shaped addresses`() {
+        // get.php playlists: catch-up days, no type, no source.
+        assertThat(Catchup.m3u("http://panel.tv:8080/u/p/42.ts", null, null, start, end, now)).isEqualTo("http://panel.tv:8080/timeshift/u/p/90/2026-11-15:18-30/42.ts")
+        assertThat(Catchup.m3u("http://panel.tv/live/u/p/42.m3u8", "default", null, start, end, now)).isEqualTo("http://panel.tv/timeshift/u/p/90/2026-11-15:18-30/42.m3u8")
+        // A CDN path with three segments is not guessed at.
+        assertThat(Catchup.m3u("http://cdn.example/channels/hd/42.ts", null, null, start, end, now)).isNull()
+        // "append" without a template falls back to the utc/lutc query.
+        assertThat(Catchup.m3u("http://x/live.m3u8", "append", null, start, end, now)).isEqualTo("http://x/live.m3u8?utc=1794767400&lutc=1794776400")
+    }
+
+    @Test fun `start granularity follows what the address can express`() {
+        assertThat(Catchup.startGranularityMs(xtream = true, type = null, source = null)).isEqualTo(60_000)
+        assertThat(Catchup.startGranularityMs(false, "shift", null)).isEqualTo(1_000)
+        assertThat(Catchup.startGranularityMs(false, "xc", null)).isEqualTo(60_000)
+        assertThat(Catchup.startGranularityMs(false, "default", "http://x/a.ts?start={utc}")).isEqualTo(1_000)
+        assertThat(Catchup.startGranularityMs(false, "default", "http://x/{Y}{m}{d}/{H}-{M}.ts")).isEqualTo(60_000)
+        assertThat(Catchup.startGranularityMs(false, "default", "http://x/\${start:Y-m-d H:M:S}.ts")).isEqualTo(1_000)
+        assertThat(Catchup.startGranularityMs(false, null, null, "http://panel.tv:8080/u/p/42.ts")).isEqualTo(60_000)
+    }
 }

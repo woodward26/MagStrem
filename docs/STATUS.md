@@ -7,6 +7,77 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.28.1 (2026-11-16): Back that never skips a layer, catch-up that plays the archive, a guide refresh that a repeated channel cannot break
+
+Audit findings (each one a cause of the reported bugs, found in the code, not reproduced on a TV):
+
+1. **Back leaving the player or guide instead of closing the overlay.** Overlays closed through Compose
+   `BackHandler`, which goes through the activity's back dispatcher, where the most recently *registered*
+   callback wins. Navigation registers its own there, and registration order changes when screens stop and
+   start again (home button, picture-in-picture, screensaver), so navigation's "pop the screen" could sit in
+   front of the overlay's "close". The app also targets SDK 37, so on Android 16+ the Back key is delivered
+   only through that dispatcher, never as a key event. And the remote's GUIDE button inside the player opened
+   the guide as a top-level screen, which drops the player from the back stack: Back from that guide went to
+   Home.
+2. **Catch-up playing live instead of the archive.** On-demand playback from position 0 was prepared with no
+   start position. Catch-up served as a live-type HLS playlist (`?utc=` shift archives, sliding archive
+   windows) then starts at the playlist's default position, the live edge. Falling behind such a window
+   re-synced to live too, and the live speed control could nudge archive playback towards the edge.
+3. **Guide refresh failing on some guides.** Guide channels were inserted with a plain insert keyed by
+   (source, channel id, generation); duplicates were removed only within one 1,000-row batch. A guide that
+   declares a channel again later in the file (merged feeds do) hit a constraint error and the whole source's
+   refresh was thrown away.
+
+Changes:
+
+- **Back, deterministically:** Back is handled on the key path, in the screen's own modifier chain, before the
+  dispatcher is asked (`Modifier.onBackKey`), in a fixed order: the newest open overlay layer (versions
+  flyout, quick actions, groups panel), typed digits, the open panel, the controls; only on the clean picture
+  does Back leave the player. Same for the on-demand players, mpv, MultiView and the guide (programme details,
+  then the slid-out groups drawer, then leave). `BackHandler` stays as a fallback. The manifest opts out of
+  predictive back (`enableOnBackInvokedCallback="false"`) so Android 16+ TVs deliver Back as a key as well.
+  GUIDE in the player returns to the guide it came from (picture keeps playing in the preview) instead of
+  stacking a new one. [IMPLEMENTED] [TESTED: BackLayersTest; ScreenshotTest catch-up walk presses Back twice
+  and lands on the guide]
+- **Archive playback:** on-demand items always start at an explicit position (0 included), so a live-type
+  archive window starts at its beginning; archive playback speed is pinned at 1.0; falling behind an
+  archive window goes to its oldest part, never to live; archive streams are kept out of the on-demand disk
+  cache (a programme still airing grows). [IMPLEMENTED] [TESTED: RepositoryIntegrationTest]
+- **Catch-up URL rules:** playlists that give archive days but no `catchup`/`catchup-source` (Xtream
+  `get.php` exports) now use Xtream archive paths when the live address has the Xtream shape (a `/live/`
+  segment or an explicit port); `catchup="append"` without a template uses the `utc`/`lutc` query. Each rule
+  reports how precisely it can name a start time (minute for Xtream paths, second for `{utc}`), so jumps land
+  on the right second. Stalker portals are not supported by this app at all, so there is no Stalker catch-up.
+  [IMPLEMENTED] [TESTED: CatchupTest]
+- **Catch-up player:** past programmes (guide, "Start over" in the player) open a dedicated player on the
+  programme's clock: a scrubber showing what has aired, the live edge while it is still on air and a pending
+  jump; −30 s / +30 s, Left/Right 10 s (held: the jump happens when the remote goes quiet, so the archive is
+  not re-opened at every step), Start over, and Watch live (back to the channel's player when catch-up was
+  started from it). A jump seeks inside the current stream when it can and otherwise asks the archive again
+  from the new time. Position and time labels are read in the draw phase or in their own small
+  composables, so the HUD does not recompose as time passes. [IMPLEMENTED] [TESTED: ArchiveTimelineTest,
+  ScreenshotTest 03f-catchup-player]
+- **Guide refresh:** repeated `<channel>` declarations are ignored (first one kept) instead of failing the
+  refresh; pruning and channel matching after a refresh can no longer turn a good refresh into a failure; the
+  worker retries anything unexpected with exponential backoff (on-demand and periodic). [IMPLEMENTED]
+  [TESTED: RepositoryIntegrationTest "a guide that declares a channel again later in the file still loads"]
+- **Progress lines** are drawn rather than laid out (value read in the draw phase). [IMPLEMENTED]
+
+Already in place, checked and left as they were: WAL journal mode is forced on the database (not left to
+"automatic", which picks rollback journalling on low-RAM devices); guide writes go in 1,000-row
+transactions through a bounded pipe from the streaming parser; a refresh writes a new generation and swaps
+it in atomically, so the stored guide stays on screen during a refresh and after a failed one; Xtream
+accounts fill channels the downloaded guide lacks from the panel's own listings; the guide and channel list
+keep focus by stable ids with explicit focus targets (selected group, playing channel), and focus scale,
+cell fill and the now-line were already read in the draw/layer phase.
+
+Not device verified. Back on Android 16+ depends on the platform honouring the manifest opt-out, which Android 16's
+documentation says it still does (not checked on a device); if a later Android version stops honouring it, the BackHandler fallback still closes
+overlays in order but can again compete with navigation.
+
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (321 tests, 0 failures); lint ✓; signed release ✓
+(verify-release PASS, 16 KB alignment); Hilt view models present in the release build ✓.
+
 ## 0.28.0 (2026-11-16): live sport in the channel list and the guide, channel versions, games in MultiView
 
 Audit before this change: the player's channel list (0.26) already kept its place between groups and

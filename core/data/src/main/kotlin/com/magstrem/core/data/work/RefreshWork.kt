@@ -71,16 +71,28 @@ class EpgRefreshWorker @AssistedInject constructor(
         // it runs as ordinary work.
         runCatching { setForeground(RefreshNotice.info(applicationContext, "Updating TV guide")) }
         var last = 0L
-        val results = epg.refreshAll { line ->
-            val now = System.currentTimeMillis()
-            if (now - last >= 700) { last = now; runCatching { setProgress(workDataOf(KEY_STATUS to line)) } }
+        // The guide already stored keeps showing while this runs (and if it fails): a refresh only replaces it once
+        // a new copy is completely written. Anything unexpected is retried with backoff rather than dropped.
+        val results = try {
+            epg.refreshAll { line ->
+                val now = System.currentTimeMillis()
+                if (now - last >= 700) { last = now; runCatching { setProgress(workDataOf(KEY_STATUS to line)) } }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("EpgRefreshWorker", "guide refresh failed: ${e.javaClass.simpleName}")
+            return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
         // New guide data may contain new airings for series recordings.
         runCatching { recordings.applySeriesRules() }
-        return if (results.isNotEmpty() && results.all { it.error != null } && runAttemptCount < 3) Result.retry() else Result.success()
+        return if (results.isNotEmpty() && results.all { it.error != null } && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
     }
 
-    companion object { const val KEY_STATUS = "status" }
+    companion object {
+        const val KEY_STATUS = "status"
+        private const val MAX_ATTEMPTS = 4
+    }
 }
 
 /** The quiet notification a long refresh runs under. */
@@ -114,7 +126,8 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
         )
         wm.enqueueUniquePeriodicWork(
             PERIODIC_EPG, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<EpgRefreshWorker>(12, TimeUnit.HOURS).setConstraints(network).build(),
+            PeriodicWorkRequestBuilder<EpgRefreshWorker>(12, TimeUnit.HOURS).setConstraints(network)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
         )
     }
 
@@ -125,7 +138,8 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        val epg = OneTimeWorkRequestBuilder<EpgRefreshWorker>().setConstraints(network).build()
+        val epg = OneTimeWorkRequestBuilder<EpgRefreshWorker>().setConstraints(network)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
         wm.beginUniqueWork(ON_DEMAND, ExistingWorkPolicy.APPEND_OR_REPLACE, playlist).then(epg).enqueue()
     }
 

@@ -6,6 +6,7 @@ import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.designsystem.requestWhenReady
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import com.magstrem.core.designsystem.onBackKey
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -153,7 +154,8 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
         }
     }
 
-    BackHandler {
+    // Back closes one layer at a time, on the key path ahead of navigation (see BackKey.kt).
+    fun onBack(): Boolean {
         when {
             asking -> onExit()
             ui.nextCountdown != null -> viewModel.cancelAutoplay()
@@ -161,10 +163,13 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
             controls -> controls = false
             else -> onExit()
         }
+        return true
     }
+    BackHandler { onBack() }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
+            .onBackKey(::onBack)
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 lastKey = System.nanoTime()

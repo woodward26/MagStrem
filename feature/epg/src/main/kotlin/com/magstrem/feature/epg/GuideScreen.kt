@@ -21,6 +21,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import com.magstrem.core.designsystem.onBackKey
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -178,7 +179,15 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         viewModel.startPreview()
         onDispose { viewModel.stopPreview() }
     }
-    BackHandler(enabled = s.details != null) { viewModel.hideDetails() }
+    // Back closes one thing at a time: the programme details, then the groups drawer (when it slid out only because
+    // the cursor went into it), and only then leaves the guide. Handled on the key path, before navigation.
+    val drawerOut = categoriesFocused && look.categories != com.magstrem.core.model.GuideCategoryMode.ALWAYS
+    fun guideBack(): Boolean = when {
+        s.details != null -> { viewModel.hideDetails(); true }
+        drawerOut && s.rows.isNotEmpty() -> { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() }; true }
+        else -> false
+    }
+    BackHandler(enabled = s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
@@ -191,7 +200,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     // would stay on whichever channel was first before (going back to All channels from News would open on CNN).
     LaunchedEffect(s.playlistId, s.categoryId, s.sportsOnly, s.hdOnly) { listState.scrollToItem((s.focusRow - 2).coerceAtLeast(0)) }
 
-    AmbientBackground {
+    AmbientBackground(Modifier.onBackKey(::guideBack)) {
         when {
             s.loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             s.playlists.isEmpty() -> StateMessage("No playlists", "Add a playlist and a guide source in Sources & settings.", Modifier.align(Alignment.Center))

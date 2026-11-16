@@ -57,6 +57,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
+import androidx.navigation.toRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.tv.material3.MaterialTheme
@@ -238,7 +239,7 @@ private fun MagStremApp(
     val destination = entry?.destination
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
-        destination?.hasRoute<VodPlayerRoute>() == true
+        destination?.hasRoute<VodPlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true
     val scope = rememberCoroutineScope()
     var alert by remember { mutableStateOf<Reminder?>(null) }
     val contentRequester = remember { FocusRequester() }
@@ -280,7 +281,7 @@ private fun MagStremApp(
     val askSettingsPin = inSettings && settingsLocked && settingsUnlockedFor != activeProfile?.id
     val liveRoute = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true ||
         destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
-        destination?.hasRoute<SportsRoute>() == true
+        destination?.hasRoute<SportsRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true
     var notice by remember { mutableStateOf<String?>(null) }
     // A locked profile (for example the one in use when the app last closed) opens only through the picker.
     val unlocked by profiles.unlockedThisSession.collectAsState()
@@ -338,6 +339,9 @@ private fun MagStremApp(
             action == RemoteAction.NOTHING -> Unit
             // In a player, its own actions (and Back to the last channel) are carried out by the player.
             anyPlayer && (action.inPlayer || action == RemoteAction.LAST_CHANNEL) -> remoteCommands.send(action)
+            // The live player opens the guide itself: back to the guide it came from, never a fresh top-level guide
+            // that would drop the player from the back stack (Back from that guide would then land on Home).
+            livePlayer && action == RemoteAction.GUIDE -> remoteCommands.send(action)
             action.inPlayer -> Unit // nothing playing: nothing to pause, record or switch
             action == RemoteAction.LAST_CHANNEL -> remoteScope.launch { settings.current().lastChannelId?.let { id -> nav.navigate(PlayerRoute(id)) { launchSingleTop = true } } }
             else -> {
@@ -452,7 +456,15 @@ private fun MagStremApp(
                     },
                     // Back from full screen into the guide keeps the picture running in its preview window.
                     keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
-                    onPlayCatchup = { key -> nav.navigate(VodPlayerRoute(key, fromStart = true)) },
+                    // Catch-up has its own player: archive-aware seeking on the programme's clock, Watch live.
+                    onPlayCatchup = { key -> nav.navigate(com.magstrem.feature.livetv.CatchupRoute(key)) },
+                    onExitCatchup = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
+                    onWatchLive = { id ->
+                        // Started from that channel's player ("Start over"): go back to it rather than stacking another.
+                        val under = nav.previousBackStackEntry
+                        if (under?.destination?.hasRoute<PlayerRoute>() == true && under.toRoute<PlayerRoute>().channelId == id) nav.popBackStack()
+                        else nav.navigate(PlayerRoute(id)) { popUpTo<com.magstrem.feature.livetv.CatchupRoute> { inclusive = true } }
+                    },
                 )
                 epgScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
@@ -460,7 +472,7 @@ private fun MagStremApp(
                     onBack = { nav.popBackStack() },
                     onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
                     onCustomize = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
-                    onPlayCatchup = { key -> nav.navigate(VodPlayerRoute(key, fromStart = true)) },
+                    onPlayCatchup = { key -> nav.navigate(com.magstrem.feature.livetv.CatchupRoute(key)) },
                 )
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },

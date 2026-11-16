@@ -328,10 +328,23 @@ fun SourceBadge(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = LocalMagAccent.current.color, height: Dp = 3.dp) {
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(Color(0x40FFFFFF))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(height).clip(RoundedCornerShape(height / 2)).background(color))
-    }
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, color: Color = LocalMagAccent.current.color, height: Dp = 3.dp) =
+    ProgressLine({ progress }, modifier, color, height)
+
+/**
+ * A thin progress track. Drawn, not laid out: [progress] is read in the draw phase, so a moving value (a clock,
+ * playback position) only repaints the line; callers that pass a lambda reading state never recompose for it.
+ */
+@Composable
+fun ProgressLine(progress: () -> Float, modifier: Modifier = Modifier, color: Color = LocalMagAccent.current.color, height: Dp = 3.dp) {
+    Box(
+        modifier.fillMaxWidth().height(height).drawBehind {
+            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+            drawRoundRect(Color(0x40FFFFFF), cornerRadius = r)
+            val w = size.width * progress().coerceIn(0f, 1f)
+            if (w > 0f) drawRoundRect(color, size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = r)
+        },
+    )
 }
 
 /** tv-material3 has no progress indicator; a lightweight rotating arc. */

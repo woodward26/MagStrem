@@ -1,6 +1,5 @@
 package com.magstrem.core.designsystem
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -68,7 +67,7 @@ fun GroupsPanel(
     modifier: Modifier = Modifier,
     title: String = "Groups",
 ) {
-    BackHandler(enabled = open) { onClose(false) }
+    BackLayer(enabled = open) { onClose(false) }
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fadeIn(MagMotion.standard()), exit = fadeOut(MagMotion.quick())) {
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xCC0B0F19), 0.45f to Color(0x880B0F19), 1f to Color(0x330B0F19))))

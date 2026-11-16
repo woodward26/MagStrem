@@ -81,6 +81,11 @@ data class PlaybackRequest(
     val subtitles: List<ExternalSubtitle> = emptyList(),
     /** Content protection the playlist declared for this stream; null for clear streams. */
     val drm: StreamDrm? = null,
+    /**
+     * A catch-up archive: played as on-demand from [startPositionMs], but never kept in the on-demand disk cache
+     * (the archive of a programme still airing grows, so a cached copy would go stale).
+     */
+    val archive: Boolean = false,
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys}, drm=${drm?.scheme})"
 }

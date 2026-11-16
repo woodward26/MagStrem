@@ -230,7 +230,11 @@ interface EpgDao {
     @Query("UPDATE epg_source SET lastError = :error WHERE id = :id")
     suspend fun setSourceError(id: Long, error: String?)
 
-    @Insert
+    /**
+     * Guides often declare a channel more than once (merged feeds, the same `<channel>` repeated after its
+     * programmes). The first declaration is kept; a repeat must never abort the whole refresh.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertChannels(channels: List<EpgChannelEntity>)
 
     @Insert

@@ -291,6 +291,34 @@ class RepositoryIntegrationTest {
         assertThat(shifted.url).startsWith("http://s/live/a.m3u8?t=1&utc=${start / 1000}&lutc=")
         val templated = channels.catchupRequest(id, list[1].remoteId, start, start + 30 * 60_000)
         assertThat(templated.url).isEqualTo("http://s/arch/b.ts?start=${start / 1000}&dur=30")
+        // Archive requests are on-demand from an explicit start and never cached as a film.
+        assertThat(templated.isLive).isFalse()
+        assertThat(templated.archive).isTrue()
+
+        // A jump into the programme asks the archive from that second (these addresses name seconds).
+        val jumped = channels.catchupStream(id, list[0].remoteId, start, start + 3_600_000, fromMs = start + 125_400)
+        assertThat(jumped.archiveStartMs).isEqualTo(start + 125_000)
+        assertThat(jumped.request.url).startsWith("http://s/live/a.m3u8?t=1&utc=${(start + 125_000) / 1000}&lutc=")
+        // Never before the programme, never past what has aired.
+        assertThat(channels.catchupStream(id, list[0].remoteId, start, start + 3_600_000, fromMs = start - 60_000).archiveStartMs).isEqualTo(start)
+    }
+
+    @Test fun `a guide that declares a channel again later in the file still loads`() = runBlocking<Unit> {
+        playlistBody = m3u(Triple("CNN.us", "CNN HD", "http://s/live/u/t/1.ts"))
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        val now = System.currentTimeMillis()
+        // More than one write batch (1,000 entries) between the two declarations of the same channel, as merged feeds do.
+        xmltvBody = buildString {
+            append("<tv><channel id=\"CNN.us\"><display-name>CNN</display-name></channel>")
+            for (i in 0 until 1_500) append("<programme start=\"${xmltvTime(now - 10_000 + i * 30_000L)}\" stop=\"${xmltvTime(now - 10_000 + (i + 1) * 30_000L)}\" channel=\"CNN.us\"><title>Slot $i</title></programme>")
+            append("<channel id=\"CNN.us\"><display-name>CNN repeat</display-name></channel></tv>")
+        }
+        val result = epg.refreshAll().single()
+        assertThat(result.error).isNull()
+        assertThat(result.programmes).isEqualTo(1_500)
+        val listed = channels.zapList(id).single()
+        assertThat(epg.nowNext(id, listed.remoteId, now).now?.title).isEqualTo("Slot 0")
     }
 
     private fun xtreamResponse(action: String?) = when (action) {

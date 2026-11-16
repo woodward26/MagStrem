@@ -1,6 +1,6 @@
 package com.magstrem.feature.livetv
 
-import androidx.activity.compose.BackHandler
+import com.magstrem.core.designsystem.BackLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -380,7 +380,7 @@ internal fun ChannelOverlay(
 private fun VersionsFlyout(entry: LogicalChannel, playingId: Long?, onPick: (Channel) -> Unit, onClose: () -> Unit, modifier: Modifier) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestWhenReady() }
-    BackHandler(onBack = onClose)
+    BackLayer(onBack = onClose)
     GlassPanel(modifier) {
         Column(
             Modifier.onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onClose(); true } else false },
@@ -498,7 +498,7 @@ private fun MicroBadge(text: String) {
 private fun QuickActions(ch: Channel, onPick: (QuickAction) -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestWhenReady() }
-    BackHandler(onBack = onDismiss)
+    BackLayer(onBack = onDismiss)
     val actions = listOf(if (ch.isFavorite) QuickAction.UNFAVOURITE else QuickAction.FAVOURITE, QuickAction.RECORD, QuickAction.MULTIVIEW, QuickAction.HIDE)
     GlassPanel(modifier.width(380.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
