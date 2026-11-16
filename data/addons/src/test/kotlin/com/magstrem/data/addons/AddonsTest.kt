@@ -120,6 +120,20 @@ class AddonsTest {
         assertThat(paths).contains("/subs/subtitles/movie/ex1.json")
     }
 
+    @Test fun `every playable stream is listed with the add-on's own text, torrents and others left out`() {
+        val url = server.url("/films/manifest.json").toString()
+        val (_, m) = StremioAddonClient.fetchManifest(http, url)
+        val films = StremioAddonClient(http, 7, url, m)
+        val streams = films.streams("movie", "ex1")
+        assertThat(streams.map { it.name }).containsExactly("HD")
+        assertThat(streams.single().addon).isEqualTo("Example Films")
+        assertThat(streams.single().headers).containsExactly("User-Agent", "Example")
+        assertThat(streams.single().subtitles.map { it.language }).containsExactly("eng")
+        assertThat(streams.single().toString()).doesNotContain("cdn.example")
+        assertThat(films.streams("movie", "ex2")).isEmpty() // only a torrent
+        assertThat(films.streams("tv", "ex1")).isEmpty() // not a type it serves
+    }
+
     @Test fun `oversized add-on responses are refused while reading`() {
         val big = MockWebServer().apply { start() }
         big.enqueue(MockResponse.Builder().chunkedBody(okio.Buffer().write(ByteArray(9 * 1024 * 1024) { ' '.code.toByte() }), 64 * 1024).build())

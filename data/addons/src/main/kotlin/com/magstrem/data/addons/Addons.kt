@@ -145,6 +145,18 @@ object AddonManifests {
     internal fun JsonObject.strings(k: String) = (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 }
 
+/** One playable stream an add-on offers: [name] and [description] are the add-on's own text about it. */
+data class AddonStream(
+    val addon: String,
+    val url: String,
+    val headers: Map<String, String>,
+    val name: String?,
+    val description: String?,
+    val subtitles: List<ExternalSubtitle>,
+) {
+    override fun toString() = "AddonStream(addon=$addon, name=$name, url=<redacted>)"
+}
+
 /** Request headers an add-on may ask for on its stream URLs; anything else (e.g. Host, Authorization) is dropped. */
 val ALLOWED_HEADERS = setOf("user-agent", "referer", "origin", "cookie", "accept", "accept-language")
 
@@ -246,6 +258,26 @@ class StremioAddonClient(
             return StreamInfo(url, headers, item.runtimeMs, subs.distinctBy { it.url }, isLive = type == "tv" || type == "channel")
         }
         throw (lastError as? MediaServerException) ?: MediaServerException("The add-ons returned no playable web stream (torrent and other link types are not supported)", MediaServerException.Kind.NOT_FOUND)
+    }
+
+    /**
+     * Every directly playable (http/https) stream this add-on lists for [type]/[id] (`movie`/`tt0111161`, or
+     * `series`/`tt0903747:1:2` for an episode). Torrent and other link kinds are left out. Empty when the
+     * add-on does not provide streams for the id. Subtitles are this add-on's own for each stream.
+     */
+    fun streams(type: String, id: String): List<AddonStream> {
+        if (!manifest.provides("stream", type, id)) return emptyList()
+        return get(resourcePath("stream", type, id)).arr("streams").mapNotNull { it as? JsonObject }.mapNotNull { s ->
+            val url = s.s("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return@mapNotNull null
+            val headers = (s.obj("behaviorHints")?.obj("proxyHeaders")?.obj("request")).orEmpty()
+                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+                .filter { (k, _) -> k.lowercase() in ALLOWED_HEADERS }.toMap()
+            AddonStream(
+                addon = manifest.name, url = url, headers = headers,
+                name = s.s("name"), description = s.s("description") ?: s.s("title"),
+                subtitles = subtitlesFrom(s.arr("subtitles")),
+            )
+        }
     }
 
     private fun collectSubtitles(type: String, id: String): List<ExternalSubtitle> =

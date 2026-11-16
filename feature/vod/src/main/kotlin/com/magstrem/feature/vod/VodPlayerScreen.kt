@@ -74,7 +74,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 
 /** [engine]: a [com.magstrem.core.model.VodEngine] name to use for this title; null follows the setting. */
-@Serializable data class VodPlayerRoute(val key: String, val fromStart: Boolean = false, val engine: String? = null)
+/** [source]: a stream chosen in the sources list (an add-on stream) instead of the item's own. */
+@Serializable data class VodPlayerRoute(val key: String, val fromStart: Boolean = false, val engine: String? = null, val source: String? = null)
 
 /** Which player a title opens in: the one asked for, else the viewer's setting. */
 @dagger.hilt.android.lifecycle.HiltViewModel
@@ -95,8 +96,8 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRout
         val choice: PlayerChoiceViewModel = hiltViewModel()
         when (choice.engine.collectAsStateWithLifecycle().value) {
             null -> Box(Modifier.fillMaxSize().background(Color.Black))
-            com.magstrem.core.model.VodEngine.MPV -> MpvPlayerScreen(onExit, onUseStandard = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.STANDARD.name)) })
-            com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name)) })
+            com.magstrem.core.model.VodEngine.MPV -> MpvPlayerScreen(onExit, onUseStandard = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.STANDARD.name, route.source)) })
+            com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name, route.source)) })
         }
     }
 }

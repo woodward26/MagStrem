@@ -65,6 +65,7 @@ class MpvPlayerViewModel @Inject constructor(
     savedState: SavedStateHandle,
     @param:ApplicationContext private val context: Context,
     private val library: LibraryRepository,
+    private val resolver: com.magstrem.core.data.media.SourceResolver,
     private val progress: ProgressRepository,
     private val settings: SettingsRepository,
     private val gate: PlaybackGate,
@@ -86,10 +87,14 @@ class MpvPlayerViewModel @Inject constructor(
     private var playedMs = 0L
     private var sessionStart = 0L
 
+    private var pendingSource: String? = null
+
     init {
         gate.acquire()
         val key = savedState.get<String>("key")?.let(MediaKey::decode)
         val fromStart = savedState.get<Boolean>("fromStart") ?: false
+        // A stream picked in the sources list plays instead of the item's own, for the first title only.
+        pendingSource = savedState.get<String>("source")
         viewModelScope.launch {
             val s = settings.current()
             _ui.update { it.copy(settings = s.mpv, frameRateMode = s.frameRateMode) }
@@ -135,7 +140,8 @@ class MpvPlayerViewModel @Inject constructor(
         sessionStart = System.currentTimeMillis()
         started = false
         _ui.update { it.copy(item = item, error = null, next = null, nextCountdown = null) }
-        val request = runCatching { library.playback(item, fromStart) }.getOrElse { e ->
+        val chosen = pendingSource?.also { pendingSource = null }
+        val request = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }
             return
         }

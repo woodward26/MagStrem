@@ -132,6 +132,11 @@ class MediaSourceRepository @Inject constructor(
         id
     }
 
+    /** Every installed add-on (for collecting streams and subtitles); ones that cannot be reached are skipped. */
+    suspend fun addonClients(): List<StremioAddonClient> = withContext(io) {
+        dao.getAll().filter { it.type == MediaSourceType.ADDON.name }.mapNotNull { runCatching { addonClient(it.id) }.getOrNull() }
+    }
+
     private suspend fun addonClient(id: Long): StremioAddonClient {
         synchronized(clients) { clients[id] as? StremioAddonClient }?.let { return it }
         val url = secrets.get(addonKey(id)) ?: throw needsLogin()
