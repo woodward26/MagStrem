@@ -39,6 +39,10 @@ the place each time; OK opened the controls; Left opened live games.
 Not done: copying stream information (no use on a TV without a clipboard target); per-channel locks
 (profiles already have a PIN and a Live TV switch). Not device verified.
 
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (300 tests; the one failure was the new D-pad test looking
+for "Groups" where the heading renders as "GROUPS", fixed, app suite rerun 18/18); lint ✓; signed release ✓
+(verify-release.sh PASS, all screen models present).
+
 ## 0.25.1 (2026-11-16): guide focus between groups and channels; guide loading (user report)
 
 Report: "issue with EPG and guide when moving between channel list and categories; EPG takes a long time to
@@ -64,6 +68,9 @@ Causes found and fixed:
    [IMPLEMENTED] [TESTED: repository test, a failed answer is left out and a later one succeeds]
 
 The guide row under the cursor is now marked "selected" for accessibility services.
+
+Gate: `assembleDebug` ✓; full unit suite ✓ (296 tests, 0 failures); lint ✓; signed release ✓ (verify-release.sh
+PASS, all screen models present).
 
 Not device verified. If programmes are still missing for some channels after this, the likely cause is
 the guide data itself (channels without a match in the downloaded guide): Sources & settings shows how
