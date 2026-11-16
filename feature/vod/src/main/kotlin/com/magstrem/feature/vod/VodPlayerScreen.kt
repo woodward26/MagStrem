@@ -190,7 +190,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
             .focusRequester(rootFocus).focusable(),
     ) {
         controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle, pictureMode = ui.pictureMode) }
-        DisplayModeEffect(player.video?.frameRate, ui.frameRateMode)
+        DisplayModeEffect(player.video?.frameRate, ui.afr)
         com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
         // In a picture-in-picture window only the picture shows.
         if (com.magstrem.core.player.inPictureInPicture()) return@Box

@@ -198,8 +198,11 @@ class PlaybackStressTest {
         val c = controller()
         c.play(request(3))
         until { c.state.value.phase == PlaybackPhase.PLAYING }
+        assertThat(c.mediaBufferBytes).isGreaterThan(0)
         c.suspendPlayback()
         until { c.player.playbackState == androidx.media3.common.Player.STATE_IDLE }
+        // Going to the background hands the media memory back (the allocator trims on the player's reset).
+        until { c.mediaBufferBytes == 0 }
         val before = requests.get()
         c.resumePlayback()
         until { c.state.value.phase == PlaybackPhase.PLAYING }

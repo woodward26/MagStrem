@@ -45,6 +45,7 @@ object DeviceSetup {
     fun snapshot(s: AppSettings): Map<String, String> = mapOf(
         "bufferProfile" to s.bufferProfile.name,
         "frameRateMode" to s.frameRateMode.name,
+        "frameRateModeVod" to s.frameRateModeVod.name,
         "livePreviews" to s.livePreviews.toString(),
         "posterDepth" to s.posterDepth.toString(),
         "vodDiskCache" to s.vodDiskCache.toString(),
@@ -54,6 +55,7 @@ object DeviceSetup {
     fun restore(current: AppSettings, saved: Map<String, String>): AppSettings = current.copy(
         bufferProfile = saved["bufferProfile"]?.let { n -> BufferProfile.entries.firstOrNull { it.name == n } } ?: current.bufferProfile,
         frameRateMode = saved["frameRateMode"]?.let { n -> FrameRateMode.entries.firstOrNull { it.name == n } } ?: current.frameRateMode,
+        frameRateModeVod = saved["frameRateModeVod"]?.let { n -> FrameRateMode.entries.firstOrNull { it.name == n } } ?: current.frameRateModeVod,
         livePreviews = saved["livePreviews"]?.toBooleanStrictOrNull() ?: current.livePreviews,
         posterDepth = saved["posterDepth"]?.toBooleanStrictOrNull() ?: current.posterDepth,
         vodDiskCache = saved["vodDiskCache"]?.toBooleanStrictOrNull() ?: current.vodDiskCache,
@@ -95,13 +97,14 @@ object DeviceSetup {
             ).joinToString(" · "),
         )
         when {
-            rates.size <= 1 && s.frameRateMode != FrameRateMode.OFF -> {
-                changes += SetupChange("Match frame rate", s.frameRateMode.label, "Off", "This output offers one refresh rate, so there is nothing to switch to.")
-                s = s.copy(frameRateMode = FrameRateMode.OFF)
+            rates.size <= 1 && (s.frameRateMode != FrameRateMode.OFF || s.frameRateModeVod != FrameRateMode.OFF) -> {
+                changes += SetupChange("Match frame rate", (if (s.frameRateMode != FrameRateMode.OFF) s.frameRateMode else s.frameRateModeVod).label, "Off", "This output offers one refresh rate, so there is nothing to switch to.")
+                s = s.copy(frameRateMode = FrameRateMode.OFF, frameRateModeVod = FrameRateMode.OFF)
             }
-            rates.size > 1 && f.apiLevel >= 30 && s.frameRateMode == FrameRateMode.OFF -> {
+            rates.size > 1 && f.apiLevel >= 30 && (s.frameRateMode == FrameRateMode.OFF || s.frameRateModeVod == FrameRateMode.OFF) -> {
                 changes += SetupChange("Match frame rate", "Off", "Seamless only", "The display offers ${rates.joinToString(" / ")} Hz; matching removes judder when it can switch without a black flash.")
-                s = s.copy(frameRateMode = FrameRateMode.SEAMLESS)
+                fun on(m: FrameRateMode) = if (m == FrameRateMode.OFF) FrameRateMode.SEAMLESS else m
+                s = s.copy(frameRateMode = on(s.frameRateMode), frameRateModeVod = on(s.frameRateModeVod))
             }
         }
 

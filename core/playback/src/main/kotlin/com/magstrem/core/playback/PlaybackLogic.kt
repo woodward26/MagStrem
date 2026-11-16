@@ -25,12 +25,19 @@ object DisplayModeChooser {
         return k >= 1 && abs(ratio - k) / k < TOLERANCE
     }
 
-    fun choose(modes: List<DisplayMode>, current: DisplayMode, videoFps: Float): DisplayMode? {
+    /**
+     * [only5060]: consider just the 50 Hz and 60 Hz (59.94) modes, so 25/50 fps video moves the TV to 50 Hz and
+     * 30/60 fps to 60 Hz, while film rates (23.976/24) never cause a switch. Fewer black flashes on slow TVs.
+     */
+    fun choose(modes: List<DisplayMode>, current: DisplayMode, videoFps: Float, only5060: Boolean = false): DisplayMode? {
         if (videoFps < 10f || fits(current.refreshHz, videoFps)) return null
         return modes
             .filter { it.width == current.width && it.height == current.height && fits(it.refreshHz, videoFps) }
+            .filter { !only5060 || is5060(it.refreshHz) }
             .minByOrNull { (it.refreshHz / videoFps).roundToInt() } // the exact rate before its multiples
     }
+
+    private fun is5060(hz: Float) = abs(hz - 50f) < 0.1f || abs(hz - 59.94f) < 0.1f || abs(hz - 60f) < 0.1f
 }
 
 /** Volume boost for quiet streams: linear gain with a soft knee so peaks round off instead of clipping. */

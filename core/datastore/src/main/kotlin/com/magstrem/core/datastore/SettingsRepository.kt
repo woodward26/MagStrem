@@ -51,6 +51,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val recordingPre = intPreferencesKey("recording_pre_padding_min")
         val recordingPost = intPreferencesKey("recording_post_padding_min")
         val frameRateMode = stringPreferencesKey("frame_rate_mode")
+        val frameRateModeVod = stringPreferencesKey("frame_rate_mode_vod")
+        val frameRate5060 = booleanPreferencesKey("frame_rate_5060_only")
+        val frameRateDelay = intPreferencesKey("frame_rate_switch_delay_ms")
         val channelListOk = stringPreferencesKey("channel_list_ok")
         val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
@@ -109,6 +112,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             recordingPrePaddingMinutes = p[Keys.recordingPre] ?: d.recordingPrePaddingMinutes,
             recordingPostPaddingMinutes = p[Keys.recordingPost] ?: d.recordingPostPaddingMinutes,
             frameRateMode = enumOr(p[Keys.frameRateMode], d.frameRateMode),
+            // Until chosen separately, on-demand follows the live setting (what there was before).
+            frameRateModeVod = enumOr(p[Keys.frameRateModeVod] ?: p[Keys.frameRateMode], d.frameRateModeVod),
+            frameRate5060Only = p[Keys.frameRate5060] ?: d.frameRate5060Only,
+            frameRateSwitchDelayMs = (p[Keys.frameRateDelay] ?: d.frameRateSwitchDelayMs).coerceIn(0, 5_000),
             channelListOk = enumOr(p[Keys.channelListOk], d.channelListOk),
             groupsLeft = enumOr(p[Keys.groupsLeft], d.groupsLeft),
             subtitleStyle = SubtitleStyle(
@@ -199,7 +206,14 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         it[Keys.recordingPost] = postMinutes.coerceIn(0, 120)
     }
 
-    suspend fun setFrameRateMode(mode: FrameRateMode) = store.edit { it[Keys.frameRateMode] = mode.name }
+    /** Live channels. On-demand follows until it has been set on its own ([setFrameRateModeVod]). */
+    suspend fun setFrameRateMode(mode: FrameRateMode) = store.edit {
+        if (it[Keys.frameRateModeVod] == null) it[Keys.frameRateModeVod] = it[Keys.frameRateMode] ?: FrameRateMode.SEAMLESS.name
+        it[Keys.frameRateMode] = mode.name
+    }
+    suspend fun setFrameRateModeVod(mode: FrameRateMode) = store.edit { it[Keys.frameRateModeVod] = mode.name }
+    suspend fun setFrameRate5060Only(enabled: Boolean) = store.edit { it[Keys.frameRate5060] = enabled }
+    suspend fun setFrameRateSwitchDelayMs(ms: Int) = store.edit { it[Keys.frameRateDelay] = ms.coerceIn(0, 5_000) }
     suspend fun setChannelListOk(mode: com.magstrem.core.model.ChannelListOk) = store.edit { it[Keys.channelListOk] = mode.name }
     suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
@@ -257,6 +271,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun writeDeviceSetup(s: AppSettings, undo: Map<String, String>?) = store.edit {
         it[Keys.bufferProfile] = s.bufferProfile.name
         it[Keys.frameRateMode] = s.frameRateMode.name
+        it[Keys.frameRateModeVod] = s.frameRateModeVod.name
         it[Keys.livePreviews] = s.livePreviews
         it[Keys.posterDepth] = s.posterDepth
         it[Keys.vodDiskCache] = s.vodDiskCache

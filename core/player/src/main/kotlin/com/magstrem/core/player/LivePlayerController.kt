@@ -129,6 +129,8 @@ class LivePlayerController internal constructor(
 ) {
     val player: ExoPlayer
     private val appContext = context.applicationContext
+    /** Media buffers in 64 KB pieces; handed back to the system whenever the player resets (stop, error, release). */
+    private val allocator = androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
     private val gain = GainAudioProcessor()
     private val tap = AudioTapProcessor()
     private val audioDelay = AudioDelayProcessor()
@@ -244,6 +246,7 @@ class LivePlayerController internal constructor(
         // players running together, so a 2 GB TV does not collect garbage (or run out) while playing.
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val loadControl = DefaultLoadControl.Builder()
+            .setAllocator(allocator)
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
             .setTargetBufferBytes(com.magstrem.core.playback.BufferBudget.targetBytes(am.memoryClass, am.isLowRamDevice, options.memoryShare))
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -568,6 +571,12 @@ class LivePlayerController internal constructor(
         stoppedAtMs = player.currentPosition.takeIf { current?.isLive == false }
         player.stop()
     }
+
+    /**
+     * Media memory this player holds right now, in bytes. Stopping (leaving the screen, the app going to the
+     * background) hands all of it back: the allocator trims itself when the player resets.
+     */
+    val mediaBufferBytes: Int get() = allocator.totalBytesAllocated
 
     /** Lifecycle ON_START: re-tune to the live edge, or resume on-demand content where it stopped. */
     fun resumePlayback() {

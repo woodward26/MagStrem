@@ -28,12 +28,13 @@ class DeviceSetupTest {
         assertThat(r.livePreviews).isFalse()
         assertThat(r.posterDepth).isFalse()
         assertThat(r.frameRateMode).isEqualTo(com.magstrem.core.model.FrameRateMode.OFF) // one refresh rate: nothing to match
+        assertThat(r.frameRateModeVod).isEqualTo(com.magstrem.core.model.FrameRateMode.OFF) // for films as for live TV
         assertThat(r.vodDiskCache).isFalse()
         assertThat(r.timeshiftMinutes).isEqualTo(15)
         assertThat(advice.changes).hasSize(6)
         assertThat(advice.changes.all { it.why.isNotBlank() && it.from != it.to }).isTrue()
         // Settings the setup does not own are never touched, and undo brings the old values back.
-        assertThat(r.copy(bufferProfile = before.bufferProfile, livePreviews = true, posterDepth = true, frameRateMode = before.frameRateMode, vodDiskCache = true, timeshiftMinutes = 60)).isEqualTo(before)
+        assertThat(r.copy(bufferProfile = before.bufferProfile, livePreviews = true, posterDepth = true, frameRateMode = before.frameRateMode, frameRateModeVod = before.frameRateModeVod, vodDiskCache = true, timeshiftMinutes = 60)).isEqualTo(before)
         assertThat(DeviceSetup.restore(r, DeviceSetup.snapshot(before))).isEqualTo(before)
     }
 

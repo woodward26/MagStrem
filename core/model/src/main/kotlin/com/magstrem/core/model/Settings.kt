@@ -34,7 +34,14 @@ data class AppSettings(
     val recordingPrePaddingMinutes: Int = 1,
     val recordingPostPaddingMinutes: Int = 5,
     /** Switch the TV's refresh rate to match the video (avoids judder on 24p/25p content). */
+    /** Refresh-rate matching for live channels (and catch-up). */
     val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    /** Refresh-rate matching for films and episodes. */
+    val frameRateModeVod: FrameRateMode = FrameRateMode.SEAMLESS,
+    /** With "Always": only move between 50 and 60 Hz (25/50 fps → 50 Hz, the rest stays on 60), never to 24/25/30 Hz modes. */
+    val frameRate5060Only: Boolean = false,
+    /** With "Always": how long the video must have played before the TV is asked to switch (0–5000 ms), so quick zapping does not blank the screen each time. */
+    val frameRateSwitchDelayMs: Int = 0,
     /** What OK does on a channel in the player's channel list. */
     val channelListOk: ChannelListOk = ChannelListOk.ZAP_AND_CLOSE,
     /** What Left does on the player's group list. */
@@ -192,6 +199,11 @@ enum class GroupsLeft(val label: String) {
     GUIDE("Opens the guide"),
     CLOSE("Closes the list"),
 }
+
+/** How one kind of content (live or on demand) matches the TV's refresh rate. */
+data class FrameRatePrefs(val mode: FrameRateMode = FrameRateMode.SEAMLESS, val only5060: Boolean = false, val switchDelayMs: Int = 0)
+
+fun AppSettings.frameRate(live: Boolean) = FrameRatePrefs(if (live) frameRateMode else frameRateModeVod, frameRate5060Only, frameRateSwitchDelayMs)
 
 enum class FrameRateMode(val label: String) {
     OFF("Off"),

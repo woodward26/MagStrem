@@ -3,6 +3,7 @@ package com.magstrem.feature.vod
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.magstrem.core.model.frameRate
 import com.magstrem.core.common.PlaybackGate
 import com.magstrem.core.data.media.LibraryRepository
 import com.magstrem.core.data.media.ProgressRepository
@@ -57,7 +58,7 @@ data class VodUiState(
     val heardAtMs: Long? = null,
     val notice: String? = null,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
-    val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    val afr: com.magstrem.core.model.FrameRatePrefs = com.magstrem.core.model.FrameRatePrefs(),
     val pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
     /** The file runs clearly longer or shorter than the title's listed runtime: playback waits for the viewer. */
     val runtimeMismatch: com.magstrem.core.playback.RuntimeCheck.Mismatch? = null,
@@ -110,9 +111,9 @@ class VodPlayerViewModel @Inject constructor(
         pendingSource = savedState.get<String>("source")
         viewModelScope.launch {
             val s = settings.current()
-            _ui.update { it.copy(subtitleStyle = s.subtitleStyle, frameRateMode = s.frameRateMode, pictureMode = s.pictureMode) }
+            _ui.update { it.copy(subtitleStyle = s.subtitleStyle, afr = s.frameRate(live = false), pictureMode = s.pictureMode) }
             captionDelay = s.captions.delaySeconds * 1_000L
-            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, s.vodDiskCache, tunneling = s.tunneledPlayback)).also {
+            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateModeVod, s.vodDiskCache, tunneling = s.tunneledPlayback)).also {
                 it.setAudioDelayMs(s.audioDelayMs)
                 it.setLanguagePreferences(s.preferredAudioLanguage, s.preferredSubtitleLanguage)
             }
@@ -193,7 +194,7 @@ class VodPlayerViewModel @Inject constructor(
         scrobble = weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
-        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode, pictureMode = it.pictureMode) }
+        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, afr = it.afr, pictureMode = it.pictureMode) }
         val chosen = pendingSource?.also { pendingSource = null }
         val request = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }

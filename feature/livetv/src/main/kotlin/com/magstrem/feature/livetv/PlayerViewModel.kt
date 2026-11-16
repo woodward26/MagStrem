@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.magstrem.core.model.frameRate
 import com.magstrem.core.common.ChannelZapper
 import com.magstrem.core.common.NumericChannelInput
 import com.magstrem.core.common.PlaybackGate
@@ -55,7 +56,7 @@ data class LiveUiState(
     /** Increments on every tune so the UI can show the zap banner. */
     val tuneCount: Int = 0,
     val subtitleStyle: com.magstrem.core.model.SubtitleStyle = com.magstrem.core.model.SubtitleStyle(),
-    val frameRateMode: com.magstrem.core.model.FrameRateMode = com.magstrem.core.model.FrameRateMode.SEAMLESS,
+    val afr: com.magstrem.core.model.FrameRatePrefs = com.magstrem.core.model.FrameRatePrefs(),
     val pictureMode: com.magstrem.core.model.PictureMode = com.magstrem.core.model.PictureMode.FIT,
     /** Spoiler-free: no score anywhere in the player. */
     val hideScores: Boolean = false,
@@ -167,7 +168,7 @@ class PlayerViewModel @Inject constructor(
             autoFailover = prefs.autoFailover
             timeshiftMinutes = prefs.timeshiftMinutes
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
-            _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, frameRateMode = prefs.frameRateMode, pictureMode = prefs.pictureMode, hideScores = prefs.hideScores) }
+            _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, afr = prefs.frameRate(live = true), pictureMode = prefs.pictureMode, hideScores = prefs.hideScores) }
             captionDelay = prefs.captions.delaySeconds * 1_000L
             // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
             _controller.value = (

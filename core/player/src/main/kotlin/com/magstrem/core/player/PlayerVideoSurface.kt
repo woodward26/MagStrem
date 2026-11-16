@@ -10,6 +10,8 @@ import android.os.Build
 import android.view.Display
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -19,6 +21,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.FrameRatePrefs
 import com.magstrem.core.model.SubtitleBackground
 import com.magstrem.core.model.SubtitleStyle
 import com.magstrem.core.playback.DisplayMode
@@ -88,25 +91,27 @@ private fun applySubtitleStyle(view: PlayerView, style: SubtitleStyle) {
 
 /**
  * Refresh-rate matching in [FrameRateMode.ALWAYS]: asks the window for a display mode whose refresh rate
- * matches [frameRate] (Android may blank the screen briefly while switching). The original mode is
- * restored when the player screen leaves. SEAMLESS is handled inside ExoPlayer (Surface.setFrameRate).
+ * matches [frameRate] (Android may blank the screen briefly while switching). The switch waits for
+ * [FrameRatePrefs.switchDelayMs] of unchanged video first, so zapping through channels does not blank the screen
+ * at each one; the TV's own mode comes back when the player screen leaves. SEAMLESS is handled inside ExoPlayer
+ * (Surface.setFrameRate, Android 11+), where the system decides and the delay and 50/60 options do not apply.
  */
 @Composable
-fun DisplayModeEffect(frameRate: Float?, mode: FrameRateMode) {
+fun DisplayModeEffect(frameRate: Float?, prefs: FrameRatePrefs) {
     val activity = LocalContext.current.findActivity() ?: return
-    DisposableEffect(frameRate, mode) {
+    val original = remember(activity) { activity.window.attributes.preferredDisplayModeId }
+    LaunchedEffect(frameRate, prefs) {
+        if (prefs.mode != FrameRateMode.ALWAYS || frameRate == null || frameRate <= 0) return@LaunchedEffect
+        if (prefs.switchDelayMs > 0) kotlinx.coroutines.delay(prefs.switchDelayMs.toLong())
         val window = activity.window
-        val original = window.attributes.preferredDisplayModeId
-        if (mode == FrameRateMode.ALWAYS && frameRate != null && frameRate > 0) {
-            val display = if (Build.VERSION.SDK_INT >= 30) activity.display else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay
-            if (display != null) {
-                val current = display.mode.toModel()
-                DisplayModeChooser.choose(display.supportedModes.map { it.toModel() }, current, frameRate)?.let { target ->
-                    window.attributes = window.attributes.apply { preferredDisplayModeId = target.id }
-                }
-            }
+        val display = (if (Build.VERSION.SDK_INT >= 30) activity.display else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay) ?: return@LaunchedEffect
+        DisplayModeChooser.choose(display.supportedModes.map { it.toModel() }, display.mode.toModel(), frameRate, prefs.only5060)?.let { target ->
+            window.attributes = window.attributes.apply { preferredDisplayModeId = target.id }
         }
+    }
+    DisposableEffect(activity) {
         onDispose {
+            val window = activity.window
             if (window.attributes.preferredDisplayModeId != original) window.attributes = window.attributes.apply { preferredDisplayModeId = original }
         }
     }

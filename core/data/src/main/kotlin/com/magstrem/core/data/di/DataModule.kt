@@ -36,6 +36,8 @@ object DataModule {
      */
     @Provides @Singleton
     fun okHttp(): OkHttpClient = OkHttpClient.Builder()
+        // Name lookups are remembered for five minutes; a failed connection forgets the address it used.
+        .apply { com.magstrem.core.data.net.CachingDns().let { dns -> dns(dns); eventListenerFactory(dns.events) } }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.MINUTES)

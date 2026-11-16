@@ -371,7 +371,21 @@ private fun LazyListScope.audioVideoPane(state: SettingsUiState, viewModel: Sett
     val s = state.settings
     item {
         SettingRow("Match refresh rate to video", s.frameRateMode.label, viewModel::cycleFrameRateMode,
-            subtitle = "Plays 23.976/24p films and 25/50/59.94 fps broadcasts at their own rate to avoid judder. \"Always\" may blank the screen for a moment when playback starts.")
+            subtitle = "Live TV. Plays 25/50/59.94 fps broadcasts at their own rate to avoid judder. \"Always\" may blank the screen for a moment when playback starts.")
+    }
+    item {
+        SettingRow("Match refresh rate: films and episodes", s.frameRateModeVod.label, viewModel::cycleFrameRateModeVod,
+            subtitle = "On demand. Plays 23.976/24p films at their own rate.")
+    }
+    if (s.frameRateMode == com.magstrem.core.model.FrameRateMode.ALWAYS || s.frameRateModeVod == com.magstrem.core.model.FrameRateMode.ALWAYS) {
+        item {
+            SwitchRow("Only switch between 50 and 60 Hz", s.frameRate5060Only, { viewModel.toggleFrameRate5060() },
+                subtitle = "With \"Always\": 25/50 fps moves the TV to 50 Hz, everything else stays on 60 Hz. Fewer black flashes on slow TVs; films are not matched.")
+        }
+        item {
+            SliderRow("Wait before switching", "%.1f s".format(s.frameRateSwitchDelayMs / 1000.0), s.frameRateSwitchDelayMs / 5000f, viewModel::stepFrameRateDelay,
+                subtitle = "With \"Always\": the video plays this long first, so zapping through channels does not blank the screen at each one.")
+        }
     }
     item { SettingRow("Picture", s.pictureMode.label, viewModel::cyclePictureMode, subtitle = "Fit shows the whole picture; Stretch fills the screen; Zoom fills it by cutting the edges.") }
     item { SettingRow("Audio sync", com.magstrem.core.model.AudioSync.label(s.audioDelayMs), viewModel::resetAudioDelay, subtitle = "Set it while watching (player controls → Audio sync); OK here puts it back in sync.") }

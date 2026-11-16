@@ -140,7 +140,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
             .focusRequester(rootFocus).focusable(),
     ) {
         player?.let { MpvVideo(it, Modifier.fillMaxSize()) }
-        DisplayModeEffect(st.frameRate, ui.frameRateMode)
+        DisplayModeEffect(st.frameRate, ui.afr)
         if (st.buffering && !failed) LoadingSpinner(Modifier.align(Alignment.Center))
 
         ui.error?.let { err ->

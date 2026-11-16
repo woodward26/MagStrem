@@ -66,6 +66,21 @@ class PlaybackLogicTest {
         assertThat(DisplayModeChooser.fits(60f, 59.94f)).isFalse()
     }
 
+    @Test fun `with 50-60 only, broadcast rates move between 50 and 60 Hz and film rates never switch`() {
+        val at60 = modes[0]
+        assertThat(DisplayModeChooser.choose(modes, at60, 25f, only5060 = true)?.id).isEqualTo(3)
+        assertThat(DisplayModeChooser.choose(modes, at60, 50f, only5060 = true)?.id).isEqualTo(3)
+        assertThat(DisplayModeChooser.choose(modes, at60, 29.97f, only5060 = true)?.id).isEqualTo(2)
+        assertThat(DisplayModeChooser.choose(modes, at60, 23.976f, only5060 = true)).isNull() // stays on 60 Hz
+        assertThat(DisplayModeChooser.choose(modes, at60, 24f, only5060 = true)).isNull()
+        val at50 = modes[2]
+        assertThat(DisplayModeChooser.choose(modes, at50, 60f, only5060 = true)?.id).isEqualTo(1)
+        assertThat(DisplayModeChooser.choose(modes, at50, 30f, only5060 = true)?.id).isEqualTo(1)
+        assertThat(DisplayModeChooser.choose(modes, at50, 25f, only5060 = true)).isNull() // already fits
+        // Without the option the film rate still gets its own mode.
+        assertThat(DisplayModeChooser.choose(modes, at50, 24f)?.id).isEqualTo(4)
+    }
+
     @Test fun `gain boosts quiet audio and rounds off peaks without wrapping`() {
         val g = Gain.dbToLinear(6f)
         assertThat(g).isWithin(0.01f).of(1.995f)

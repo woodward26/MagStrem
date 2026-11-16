@@ -180,6 +180,14 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setEpgDays(state.value.settings.epgDaysAhead + direction)
     }
 
+    fun cycleFrameRateModeVod() = viewModelScope.launch {
+        val all = com.magstrem.core.model.FrameRateMode.entries
+        settingsRepo.setFrameRateModeVod(all[(state.value.settings.frameRateModeVod.ordinal + 1) % all.size])
+    }
+    fun toggleFrameRate5060() = viewModelScope.launch { settingsRepo.setFrameRate5060Only(!state.value.settings.frameRate5060Only) }
+    fun stepFrameRateDelay(direction: Int) = viewModelScope.launch {
+        settingsRepo.setFrameRateSwitchDelayMs(state.value.settings.frameRateSwitchDelayMs + direction * 500)
+    }
     fun stepOsdTimeout(direction: Int) = viewModelScope.launch {
         settingsRepo.setOsdTimeoutSeconds(state.value.settings.osdTimeoutSeconds + direction)
     }

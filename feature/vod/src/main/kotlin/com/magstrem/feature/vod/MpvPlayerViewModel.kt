@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.magstrem.core.model.frameRate
 import com.magstrem.core.common.ApplicationScope
 import com.magstrem.core.common.PlaybackGate
 import com.magstrem.core.data.WatchHistoryRepository
@@ -53,7 +54,7 @@ data class MpvUiState(
     val nextCountdown: Int? = null,
     val scrubTargetMs: Long? = null,
     val settings: MpvSettings = MpvSettings(),
-    val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    val afr: com.magstrem.core.model.FrameRatePrefs = com.magstrem.core.model.FrameRatePrefs(),
 )
 
 /**
@@ -100,7 +101,7 @@ class MpvPlayerViewModel @Inject constructor(
         pendingSource = savedState.get<String>("source")
         viewModelScope.launch {
             val s = settings.current()
-            _ui.update { it.copy(settings = s.mpv, frameRateMode = s.frameRateMode) }
+            _ui.update { it.copy(settings = s.mpv, afr = s.frameRate(live = false)) }
             // Bluetooth headphones take decoded sound only; otherwise the formats the viewer has not switched off.
             val passthrough = if (audioPolicy.route() == AudioRoute.BLUETOOTH) emptySet() else PassthroughFormat.entries.toSet() - s.passthroughOff
             val p = MpvPlayer.create(context, s.mpv, passthrough, s.subtitleStyle)
