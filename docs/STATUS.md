@@ -7,6 +7,36 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.25.1 (2026-11-16): guide focus between groups and channels; guide loading (user report)
+
+Report: "issue with EPG and guide when moving between channel list and categories; EPG takes a long time to
+load and in some cases does not load."
+
+Causes found and fixed:
+
+1. **Right from the group list arrived before the group changed.** Resting on a group shows it after 350 ms;
+   pressing Right sooner entered the old group's channels, and the new group then replaced them under the
+   cursor, moving it back to the first row. Right (and OK) now opens the group the cursor is on at once.
+   [IMPLEMENTED] [TESTED: Robolectric D-pad test that fails without the fix: Down to News, Right, Down at
+   once, the cursor stays on CNN]
+2. **Focus pulled out of the group list.** The grid took focus whenever its channel list went from empty to
+   filled, which also happened while browsing past an empty group. It now only takes focus on opening the
+   guide or closing the details panel, never while the group list has it. [IMPLEMENTED]
+3. **Programmes waited for the slowest channel.** For Xtream accounts the guide read the downloaded guide
+   (fast) and then asked the panel for every channel it had nothing for, up to 46 at a time, before showing
+   anything. Rows with downloaded programmes now show at once; the panel is asked afterwards, one batch at a
+   time, only for rows still near the cursor. [IMPLEMENTED] [TESTED: repository test, no network for stored
+   programmes]
+4. **A failed answer was never asked again.** A channel the panel did not answer (timeout, error) stayed
+   empty until the guide was reopened. It is now asked again after 2 minutes when the cursor comes back.
+   [IMPLEMENTED] [TESTED: repository test, a failed answer is left out and a later one succeeds]
+
+The guide row under the cursor is now marked "selected" for accessibility services.
+
+Not device verified. If programmes are still missing for some channels after this, the likely cause is
+the guide data itself (channels without a match in the downloaded guide): Sources & settings shows how
+many channels each guide source covers, and "Assign guide data" fixes a channel by hand.
+
 ## 0.25.0 (2026-11-16): third performance pass (zap picture, caption tap, MultiView, memory)
 
 What was still left, ranked:

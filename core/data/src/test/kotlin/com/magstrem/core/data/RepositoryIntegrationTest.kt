@@ -53,6 +53,19 @@ class RepositoryIntegrationTest {
     @Volatile private var playlistBody = ""
     @Volatile private var playlistCode = 200
     @Volatile private var xmltvBody = ""
+    private val shortEpgCalls = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var shortEpgUp = true
+
+    /** The panel's own now/next for a channel (base64 titles, Unix seconds), or a server error while it is "down". */
+    private fun shortEpg(streamId: String?): MockResponse {
+        shortEpgCalls.incrementAndGet()
+        if (!shortEpgUp) return MockResponse.Builder().code(500).build()
+        val now = System.currentTimeMillis() / 1000
+        fun b64(t: String) = java.util.Base64.getEncoder().encodeToString(t.toByteArray())
+        return MockResponse.Builder().body(
+            """{"epg_listings":[{"title":"${b64("Match Night $streamId")}","description":"${b64("Live")}","start_timestamp":"${now - 600}","stop_timestamp":"${now + 3000}"}]}""",
+        ).build()
+    }
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -63,7 +76,8 @@ class RepositoryIntegrationTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                 "/list.m3u" -> MockResponse.Builder().code(playlistCode).body(playlistBody).build()
                 "/guide.xml" -> MockResponse.Builder().body(xmltvBody).build()
-                "/player_api.php" -> MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
+                "/player_api.php" -> if (request.url.queryParameter("action") == "get_short_epg") shortEpg(request.url.queryParameter("stream_id"))
+                    else MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
                 "/xmltv.php" -> MockResponse.Builder().body(xmltvBody).build()
                 "/ok.ts" -> MockResponse.Builder().body("G-ts-bytes").build()
                 "/gone.ts" -> MockResponse.Builder().code(404).build()
@@ -239,6 +253,29 @@ class RepositoryIntegrationTest {
         // Outside the archive, or a channel without one: refused.
         assertThat(runCatching { channels.catchupRequest(id, "11", start - 5 * 86_400_000L, start) }.isFailure).isTrue()
         assertThat(runCatching { channels.catchupRequest(id, "12", start, start + 60_000) }.isFailure).isTrue()
+    }
+
+    @Test fun `guide from the store needs no network, the panel fills the rest and a failed answer is left out to retry`() = runBlocking<Unit> {
+        xmltvBody = guide() // has CNN, nothing for Sports 4K
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        playlists.refresh(id)
+        epg.refreshAll()
+        val now = System.currentTimeMillis()
+        val from = now - 3_600_000; val to = now + 6 * 3_600_000
+
+        shortEpgCalls.set(0)
+        val stored = epg.storedGuide(id, listOf("11", "12"), from, to)
+        assertThat(stored["11"].orEmpty().map { it.title }).containsExactly("Newsroom", "Later").inOrder()
+        assertThat(stored["12"]).isNull()
+        assertThat(shortEpgCalls.get()).isEqualTo(0) // the stored guide alone never waits on the panel
+
+        // The panel is down: the channel is left out (not cached as empty), so asking again later can succeed.
+        shortEpgUp = false
+        assertThat(epg.panelGuide(id, listOf("12"), from, to)).isEmpty()
+        shortEpgUp = true
+        assertThat(epg.panelGuide(id, listOf("12"), from, to)["12"].orEmpty().map { it.title }).containsExactly("Match Night 12")
+        // The combined call still gives both.
+        assertThat(epg.guide(id, listOf("11", "12"), from, to).keys).containsExactly("11", "12")
     }
 
     @Test fun `m3u catch-up follows the playlist's rule, also when it is set once for all channels`() = runBlocking {

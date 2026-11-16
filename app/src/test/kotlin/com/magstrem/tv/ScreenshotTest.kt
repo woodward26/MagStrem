@@ -507,6 +507,33 @@ class ScreenshotTest {
         assertFirstOfLine(reentered, "row re-entered from the rail")
     }
 
+    @Test fun `guide - Right straight after moving to a group opens that group and the grid stays put`() {
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(1000); compose.waitForIdle()
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        Thread.sleep(500); compose.waitForIdle()
+        assertThat(focused()).startsWith("All channels")
+        // Down to News and Right at once, before the pause that previews a group is over, then Down to its second channel.
+        var downs = 0
+        while (!focused().startsWith("News") && downs++ < 8) compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.waitForIdle()
+        // Give any late group change time to land: the grid must still show News with the cursor on its second channel.
+        Thread.sleep(1_500); compose.waitForIdle()
+        compose.waitUntil(5_000) { shown("CNN") && !shown("ESPN") }
+        val cursorRow = compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("CNN")))
+            .fetchSemanticsNodes()
+        assertWithMessage("the cursor should stay on CNN, the second News channel (focused: ${focused()})").that(cursorRow).isNotEmpty()
+        // The cursor is in the grid, not back in the groups.
+        assertThat(focused()).doesNotContain("News")
+    }
+
     @Test fun `d-pad - live guide, on demand and settings`() {
         seed()
         waitFor("Live now", 20_000)

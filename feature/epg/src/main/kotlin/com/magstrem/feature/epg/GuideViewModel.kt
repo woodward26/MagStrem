@@ -229,11 +229,35 @@ class GuideViewModel @Inject constructor(
     /** The cursor rests on a group in the list: show its channels after a short pause (scrolling past does not reload). */
     fun previewCategory(id: Long?) {
         categoryJob?.cancel()
+        pendingCategory = null
         if (selection.value.second == id) return
+        pendingCategory = id to Unit
         categoryJob = viewModelScope.launch {
             delay(CATEGORY_DELAY_MS)
+            pendingCategory = null
             selectCategory(id)
         }
+    }
+
+    /** The group the cursor rests on, still waiting for [CATEGORY_DELAY_MS] (a pair so "All channels", null, is a value). */
+    private var pendingCategory: Pair<Long?, Unit>? = null
+
+    /**
+     * The viewer leaves the group list (Right) before the pause is over: show that group now, so the grid they
+     * walk into does not change under them a moment later.
+     */
+    /** OK on a group: show it now and drop any pending one, so nothing changes again a moment later. */
+    fun chooseCategory(id: Long?) {
+        categoryJob?.cancel()
+        pendingCategory = null
+        selectCategory(id)
+    }
+
+    fun commitCategoryPreview() {
+        val pending = pendingCategory ?: return
+        categoryJob?.cancel()
+        pendingCategory = null
+        selectCategory(pending.first)
     }
 
     /** Stops the preview stream (call before opening the full-screen player). */
@@ -260,22 +284,53 @@ class GuideViewModel @Inject constructor(
     override fun onCleared() { stopPreview() }
 
     /** Loads programmes for rows around the focus (lazy: a 20k-channel playlist is never loaded at once). */
+    /**
+     * Loads programmes for the rows around the cursor in two steps. The downloaded guide is a database read and
+     * shows at once. Channels it has nothing for are then asked of the Xtream panel (network, one batch at a
+     * time, only rows still near the cursor), and fill in as they arrive. A channel the panel could not answer
+     * for shows as empty and is asked again after [PANEL_RETRY_MS] when the cursor comes back to it.
+     */
     private fun ensureLoaded() {
         val s = _state.value
         val pid = s.playlistId ?: return
         if (s.to == 0L) return
         val range = (s.focusRow - 15).coerceAtLeast(0)..(s.focusRow + 30).coerceAtMost(s.rows.lastIndex)
+        val from = minOf(s.archiveFrom, s.from)
         viewModelScope.launch {
             val ids = loadMutex.withLock {
                 s.rows.slice(range).map { it.primary.remoteId }.filter { loaded.add(it) }
             }
             if (ids.isEmpty()) return@launch
-            val data = runCatching { epg.guide(pid, ids, minOf(s.archiveFrom, s.from), s.to) }.getOrElse { e ->
+            val stored = runCatching { epg.storedGuide(pid, ids, from, s.to) }.getOrElse { e ->
                 loadMutex.withLock { loaded.removeAll(ids.toSet()) }
                 _state.update { it.copy(message = "Could not load the guide: ${e.message}") }
                 return@launch
             }
-            _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + ids.associateWith { data[it].orEmpty() }) }
+            val missing = ids.filter { stored[it].isNullOrEmpty() }
+            // Rows with downloaded programmes appear now; the others keep their "loading" look until the panel answers.
+            _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + ids.filter { it !in missing }.associateWith { stored[it].orEmpty() }) }
+            if (missing.isNotEmpty()) fillFromPanel(pid, missing, from, s.to)
+        }
+    }
+
+    private val panelMutex = Mutex()
+
+    private suspend fun fillFromPanel(pid: Long, ids: List<String>, from: Long, to: Long) = panelMutex.withLock {
+        // Batches wait their turn. By then the cursor may have moved on: skip rows far from it (they load again
+        // when the cursor returns) so a fast scroll never builds a long queue of requests to the provider.
+        val near = _state.value.let { st ->
+            if (st.playlistId != pid) emptySet()
+            else st.rows.slice((st.focusRow - 15).coerceAtLeast(0)..(st.focusRow + 30).coerceAtMost(st.rows.lastIndex)).mapTo(HashSet()) { it.primary.remoteId }
+        }
+        val (now, later) = ids.partition { it in near }
+        if (later.isNotEmpty()) loadMutex.withLock { loaded.removeAll(later.toSet()) }
+        if (now.isEmpty()) return@withLock
+        val filled = runCatching { epg.panelGuide(pid, now, from, to) }.getOrDefault(emptyMap())
+        val unanswered = now.filter { filled[it].isNullOrEmpty() }
+        _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + now.associateWith { filled[it].orEmpty() }) }
+        if (unanswered.isNotEmpty()) viewModelScope.launch {
+            delay(PANEL_RETRY_MS)
+            loadMutex.withLock { loaded.removeAll(unanswered.toSet()) }
         }
     }
 
@@ -381,5 +436,7 @@ class GuideViewModel @Inject constructor(
     companion object {
         /** Two hours of programme time are visible at once. */
         private const val CATEGORY_DELAY_MS = 350L
+        /** A channel the panel had nothing for is asked again after this, when the cursor comes back to it. */
+        private const val PANEL_RETRY_MS = 120_000L
     }
 }

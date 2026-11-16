@@ -227,8 +227,16 @@ class EpgRepository @Inject constructor(
         // per-channel listing, so a broken or partial xmltv.php still leaves a usable guide.
         val missing = remoteIds.distinct().filter { stored[it].isNullOrEmpty() }
         if (missing.isEmpty()) return@withContext stored
-        val filled = panelListing(playlistId, missing).mapValues { (_, l) -> l.filter { it.stopMillis > from && it.startMillis < to } }.filterValues { it.isNotEmpty() }
-        stored + filled
+        stored + panelGuide(playlistId, missing, from, to)
+    }
+
+    /**
+     * Xtream accounts only: programmes for channels the downloaded guide has nothing for, from the panel's own
+     * per-channel listing (network; empty for other playlists). Channels the panel could not answer for are
+     * left out, so the caller can try them again later.
+     */
+    suspend fun panelGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
+        panelListing(playlistId, remoteIds).mapValues { (_, l) -> l.filter { it.stopMillis > from && it.startMillis < to } }.filterValues { it.isNotEmpty() }
     }
 
     private val panelCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<EpgProgramme>>>()
@@ -263,7 +271,11 @@ class EpgRepository @Inject constructor(
         return result
     }
 
-    private suspend fun storedGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
+    /**
+     * Programmes from the downloaded guide only (a database read, no network). The guide screen shows these at
+     * once and fills the rest with [panelGuide] afterwards, so a slow panel never holds back the whole grid.
+     */
+    suspend fun storedGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
         remoteIds.distinct().chunked(900).flatMap { epgDao.guideWindow(playlistId, it, from, to) }
             .groupBy({ it.remoteId }) { r ->
                 EpgProgramme(

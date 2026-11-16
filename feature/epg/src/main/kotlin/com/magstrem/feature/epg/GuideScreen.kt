@@ -66,6 +66,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -175,8 +177,10 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     }
     BackHandler(enabled = s.details != null) { viewModel.hideDetails() }
 
-    LaunchedEffect(s.loading, s.rows.isNotEmpty()) { if (!s.loading && s.rows.isNotEmpty()) gridFocus.requestWhenReady() }
-    LaunchedEffect(s.details) { if (s.details != null) detailsFocus.requestWhenReady() else if (!s.loading && s.rows.isNotEmpty()) gridFocus.requestWhenReady() }
+    // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
+    // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
+    LaunchedEffect(s.loading, s.rows.isNotEmpty()) { if (!s.loading && s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
+    LaunchedEffect(s.details) { if (s.details != null) detailsFocus.requestWhenReady() else if (!s.loading && s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
     // The focused row holds the third line and the list glides under it, so there is always a row or two of
     // context above and the eye does not have to chase the cursor down the screen.
     LaunchedEffect(s.focusRow) { listState.animateScrollToItem((s.focusRow - 2).coerceAtLeast(0)) }
@@ -207,11 +211,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         Modifier.width(categoryWidth).clipToBounds().onFocusChanged { categoriesFocused = it.hasFocus },
                         s, categoryList, categoryFocus,
                         onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
-                        onCategory = { viewModel.selectCategory(it); scope.launch { gridFocus.requestWhenReady() } },
+                        onCategory = { viewModel.chooseCategory(it); scope.launch { gridFocus.requestWhenReady() } },
                         onCategoryFocused = viewModel::previewCategory,
                         onSportsOnly = viewModel::toggleSportsOnly,
                         onHdOnly = viewModel::toggleHdOnly,
-                        onRight = { scope.launch { gridFocus.requestWhenReady() } },
+                        // Right before the pause on a group is over still opens that group, not the one before.
+                        onRight = { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() } },
                         onCustomize = onCustomize,
                     )
                     Column(Modifier.weight(1f)) {
@@ -585,7 +590,8 @@ private fun GuideRow(
     val now = System.currentTimeMillis()
     val scale = look.textSize.scale
     val accent by animateColorAsState(if (rowFocused) MagColors.Sky else MagColors.Text, MagMotion.quick(), label = "row")
-    Row(Modifier.fillMaxWidth().height(geometry.rowHeight)) {
+    // The cursor's row is "selected" for accessibility services (and tests): the grid itself holds the focus.
+    Row(Modifier.fillMaxWidth().height(geometry.rowHeight).semantics { selected = rowFocused }) {
         Row(Modifier.width(geometry.channelColumn).fillMaxHeight().padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (look.channelLogos) ChannelLogo(c.logoUrl, c.name, size = geometry.logoSize)
             if (look.channelNumbers) Text(
