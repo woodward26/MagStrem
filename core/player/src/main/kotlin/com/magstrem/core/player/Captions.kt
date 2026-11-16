@@ -27,6 +27,7 @@ import com.magstrem.core.playback.CaptionChunker
 import com.magstrem.core.playback.CaptionSegment
 import com.magstrem.core.playback.CaptionTimeline
 import com.magstrem.core.playback.SpeechResampler
+import com.magstrem.core.playback.SpscShortRing
 import com.magstrem.core.playback.TranscriptionProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,13 +49,22 @@ import kotlin.coroutines.resume
  * never reaches processors, so captions are unavailable in that mode (reported to the user).
  */
 class AudioTapProcessor : BaseAudioProcessor() {
-    /** Receives (16 kHz mono samples, media time of the first sample). Null = tap off (zero cost). */
-    @Volatile var sink: ((ShortArray, Long) -> Unit)? = null
+    /**
+     * Where the 16 kHz mono copy goes; null = tap off (zero cost). Written on the audio thread without locks or
+     * allocation; the caption engine reads it on a background thread.
+     */
+    @Volatile var ring: SpscShortRing? = null
+    /** Ring sample number of the last anchor and the media time it stands for. */
+    @Volatile var anchorSample: Long = 0
+        private set
     @Volatile var anchorMs: Long = 0
+        private set
+    /** Changes at every anchor, so the reader knows to drop what it buffered before. */
+    @Volatile var anchorEpoch: Int = 0
+        private set
     @Volatile var needsAnchor = true
     @Volatile var sawPcm = false
     private var resampler: SpeechResampler? = null
-    private var framesSinceAnchor = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) return AudioProcessor.AudioFormat.NOT_SET
@@ -66,29 +76,30 @@ class AudioTapProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
         sawPcm = true
-        val s = sink
+        val out = ring
         val r = resampler
-        if (s != null && r != null && !needsAnchor) {
-            val copy = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
-            val fmt = inputAudioFormat
-            val mono = if (fmt.encoding == C.ENCODING_PCM_16BIT) {
-                val pcm = ShortArray(remaining / 2).also { copy.asShortBuffer().get(it) }
-                r.feed16(pcm)
-            } else {
-                val pcm = FloatArray(remaining / 4).also { copy.asFloatBuffer().get(it) }
-                r.feedFloat(pcm)
-            }
-            val frames = remaining / (fmt.bytesPerFrame.coerceAtLeast(1))
-            s(mono, anchorMs + framesSinceAnchor * 1000 / fmt.sampleRate)
-            framesSinceAnchor += frames
+        if (out != null && r != null && !needsAnchor) {
+            val lost = out.dropped
+            r.feed(inputBuffer, inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT, out)
+            // The reader fell seconds behind and audio was refused: sample numbers no longer map to media time.
+            if (out.dropped != lost) needsAnchor = true
         }
         replaceOutputBuffer(remaining).put(inputBuffer).flip()
     }
 
     /** Seek / re-prepare: positions restart, so the engine must re-anchor. */
-    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) { needsAnchor = true; framesSinceAnchor = 0 }
+    override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) { needsAnchor = true }
 
-    fun anchor(positionMs: Long) { anchorMs = positionMs; framesSinceAnchor = 0; needsAnchor = false }
+    /** The next sample written to the ring plays at media time [positionMs]. */
+    fun anchor(positionMs: Long) {
+        anchorSample = ring?.written ?: 0
+        anchorMs = positionMs
+        anchorEpoch++
+        needsAnchor = false
+    }
+
+    /** Media time of ring sample [sample]. */
+    fun positionOf(sample: Long): Long = anchorMs + (sample - anchorSample) * 1000 / AudioChunk.SPEECH_RATE
 }
 
 /**
@@ -112,27 +123,31 @@ class CaptionEngine(private val tap: AudioTapProcessor, private val scope: Corou
     fun start(provider: TranscriptionProvider, language: String?, translate: Boolean, positionMs: () -> Long) {
         stop()
         val queue = Channel<AudioChunk>(capacity = 2, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
-        // The audio thread only hands over its 16 kHz copy (never blocks: when the chunker lags, the oldest
-        // blocks are dropped); cutting into chunks runs on a background thread, which alone owns the chunker.
-        val pcm = Channel<Pair<ShortArray, Long>>(capacity = PCM_BACKLOG, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
-        val resets = Channel<Unit>(Channel.CONFLATED)
+        // The audio thread writes its 16 kHz copy into a lock-free ring (no allocation, never waits). A background
+        // loop drains it into one reusable array and cuts chunks; it alone owns the chunker. If recognition lags,
+        // the chunk queue drops the oldest chunks.
+        val pcm = SpscShortRing(AudioChunk.SPEECH_RATE * RING_SECONDS)
         chunker = CaptionChunker()
-        tap.sink = { samples, pos -> pcm.trySend(samples to pos) }
+        tap.needsAnchor = true // positions restart with the new ring; nothing is written until re-anchored
+        tap.ring = pcm
         _status.value = Status.Listening
         job = scope.launch {
             launch(Dispatchers.Default) {
                 val c = chunker
+                val block = ShortArray(AudioChunk.SPEECH_RATE / 2)
+                var epoch = tap.anchorEpoch
                 while (true) {
-                    kotlinx.coroutines.selects.select<Unit> {
-                        resets.onReceive { c.reset(); while (pcm.tryReceive().isSuccess) Unit }
-                        pcm.onReceive { (samples, pos) -> c.add(samples, pos).forEach { queue.trySend(it) } }
-                    }
+                    if (tap.anchorEpoch != epoch) { epoch = tap.anchorEpoch; c.reset(); pcm.skipTo(tap.anchorSample) }
+                    val start = pcm.readPosition
+                    val n = pcm.read(block)
+                    if (n == 0) { kotlinx.coroutines.delay(100); continue }
+                    c.add(block, tap.positionOf(start), n).forEach { queue.trySend(it) }
                 }
             }
             launch {
                 // Re-anchor media time after seeks/re-prepares (needs the player, i.e. the main thread).
                 while (true) {
-                    if (tap.needsAnchor) { resets.trySend(Unit); tap.anchor(positionMs() + TAP_LEAD_MS) }
+                    if (tap.needsAnchor) tap.anchor(positionMs() + TAP_LEAD_MS)
                     kotlinx.coroutines.delay(250)
                 }
             }
@@ -145,7 +160,7 @@ class CaptionEngine(private val tap: AudioTapProcessor, private val scope: Corou
     }
 
     fun stop() {
-        tap.sink = null
+        tap.ring = null
         job?.cancel()
         job = null
         timeline.clear()
@@ -155,8 +170,8 @@ class CaptionEngine(private val tap: AudioTapProcessor, private val scope: Corou
     private companion object {
         /** Processed audio runs ahead of what is heard by roughly the AudioTrack buffer. */
         const val TAP_LEAD_MS = 250L
-        /** Audio blocks (about 20–40 ms each) the chunker may fall behind by before the oldest are dropped. */
-        const val PCM_BACKLOG = 64
+        /** Seconds of 16 kHz audio the ring holds before the oldest is overwritten. */
+        const val RING_SECONDS = 8
     }
 }
 

@@ -74,12 +74,12 @@ class PlaybackExtrasTest {
 }
 
 class AudioTapTest {
-    @Test fun `tap passes audio through unchanged and emits 16 kHz mono with media time`() {
+    @Test fun `tap passes audio through unchanged and writes 16 kHz mono with media time`() {
         val tap = AudioTapProcessor()
         tap.configure(AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
         tap.flush()
-        val got = ArrayList<Pair<Int, Long>>()
-        tap.sink = { s, t -> got += s.size to t }
+        val ring = com.magstrem.core.playback.SpscShortRing(16_000)
+        tap.ring = ring
         tap.anchor(5_000)
         val frames = 4_800 // 100 ms
         repeat(3) {
@@ -91,9 +91,32 @@ class AudioTapTest {
             val out = tap.output
             assertThat(ByteArray(out.remaining()).also { out.get(it) }).isEqualTo(copy)
         }
-        assertThat(got.map { it.second }).containsExactly(5_000L, 5_100L, 5_200L).inOrder()
-        assertThat(got.sumOf { it.first }).isIn(4_790..4_810) // 300 ms at 16 kHz
-        tap.sink = null
+        val got = ShortArray(16_000)
+        val n = ring.read(got)
+        assertThat(n).isIn(4_790..4_810) // 300 ms at 16 kHz
+        assertThat(tap.positionOf(0)).isEqualTo(5_000L)
+        assertThat(tap.positionOf(1_600)).isEqualTo(5_100L)
+        tap.ring = null
+    }
+
+    @Test fun `samples are read in the platform byte order whatever the buffer says`() {
+        val tap = AudioTapProcessor()
+        tap.configure(AudioFormat(16_000, 1, C.ENCODING_PCM_16BIT))
+        tap.flush()
+        val ring = com.magstrem.core.playback.SpscShortRing(4_096)
+        tap.ring = ring
+        tap.anchor(0)
+        val native = ByteBuffer.allocate(3_200).order(ByteOrder.nativeOrder())
+        repeat(1_600) { native.putShort(1_000) }
+        native.flip()
+        // Same bytes, labelled with the other order.
+        val other = if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
+        tap.queueInput(native.duplicate().order(other))
+        val got = ShortArray(4_096)
+        val n = ring.read(got)
+        assertThat(n).isGreaterThan(1_000)
+        // Past the low-pass warm-up every sample is the original value.
+        assertThat(got.copyOfRange(100, n).toSet()).containsExactly(1_000.toShort())
     }
 }
 

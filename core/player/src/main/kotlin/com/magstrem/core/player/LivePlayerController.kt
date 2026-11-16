@@ -358,9 +358,15 @@ class LivePlayerController internal constructor(
     }
 
     /** MultiView: cap the video rendition (HLS/DASH pick a smaller variant; decoders get a hint). */
+    /**
+     * Caps the picture this player decodes (MultiView windows, small previews). Windows of 720p and below are
+     * also held to 30 frames per second when the stream offers a choice, halving decoder work per window.
+     */
     fun setMaxVideoHeight(height: Int) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(height * 16 / 9, height).build()
+            .setMaxVideoSize(height * 16 / 9, height)
+            .setMaxVideoFrameRate(if (height <= 720) 30 else Int.MAX_VALUE)
+            .build()
     }
 
     /** MultiView: only the focused window is audible. */

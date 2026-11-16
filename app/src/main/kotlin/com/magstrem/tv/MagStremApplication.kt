@@ -49,14 +49,21 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
      * Coil shares the app's OkHttp connection pool; crossfade off keeps D-pad scrolling smooth on low-end TVs.
      * Hardware bitmaps stay on (Coil's default from Android 8): decoded artwork lives in graphics memory, not on
      * the Java heap. Images are decoded at the size they are drawn (AsyncImage measures its slot). On TVs Android
-     * marks as low-RAM the in-memory image cache is held to 15% of the heap instead of 25%.
+     * marks as low-RAM the in-memory image cache is held to a fixed 24 MB instead of 25% of the heap.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val lowRam = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         return ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { okHttp })) }
-            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(context, if (lowRam) 0.15 else 0.25).build() }
+            .memoryCache {
+                val builder = coil3.memory.MemoryCache.Builder()
+                if (lowRam) builder.maxSizeBytes(LOW_RAM_IMAGE_CACHE_BYTES) else builder.maxSizePercent(context, 0.25)
+                builder.build()
+            }
             .crossfade(false)
             .build()
     }
 }
+
+/** In-memory image cache on TVs Android marks as low-RAM (about 60 posters and a few backdrops). */
+private const val LOW_RAM_IMAGE_CACHE_BYTES = 24L * 1024 * 1024

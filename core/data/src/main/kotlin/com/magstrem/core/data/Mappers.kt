@@ -13,7 +13,9 @@ import com.magstrem.core.model.StreamQuality
 
 internal fun ChannelRow.toModel() = Channel(
     id = id, playlistId = playlistId, remoteId = remoteId, number = number, name = name,
-    categoryId = categoryId, categoryName = categoryName, logoUrl = logoUrl, tvgId = tvgId,
+    categoryId = categoryId,
+    // Group names repeat across thousands of channels; one shared copy each instead of one per row read.
+    categoryName = categoryName?.intern(), logoUrl = logoUrl, tvgId = tvgId,
     epgChannelId = epgChannelId, variantKey = variantKey,
     quality = StreamQuality.entries.firstOrNull { it.rank == qualityRank } ?: StreamQuality.UNKNOWN,
     isFavorite = isFavorite, catchupDays = catchupDays, isHidden = isHidden, favoriteOrder = favoriteOrder,

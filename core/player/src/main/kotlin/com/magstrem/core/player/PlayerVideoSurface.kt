@@ -44,6 +44,10 @@ fun PlayerVideoSurface(
                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 keepScreenOn = true
+                // Zapping: the last picture of the old channel stays up until the new one draws its first frame,
+                // instead of PlayerView closing its black shutter while the next stream prepares. (The video is
+                // on a SurfaceView, PlayerView's default, so it stays on the hardware overlay plane.)
+                setKeepContentOnPlayerReset(true)
                 isFocusable = false
                 isFocusableInTouchMode = false
                 // A picture-in-picture window's surface must sit above the main one.

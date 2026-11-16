@@ -7,6 +7,55 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.25.0 (2026-11-16): third performance pass (zap picture, caption tap, MultiView, memory)
+
+What was still left, ranked:
+
+1. **Black flash on every channel change** (`core/player/.../PlayerVideoSurface.kt`). PlayerView closes a black
+   shutter whenever the player starts a new stream. It now keeps the last picture of the old channel until
+   the new one draws its first frame. Video stays on a SurfaceView (the hardware overlay plane). [IMPLEMENTED]
+2. **Caption audio tap still allocated on the audio thread** (`core/player/.../Captions.kt`, `queueInput`): a
+   copy of every PCM buffer, the 16 kHz result, and a queue entry, about 150 objects a second. Now the
+   resampler reads straight from the player's buffer and writes into a lock-free single-producer/single-
+   consumer ring of primitive samples (`SpscShortRing`, 8 s); nothing is allocated on the audio thread. A
+   background loop drains it into one reusable array. The ring publishes through two volatile counters only
+   (correct without the memory fences Android 8 lacks); an earlier overwrite-the-oldest design failed the
+   new two-thread test and was replaced. [IMPLEMENTED] [TESTED: SpscShortRingTest incl. a 2-million-sample
+   two-thread hand-off; tap tests incl. byte order]
+3. **MultiView windows and previews decoded full frame rate** (`LivePlayerController.setMaxVideoHeight`).
+   Windows of 720p and below now also take at most 30 fps when the stream offers a choice. [IMPLEMENTED]
+4. **Group names duplicated per channel row** (`core/data/.../Mappers.kt`): every channel read from the
+   database carried its own copy of its group's name; with 25,000 channels that is 25,000 strings for a few
+   hundred names. They are now shared (interned). [IMPLEMENTED]
+5. **Image cache on low-RAM TVs** (`MagStremApplication`): a fixed 24 MB instead of a share of the heap.
+   [IMPLEMENTED]
+
+Checked and already in place (no change): one ExoPlayer reused across zaps; Media3's default allocator is
+already pooled 64 KB segments trimmed on reset; HLS chunkless preparation (redundant variants fail over by
+default); MPEG-TS joins on non-IDR keyframes (the larger timestamp search applies to recordings only); one
+shared OkHttp pool (HTTP/2, keep-alive); refresh-rate matching (seamless and full switching, settings);
+stall watchdog with backoff and failover to other versions of a channel; MultiView reads the hardware
+decoder instance limits and falls back by window; streaming parsers; WAL; batched imports and indexes;
+the guide composes only visible rows and only programmes inside the visible time window; focus visuals
+drawn in draw-phase modifiers (no `Modifier.composed` anywhere); stability configuration and strong
+skipping; R8 full mode (AGP default), resource shrinking, baseline profile.
+
+Not done, with reasons:
+- *Preloading neighbouring live channels (`DefaultPreloadManager`)*: built for short on-demand clips. A
+  preloaded live stream either keeps downloading (a second and third connection; most IPTV accounts allow
+  one) or stops and falls behind the live edge, so it would start minutes-old or be thrown away.
+- *HTTP/3 (Cronet)*: adds a large native library; IPTV panels rarely offer QUIC.
+- *App-level DNS cache*: Android already caches DNS per record lifetime; holding records longer than the
+  provider allows would break load-balanced panels.
+- *Custom 2D LazyLayout guide*: the guide has no nested lazy rows; it already composes visible rows only and
+  culls programmes to the visible window, so a rewrite would not change what is composed.
+- *Full-text search tables*: token search would stop matching inside words ("ball" in "Football"); search is
+  debounced (350 ms) and returns a limited number of results. To revisit with measurements on a 25,000-channel list.
+- *Experimental dynamic scheduling*: experimental in Media3 and untestable here with the FFmpeg renderers.
+
+Not measured: zap time, frame pacing and GC pauses need a TV and a profiler; no "<100 ms" or "zero frame
+drops" claim is made.
+
 ## 0.24.0 (2026-11-16): IPTV performance pass (zapping, guide, captions)
 
 The five IPTV-specific costs found, each fixed:

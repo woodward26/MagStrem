@@ -51,6 +51,38 @@ class SpeechResampler(private val inRate: Int, private val channels: Int) {
         return produced.copyOf(producedCount)
     }
 
+    private var target: SpscShortRing? = null
+
+    /**
+     * The audio-thread path: reads interleaved PCM (16-bit, or float in [-1, 1] when [float]) straight from the
+     * player's [buf] between its position and limit, and writes 16 kHz mono into [out]. Allocates nothing.
+     * The samples are taken in the platform's byte order, whatever order [buf] is labelled with.
+     */
+    fun feed(buf: java.nio.ByteBuffer, float: Boolean, out: SpscShortRing) {
+        target = out
+        val swap = buf.order() != java.nio.ByteOrder.nativeOrder()
+        val bytes = if (float) 4 else 2
+        val frameBytes = bytes * channels
+        var at = buf.position()
+        val end = buf.limit() - frameBytes + 1
+        while (at < end) {
+            var sum = 0f
+            for (c in 0 until channels) {
+                val i = at + c * bytes
+                sum += if (float) {
+                    val raw = buf.getInt(i)
+                    Float.fromBits(if (swap) Integer.reverseBytes(raw) else raw) * 32767f
+                } else {
+                    val raw = buf.getShort(i)
+                    (if (swap) java.lang.Short.reverseBytes(raw) else raw).toFloat()
+                }
+            }
+            push(sum / channels)
+            at += frameBytes
+        }
+        target = null
+    }
+
     /** Same for float PCM in [-1, 1]. */
     fun feedFloat(pcm: FloatArray, frames: Int = pcm.size / channels): ShortArray {
         producedCount = 0
@@ -71,8 +103,13 @@ class SpeechResampler(private val inRate: Int, private val channels: Int) {
         // Emit every output sample whose time falls between prev and this input sample.
         while (pos < 1.0) {
             val v = prev + (filtered - prev) * pos.toFloat()
-            if (producedCount == produced.size) produced = produced.copyOf(produced.size * 2)
-            produced[producedCount++] = v.toInt().coerceIn(-32768, 32767).toShort()
+            val sample = v.toInt().coerceIn(-32768, 32767).toShort()
+            val ring = target
+            if (ring != null) ring.write(sample)
+            else {
+                if (producedCount == produced.size) produced = produced.copyOf(produced.size * 2)
+                produced[producedCount++] = sample
+            }
             pos += step
         }
         pos -= 1.0
@@ -92,15 +129,15 @@ class CaptionChunker(private val minMs: Long = 2_000, private val maxMs: Long = 
     private var quietMs = 0L
     private var voicedMs = 0L
 
-    /** [positionMs] = media time of the first sample in [samples]. */
-    fun add(samples: ShortArray, positionMs: Long): List<AudioChunk> {
+    /** [positionMs] = media time of the first sample in [samples]; only the first [length] samples are used. */
+    fun add(samples: ShortArray, positionMs: Long, length: Int = samples.size): List<AudioChunk> {
         val out = ArrayList<AudioChunk>()
         if (startMs < 0) startMs = positionMs
         // 20 ms frames for the voice/silence decision.
         val frame = AudioChunk.SPEECH_RATE / 50
         var i = 0
-        while (i < samples.size) {
-            val end = minOf(samples.size, i + frame)
+        while (i < length) {
+            val end = minOf(length, i + frame)
             var sq = 0.0
             if (size + (end - i) > buffer.size) buffer = buffer.copyOf(maxOf(buffer.size * 2, size + (end - i)))
             for (k in i until end) { buffer[size++] = samples[k]; sq += samples[k].toDouble() * samples[k] }
