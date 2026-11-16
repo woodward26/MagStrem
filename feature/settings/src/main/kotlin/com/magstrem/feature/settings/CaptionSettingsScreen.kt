@@ -50,7 +50,7 @@ import javax.inject.Inject
 class CaptionSettingsViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val providers: CaptionProviders,
-    @param:ApplicationContext context: Context,
+    @ApplicationContext context: Context,
 ) : ViewModel() {
     val onDeviceAvailable = OnDeviceSpeechTranscriber.isAvailable(context)
     val state: StateFlow<CaptionSettings> = settings.settings.map { it.captions }.stateIn(viewModelScope, SharingStarted.Eagerly, CaptionSettings())

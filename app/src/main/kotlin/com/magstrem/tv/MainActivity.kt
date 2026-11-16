@@ -582,7 +582,7 @@ private fun MagStremApp(
                 }
             }
         }
-        if (askSettingsPin && main != null) {
+        if (askSettingsPin) {
             SettingsPinPad(
                 main.name, settingsPinError,
                 onSubmit = { pin ->

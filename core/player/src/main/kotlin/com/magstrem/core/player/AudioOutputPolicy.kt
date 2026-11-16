@@ -62,7 +62,7 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
             MimeTypes.AUDIO_AC3 -> PassthroughFormat.AC3
             MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> PassthroughFormat.EAC3
             MimeTypes.AUDIO_DTS -> PassthroughFormat.DTS
-            MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, MimeTypes.AUDIO_DTS_X -> PassthroughFormat.DTS_HD
+            MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS, @Suppress("DEPRECATION") MimeTypes.AUDIO_DTS_X -> PassthroughFormat.DTS_HD
             MimeTypes.AUDIO_TRUEHD -> PassthroughFormat.TRUEHD
             else -> null
         }

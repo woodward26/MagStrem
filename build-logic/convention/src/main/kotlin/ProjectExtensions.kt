@@ -18,15 +18,17 @@ internal fun VersionCatalog.lib(alias: String): Provider<MinimalExternalModuleDe
 internal fun VersionCatalog.int(alias: String): Int =
     findVersion(alias).orElseThrow { IllegalStateException("Missing version '$alias'") }.requiredVersion.toInt()
 
-/** Shared Kotlin compiler settings for both Android (built-in Kotlin) and JVM modules. */
-internal fun Project.configureKotlinCompile() {
+/**
+ * Shared Kotlin compiler settings for both Android (built-in Kotlin) and JVM modules. [coroutinesOptIn]: the
+ * experimental-coroutines opt-in, for modules that have coroutines (the Android ones); pure JVM modules do not, and
+ * the compiler warns about an opt-in marker it cannot find.
+ */
+internal fun Project.configureKotlinCompile(coroutinesOptIn: Boolean = true) {
     tasks.withType<KotlinJvmCompile>().configureEach {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
-            freeCompilerArgs.addAll(
-                "-Xjsr305=strict",
-                "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
-            )
+            freeCompilerArgs.add("-Xjsr305=strict")
+            if (coroutinesOptIn) freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
         }
     }
 }

@@ -251,7 +251,7 @@ private fun Header(
             val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
             if (target != null) {
                 val label = when {
-                    resumable -> "Resume " + timeLabel(p!!.positionMs)
+                    resumable -> "Resume " + timeLabel(p.positionMs)
                     item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore(" · ")
                     else -> "Play"
                 }

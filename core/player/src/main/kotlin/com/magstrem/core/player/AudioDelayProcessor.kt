@@ -54,7 +54,7 @@ class AudioDelayProcessor : BaseAudioProcessor() {
         out.flip()
     }
 
-    override fun onFlush() { appliedFrames = 0 }
+    override fun onFlush(streamMetadata: androidx.media3.common.audio.AudioProcessor.StreamMetadata) { appliedFrames = 0 }
 
     override fun onReset() { appliedFrames = 0 }
 }

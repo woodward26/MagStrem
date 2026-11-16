@@ -3,7 +3,6 @@ package com.magstrem.core.data.recording
 import android.content.Context
 import android.os.Environment
 import android.os.StatFs
-import androidx.core.content.ContextCompat
 import com.magstrem.core.model.StorageLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -17,7 +16,7 @@ class StorageLocations @Inject constructor(@param:ApplicationContext private val
     fun available(): List<StorageLocation> {
         val out = ArrayList<StorageLocation>()
         out += describe("internal", "Internal storage", File(context.filesDir, "recordings"), removable = false)
-        ContextCompat.getExternalFilesDirs(context, null).filterNotNull().forEachIndexed { i, dir ->
+        context.getExternalFilesDirs(null).filterNotNull().forEachIndexed { i, dir ->
             val removable = runCatching { Environment.isExternalStorageRemovable(dir) }.getOrDefault(i > 0)
             if (i == 0 && !removable) return@forEachIndexed // primary shared storage is the same device as internal
             if (!Environment.MEDIA_MOUNTED.equals(runCatching { Environment.getExternalStorageState(dir) }.getOrNull())) return@forEachIndexed

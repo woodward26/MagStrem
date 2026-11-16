@@ -13,7 +13,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
             sourceCompatibility = JavaVersion.VERSION_17
             targetCompatibility = JavaVersion.VERSION_17
         }
-        configureKotlinCompile()
+        configureKotlinCompile(coroutinesOptIn = false)
         dependencies {
             add("testImplementation", libs.lib("junit"))
             add("testImplementation", libs.lib("truth"))

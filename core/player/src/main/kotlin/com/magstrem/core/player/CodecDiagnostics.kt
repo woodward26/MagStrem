@@ -36,7 +36,8 @@ class CodecDiagnostics @Inject constructor(@param:ApplicationContext private val
             val matches = infos.filter { info -> info.supportedTypes.any { it.equals(mime, ignoreCase = true) } }
             DecoderEntry(mime, label, matches.map { it.name }, matches.any { isHardware(it) })
         }
-        val caps = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
+        // Diagnostics read what the platform reports for the default route; the replacement API needs a live audio sink.
+        @Suppress("DEPRECATION") val caps = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
         val passthrough = PASSTHROUGH.filter { (enc, _) -> caps.supportsEncoding(enc) }.map { it.second }
         val display = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).let {
             @Suppress("DEPRECATION") it.defaultDisplay

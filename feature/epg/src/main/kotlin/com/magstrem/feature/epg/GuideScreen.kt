@@ -735,7 +735,7 @@ private fun GuideRow(
                 // The highlight fades from cell to cell instead of snapping.
                 val ended = p != null && p.stopMillis <= now
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
-                val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p!!.startMillis, now)
+                val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
                 // Read while drawing, not composing: the fade repaints the cell without recomposing the row.
                 val fill = animateColorAsState(
                     when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",

@@ -72,7 +72,7 @@ class DetailsViewModel @Inject constructor(
                 // Movies list their sources beside the details. Add-ons find streams by IMDb id, which the metadata
                 // provider may know when the source does not; resolving waits for it (or for its absence).
                 if (item.type == MediaType.MOVIE && sourcesJob == null) sourcesJob = launch {
-                    resolver.resolve(item, details?.item?.imdbId).collect { list -> _state.update { it.copy(sources = list) } }
+                    resolver.resolve(item, details.item.imdbId).collect { list -> _state.update { it.copy(sources = list) } }
                 }
             }
             if (_state.value.related.isEmpty() && (item.type == MediaType.MOVIE || item.type == MediaType.SERIES)) launch {

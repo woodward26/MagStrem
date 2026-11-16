@@ -22,7 +22,7 @@ android {
  * page alignment. The Java/Kotlin wrapper loads only libmpv.so and libplayer.so, whose dependencies the
  * system linker then resolves by the new names.
  */
-val mpvAar: Configuration by configurations.creating { isTransitive = false }
+val mpvAar: Configuration = configurations.create("mpvAar") { isTransitive = false }
 
 dependencies {
     mpvAar(libs.libmpv) { artifact { type = "aar" } }

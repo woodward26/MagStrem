@@ -189,7 +189,7 @@ private fun HomeContent(
                     title = f.shortTitle(), live = f.isLiveNow,
                     subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.visibleScoreLine()).joinToString(" · "),
                     logoUrl = s.channel?.logoUrl, crests = f.crests(),
-                    onClick = { if (f.isLiveNow && s.channel != null) onPlay(s.channel!!.channelId) else onOpenFixture(f.id) },
+                    onClick = { if (f.isLiveNow && s.channel != null) onPlay(s.channel.channelId) else onOpenFixture(f.id) },
                 )
             }
         }
