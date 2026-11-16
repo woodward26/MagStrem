@@ -53,6 +53,9 @@ model types and collections stable, and strong skipping is on.
 Not measured: zap time, frame rate and stutter need a TV and a profiler; nothing here is device verified,
 and no claim of under-250 ms zapping is made.
 
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (288 tests, 0 failures, after regenerating feature:home's
+Hilt code, the known KSP flake); lint ✓; signed release ✓ (verify-release.sh PASS, all screen models present).
+
 ## 0.23.0 (2026-11-16): performance pass (memory, D-pad, images, startup)
 
 Audit first; the five biggest costs found in the code, each fixed:
