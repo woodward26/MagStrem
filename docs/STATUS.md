@@ -48,6 +48,9 @@ Rotten Tomatoes audience score (no source the app uses publishes it); SVG title 
 fetched yet); moving focus scale/dim into a custom Modifier.Node (the card already animates in the draw
 phase; the gain would be small). Not device verified.
 
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (310 tests, 0 failures); lint ✓; signed release ✓
+(verify-release.sh PASS, all screen models present).
+
 ## 0.26.0 (2026-11-16): channel list over the picture (groups + channels), new player keys
 
 Audit of the player before this change: the channel list lived in the fourth tab of the Left panel and was a
