@@ -57,7 +57,7 @@ Not measured: frame rate, input latency and zap time need a TV and a profiler; n
 verified. The baseline profile is still hand-written rules; a profile generated from real journeys on a TV
 should replace it.
 
-Gate: `assembleDebug` ✓, `testDebugUnitTest` (see commit), lint, signed release + verify-release.sh.
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (288 tests, 76 suites, 0 failures); lint ✓; signed release ✓ (verify-release.sh PASS, 16 KB aligned, all Hilt screen models present after regenerating KSP for feature:settings and feature:sports).
 
 ## 0.22.1 (2026-11-16): Home "Recently added" rows flickering (from the user's video)
 
