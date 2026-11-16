@@ -301,7 +301,7 @@ class ScreenshotTest {
         // Left while just watching: the channel list over the picture, the cursor on the channel playing.
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty() && focused().contains("Playing") } }.onFailure {
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() && focused().contains("Playing") } }.onFailure {
             throw AssertionError("Left in the player should open the channel list on the channel playing. Focused: ${focused()}", it)
         }
         Thread.sleep(600); compose.waitForIdle()
@@ -342,7 +342,7 @@ class ScreenshotTest {
         // Back closes the list and leaves the picture alone.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         Thread.sleep(800); compose.waitForIdle()
-        assertThat(compose.onAllNodesWithText("Groups").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty() // still in the player
         press(Key.DirectionRight) // controls
         Thread.sleep(800); compose.waitForIdle()
