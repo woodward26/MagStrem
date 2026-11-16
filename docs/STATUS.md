@@ -56,6 +56,9 @@ Not done, with reasons:
 Not measured: zap time, frame pacing and GC pauses need a TV and a profiler; no "<100 ms" or "zero frame
 drops" claim is made.
 
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (294 tests, 0 failures, after regenerating feature:livetv's
+Hilt code, the known KSP flake); lint ✓; signed release ✓ (verify-release.sh PASS, all screen models present).
+
 ## 0.24.0 (2026-11-16): IPTV performance pass (zapping, guide, captions)
 
 The five IPTV-specific costs found, each fixed:
