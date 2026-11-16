@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +49,6 @@ import com.magstrem.core.designsystem.SettingRow
 import com.magstrem.core.designsystem.SwitchRow
 import com.magstrem.core.designsystem.TvTextField
 import com.magstrem.core.designsystem.tvRowGroup
-import com.magstrem.core.model.PosterRef
 import com.magstrem.core.model.SpatialBadgeStyle
 import com.magstrem.core.model.SpatialPostersPrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -61,7 +61,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 
 /** What is being typed and the answer of the last test; [url] is null until the viewer edits the saved address. */
@@ -79,6 +78,8 @@ class SpatialPostersViewModel @Inject constructor(
 
     private val _form = MutableStateFlow(SpatialPostersForm())
     val form: StateFlow<SpatialPostersForm> = _form.asStateFlow()
+
+    fun samplePosterUrl(): String? = posters.samplePosterUrl()
 
     fun typeUrl(value: String) = _form.update { it.copy(url = value) }
 
@@ -171,11 +172,11 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
             Column(Modifier.weight(0.4f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val base = config.base
                 if (base != null && status.health == SpatialHealth.REACHABLE) {
-                    val sample = SpatialPostersUrlBuilder.poster(base, PosterRef(tv = false, tmdbId = 550), prefs, Locale.getDefault().language, Locale.getDefault().country)
+                    val sample = remember(config) { viewModel.samplePosterUrl() }
                     GlassPanel(Modifier.fillMaxWidth()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             AsyncImage(
-                                model = sample?.toString(), contentDescription = "Sample poster from your server", contentScale = ContentScale.Crop,
+                                model = sample, contentDescription = "Sample poster from your server", contentScale = ContentScale.Crop,
                                 modifier = Modifier.width(150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MagColors.SurfaceRaised),
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

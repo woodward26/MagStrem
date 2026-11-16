@@ -118,6 +118,13 @@ class SpatialPosters @Inject constructor(
         return if (breaker.tryAcquire()) url.toString() else null
     }
 
+    /** A known film's poster (TMDB 550) with the current choices, for the sample in Settings; null without a server. */
+    fun samplePosterUrl(): String? {
+        val c = config.value
+        val base = c.base ?: return null
+        return SpatialPostersUrlBuilder.poster(base, PosterRef(tv = false, tmdbId = 550), c.prefs, Locale.getDefault().language, Locale.getDefault().country)?.toString()
+    }
+
     fun loaded() {
         breaker.success()
         if (_status.value.health != SpatialHealth.REACHABLE) _status.value = SpatialStatus(SpatialHealth.REACHABLE, "Posters are coming from your server")
