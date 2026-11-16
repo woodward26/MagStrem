@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -84,5 +85,20 @@ class ChannelDaoTest {
         assertThat(dao.observeHidden(kids).first().single().remoteId).isEqualTo("b")
         db.profileDao().delete(kids)
         assertThat(dao.pref(kids, pl, "b")).isNull() // cascade
+    }
+
+    @Test fun `an unchanged source status is not written, so nothing watching the sources wakes up`() = runBlocking {
+        val id = db.mediaSourceDao().insert(MediaSourceEntity(type = "XTREAM", name = "VOD", baseUrl = null, userId = null, playlistId = null, createdAt = 0))
+        val emissions = java.util.concurrent.atomic.AtomicInteger()
+        val watcher = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { db.mediaSourceDao().observeAll().collect { emissions.incrementAndGet() } }
+        kotlinx.coroutines.delay(500)
+        val before = emissions.get()
+        repeat(5) { db.mediaSourceDao().setError(id, null) } // already null: no change
+        kotlinx.coroutines.delay(500)
+        assertThat(emissions.get()).isEqualTo(before)
+        db.mediaSourceDao().setError(id, "Unreachable") // a real change is still seen
+        kotlinx.coroutines.delay(500)
+        assertThat(emissions.get()).isGreaterThan(before)
+        watcher.cancel()
     }
 }

@@ -82,7 +82,8 @@ interface MediaSourceDao {
     @Query("DELETE FROM media_source WHERE id = :id")
     suspend fun delete(id: Long)
 
-    @Query("UPDATE media_source SET lastError = :error WHERE id = :id")
+    // Only when it changes: an unchanged write would still wake everything observing the sources.
+    @Query("UPDATE media_source SET lastError = :error WHERE id = :id AND lastError IS NOT :error")
     suspend fun setError(id: Long, error: String?)
 
     @Query("UPDATE media_source SET baseUrl = :baseUrl, userId = :userId WHERE id = :id")

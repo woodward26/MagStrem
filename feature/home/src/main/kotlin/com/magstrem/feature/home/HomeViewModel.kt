@@ -167,16 +167,29 @@ class HomeViewModel @Inject constructor(
     init {
         // New titles for the billboard, from up to three media sources; refreshed every half hour.
         viewModelScope.launch {
-            mediaSources.observe().collectLatest { sources ->
+            // Only a different set of sources starts over: a source's status (last error) changing must not, or
+            // every fetch, which updates that status, would restart the next one.
+            mediaSources.observe().map { list -> list.map { it.id } }.distinctUntilChanged().collectLatest { ids ->
                 while (true) {
                     // Newest films and series per source, then together (sources interleaved, so one big
                     // library does not hide the others). The billboard takes a few with artwork from them.
-                    val some = sources.take(4)
+                    val some = ids.take(4)
                     fun mix(lists: List<List<MediaItem>>) = (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
-                    val movies = mix(some.map { src -> runCatching { library.recentlyAdded(src.id, 20, com.magstrem.core.model.MediaType.MOVIE) }.getOrDefault(emptyList()) })
-                    val series = mix(some.map { src -> runCatching { library.recentlyAdded(src.id, 20, com.magstrem.core.model.MediaType.SERIES) }.getOrDefault(emptyList()) })
-                    newByType.value = movies.distinctBy { it.key } to series.distinctBy { it.key }
-                    newTitles.value = (movies.take(6) + series.take(6)).sortedByDescending { it.backdropUrl != null }.take(8)
+                    // A failed source counts as nothing new; a cancelled fetch is not a failure and keeps the rows.
+                    suspend fun fetch(id: Long, type: com.magstrem.core.model.MediaType): List<MediaItem> = try {
+                        library.recentlyAdded(id, 20, type)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    val movies = mix(some.map { fetch(it, com.magstrem.core.model.MediaType.MOVIE) })
+                    val series = mix(some.map { fetch(it, com.magstrem.core.model.MediaType.SERIES) })
+                    // Nothing at all usually means the sources could not be reached: keep what is shown.
+                    if (movies.isNotEmpty() || series.isNotEmpty() || newByType.value.let { it.first.isEmpty() && it.second.isEmpty() }) {
+                        newByType.value = movies.distinctBy { it.key } to series.distinctBy { it.key }
+                        newTitles.value = (movies.take(6) + series.take(6)).sortedByDescending { it.backdropUrl != null }.take(8)
+                    }
                     delay(30 * 60_000L)
                 }
             }

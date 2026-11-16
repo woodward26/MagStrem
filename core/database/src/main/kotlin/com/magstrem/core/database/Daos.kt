@@ -51,7 +51,7 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist WHERE id = :id")
     suspend fun delete(id: Long)
 
-    @Query("UPDATE playlist SET lastError = :error WHERE id = :id")
+    @Query("UPDATE playlist SET lastError = :error WHERE id = :id AND lastError IS NOT :error")
     suspend fun setError(id: Long, error: String?)
 
     @Query("UPDATE playlist SET allowedFormats = :formats WHERE id = :id")

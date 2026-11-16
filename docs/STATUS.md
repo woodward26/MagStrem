@@ -7,6 +7,17 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.22.1 (2026-11-16): Home "Recently added" rows flickering (from the user's video)
+
+- **Cause: a loop.** Loading the rows records each media source's status (its last error) in the database.
+  Home restarted the loading whenever the source list changed, and that status write counted as a change, so
+  every load restarted the next one. The interrupted load was taken as "no titles": the rows vanished and came
+  back over and over, and the provider's full film and series lists were requested again each time.
+- **Fixed three ways:** a status is only written when it changes (media sources and playlists); Home restarts
+  only when sources are added or removed; an interrupted or failed load keeps the rows on screen. The Xtream
+  "newest" lists are also reused for 30 minutes even when a catalogue is smaller than the row. [IMPLEMENTED]
+  [TESTED: database test that an unchanged status wakes nothing (fails on the old query)] — not device verified.
+
 ## 0.22.0 (2026-11-15): catch-up
 
 Before: the catch-up days a playlist declares were read and shown as a badge, nothing more; the guide kept

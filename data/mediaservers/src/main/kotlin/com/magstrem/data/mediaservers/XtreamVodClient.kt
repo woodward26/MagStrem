@@ -114,7 +114,9 @@ class XtreamVodClient(
 
     override fun recentlyAdded(limit: Int, type: MediaType): List<MediaItem> {
         synchronized(recentCache) {
-            recentCache[type]?.let { (at, list) -> if (System.currentTimeMillis() - at < RECENT_TTL_MS && list.size >= limit) return list.take(limit) }
+            // Kept lists hold RECENT_KEEP titles, or every title when the catalogue is smaller: either answers any
+            // request up to that size.
+            recentCache[type]?.let { (at, list) -> if (System.currentTimeMillis() - at < RECENT_TTL_MS && limit <= RECENT_KEEP) return list.take(limit) }
         }
         val keep = maxOf(limit, RECENT_KEEP)
         val newest = java.util.PriorityQueue<Pair<Long, MediaItem>>(keep + 1, compareBy { it.first })
