@@ -268,8 +268,10 @@ class ScreenshotTest {
         Thread.sleep(1500); compose.waitForIdle()
         shot("09-on-demand")
         System.err.println("FOCUSED entering on demand: " + focused())
-        press(Key.DirectionRight) // from the source list into the poster grid
+        press(Key.DirectionRight) // from the groups into the browse page: the hero's buttons
         Thread.sleep(300); compose.waitForIdle()
+        press(Key.DirectionDown) // the first shelf
+        Thread.sleep(400); compose.waitForIdle()
         System.err.println("FOCUSED in on demand: " + focused())
         shot("09b-on-demand-focused")
         press(Key.DirectionCenter)
@@ -283,7 +285,7 @@ class ScreenshotTest {
         waitFor("Sintel", 20_000)
         compose.onAllNodesWithText("TV series").onFirst().requestFocus()
         press(Key.DirectionCenter)
-        waitFor("No TV series here", 10_000)
+        waitFor("returned no TV series", 20_000)
         assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty()
         shot("09c-on-demand-series")
         compose.onAllNodesWithText("Movies").onFirst().requestFocus()
@@ -425,7 +427,9 @@ class ScreenshotTest {
         open("On demand")
         waitFor("Sintel", 20_000)
         Thread.sleep(800); compose.waitForIdle()
-        press(Key.DirectionRight)
+        press(Key.DirectionRight) // the hero's buttons
+        Thread.sleep(300); compose.waitForIdle()
+        press(Key.DirectionDown) // the first shelf
         Thread.sleep(300); compose.waitForIdle()
         press(Key.DirectionCenter)
         waitFor("More from your library", 20_000)
@@ -566,10 +570,27 @@ class ScreenshotTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(5_000) { !shown("Hide channel") }
 
-        // On demand: the poster wall keeps its column going down and stops at the end of a line.
+        // On demand opens on the browse page: Right reaches the hero's buttons, Down the first shelf, whose
+        // posters move one per press; a shelf left and come back to remembers its poster.
         open("On demand")
         waitFor("Sintel", 20_000)
-        Thread.sleep(800); compose.waitForIdle()
+        Thread.sleep(1500); compose.waitForIdle()
+        val heroButton = step(Key.DirectionRight)
+        assertThat(heroButton.label()).containsMatch("Play|Resume|Episodes")
+        val card = step(Key.DirectionDown)
+        assertFirstOfLine(card, "first shelf")
+        val second = step(Key.DirectionRight)
+        assertThat(second.label()).isNotEqualTo(card.label())
+        val below = step(Key.DirectionDown)
+        if (below.boundsInRoot.top > second.boundsInRoot.top) {
+            assertThat(step(Key.DirectionUp).label()).isEqualTo(second.label())
+        }
+        assertThat(step(Key.DirectionUp).label()).containsMatch("Play|Resume|Episodes") // back up to the hero
+        // A collection's wall: the poster wall keeps its column going down and stops at the end of a line.
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Demo Films") and androidx.compose.ui.test.hasText("Add-on", substring = true)).onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Featured films", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
         val poster = step(Key.DirectionRight)
         assertFirstOfLine(poster, "poster wall")
         val perLine = line(poster).size

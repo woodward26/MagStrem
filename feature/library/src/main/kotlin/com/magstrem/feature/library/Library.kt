@@ -26,6 +26,8 @@ import androidx.compose.animation.Crossfade
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.focusRequester
+import com.magstrem.core.designsystem.requestWhenReady
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -81,8 +83,8 @@ import javax.inject.Inject
 
 @Serializable data object LibraryRoute
 
-fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit) {
-    composable<LibraryRoute> { LibraryScreen(onOpen, onAddSource) }
+fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}) {
+    composable<LibraryRoute> { LibraryScreen(onOpen, onAddSource, onPlay) }
 }
 
 data class LibraryUiState(
@@ -105,12 +107,16 @@ data class LibraryUiState(
     val filter: LibraryFilter = LibraryFilter.ALL,
     /** Films or TV series: which collections and titles the screen shows. */
     val kind: LibraryKind = LibraryKind.MOVIES,
+    /** The browse page (hero and shelves across every source) rather than one collection's wall. */
+    val browse: Boolean = true,
 ) {
     /** The open source's collections of the chosen [kind]. */
     val kindLibraries: List<MediaLibrary> get() = libraries.filter { kind.holds(it.kind) }
 
     /** Calendar and History replace the title wall. */
     val special: Boolean get() = showCalendar || showHistory
+
+    val browsing: Boolean get() = browse && !special
 
     /** The titles of the open collection that pass [filter]. Folders always show, so they stay browsable. */
     val shown: List<MediaItem>
@@ -171,10 +177,15 @@ class LibraryViewModel @Inject constructor(
 
     fun setFilter(filter: LibraryFilter) = _state.update { it.copy(filter = filter) }
 
+    /** The title opened last from the wall, so coming back lands on it. */
+    var lastOpened: String? = null
+
+    fun setBrowse(on: Boolean) = _state.update { it.copy(browse = on, showCalendar = if (on) false else it.showCalendar, showHistory = if (on) false else it.showHistory) }
+
     /** Movies or TV series: opens the first collection of that kind in the current source. */
     fun setKind(kind: LibraryKind) {
-        if (kind == _state.value.kind && !_state.value.special) return
-        _state.update { it.copy(kind = kind, showCalendar = false, showHistory = false) }
+        if (kind == _state.value.kind && !_state.value.special) { setBrowse(true); return }
+        _state.update { it.copy(kind = kind, showCalendar = false, showHistory = false, browse = true) }
         val s = _state.value
         if (s.sourceId == null) { s.sources?.firstOrNull()?.let { selectSource(it.id) }; return }
         val first = s.kindLibraries.firstOrNull()
@@ -191,7 +202,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun selectSource(id: Long) {
-        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar, history = it.history, filter = it.filter, kind = it.kind) }
+        _state.update { LibraryUiState(sources = it.sources, sourceId = id, loading = true, calendar = it.calendar, history = it.history, filter = it.filter, kind = it.kind, browse = it.browse) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.libraries(id) }
@@ -249,7 +260,7 @@ class LibraryViewModel @Inject constructor(
 }
 
 @Composable
-fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewModel: LibraryViewModel = hiltViewModel()) {
+fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = s.folders.isNotEmpty()) { viewModel.upFolder() }
     AmbientBackground {
@@ -268,10 +279,15 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                 var heroItem by remember { mutableStateOf<MediaItem?>(null) }
                 LaunchedEffect(Unit) { snapshotFlow { focusedItem.value }.debounce(HERO_SETTLE_MS).collect { heroItem = it } }
                 val shown = s.shown
+                // Coming back from a title's page lands on its poster, not at the top of the wall.
+                val wallRestore = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(viewModel.lastOpened, shown.isNotEmpty(), s.browsing) {
+                    if (viewModel.lastOpened != null && shown.isNotEmpty() && !s.browsing) wallRestore.requestWhenReady()
+                }
                 val hero = remember(heroItem, shown) { heroItem?.takeIf { f -> shown.any { it.key == f.key } } ?: shown.firstOrNull() }
                 // A filter can leave few of the loaded titles: fetch on until the wall has something to show.
                 LaunchedEffect(s.filter, shown.size, s.nextOffset, s.loading) { if (s.filter != LibraryFilter.ALL && shown.size < 24 && !s.loading) viewModel.loadMore() }
-                Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
+                if (!s.browsing) Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
                     if (url != null) Box(Modifier.fillMaxSize()) {
                         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.45f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
@@ -285,14 +301,14 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
                             // Films and series apart, as two sections; everything below follows the one chosen.
-                            items(LibraryKind.entries.toList(), key = { "k${it.name}" }) { k -> Pick(k.label, null, k == s.kind && !s.special) { viewModel.setKind(k) } }
+                            items(LibraryKind.entries.toList(), key = { "k${it.name}" }) { k -> Pick(k.label, if (k == s.kind && s.browsing) "Browse" else null, k == s.kind && !s.special) { viewModel.setKind(k) } }
                             item(key = "sources") { Tag("Sources", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(sources, key = { "s${it.id}" }) { src ->
-                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special) { viewModel.selectSource(src.id) }
+                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectSource(src.id) }
                             }
                             if (s.kindLibraries.isNotEmpty()) item(key = "libs") { Tag(if (s.kind == LibraryKind.SERIES) "Series collections" else "Movie collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
-                            items(s.kindLibraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special) { viewModel.selectLibrary(lib.id) } }
-                            if (!s.special) {
+                            items(s.kindLibraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectLibrary(lib.id) } }
+                            if (!s.special && !s.browsing) {
                                 item(key = "show") { Tag("Show", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                                 items(LibraryFilter.entries.toList(), key = { "f${it.name}" }) { f -> Pick(f.label, null, f == s.filter) { viewModel.setFilter(f) } }
                             }
@@ -302,7 +318,9 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                         }
                     }
                     Spacer(Modifier.width(18.dp))
-                    Column(Modifier.weight(1f)) {
+                    if (s.browsing) Box(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp, top = 18.dp)) {
+                        VodBrowse(s.kind, onOpen = onOpen, onPlay = onPlay)
+                    } else Column(Modifier.weight(1f)) {
                         if (!s.special) {
                             Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {
                                 Crossfade(hero, animationSpec = MagMotion.quick(), label = "hero") { m -> if (m != null) TitleHeader(m) }
@@ -328,7 +346,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                itemsIndexed(shown, key = { _, it -> it.key.encode() }) { index, item ->
+                                itemsIndexed(shown, key = { _, it -> it.key.encode() }, contentType = { _, _ -> "poster" }) { index, item ->
                                     if (index >= shown.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
                                     com.magstrem.core.designsystem.ComposedPoster(
                                         title = item.title,
@@ -338,8 +356,9 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                                         subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
                                         progress = item.progress?.takeIf { !it.completed }?.fraction,
                                         width = 118.dp,
-                                        onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else onOpen(item) },
-                                        modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedItem.value = item },
+                                        onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else { viewModel.lastOpened = item.key.encode(); onOpen(item) } },
+                                        modifier = (if (item.key.encode() == viewModel.lastOpened) Modifier.focusRequester(wallRestore) else Modifier)
+                                            .onFocusChanged { if (it.hasFocus) focusedItem.value = item },
                                     )
                                 }
                             }

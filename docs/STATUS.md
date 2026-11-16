@@ -7,6 +7,47 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.27.0 (2026-11-16): On demand browse page, two-pane title page, sources from every source and add-on
+
+Audit before this change: On demand opened on one collection's poster wall; the title page put everything in
+one long column, focused Play with a single attempt (a series' Play button, which waits for its episodes, was
+often missed and focus went nowhere); add-on streams were played as "the first playable link", with no way to
+see or choose others; Back from a title landed at the top of the wall.
+
+- **Browse page** (On demand, Movies or TV series, now the default): a hero for the title under the cursor
+  (its artwork crossfading in 250 ms, a colour taken from it tinting the fade, rating, year, genres, verified
+  quality, synopsis, Play/Resume or Episodes, and Details), then shelves: Continue watching, Picks for you
+  (the on-device recommender), Recently added, Top rated (by the sources' own ratings), In 4K (only titles a
+  media server analysed as 4K) and the four most common genres. The hero follows the cursor once it rests
+  120 ms. The focused poster grows (1.12) and its neighbours dim to 75%, both in the draw phase. Collections,
+  History and Calendar stay in the left column; picking a source or collection opens its wall as before.
+  [IMPLEMENTED] [TESTED: BrowseRowsTest; Robolectric D-pad walk: Right to the hero's buttons, Down to the first
+  shelf, Right, Down, Up back to the same poster, Up to the hero]
+- **Back lands on the poster that was opened**, on the browse page and on the walls. [IMPLEMENTED]
+- **Title page in two panes:** left, the title (tagline, year, runtime, maturity rating, verified quality), a
+  rating bar with only the ratings sources publish (IMDb, Rotten Tomatoes critics' Tomatometer, Metacritic,
+  TMDB users: OMDb publishes no audience score and nothing is invented), synopsis, Play / Resume / Start over /
+  Sources / Mark watched, cast and crew, more from the library, similar titles; right, how to watch it.
+  The cursor lands on Play / Resume as soon as that button exists (retrying until it does). The artwork behind
+  is blurred on Android 12+ TVs that are not low on memory. [IMPLEMENTED] [TESTED: Robolectric, focus on Play]
+- **Sources:** for a film, every way to play it, best first (resolution, then Dolby Vision/HDR, remux,
+  Atmos/DTS:X), with filters (All, 4K, 1080p, HDR / DV, Your library): the copy opened, the same title in the
+  viewer's other sources, and every directly playable stream from each installed add-on, looked up by IMDb id
+  (episodes by series id, season and episode). Quality, HDR, sound, codec, size and peers are read only from
+  what each add-on writes about its stream. OK plays it (in the standard player or mpv); hold OK for its full
+  description (never its address, which can carry account details). Torrent links are still not supported.
+  [IMPLEMENTED] [TESTED: StreamTagsTest, SourceResolverRulesTest, AddonsTest]
+- **Series:** season chips and an episode list (thumbnail, number, title, runtime, watched mark, synopsis,
+  progress); OK plays; hold OK or Menu opens that episode's sources in a drawer; Back closes it. [IMPLEMENTED]
+- **Cast and crew** open the person's films and series (TMDB, with the viewer's own key); selecting one
+  searches the viewer's sources for it; Back returns to the title selected. [IMPLEMENTED]
+
+Not done, with reasons: a watchlist (there is no watchlist yet; it needs its own storage and screen);
+Trakt / Simkl scrobbling and ratings (they need the viewer's own app registration and sign-in, not built);
+Rotten Tomatoes audience score (no source the app uses publishes it); SVG title logos (TMDB logos are not
+fetched yet); moving focus scale/dim into a custom Modifier.Node (the card already animates in the draw
+phase; the gain would be small). Not device verified.
+
 ## 0.26.0 (2026-11-16): channel list over the picture (groups + channels), new player keys
 
 Audit of the player before this change: the channel list lived in the fourth tab of the Left panel and was a

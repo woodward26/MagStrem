@@ -1,0 +1,302 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
+package com.magstrem.feature.library
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import com.magstrem.core.data.RecommendationRepository
+import com.magstrem.core.data.media.LibraryRepository
+import com.magstrem.core.data.media.MediaSourceRepository
+import com.magstrem.core.data.media.ProgressRepository
+import com.magstrem.core.designsystem.LoadingSpinner
+import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.MagFocusSurface
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.OutlineBadge
+import com.magstrem.core.designsystem.SectionTitle
+import com.magstrem.core.designsystem.StateMessage
+import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.TvButtonRow
+import com.magstrem.core.designsystem.TvLazyRow
+import com.magstrem.core.designsystem.rememberArtworkAccent
+import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.model.MediaItem
+import com.magstrem.core.model.MediaType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
+
+/** One shelf of the browse page. [id] is stable, for keys and focus memory. */
+@Immutable
+data class BrowseRow(val id: String, val title: String, val note: String?, val items: List<MediaItem>)
+
+/** The rows that can be built from titles the sources returned; pure, so it is unit-tested. */
+object BrowseRows {
+    /**
+     * [recent]: newest titles of each source; [pool]: everything loaded (recent plus the first page of each
+     * collection). Rows with too few titles to browse are left out; a title appears once per row.
+     */
+    fun build(
+        kind: LibraryKind,
+        continuing: List<MediaItem>,
+        picks: List<MediaItem>,
+        recent: List<MediaItem>,
+        pool: List<MediaItem>,
+    ): List<BrowseRow> = buildList {
+        fun row(id: String, title: String, note: String?, items: List<MediaItem>, min: Int = 3) {
+            val list = items.distinctBy { it.key }.take(30)
+            if (list.size >= min) add(BrowseRow(id, title, note, list))
+        }
+        val own = pool.filter { kind.holds(it.type) && it.type != MediaType.SEASON && it.type != MediaType.EPISODE }
+        row("continue", "Continue watching", null, continuing, min = 1)
+        row("picks", "Picks for you", "From what you watch on this TV", picks.filter { kind.holds(it.type) })
+        row("recent", "Recently added", null, recent.filter { kind.holds(it.type) })
+        row("top", "Top rated", "By your sources' ratings", own.filter { (it.serverRating ?: 0.0) > 0 }.sortedByDescending { it.serverRating })
+        // 4K only where a server analysed the file (verified), never from a title.
+        row("uhd", "In 4K", "Verified by your media server", own.filter { it.quality?.uhd == true })
+        own.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(4).forEach { (genre, _) ->
+            row("genre:$genre", genre, null, own.filter { genre in it.genres })
+        }
+    }
+}
+
+data class BrowseUiState(val kind: LibraryKind? = null, val rows: List<BrowseRow> = emptyList(), val loading: Boolean = true)
+
+@HiltViewModel
+class VodBrowseViewModel @Inject constructor(
+    private val sources: MediaSourceRepository,
+    private val library: LibraryRepository,
+    private val progress: ProgressRepository,
+    private val recommendations: RecommendationRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(BrowseUiState())
+    val state: StateFlow<BrowseUiState> = _state.asStateFlow()
+    private var job: Job? = null
+
+    /** The card opened last ("row|key"), so coming back from its page lands on it. */
+    var lastOpened: String? = null
+
+    fun load(kind: LibraryKind) {
+        if (_state.value.kind == kind && job != null) return
+        job?.cancel()
+        _state.value = BrowseUiState(kind = kind, loading = true)
+        job = viewModelScope.launch {
+            val type = if (kind == LibraryKind.SERIES) MediaType.SERIES else MediaType.MOVIE
+            var continuing = emptyList<MediaItem>()
+            var picks = emptyList<MediaItem>()
+            var recent = emptyList<MediaItem>()
+            var pool = emptyList<MediaItem>()
+            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, recent, pool), loading = !done) }
+            launch {
+                progress.observeContinueWatching(30).collect { list ->
+                    continuing = list.filter { e -> kind.holds(e.type) }.map { e ->
+                        MediaItem(e.key, e.type, e.seriesTitle?.let { s -> "$s · ${e.title}" } ?: e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, progress = e.progress,
+                            seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber, seriesTitle = e.seriesTitle)
+                    }
+                    publish(false)
+                }
+            }
+            launch { picks = runCatching { recommendations.media(30) }.getOrDefault(emptyList()).map { it.item }; publish(false) }
+            val all = runCatching { sources.all() }.getOrDefault(emptyList())
+            // Every source at once; a slow or offline one is dropped after 12 s rather than holding the page back.
+            val perSource = all.map { src ->
+                async {
+                    withTimeoutOrNull(12_000) {
+                        val newest = runCatching { library.recentlyAdded(src.id, 24, type) }.getOrDefault(emptyList())
+                        val libs = runCatching { library.libraries(src.id) }.getOrDefault(emptyList()).filter { kind.holds(it.kind) }.take(2)
+                        val pages = libs.flatMap { l -> runCatching { library.page(src.id, l.id, 0, 60).items }.getOrDefault(emptyList()) }
+                        newest to pages
+                    } ?: (emptyList<MediaItem>() to emptyList())
+                }
+            }.awaitAll()
+            recent = perSource.flatMap { it.first }
+            pool = (recent + perSource.flatMap { it.second }).distinctBy { it.key }
+            publish(true)
+        }
+    }
+}
+
+/**
+ * On demand's browse page: a large hero for the title under the cursor (its artwork, tinted with a colour
+ * taken from it), then shelves. The hero follows the cursor once it rests (120 ms), so holding a direction
+ * across a shelf does not decode a backdrop per poster. The focused poster grows and its neighbours dim
+ * (done in the draw phase, not by recomposing). Coming back from a title lands on the poster opened.
+ */
+@Composable
+fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, viewModel: VodBrowseViewModel = hiltViewModel()) {
+    LaunchedEffect(kind) { viewModel.load(kind) }
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    // Per kind: switching between films and series must not keep the other page's title in the hero.
+    val focused = remember(kind) { mutableStateOf<MediaItem?>(null) }
+    var hero by remember(kind) { mutableStateOf<MediaItem?>(null) }
+    LaunchedEffect(kind) { snapshotFlow { focused.value }.debounce(120).collect { if (it != null) hero = it } }
+    val shownHero = (hero ?: s.rows.firstOrNull()?.items?.firstOrNull())?.takeIf { s.kind == kind && kind.holds(it.type) }
+    val restore = remember { FocusRequester() }
+    val restoreTarget = viewModel.lastOpened
+    LaunchedEffect(restoreTarget, s.rows.isNotEmpty()) { if (restoreTarget != null && s.rows.isNotEmpty()) restore.requestWhenReady() }
+    val open: (String, MediaItem) -> Unit = { rowId, item ->
+        viewModel.lastOpened = "$rowId|${item.key.encode()}"
+        if (rowId == "continue") onPlay(item) else onOpen(item)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val heroHeight = maxHeight * 0.38f
+        Hero(shownHero, Modifier.fillMaxWidth().height(heroHeight), onPlay = { it?.let { item -> viewModel.lastOpened = null; if (item.type == MediaType.SERIES) onOpen(item) else onPlay(item) } }, onOpen = { it?.let(onOpen) })
+        LazyColumn(
+            Modifier.fillMaxSize().padding(top = heroHeight),
+            contentPadding = PaddingValues(bottom = 30.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (s.rows.isEmpty()) item(key = "empty") {
+                if (s.loading) LoadingSpinner(Modifier.padding(top = 30.dp)) else StateMessage("Nothing to show yet", "Your sources returned no ${kind.noun}. Pick a source or collection on the left.")
+            }
+            items(s.rows, key = { it.id }, contentType = { "shelf" }) { row ->
+                Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> Unit, onOpen: (MediaItem?) -> Unit) {
+    val accent = rememberArtworkAccent(item?.backdropUrl ?: item?.posterUrl)
+    Box(modifier) {
+        Crossfade(item?.backdropUrl ?: item?.posterUrl, animationSpec = tween(250), label = "hero") { url ->
+            if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.45f to MagColors.Night.copy(alpha = 0.7f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to (accent ?: MagColors.Night).copy(alpha = 0.25f), 1f to MagColors.Night)))
+        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp).width(460.dp)) {
+            Text(item.title, style = MagType.Hero.copy(fontSize = 28.sp, lineHeight = 33.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                item.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Amber) }
+                Text(listOfNotNull(item.year?.toString(), item.genres.take(2).joinToString(", ").ifBlank { null }).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt)
+                item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
+            }
+            item.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+            TvButtonRow(Modifier.padding(top = 8.dp), atScreenEdge = false) {
+                val resumable = item.progress?.let { !it.completed && it.positionMs > 0 } == true
+                MagButton(
+                    when { item.type == MediaType.SERIES -> "Episodes"; resumable -> "Resume"; else -> "Play" },
+                    { onPlay(item) }, icon = MagIcons.Play, compact = true,
+                )
+                MagButton("Details", { onOpen(item) }, icon = MagIcons.Info, compact = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit) {
+    val rowHasFocus = remember { mutableStateOf(false) }
+    Column {
+        SectionTitle(row.title, Modifier.padding(start = 2.dp), note = row.note)
+        TvLazyRow(
+            Modifier.onFocusChanged { rowHasFocus.value = it.hasFocus },
+            // Room above and below for the focused poster to grow without being cut by the row.
+            contentPadding = PaddingValues(start = 6.dp, end = 30.dp, top = 12.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            atScreenEdge = false,
+        ) {
+            items(row.items, key = { it.key.encode() }, contentType = { "poster" }) { item ->
+                val target = restoreTarget == "${row.id}|${item.key.encode()}"
+                BrowseCard(
+                    item, rowHasFocus,
+                    modifier = if (target) Modifier.focusRequester(restore) else Modifier,
+                    onFocused = { focused.value = item },
+                    onClick = { onClick(item) },
+                )
+            }
+        }
+    }
+}
+
+/** Poster that grows (1.12) when focused while its row's other posters dim to 75%; both read in the draw phase. */
+@Composable
+private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused = source.collectIsFocusedAsState()
+    LaunchedEffect(isFocused.value) { if (isFocused.value) onFocused() }
+    Column(modifier.width(112.dp).graphicsLayer { alpha = if (rowHasFocus.value && !isFocused.value) 0.75f else 1f }) {
+        MagFocusSurface(
+            onClick = onClick, interactionSource = source, focusedScale = 1.12f, shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
+        ) {
+            Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
+                if (item.posterUrl != null) AsyncImage(model = item.posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Text(item.title, Modifier.align(Alignment.Center).padding(8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xCC000000), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
+                item.progress?.takeIf { !it.completed && it.fraction > 0f }?.let { p ->
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).drawBehind {
+                        drawRect(Color(0x55000000))
+                        drawRect(MagColors.Sky, size = Size(size.width * p.fraction, size.height))
+                    })
+                }
+            }
+        }
+        Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

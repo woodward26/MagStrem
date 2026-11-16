@@ -418,6 +418,7 @@ private fun MagStremApp(
                 libraryScreen(
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
                     onAddSource = { nav.navigate(MediaSourcesRoute) },
+                    onPlay = { nav.navigate(VodPlayerRoute(it.key.encode())) },
                 )
                 detailsScreen(
                     onPlay = { item, fromStart -> nav.navigate(VodPlayerRoute(item.key.encode(), fromStart)) },
