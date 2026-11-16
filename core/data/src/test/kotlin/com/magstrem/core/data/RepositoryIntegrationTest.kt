@@ -303,6 +303,35 @@ class RepositoryIntegrationTest {
         assertThat(channels.catchupStream(id, list[0].remoteId, start, start + 3_600_000, fromMs = start - 60_000).archiveStartMs).isEqualTo(start)
     }
 
+    @Test fun `a guide address can be tested before it is used, and using it switches off the failing one`() = runBlocking<Unit> {
+        // A playlist whose own guide address is broken.
+        playlistBody = "#EXTM3U url-tvg=\"${server.url("/missing.xml")}\"\n#EXTINF:-1 tvg-id=\"CNN.us\",CNN\nhttp://s/live/u/t/1.ts\n"
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        assertThat(epg.refreshAll().single().error).isNotNull()
+        val broken = epg.observeSources().first().single()
+
+        assertThat(epg.testSource(broken.id).let { it.ok to it.message }).isEqualTo(false to "The server answered with an error (HTTP 404)")
+        assertThat(epg.testGuideUrl("ftp://example/guide.xml").ok).isFalse()
+        assertThat(epg.testGuideUrl(server.url("/bad.m3u8").toString()).message).isEqualTo("It answered, but what it sent is not an XMLTV guide")
+        xmltvBody = guide()
+        val good = epg.testGuideUrl(server.url("/guide.xml").toString())
+        assertThat(good.ok).isTrue()
+        assertThat(good.channels).isEqualTo(2)
+        assertThat(good.programmes).isEqualTo(3)
+
+        epg.useGuideUrl(id, server.url("/guide.xml").toString())
+        val sources = epg.observeSources().first()
+        assertThat(sources).hasSize(2)
+        assertThat(sources.single { it.id == broken.id }.enabled).isFalse()
+        assertThat(epg.refreshAll().single().error).isNull()
+        val cnn = channels.zapList(id).single()
+        assertThat(epg.nowNext(id, cnn.remoteId).now?.title).isEqualTo("Newsroom")
+        // Using the same address again reuses it.
+        epg.useGuideUrl(id, server.url("/guide.xml").toString())
+        assertThat(epg.observeSources().first()).hasSize(2)
+    }
+
     @Test fun `a guide that declares a channel again later in the file still loads`() = runBlocking<Unit> {
         playlistBody = m3u(Triple("CNN.us", "CNN HD", "http://s/live/u/t/1.ts"))
         val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)

@@ -230,6 +230,9 @@ interface EpgDao {
     @Query("UPDATE epg_source SET lastError = :error WHERE id = :id")
     suspend fun setSourceError(id: Long, error: String?)
 
+    @Query("UPDATE epg_source SET enabled = :enabled WHERE id = :id")
+    suspend fun setSourceEnabled(id: Long, enabled: Boolean)
+
     /**
      * Guides often declare a channel more than once (merged feeds, the same `<channel>` repeated after its
      * programmes). The first declaration is kept; a repeat must never abort the whole refresh.
@@ -352,7 +355,7 @@ interface EpgDao {
                   p.categories, p.episode, p.iconUrl, p.isLive, p.isNew
            FROM epg_mapping m
            JOIN programme p ON p.sourceId = m.sourceId AND p.channelId = m.xmltvId
-           JOIN epg_source s ON s.id = p.sourceId
+           JOIN epg_source s ON s.id = p.sourceId AND s.enabled = 1
            WHERE m.playlistId = :playlistId AND m.remoteId IN (:remoteIds) AND m.status IN $ACTIVE_STATUSES
              AND p.generation = s.activeGeneration AND p.stopMillis > :from AND p.startMillis < :to
            ORDER BY m.remoteId, p.startMillis""",

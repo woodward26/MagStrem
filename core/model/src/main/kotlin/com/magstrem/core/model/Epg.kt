@@ -18,6 +18,12 @@ data class EpgProgramme(
     val iconUrl: String? = null,
     val isLive: Boolean = false,
     val isNew: Boolean = false,
+    /**
+     * A placeholder block made by the app for a channel the guide has nothing for (see SyntheticEpgGenerator):
+     * it names the channel, never a programme. Shown only in the guide grid, never stored, searched, reminded
+     * or recorded.
+     */
+    val synthetic: Boolean = false,
 ) {
     fun isAiringAt(nowMillis: Long): Boolean = nowMillis in startMillis until stopMillis
 

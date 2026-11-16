@@ -7,6 +7,45 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.28.2 (2026-11-16): the guide is never blank — placeholder blocks, a fallback strip, and the guide source from inside the guide
+
+Before this change, a channel the guide had nothing for (no guide address, an address that fails, a channel the
+guide does not list) showed "No information" across its whole row; a new M3U playlist with a broken guide address
+showed a guide of empty rows.
+
+- **Placeholder blocks (`SyntheticEpgGenerator`):** rows the stored guide (and, for Xtream accounts, the
+  provider's own listings) have nothing for get continuous two-hour blocks on even hours of the TV's clock, across
+  the whole guide window, at once. Each block is titled with the channel's own name, cleaned of country prefixes
+  and quality tags ("UK: Sky Sports Main Event FHD" → "Sky Sports Main Event"; a "24/7" tag is kept), its second
+  line is the playlist group and "No guide data", and its text says they are placeholders. Shown in italics and
+  muted; real listings replace them as soon as they arrive. [IMPLEMENTED] [TESTED: SyntheticEpgGeneratorTest,
+  ScreenshotTest 03g-guide-fallback]
+- **Kept in memory, not written to the database (a deliberate change from the request):** rows in the programme
+  table feed search, "On now", the player's now/next, reminders, series recordings and sports matching; placeholders
+  stored there would appear in all of them as if they were real listings (a series rule for "Sky Sports" would
+  record every two hours). They are generated for the rows near the cursor (cheap: about 12 per row per day), so
+  they render as fast as stored data. They never claim "live", carry no categories, and the guide header shows the
+  channel alone for them (no LIVE tag, no "min left").
+- **Placeholder details:** the details panel shows the channel, the block's times marked "placeholder", Watch
+  channel (or catch-up for a past block on a channel with an archive: the archive for those times is real), Guide
+  source, Assign guide data; no Remind me / Record, which need a real programme. [IMPLEMENTED]
+- **Fallback strip:** while any row shows placeholders, a quiet line above the time bar says "Local guide
+  fallback", with the reason when the playlist's guide itself is the problem (no guide address / guide address
+  failed / not downloaded yet), and a "Check guide source" button. [IMPLEMENTED] [TESTED: ScreenshotTest]
+- **Guide source panel, inside the guide:** this playlist's guide sources (and the ones added for all
+  playlists) with what each delivered (programmes, channels matched) or why it failed; Test (downloads the first
+  3 MB and reads it as XMLTV, storing nothing); Turn on / off; a new guide address, tested before it is saved,
+  which becomes the playlist's guide (failed address sources of that playlist are turned off) and starts an update;
+  Update guide now, with the refresh's progress. Back closes the panel, not the guide. [IMPLEMENTED] [TESTED:
+  RepositoryIntegrationTest, ScreenshotTest 03h-guide-source-panel]
+- **Fix found on the way:** a guide source turned off still showed its listings in the guide (the guide query
+  did not check it); it now does. [IMPLEMENTED] [TESTED]
+
+Not device verified.
+
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (326 tests, 0 failures); lint ✓; signed release ✓
+(verify-release PASS, 16 KB alignment); Hilt view models present in the release build ✓.
+
 ## 0.28.1 (2026-11-16): Back that never skips a layer, catch-up that plays the archive, a guide refresh that a repeated channel cannot break
 
 Audit findings (each one a cause of the reported bugs, found in the code, not reproduced on a TV):

@@ -29,6 +29,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.UninstallModules
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockWebServer
 import com.google.common.truth.Truth.assertThat
@@ -114,7 +115,7 @@ class ScreenshotTest {
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun seed() = runBlocking {
+    private fun seed(guidePath: String = "/guide.xml") = runBlocking {
         // A TV is never in touch mode; Robolectric starts in it, and touch mode refuses programmatic focus.
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         // Hardware bitmaps cannot be drawn into the off-screen capture, and Robolectric has no ImageDecoder:
@@ -131,7 +132,7 @@ class ScreenshotTest {
             }.build()
         }
         hilt.inject()
-        val id = playlists.addM3u("Demo IPTV", server.url("/playlist.m3u").toString(), server.url("/guide.xml").toString(), null)
+        val id = playlists.addM3u("Demo IPTV", server.url("/playlist.m3u").toString(), server.url(guidePath).toString(), null)
         System.err.println("SEED playlist refresh: " + playlists.refresh(id))
         System.err.println("SEED guide refresh: " + epg.refreshAll())
         System.err.println("SEED add-on: " + runCatching { mediaSources.addAddon(server.url("/addon/manifest.json").toString()) })
@@ -395,6 +396,32 @@ class ScreenshotTest {
 
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
+
+    @Test fun `guide without guide data - placeholders, the fallback strip and the guide source panel`() {
+        // A new playlist whose guide address does not answer (404).
+        seed(guidePath = "/missing-guide.xml")
+        // The demo playlist names a working guide in its own header too: switch that one off.
+        runBlocking { epg.observeSources().first().filter { it.lastError == null }.forEach { epg.setSourceEnabled(it.id, false) } }
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Local guide fallback", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1200); compose.waitForIdle()
+        // Every row is filled with placeholder blocks named after the channel; nothing claims to be a programme.
+        assertThat(compose.onAllNodesWithText("Guide address failed", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("No information").fetchSemanticsNodes()).isEmpty()
+        shot("03g-guide-fallback")
+        compose.onAllNodesWithText("Check guide source").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Update guide now", 10_000)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Failed:", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("03h-guide-source-panel")
+        // Back closes the panel, not the guide.
+        press(Key.Back)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Update guide now").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Local guide fallback", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
 
     @Test fun `catch-up - in the guide, Left walks into the archive and OK plays an aired programme`() {
         seed()

@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -64,7 +65,14 @@ data class GuideUiState(
     val look: com.magstrem.core.model.GuideLook = com.magstrem.core.model.GuideLook(),
     /** Earliest time the guide reaches back to: [from] unless some channel has a catch-up archive. */
     val archiveFrom: Long = 0,
+    /** Rows (remote ids) showing placeholder blocks because the guide has nothing for them. */
+    val synthetic: Set<String> = emptySet(),
+    /** Why the playlist's guide is missing, when it is (no address, failed, not downloaded yet); null when it is fine. */
+    val guideProblem: String? = null,
 ) {
+    /** The local fallback is on screen: some loaded rows show placeholders instead of listings. */
+    val fallbackActive: Boolean get() = synthetic.isNotEmpty()
+
     /**
      * Where a row starts: channels with catch-up reach back as far as their archive goes (Left walks into
      * the past); the others start at [from], so Left at their first programme still reaches the groups.
@@ -96,6 +104,7 @@ class GuideViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val handoff: com.magstrem.core.player.PlayerHandoff,
     liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
+    private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
 ) : ViewModel() {
 
     /** Live games by the channel showing each, for score pills on the programmes airing now. */
@@ -151,6 +160,7 @@ class GuideViewModel @Inject constructor(
                         it.copy(
                             loading = false, rows = filtered(allRows, it), playlistId = selection.value.first, categoryId = selection.value.second,
                             programmes = if (playlistChanged) emptyMap() else it.programmes,
+                            synthetic = if (playlistChanged) emptySet() else it.synthetic,
                             focusRow = it.focusRow.coerceIn(0, maxOf(0, (rows?.size ?: 1) - 1)),
                         )
                     }
@@ -165,6 +175,12 @@ class GuideViewModel @Inject constructor(
                 loadMutex.withLock { loaded.clear() }
                 ensureLoaded()
             }
+        }
+        // What is wrong with this playlist's guide, for the fallback badge: drawn from the stored source state.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(selection.map { it.first }.distinctUntilChanged(), epg.observeSources()) { pid, sources ->
+                guideProblem(sources.filter { it.enabled && (it.playlistId == pid || it.playlistId == null) })
+            }.distinctUntilChanged().collect { p -> _state.update { it.copy(guideProblem = p) } }
         }
         viewModelScope.launch { settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l -> _state.update { it.copy(look = l) } } }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
@@ -311,8 +327,16 @@ class GuideViewModel @Inject constructor(
                 return@launch
             }
             val missing = ids.filter { stored[it].isNullOrEmpty() }
-            // Rows with downloaded programmes appear now; the others keep their "loading" look until the panel answers.
-            _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + ids.filter { it !in missing }.associateWith { stored[it].orEmpty() }) }
+            // Rows with downloaded programmes appear now. The others get placeholder blocks at once (the guide is never
+            // blank), which real listings from the provider's panel replace if it has any.
+            val placeholders = synthesize(missing, from, s.to)
+            _state.update { st ->
+                if (st.playlistId != pid) st
+                else st.copy(
+                    programmes = st.programmes + ids.filter { it !in missing }.associateWith { stored[it].orEmpty() } + placeholders,
+                    synthetic = st.synthetic - ids.toSet() + placeholders.keys,
+                )
+            }
             if (missing.isNotEmpty()) fillFromPanel(pid, missing, from, s.to)
         }
     }
@@ -331,11 +355,87 @@ class GuideViewModel @Inject constructor(
         if (now.isEmpty()) return@withLock
         val filled = runCatching { epg.panelGuide(pid, now, from, to) }.getOrDefault(emptyMap())
         val unanswered = now.filter { filled[it].isNullOrEmpty() }
-        _state.update { st -> if (st.playlistId != pid) st else st.copy(programmes = st.programmes + now.associateWith { filled[it].orEmpty() }) }
+        // Real listings replace the placeholders; rows the panel had nothing for keep theirs.
+        if (filled.isNotEmpty()) _state.update { st ->
+            if (st.playlistId != pid) st
+            else st.copy(programmes = st.programmes + filled.filterValues { it.isNotEmpty() }, synthetic = st.synthetic - filled.filterValues { it.isNotEmpty() }.keys)
+        }
         if (unanswered.isNotEmpty()) viewModelScope.launch {
             delay(PANEL_RETRY_MS)
             loadMutex.withLock { loaded.removeAll(unanswered.toSet()) }
         }
+    }
+
+    private fun guideProblem(sources: List<com.magstrem.core.model.EpgSource>): String? = when {
+        sources.isEmpty() -> "No guide address"
+        sources.all { it.lastError != null } -> "Guide address failed"
+        sources.all { it.lastRefreshedAt == null } -> "Guide not downloaded yet"
+        else -> null
+    }
+
+    /** Placeholder blocks for rows the guide has nothing for, named after each channel (see SyntheticEpgGenerator). */
+    private fun synthesize(ids: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> {
+        if (ids.isEmpty()) return emptyMap()
+        val byId = allRows.associateBy { it.primary.remoteId }
+        return ids.associateWith { id ->
+            val ch = byId[id]?.primary
+            com.magstrem.core.data.SyntheticEpgGenerator.blocks(id, ch?.name ?: id, ch?.categoryName, from, to)
+        }
+    }
+
+    // ---------- Guide source, from inside the guide ----------
+
+    private val _sourcePanel = MutableStateFlow<GuideSourceUi?>(null)
+    /** The guide-source panel (null while closed). */
+    val sourcePanel: StateFlow<GuideSourceUi?> = _sourcePanel.asStateFlow()
+    /** What the guide refresh is doing now, for the panel ("Reading … 40,000 programmes"), or null. */
+    val refreshStatus: StateFlow<String?> = scheduler.epgStatus
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
+    private var sourceJob: Job? = null
+
+    fun openSourcePanel() {
+        val pid = _state.value.playlistId
+        _sourcePanel.value = GuideSourceUi(playlistName = _state.value.playlists.firstOrNull { it.id == pid }?.name.orEmpty())
+        sourceJob?.cancel()
+        sourceJob = viewModelScope.launch {
+            // This playlist's own guides first, then the guides added for every playlist.
+            epg.observeSourcesWithStats().collect { list ->
+                val mine = list.filter { it.playlistId == pid } + list.filter { it.playlistId == null }
+                _sourcePanel.update { it?.copy(sources = mine) }
+            }
+        }
+    }
+
+    fun closeSourcePanel() { sourceJob?.cancel(); _sourcePanel.value = null }
+
+    fun testSource(id: Long) = viewModelScope.launch {
+        _sourcePanel.update { it?.copy(results = it.results + (id to "Testing…")) }
+        val r = epg.testSource(id)
+        _sourcePanel.update { it?.copy(results = it.results + (id to r.message)) }
+    }
+
+    fun toggleSource(id: Long, enabled: Boolean) = viewModelScope.launch { epg.setSourceEnabled(id, enabled) }
+
+    fun setUrlDraft(v: String) = _sourcePanel.update { it?.copy(urlDraft = v, urlResult = null) }
+
+    /** Tests the address typed in; when it works, makes it this playlist's guide and updates the guide now. */
+    fun useDraftUrl() {
+        val pid = _state.value.playlistId ?: return
+        val url = _sourcePanel.value?.urlDraft?.trim().orEmpty()
+        if (url.isEmpty()) return
+        viewModelScope.launch {
+            _sourcePanel.update { it?.copy(urlResult = "Testing…", busy = true) }
+            val r = epg.testGuideUrl(url)
+            if (!r.ok) { _sourcePanel.update { it?.copy(urlResult = r.message, busy = false) }; return@launch }
+            epg.useGuideUrl(pid, url)
+            scheduler.refreshEpgNow()
+            _sourcePanel.update { it?.copy(urlResult = "${r.message}. Saved; the guide is updating.", urlDraft = "", busy = false) }
+        }
+    }
+
+    fun refreshGuideNow() {
+        scheduler.refreshEpgNow()
+        _sourcePanel.update { it?.copy(urlResult = null) }
     }
 
     fun slotsFor(row: Int): List<GuideSlot> {
@@ -444,3 +544,14 @@ class GuideViewModel @Inject constructor(
         private const val PANEL_RETRY_MS = 120_000L
     }
 }
+
+/** The guide-source panel opened from the guide: the playlist's guides, their state, a test, a new address. */
+data class GuideSourceUi(
+    val playlistName: String = "",
+    val sources: List<com.magstrem.core.model.EpgSource> = emptyList(),
+    /** Test results by source id. */
+    val results: Map<Long, String> = emptyMap(),
+    val urlDraft: String = "",
+    val urlResult: String? = null,
+    val busy: Boolean = false,
+)

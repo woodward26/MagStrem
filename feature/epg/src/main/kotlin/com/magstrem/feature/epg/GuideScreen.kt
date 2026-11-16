@@ -16,6 +16,7 @@ import com.magstrem.core.designsystem.MagMotion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.Crossfade
 import com.magstrem.core.designsystem.tvRowGroup
+import com.magstrem.core.designsystem.TvTextField
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -154,6 +155,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val gridFrom = minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
+    val sourcePanel by viewModel.sourcePanel.collectAsStateWithLifecycle()
+    val refreshStatus by viewModel.refreshStatus.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
@@ -183,11 +186,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     // the cursor went into it), and only then leaves the guide. Handled on the key path, before navigation.
     val drawerOut = categoriesFocused && look.categories != com.magstrem.core.model.GuideCategoryMode.ALWAYS
     fun guideBack(): Boolean = when {
+        sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
         drawerOut && s.rows.isNotEmpty() -> { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() }; true }
         else -> false
     }
-    BackHandler(enabled = s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = sourcePanel != null || s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
@@ -209,13 +213,14 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
                         row = row,
-                        programme = viewModel.focusedSlot()?.programme,
+                        // A placeholder block is not a programme: the header shows the channel alone (no "live", no countdown).
+                        programme = viewModel.focusedSlot()?.programme?.takeUnless { it.synthetic },
                         previewing = preview != null && s.previewChannelId == row?.primary?.id,
                         video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                         fmt = timeFmt,
                         clock = look.clock,
                     )
-                    com.magstrem.core.model.GuideHeaderMode.COMPACT -> CompactHeader(row, viewModel.focusedSlot()?.programme, timeFmt, look.clock)
+                    com.magstrem.core.model.GuideHeaderMode.COMPACT -> CompactHeader(row, viewModel.focusedSlot()?.programme?.takeUnless { it.synthetic }, timeFmt, look.clock)
                     com.magstrem.core.model.GuideHeaderMode.OFF -> Unit
                 }
                 Row(Modifier.weight(1f)) {
@@ -232,6 +237,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         onCustomize = onCustomize,
                     )
                     Column(Modifier.weight(1f)) {
+                        if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
                         TimeHeader(
                             s.viewStart, s.span, timeFmt, geometry, onNow = viewModel::jumpToNow,
                             // While the groups are folded away, the group shown is named here, with the way back.
@@ -338,12 +344,104 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onAssignGuide = { viewModel.hideDetails(); onAssignGuide(row.primary.id) },
                     onClose = viewModel::hideDetails,
                     modifier = Modifier.align(Alignment.CenterEnd),
+                    onGuideSource = { viewModel.hideDetails(); viewModel.openSourcePanel() },
                 )
             }
         }
         s.message?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(3_000); viewModel.clearMessage() }
             GlassPanel(Modifier.align(Alignment.TopCenter).padding(24.dp)) { Text(msg, color = MagColors.Warning) }
+        }
+        sourcePanel?.let { ui ->
+            GuideSourcePanel(
+                ui, refreshStatus,
+                onTest = viewModel::testSource, onToggle = viewModel::toggleSource, onDraft = viewModel::setUrlDraft,
+                onUse = viewModel::useDraftUrl, onRefresh = viewModel::refreshGuideNow,
+                onClose = { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() } },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+    }
+}
+
+/**
+ * Shown above the grid while some rows show placeholder blocks: says so quietly, with the reason when the
+ * playlist's guide itself is the problem, and one button to the guide source.
+ */
+@Composable
+private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Warning))
+        Text(
+            "Local guide fallback" + (problem?.let { " · $it" } ?: " · some channels have no guide data") + " — placeholders shown",
+            style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        MagButton("Check guide source", onSource, compact = true)
+    }
+}
+
+/**
+ * The playlist's guide sources without leaving the guide: what each delivered or why it failed, a test of each,
+ * a new guide address (tested before it is saved), and "Update guide now".
+ */
+@Composable
+private fun GuideSourcePanel(
+    ui: GuideSourceUi,
+    refreshStatus: String?,
+    onTest: (Long) -> Unit,
+    onToggle: (Long, Boolean) -> Unit,
+    onDraft: (String) -> Unit,
+    onUse: () -> Unit,
+    onRefresh: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestWhenReady() }
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    GlassPanel(modifier.fillMaxHeight().width(520.dp).padding(vertical = 16.dp, horizontal = 12.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text("Guide source", style = MaterialTheme.typography.headlineSmall)
+                Text(ui.playlistName.ifEmpty { "This playlist" }, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            }
+            if (ui.sources.isEmpty()) item {
+                Text("This playlist has no guide address. Enter one below (the provider usually gives an XMLTV address).", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+            }
+            items(ui.sources, key = { it.id }) { src ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MagColors.S1).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(src.name + if (src.enabled) "" else " (off)", style = MaterialTheme.typography.titleMedium)
+                    Text(src.url, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val status = when {
+                        src.lastError != null -> "Failed: ${src.lastError}"
+                        src.lastRefreshedAt == null -> "Not downloaded yet"
+                        else -> "Updated ${fmt.format(Date(src.lastRefreshedAt!!))} · ${"%,d".format(src.programmes ?: 0)} programmes" +
+                            (src.playlistChannels?.let { total -> " · ${src.matchedChannels ?: 0} of $total channels matched" } ?: "")
+                    }
+                    Text(status, style = MaterialTheme.typography.bodyMedium, color = if (src.lastError != null) MagColors.Warning else MagColors.TextSecondary)
+                    ui.results[src.id]?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MagButton("Test", { onTest(src.id) }, compact = true)
+                        MagButton(if (src.enabled) "Turn off" else "Turn on", { onToggle(src.id, !src.enabled) }, compact = true)
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvTextField(ui.urlDraft, onDraft, "New guide address (XMLTV)", Modifier.fillMaxWidth(), placeholder = "http://…/epg.xml.gz")
+                    ui.urlResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }
+                    refreshStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MagButton("Test and use", onUse, enabled = !ui.busy && ui.urlDraft.isNotBlank())
+                        MagButton("Update guide now", onRefresh, Modifier.focusRequester(first))
+                        MagButton("Close", onClose)
+                    }
+                }
+            }
         }
     }
 }
@@ -422,7 +520,7 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
             if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.size(14.dp))
         }
         Text(
-            programme?.description ?: if (programme == null && row != null) "No guide information for this channel." else "",
+            programme?.description ?: if (programme == null && row != null) "No guide information for this channel. The guide shows placeholder blocks for it; check the guide source to get listings." else "",
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp).widthIn(max = 520.dp),
         )
@@ -661,10 +759,12 @@ private fun GuideRow(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp * scale),
                         color = if (focused) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
                     )
+                    // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                     Text(
                         p?.title ?: if (loaded) "No information" else "…",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp * scale), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
-                        color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; else -> MagColors.Text },
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp * scale, fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+                        color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; p.synthetic -> MagColors.TextSecondary; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 140.dp) {
@@ -710,6 +810,7 @@ private fun ProgrammeDetails(
     onAssignGuide: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
+    onGuideSource: () -> Unit = {},
 ) {
     val p = slot.programme
     val now = System.currentTimeMillis()
@@ -717,13 +818,20 @@ private fun ProgrammeDetails(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onReminder() }
     GlassPanel(modifier.fillMaxHeight().width(380.dp).padding(vertical = 16.dp, horizontal = 12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (p == null) {
-                // No guide data for this channel: only the channel and what can be done with it.
+            if (p == null || p.synthetic) {
+                // No guide data for this channel: only the channel and what can be done with it. A placeholder block
+                // has times but no programme, so no reminder or recording by title; its archive can still be played.
                 Text(row.primary.name, style = MaterialTheme.typography.headlineLarge)
-                Text("No programme information for this channel. Assign guide data to match it to a guide source.",
-                    style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+                if (p != null) Text("${fmt.format(Date(p.startMillis))} – ${fmt.format(Date(p.stopMillis))} · placeholder", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                Text(
+                    "No programme information for this channel. The guide shows placeholder blocks so the grid stays complete. " +
+                        "Check the guide source, or assign guide data to match this channel to a guide.",
+                    style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                )
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
+                    if (p != null && p.stopMillis <= now && onFromStart != null) MagButton("Watch (catch-up)", onFromStart, Modifier.focusRequester(focus))
+                    else MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
+                    MagButton("Guide source", onGuideSource)
                     ChannelActions(row, onFavorite, onHide, onAssignGuide)
                     MagButton("Close", onClose)
                 }

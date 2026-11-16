@@ -38,6 +38,20 @@ import javax.inject.Singleton
 
 data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?)
 
+/** What a guide address delivered when tested ([EpgRepository.testGuideUrl]). */
+data class GuideTestResult(val ok: Boolean, val channels: Int, val programmes: Int, val message: String)
+
+/** Reads at most [limit] bytes, then reports the end of the stream. */
+internal class LimitedInputStream(input: java.io.InputStream, private var limit: Long) : java.io.FilterInputStream(input) {
+    override fun read(): Int = if (limit <= 0) -1 else super.read().also { if (it >= 0) limit-- }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (limit <= 0) return -1
+        val n = super.read(b, off, minOf(len.toLong(), limit).toInt())
+        if (n > 0) limit -= n
+        return n
+    }
+}
+
 @Singleton
 class EpgRepository @Inject constructor(
     private val epgDao: EpgDao,
@@ -84,6 +98,55 @@ class EpgRepository @Inject constructor(
     }
 
     suspend fun deleteSource(id: Long) = withContext(io) { epgDao.deleteSource(id) }
+
+    suspend fun setSourceEnabled(id: Long, enabled: Boolean) = withContext(io) { epgDao.setSourceEnabled(id, enabled) }
+
+    /**
+     * Checks a guide address without storing anything: downloads the first part (at most [TEST_BYTES]) and
+     * reads it as XMLTV. Says whether it answered, and how many channels and programmes that part holds.
+     */
+    suspend fun testGuideUrl(url: String, userAgent: String? = null): GuideTestResult = withContext(io) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            return@withContext GuideTestResult(false, 0, 0, "That is not a web address (it must start with http:// or https://)")
+        }
+        var channels = 0
+        var programmes = 0
+        try {
+            fetcher.fetch(clean, userAgent) { stream ->
+                // A cut-off sample ends in a parse error by design; what was read before it is what counts.
+                runCatching { parser.parse(LimitedInputStream(stream, TEST_BYTES), null, 0, null, { channels++ }, { programmes++ }) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpStatusException) {
+            return@withContext GuideTestResult(false, 0, 0, "The server answered with an error (HTTP ${e.code})")
+        } catch (e: Exception) {
+            return@withContext GuideTestResult(false, 0, 0, "Could not reach it: ${Redaction.text(e.message ?: e.javaClass.simpleName)}")
+        }
+        if (channels == 0 && programmes == 0) GuideTestResult(false, 0, 0, "It answered, but what it sent is not an XMLTV guide")
+        else GuideTestResult(true, channels, programmes, "Works: ${"%,d".format(channels)} channels and ${"%,d".format(programmes)} programmes in the first part")
+    }
+
+    /** [testGuideUrl] for a stored source (Xtream guides resolve their address from the saved login). */
+    suspend fun testSource(id: Long): GuideTestResult = withContext(io) {
+        val source = epgDao.source(id) ?: return@withContext GuideTestResult(false, 0, 0, "This guide source no longer exists")
+        val url = runCatching { resolveUrl(source) }.getOrNull() ?: return@withContext GuideTestResult(false, 0, 0, "No guide address is available for this source")
+        testGuideUrl(url, source.playlistId?.let { playlistDao.get(it)?.userAgent })
+    }
+
+    /**
+     * Makes [url] a guide source of the playlist (reusing it when it is already one, switched on), and switches
+     * off that playlist's other address sources that failed, so the next refresh reads the new one. Returns its id.
+     */
+    suspend fun useGuideUrl(playlistId: Long, url: String): Long = withContext(io) {
+        val clean = url.trim()
+        val existing = epgDao.sourcesForPlaylist(playlistId)
+        val id = existing.firstOrNull { it.url == clean }?.also { epgDao.setSourceEnabled(it.id, true) }?.id
+            ?: epgDao.insertSource(EpgSourceEntity(name = "${playlistDao.get(playlistId)?.name ?: "Playlist"} guide", url = clean, playlistId = playlistId))
+        existing.filter { it.id != id && it.url != null && it.lastError != null }.forEach { epgDao.setSourceEnabled(it.id, false) }
+        id
+    }
 
     /**
      * Whether the guide should be downloaded again now: a source never downloaded, one last updated more than
@@ -316,6 +379,8 @@ class EpgRepository @Inject constructor(
     )
 
     private companion object {
+        /** How much of a guide a test reads: enough for its channel list and the first programmes. */
+        private const val TEST_BYTES = 3L * 1024 * 1024
         const val TAG = "MagEpg"
         const val DAY_MS = 86_400_000L
         const val KEEP_PAST_MS = 6 * 3_600_000L
