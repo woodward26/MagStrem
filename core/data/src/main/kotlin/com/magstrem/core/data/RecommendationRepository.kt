@@ -32,7 +32,8 @@ class WatchHistoryRepository @Inject constructor(
         record(WatchKind.CHANNEL, "${channel.playlistId}:${channel.remoteId}", channel.name, listOfNotNull(channel.categoryName), startedAt, durationMs)
 
     suspend fun recordMedia(item: MediaItem, startedAt: Long, durationMs: Long) =
-        record(WatchKind.MEDIA, item.key.encode(), item.seriesTitle ?: item.title, item.genres, startedAt, durationMs)
+        // Catch-up programmes leave the archive after a few days: nothing to recommend later.
+        if (item.key.sourceId == com.magstrem.core.model.MediaKey.CATCHUP_SOURCE) Unit else record(WatchKind.MEDIA, item.key.encode(), item.seriesTitle ?: item.title, item.genres, startedAt, durationMs)
 
     private suspend fun record(kind: WatchKind, key: String, title: String, categories: List<String>, startedAt: Long, durationMs: Long) = withContext(io) {
         if (durationMs < MIN_RECORD_MS || profiles.isPrivateViewing()) return@withContext

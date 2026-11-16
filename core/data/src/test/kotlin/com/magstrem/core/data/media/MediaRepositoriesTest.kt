@@ -93,7 +93,12 @@ class MediaRepositoriesTest {
         val profiles = ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO)
         sources = MediaSourceRepository(db.mediaSourceDao(), db.playlistDao(), secrets, http, XtreamClient(http), MediaEndpoints(server.url("/plextv/")), Dispatchers.IO)
         progress = ProgressRepository(db.watchProgressDao(), profiles, sources, Dispatchers.IO)
-        library = LibraryRepository(sources, progress, db.recordingDao(), Dispatchers.IO)
+        val channelRepo = com.magstrem.core.data.ChannelRepository(db.channelDao(), db.playlistDao(), secrets, XtreamClient(http), profiles, Dispatchers.IO)
+        val epgRepo = com.magstrem.core.data.EpgRepository(
+            db.epgDao(), db.playlistDao(), db.channelDao(), secrets, SettingsRepository(context), com.magstrem.core.data.HttpFetcher(http),
+            com.magstrem.data.xmltv.XmltvParser { android.util.Xml.newPullParser() }, XtreamClient(http), profiles, Dispatchers.IO,
+        )
+        library = LibraryRepository(sources, progress, db.recordingDao(), channelRepo, epgRepo, Dispatchers.IO)
         metadata = MetadataRepository(http, secrets, db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
     }
 

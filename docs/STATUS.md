@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.22.0 (2026-11-15): catch-up
+
+Before: the catch-up days a playlist declares were read and shown as a badge, nothing more; the guide kept
+only six hours of the past and could not play it.
+
+- **Watch aired programmes from the channel's archive.** In the guide, channels with catch-up reach back as far
+  as their archive goes (Left walks back in time; on other channels Left still opens the groups). Aired
+  programmes in the archive stay bright with a replay mark; OK plays one from its start in the on-demand player
+  (seekable, pause, standard player or mpv). Channels without an archive show their past greyed out.
+  [IMPLEMENTED] [TESTED: Robolectric, BBC One demo channel with a 2-day archive, Left then OK]
+- **Watch from the start:** the details panel offers it for the programme on now (and "Watch (catch-up)" for
+  aired ones); the live player's controls have **Start over**. [IMPLEMENTED]
+- **Archive addresses:** Xtream Codes accounts (`/timeshift/user/pass/minutes/YYYY-MM-DD:HH-MM/id.ts`, in the
+  panel's own time zone, which it reports at sign-in); M3U `catchup="default"`, `"append"` (with
+  `catchup-source` templates and their `{utc}`, `${start}`, `{duration:60}`, `{Y}-{m}-{d}`... placeholders),
+  `"shift"`/`"timeshift"`, `"flussonic"`/`"fs"` and `"xc"`, following Kodi's IPTV Simple client. A rule in the
+  `#EXTM3U` line applies to every channel without its own. [IMPLEMENTED] [TESTED: unit (every rule) +
+  repository integration (Xtream with a London panel, M3U shift and template)]
+- **The guide keeps the past** as far back as the longest archive among the viewer's channels (at most a week;
+  six hours when no channel has one), so aired programmes can be found. Catch-up titles are not added to
+  Continue watching or recommendations (they leave the archive), and never open a second connection for seek
+  thumbnails. Database v9 stores each M3U channel's catch-up rule. [IMPLEMENTED] [TESTED: migration]
+- Not device verified: whether a given provider's archive answers at these addresses can only be seen on a TV.
+
+Gate: unit + Robolectric tests, lint, signed release build and `scripts/verify-release.sh`. Not run on a TV.
+
 ## 0.21.0 (2026-11-15): remote buttons
 
 - **Settings → Remote buttons:** give any remote button a job. "Press a button to set it" learns whatever the

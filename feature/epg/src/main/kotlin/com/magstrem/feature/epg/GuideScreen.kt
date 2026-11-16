@@ -139,7 +139,7 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
  * Play/Pause jumps to now, CH+/CH- page through channels.
  */
 @Composable
-fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
+fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
@@ -249,8 +249,14 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                                                     val slot = viewModel.focusedSlot()
                                                     val now = System.currentTimeMillis()
-                                                    if (row != null && (slot?.programme == null || slot.programme!!.isAiringAt(now))) play(row.primary.id)
-                                                    else viewModel.showDetails()
+                                                    val p = slot?.programme
+                                                    // A programme that has ended plays from the channel's archive, when it has one.
+                                                    val catchup = if (row != null && p != null && p.stopMillis <= now) s.catchupKey(row, p) else null
+                                                    when {
+                                                        catchup != null -> { viewModel.stopPreview(); onPlayCatchup(catchup) }
+                                                        row != null && (p == null || p.isAiringAt(now)) -> play(row.primary.id)
+                                                        else -> viewModel.showDetails()
+                                                    }
                                                     true
                                                 }
                                                 else -> false
@@ -261,7 +267,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                     itemsIndexed(s.rows, key = { _, lc -> lc.primary.id }) { index, lc ->
                                         GuideRow(
                                             lc = lc,
-                                            slots = GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.from, s.to),
+                                            // Drawn from the earliest time shown, so channels without an archive show their past
+                                            // greyed out while a catch-up row is browsed back; the cursor still stops at [rowFrom].
+                                            slots = GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from, s.to),
                                             loaded = s.programmes.containsKey(lc.primary.remoteId),
                                             viewStart = s.viewStart,
                                             rowFocused = index == s.focusRow && gridFocused,
@@ -290,6 +298,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 ProgrammeDetails(slot, row, p != null && viewModel.reminderFor(p, row.primary.remoteId) != null, detailsFocus, timeFmt,
                     recording = p?.let { viewModel.recordingFor(it, row.primary.remoteId) },
                     onWatch = { play(row.primary.id) },
+                    // From the start: an aired programme, or the one on now, from the channel's archive.
+                    onFromStart = p?.let { prog -> s.catchupKey(row, prog) }?.let { key -> { viewModel.stopPreview(); onPlayCatchup(key) } },
                     onReminder = { p?.let { viewModel.toggleReminder(row, it) } },
                     onRecord = { p?.let { viewModel.toggleRecording(row, it) } },
                     onRecordSeries = { p?.let { viewModel.recordSeries(row, it) } },
@@ -589,6 +599,8 @@ private fun GuideRow(
                 val airing = p?.isAiringAt(now) == true
                 // The highlight fades from cell to cell instead of snapping.
                 val ended = p != null && p.stopMillis <= now
+                // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
+                val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p!!.startMillis, now)
                 // Read while drawing, not composing: the fade repaints the cell without recomposing the row.
                 val fill = animateColorAsState(
                     when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
@@ -600,6 +612,7 @@ private fun GuideRow(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (look.sportDots && p != null && p.isSport() && airing) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                    if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
                     if (look.startTimes && p != null && w > 70.dp) Text(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp * scale),
                         color = if (focused) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
@@ -607,7 +620,7 @@ private fun GuideRow(
                     Text(
                         p?.title ?: if (loaded) "No information" else "…",
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp * scale), maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
-                        color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded) -> MagColors.Dim; else -> MagColors.Text },
+                        color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 60.dp) {
@@ -638,6 +651,7 @@ private fun ProgrammeDetails(
     fmt: DateFormat,
     recording: Recording?,
     onWatch: () -> Unit,
+    onFromStart: (() -> Unit)? = null,
     onReminder: () -> Unit,
     onRecord: () -> Unit,
     onRecordSeries: () -> Unit,
@@ -679,6 +693,7 @@ private fun ProgrammeDetails(
             p.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 8, overflow = TextOverflow.Ellipsis) }
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 6.dp)) {
                 when {
+                    p.stopMillis <= now && onFromStart != null -> MagButton("Watch (catch-up)", onFromStart, Modifier.focusRequester(focus))
                     p.isAiringAt(now) -> MagButton("Watch now", onWatch, Modifier.focusRequester(focus))
                     p.startMillis > now -> MagButton(if (hasReminder) "Cancel reminder" else "Remind me", {
                         val needsPermission = Build.VERSION.SDK_INT >= 33 && !hasReminder &&
@@ -688,6 +703,7 @@ private fun ProgrammeDetails(
                     }, Modifier.focusRequester(focus))
                     else -> MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
                 }
+                if (p.isAiringAt(now) && onFromStart != null) MagButton("Watch from the start", onFromStart)
                 if (p.stopMillis > now) {
                     MagButton(
                         when (recording?.state) {

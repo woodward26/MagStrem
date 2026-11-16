@@ -62,7 +62,25 @@ data class GuideUiState(
     val previewChannelId: Long? = null,
     /** How the viewer wants the guide to look. */
     val look: com.magstrem.core.model.GuideLook = com.magstrem.core.model.GuideLook(),
+    /** Earliest time the guide reaches back to: [from] unless some channel has a catch-up archive. */
+    val archiveFrom: Long = 0,
 ) {
+    /**
+     * Where a row starts: channels with catch-up reach back as far as their archive goes (Left walks into
+     * the past); the others start at [from], so Left at their first programme still reaches the groups.
+     */
+    fun rowFrom(lc: LogicalChannel): Long {
+        val days = lc.primary.catchupDays ?: 0
+        if (days <= 0 || archiveFrom >= from) return from
+        return maxOf(archiveFrom, GuideLayout.floorToHalfHour(System.currentTimeMillis() - days * 86_400_000L))
+    }
+
+    /** The catch-up item for [programme] on [lc] (encoded media key), when its archive covers it. */
+    fun catchupKey(lc: LogicalChannel, programme: EpgProgramme): String? {
+        if (!com.magstrem.core.playback.Catchup.available(lc.primary.catchupDays, programme.startMillis, System.currentTimeMillis())) return null
+        return com.magstrem.core.model.MediaKey.catchup(lc.primary.playlistId, lc.primary.remoteId, programme.startMillis, programme.stopMillis).encode()
+    }
+
     /** Milliseconds of programmes across the grid. */
     val span: Long get() = look.spanMillis
 }
@@ -100,7 +118,9 @@ class GuideViewModel @Inject constructor(
         viewModelScope.launch {
             val days = settings.current().epgDaysAhead
             val from = GuideLayout.floorToHalfHour(now) - GuideLayout.HALF_HOUR
-            _state.update { it.copy(from = from, to = now + days * 86_400_000L, viewStart = from, focusAnchor = now) }
+            val archiveDays = runCatching { channels.maxCatchupDays() }.getOrDefault(0)
+            val archiveFrom = if (archiveDays > 0) GuideLayout.floorToHalfHour(now - archiveDays * 86_400_000L) else from
+            _state.update { it.copy(from = from, archiveFrom = archiveFrom, to = now + days * 86_400_000L, viewStart = from, focusAnchor = now) }
             ensureLoaded() // rows may have arrived before the window was known
         }
         viewModelScope.launch {
@@ -249,7 +269,7 @@ class GuideViewModel @Inject constructor(
                 s.rows.slice(range).map { it.primary.remoteId }.filter { loaded.add(it) }
             }
             if (ids.isEmpty()) return@launch
-            val data = runCatching { epg.guide(pid, ids, s.from, s.to) }.getOrElse { e ->
+            val data = runCatching { epg.guide(pid, ids, minOf(s.archiveFrom, s.from), s.to) }.getOrElse { e ->
                 loadMutex.withLock { loaded.removeAll(ids.toSet()) }
                 _state.update { it.copy(message = "Could not load the guide: ${e.message}") }
                 return@launch
@@ -261,7 +281,7 @@ class GuideViewModel @Inject constructor(
     fun slotsFor(row: Int): List<GuideSlot> {
         val s = _state.value
         val lc = s.rows.getOrNull(row) ?: return emptyList()
-        return GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.from, s.to)
+        return GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), s.rowFrom(lc), s.to)
     }
 
     fun focusedSlot(): GuideSlot? {
@@ -287,7 +307,7 @@ class GuideViewModel @Inject constructor(
         val slots = slotsFor(s.focusRow)
         val i = GuideLayout.indexAt(slots, s.focusAnchor)
         val target = slots.getOrNull(i + delta) ?: return false
-        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, it.from, it.to)) }
+        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
     }
 

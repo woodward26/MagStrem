@@ -101,11 +101,17 @@ class EpgRepository @Inject constructor(
     /** Changes whenever a guide refresh finishes (or a source is added or removed). */
     val updates: Flow<List<Pair<Long, Long?>>> get() = epgDao.observeSources().map { list -> list.map { it.id to it.lastRefreshedAt } }
 
+    /**
+     * How far back programmes are kept: six hours, or as far as the longest catch-up archive among the
+     * viewer's channels reaches (at most a week), so past programmes can be found and played.
+     */
+    private suspend fun keepPastMs(): Long = maxOf(KEEP_PAST_MS, runCatching { channelDao.maxCatchupDays() }.getOrDefault(0).coerceIn(0, 7) * DAY_MS)
+
     /** Refreshes every enabled source. [onProgress] gets a short line for the viewer ("Reading … 40,000 programmes"). */
     suspend fun refreshAll(onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
         val results = epgDao.enabledSources().map { refresh(it, onProgress) }
         onProgress("Matching channels to the guide…")
-        epgDao.pruneEndedBefore(System.currentTimeMillis() - KEEP_PAST_MS)
+        epgDao.pruneEndedBefore(System.currentTimeMillis() - keepPastMs())
         rematchAll()
         results
     }
@@ -114,7 +120,7 @@ class EpgRepository @Inject constructor(
         val generation = maxOf(System.nanoTime(), source.activeGeneration + 1)
         val prefs = settings.current()
         val now = System.currentTimeMillis()
-        val window = XmltvParser.Window(now - KEEP_PAST_MS, now + prefs.epgDaysAhead * DAY_MS)
+        val window = XmltvParser.Window(now - keepPastMs(), now + prefs.epgDaysAhead * DAY_MS)
         return try {
             val url = resolveUrl(source) ?: throw IllegalStateException("No guide URL available for this source")
             val ua = source.playlistId?.let { playlistDao.get(it)?.userAgent }

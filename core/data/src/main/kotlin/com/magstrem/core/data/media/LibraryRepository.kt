@@ -26,6 +26,8 @@ class LibraryRepository @Inject constructor(
     private val sources: MediaSourceRepository,
     private val progress: ProgressRepository,
     private val recordings: RecordingDao,
+    private val channels: com.magstrem.core.data.ChannelRepository,
+    private val epg: com.magstrem.core.data.EpgRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     suspend fun libraries(sourceId: Long): List<MediaLibrary> = guarded(sourceId) { sources.client(sourceId).libraries() }
@@ -41,6 +43,7 @@ class LibraryRepository @Inject constructor(
 
     suspend fun item(key: MediaKey): MediaItem {
         if (key.sourceId == MediaKey.RECORDINGS_SOURCE) return recordingItem(key)
+        if (key.sourceId == MediaKey.CATCHUP_SOURCE) return catchupItem(key)
         return remoteItem(key)
     }
 
@@ -91,7 +94,31 @@ class LibraryRepository @Inject constructor(
     }
 
     /** Builds a player request, starting at the resume position unless [fromStart]. */
+    /** A catch-up key's parts: playlist, start, stop, channel remote id. */
+    private fun catchupParts(key: MediaKey): CatchupParts {
+        val p = key.itemId.split(':', limit = 4)
+        require(p.size == 4) { "Not a catch-up item" }
+        return CatchupParts(p[0].toLong(), p[1].toLong(), p[2].toLong(), p[3])
+    }
+
+    private data class CatchupParts(val playlistId: Long, val start: Long, val stop: Long, val remoteId: String)
+
+    /** A past programme as a playable item: its guide title and description, the channel as series title. */
+    private suspend fun catchupItem(key: MediaKey): MediaItem {
+        val c = catchupParts(key)
+        val channel = channels.channelByRemoteId(c.playlistId, c.remoteId)
+        val programme = runCatching { epg.guide(c.playlistId, listOf(c.remoteId), c.start, c.start + 1)[c.remoteId]?.firstOrNull { it.startMillis == c.start } }.getOrNull()
+        return MediaItem(
+            key = key, type = MediaType.VIDEO, title = programme?.title ?: channel?.name ?: "Catch-up",
+            overview = programme?.description, seriesTitle = channel?.name, posterUrl = programme?.iconUrl ?: channel?.logoUrl,
+        )
+    }
+
     suspend fun playback(item: MediaItem, fromStart: Boolean): PlaybackRequest {
+        if (item.key.sourceId == MediaKey.CATCHUP_SOURCE) {
+            val c = catchupParts(item.key)
+            return channels.catchupRequest(c.playlistId, c.remoteId, c.start, c.stop)
+        }
         if (item.key.sourceId == MediaKey.RECORDINGS_SOURCE) {
             val file = withContext(io) { recordings.get(item.key.itemId.toLong())?.filePath?.let(::File) }
                 ?.takeIf { it.isFile } ?: throw IllegalStateException("The recording file is missing (storage removed?)")
@@ -118,7 +145,8 @@ class LibraryRepository @Inject constructor(
 
     /** Seek-preview thumbnails need a second read of the file; not for single-connection IPTV accounts. */
     suspend fun previewsAllowed(item: MediaItem): Boolean =
-        item.key.sourceId < 0 || runCatching { sources.client(item.key.sourceId).allowsParallelReads }.getOrDefault(false)
+        // Local recordings yes; catch-up no: a second read would be a second stream on the IPTV account.
+        item.key.sourceId == MediaKey.RECORDINGS_SOURCE || item.key.sourceId >= 0 && runCatching { sources.client(item.key.sourceId).allowsParallelReads }.getOrDefault(false)
 
     /**
      * Server-side transcode of [item] starting at [positionMs], for files the device failed to decode.

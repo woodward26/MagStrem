@@ -252,6 +252,14 @@ class PlayerViewModel @Inject constructor(
     /** Remapped remote buttons pressed while this player is on screen. */
     val remoteActions: kotlinx.coroutines.flow.SharedFlow<com.magstrem.core.model.RemoteAction> = remoteCommands.actions
 
+    /** The programme on now from its start, as a catch-up item, when the channel's archive covers it. */
+    fun startOverKey(): String? {
+        val ch = _ui.value.channel ?: return null
+        val now = _ui.value.nowNext.now ?: return null
+        if (!com.magstrem.core.playback.Catchup.available(ch.catchupDays, now.startMillis, System.currentTimeMillis())) return null
+        return com.magstrem.core.model.MediaKey.catchup(ch.playlistId, ch.remoteId, now.startMillis, now.stopMillis).encode()
+    }
+
     /** The channel watched before the current one, for "previous channel". */
     private var previousChannel: Channel? = null
 

@@ -132,6 +132,35 @@ class ChannelRepository @Inject constructor(
         return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent, drm = drm)
     }
 
+    /** Days of catch-up the longest archive among the viewer's channels covers (0 = none, at most 7 used). */
+    suspend fun maxCatchupDays(): Int = withContext(io) { channelDao.maxCatchupDays().coerceIn(0, 7) }
+
+    private val panelZones = java.util.concurrent.ConcurrentHashMap<Long, java.time.ZoneId>()
+
+    /**
+     * A past (or the current) programme from the channel's catch-up archive, playable like a film: from its
+     * start, seekable, nothing saved as "continue watching". Throws when the channel has no archive or the
+     * playlist does not say how to reach it.
+     */
+    suspend fun catchupRequest(playlistId: Long, remoteId: String, startMs: Long, stopMs: Long): PlaybackRequest = withContext(io) {
+        val ch = channelDao.getByRemoteId(playlistId, remoteId) ?: throw PlaybackUnavailableException("Channel is no longer in the playlist")
+        val live = requestFor(ch)
+        val now = System.currentTimeMillis()
+        if (!com.magstrem.core.playback.Catchup.available(ch.catchupDays, startMs, now)) throw PlaybackUnavailableException("This programme is not in the channel's catch-up archive")
+        val url = if (ch.streamUrl.startsWith(PlaylistRepository.XTREAM_SCHEME)) {
+            val creds = secrets.xtreamCredentials(ch.playlistId) ?: throw PlaybackUnavailableException("Xtream login missing; edit the playlist")
+            val streamId = ch.streamUrl.removePrefix(PlaylistRepository.XTREAM_SCHEME).toLong()
+            // The panel reads archive times in its own time zone, which it reports at sign-in.
+            val zone = panelZones[playlistId] ?: (runCatching { xtream.authenticate(creds).serverTimezone }.getOrNull()
+                ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC).also { panelZones[playlistId] = it }
+            com.magstrem.core.playback.Catchup.xtream(xtream.serverBase(creds), creds.username, creds.password, streamId, startMs, stopMs, zone)
+        } else {
+            com.magstrem.core.playback.Catchup.m3u(ch.streamUrl, ch.catchupType, ch.catchupSource, startMs, stopMs, now)
+                ?: throw PlaybackUnavailableException("The playlist marks this channel for catch-up but does not say where its archive is")
+        }
+        live.copy(url = url, isLive = false, startPositionMs = 0)
+    }
+
     /** Simultaneous streams the account allows (Xtream `max_connections`); null for M3U or when unknown. */
     suspend fun connectionLimit(playlistId: Long): Int? = withContext(io) {
         val playlist = playlistDao.get(playlistId) ?: return@withContext null

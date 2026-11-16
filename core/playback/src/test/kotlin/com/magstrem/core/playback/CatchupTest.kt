@@ -1,0 +1,56 @@
+package com.magstrem.core.playback
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import java.time.ZoneId
+
+class CatchupTest {
+    // 2026-11-15 18:30:00 UTC, a 90-minute programme, watched at 21:00 UTC.
+    private val start = 1_794_767_400_000L
+    private val end = start + 90 * 60_000L
+    private val now = start + 150 * 60_000L
+
+    @Test fun `archive window`() {
+        assertThat(Catchup.available(3, start, now)).isTrue()
+        assertThat(Catchup.available(0, start, now)).isFalse()
+        assertThat(Catchup.available(null, start, now)).isFalse()
+        assertThat(Catchup.available(1, start - 2 * 86_400_000L, now)).isFalse() // older than the archive
+        assertThat(Catchup.available(3, now + 60_000, now)).isFalse() // not started yet
+    }
+
+    @Test fun `xtream archive uses the panel's time zone and whole minutes`() {
+        val url = Catchup.xtream("http://panel.example:8080/", "me", "p@ss word", 1234, start, end + 10_000, ZoneId.of("America/New_York"))
+        assertThat(url).isEqualTo("http://panel.example:8080/timeshift/me/p%40ss%20word/91/2026-11-15:13-30/1234.ts")
+    }
+
+    @Test fun `default and append fill the template`() {
+        assertThat(Catchup.m3u("http://x/live/1.ts", "default", "http://x/arch/1.ts?start={utc}&end={utcend}&d={duration:60}", start, end, now))
+            .isEqualTo("http://x/arch/1.ts?start=1794767400&end=1794772800&d=90")
+        assertThat(Catchup.m3u("http://x/live/1.m3u8", "append", "?utc=\${start}&lutc=\${now}", start, end, now))
+            .isEqualTo("http://x/live/1.m3u8?utc=1794767400&lutc=1794776400")
+        assertThat(Catchup.m3u("http://x/1.ts", "default", "http://x/{Y}/{m}/{d}/{H}-{M}.ts?o={offset:60}", start, end, now))
+            .isEqualTo("http://x/2026/11/15/18-30.ts?o=150")
+        assertThat(Catchup.fill("\${start:Y-m-d H:M:S}|{utcend:YmdHMS}", start, end, now)).isEqualTo("2026-11-15 18:30:00|20261115200000")
+        assertThat(Catchup.fill("{unknown}", start, end, now)).isEqualTo("{unknown}")
+    }
+
+    @Test fun `shift adds utc and lutc to the live address`() {
+        assertThat(Catchup.m3u("http://x/live.m3u8?token=a", "shift", null, start, end, now))
+            .isEqualTo("http://x/live.m3u8?token=a&utc=1794767400&lutc=1794776400")
+    }
+
+    @Test fun `flussonic paths for hls and mpeg-ts`() {
+        assertThat(Catchup.m3u("http://fs.example/ch1/index.m3u8?token=t", "flussonic", null, start, end, now))
+            .isEqualTo("http://fs.example/ch1/index-1794767400-5400.m3u8?token=t")
+        assertThat(Catchup.m3u("http://fs.example/ch1/mpegts?token=t", "fs", null, start, end, now))
+            .isEqualTo("http://fs.example/ch1/timeshift_abs-1794767400.ts?token=t")
+    }
+
+    @Test fun `xc paths in an m3u, and no rule means no address`() {
+        assertThat(Catchup.m3u("http://h:80/live/u/p/42.m3u8", "xc", null, start, end, now))
+            .isEqualTo("http://h:80/timeshift/u/p/90/2026-11-15:18-30/42.m3u8")
+        assertThat(Catchup.m3u("http://h/u/p/42", "xc", null, start, end, now)).isEqualTo("http://h/timeshift/u/p/90/2026-11-15:18-30/42.ts")
+        assertThat(Catchup.m3u("http://x/1.ts", "default", null, start, end, now)).isNull()
+        assertThat(Catchup.m3u("http://x/weird", "flussonic", null, start, end, now)).isNull()
+    }
+}

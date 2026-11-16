@@ -396,6 +396,30 @@ class ScreenshotTest {
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
 
+    @Test fun `catch-up - in the guide, Left walks into the archive and OK plays an aired programme`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Down to BBC One (the tenth channel), whose row reaches back two days.
+        repeat(9) { press(Key.DirectionDown) }
+        Thread.sleep(800); compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+        press(Key.DirectionLeft)
+        Thread.sleep(800); compose.waitForIdle()
+        // Still in the grid (the groups stay folded): Left went back in time, not out to the groups.
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Catch-up")).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("‹ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("03e-guide-catchup")
+        press(Key.DirectionCenter)
+        // The aired programme opens in the on-demand player (seekable), not the live one.
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("−10 s").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Can't play this title").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }

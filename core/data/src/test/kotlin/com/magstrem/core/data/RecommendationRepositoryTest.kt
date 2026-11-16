@@ -51,7 +51,8 @@ class RecommendationRepositoryTest {
         val http = OkHttpClient()
         channels = ChannelRepository(db.channelDao(), db.playlistDao(), NoSecrets, XtreamClient(http), profiles, Dispatchers.IO)
         val sources = MediaSourceRepository(db.mediaSourceDao(), db.playlistDao(), NoSecrets, http, XtreamClient(http), MediaEndpoints(), Dispatchers.IO)
-        val library = LibraryRepository(sources, ProgressRepository(db.watchProgressDao(), profiles, sources, Dispatchers.IO), db.recordingDao(), Dispatchers.IO)
+        val epgRepo = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), NoSecrets, settings, HttpFetcher(http), com.magstrem.data.xmltv.XmltvParser { android.util.Xml.newPullParser() }, XtreamClient(http), profiles, Dispatchers.IO)
+        val library = LibraryRepository(sources, ProgressRepository(db.watchProgressDao(), profiles, sources, Dispatchers.IO), db.recordingDao(), channels, epgRepo, Dispatchers.IO)
         history = WatchHistoryRepository(db.watchHistoryDao(), profiles, Dispatchers.IO)
         recs = RecommendationRepository(history, channels, library, sources, Dispatchers.IO).also { it.zone = zone }
         val pid = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, activeGeneration = 1, createdAt = 0))

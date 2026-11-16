@@ -139,4 +139,21 @@ class PlaylistParserTest {
         assertThat(report.entryCount).isEqualTo(n)
         assertThat(count).isEqualTo(n)
     }
+
+    @Test fun `catch-up rule in the header applies to channels that do not set their own`() {
+        val text = """
+            #EXTM3U catchup="append" catchup-days="3" catchup-source="?utc={utc}"
+            #EXTINF:-1 tvg-id="a",Inherits
+            http://h/a.ts
+            #EXTINF:-1 tvg-id="b" catchup="flussonic" catchup-days="1",Own rule
+            http://h/b/index.m3u8
+            #EXTINF:-1 tvg-id="c" catchup="shift",Type only
+            http://h/c.ts
+        """.trimIndent()
+        val (_, entries) = parse(text.toByteArray())
+        assertThat(entries[0].catchup).isEqualTo(com.magstrem.core.model.CatchupInfo("append", 3, "?utc={utc}"))
+        assertThat(entries[1].catchup).isEqualTo(com.magstrem.core.model.CatchupInfo("flussonic", 1, "?utc={utc}"))
+        assertThat(entries[2].catchup?.type).isEqualTo("shift")
+        assertThat(entries[2].catchup?.days).isEqualTo(3) // the header's days
+    }
 }

@@ -229,12 +229,37 @@ class RepositoryIntegrationTest {
         assertThat(channels.playbackRequest(list[0].id).url).endsWith("/live/alice/pw/11.m3u8")
         epg.refreshAll()
         assertThat(channels.zapList(id).first().epgChannelId).isEqualTo("CNN.us")
+
+        // Catch-up: the archive address uses the panel's time zone (London) and whole minutes.
+        assertThat(list[0].catchupDays).isEqualTo(3)
+        val start = java.time.ZonedDateTime.of(java.time.LocalDate.now().minusDays(1), java.time.LocalTime.of(20, 0), java.time.ZoneId.of("Europe/London")).toInstant().toEpochMilli()
+        val r = channels.catchupRequest(id, "11", start, start + 45 * 60_000)
+        assertThat(r.isLive).isFalse()
+        assertThat(r.url).endsWith("/timeshift/alice/pw/45/${java.time.LocalDate.now().minusDays(1)}:20-00/11.ts")
+        // Outside the archive, or a channel without one: refused.
+        assertThat(runCatching { channels.catchupRequest(id, "11", start - 5 * 86_400_000L, start) }.isFailure).isTrue()
+        assertThat(runCatching { channels.catchupRequest(id, "12", start, start + 60_000) }.isFailure).isTrue()
+    }
+
+    @Test fun `m3u catch-up follows the playlist's rule, also when it is set once for all channels`() = runBlocking {
+        playlistBody = "#EXTM3U catchup=\"shift\" catchup-days=\"2\"\n" +
+            "#EXTINF:-1 tvg-id=\"a\",Shifted\nhttp://s/live/a.m3u8?t=1\n" +
+            "#EXTINF:-1 tvg-id=\"b\" catchup=\"default\" catchup-source=\"http://s/arch/b.ts?start={utc}&dur={duration:60}\",Templated\nhttp://s/live/b.ts\n"
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        val list = channels.zapList(id)
+        assertThat(list.map { it.catchupDays }).containsExactly(2, 2).inOrder()
+        val start = (System.currentTimeMillis() / 1000 - 3 * 3600) * 1000
+        val shifted = channels.catchupRequest(id, list[0].remoteId, start, start + 3_600_000)
+        assertThat(shifted.url).startsWith("http://s/live/a.m3u8?t=1&utc=${start / 1000}&lutc=")
+        val templated = channels.catchupRequest(id, list[1].remoteId, start, start + 30 * 60_000)
+        assertThat(templated.url).isEqualTo("http://s/arch/b.ts?start=${start / 1000}&dur=30")
     }
 
     private fun xtreamResponse(action: String?) = when (action) {
-        null -> """{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["m3u8"]},"server_info":{}}"""
+        null -> """{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["m3u8"]},"server_info":{"timezone":"Europe/London"}}"""
         "get_live_categories" -> """[{"category_id":"1","category_name":"News"},{"category_id":"2","category_name":"Sports"}]"""
-        "get_live_streams" -> """[{"num":1,"name":"CNN","stream_id":11,"epg_channel_id":"CNN.us","category_id":"1"},{"num":2,"name":"Sports 4K","stream_id":12,"category_id":"2"}]"""
+        "get_live_streams" -> """[{"num":1,"name":"CNN","stream_id":11,"epg_channel_id":"CNN.us","category_id":"1","tv_archive":1,"tv_archive_duration":"3"},{"num":2,"name":"Sports 4K","stream_id":12,"category_id":"2"}]"""
         else -> "[]"
     }
 

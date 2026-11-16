@@ -108,6 +108,8 @@ fun PlayerScreen(
     onMultiView: (Long) -> Unit = {},
     /** True when Back returns to a screen that can keep the picture playing (the guide). */
     keepsPlayingOnExit: () -> Boolean = { false },
+    /** Plays a catch-up item (encoded media key) in the on-demand player: "Start over". */
+    onPlayCatchup: (String) -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
@@ -328,6 +330,8 @@ fun PlayerScreen(
                 timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
+                // The programme on now, from its start, out of the channel's archive.
+                onStartOver = viewModel.startOverKey()?.let { key -> { onPlayCatchup(key) } },
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
                 onCaptions = viewModel::toggleCaptions,
                 onBoost = viewModel::cycleBoost,
@@ -754,6 +758,7 @@ private fun Hud(
     behindLiveMs: () -> Long,
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
+    onStartOver: (() -> Unit)? = null,
     onBoost: () -> Unit,
     onPicture: () -> Unit,
     onSync: () -> Unit,
@@ -836,6 +841,7 @@ private fun Hud(
                     item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
+                    if (onStartOver != null) item { MagButton("Start over", onStartOver, icon = MagIcons.History, compact = true) }
                     item { MagButton("Record", onRecord, icon = MagIcons.Record, compact = true) }
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton("AI captions", onCaptions, compact = true) }

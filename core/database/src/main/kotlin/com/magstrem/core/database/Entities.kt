@@ -70,6 +70,9 @@ data class ChannelEntity(
     val headersJson: String?,
     val catchupDays: Int?,
     val sortOrder: Int,
+    /** M3U catch-up rule (`catchup` type and `catchup-source` template); null for Xtream and plain channels. */
+    val catchupType: String? = null,
+    val catchupSource: String? = null,
     /** DRM the playlist declared (StreamDrm.toMap as JSON); holds licence URLs or keys, never log it. */
     val drmJson: String? = null,
 )

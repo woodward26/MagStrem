@@ -114,3 +114,11 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         db.execSQL("ALTER TABLE `profile` ADD COLUMN `liveTvOff` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/** v9: each M3U channel keeps its catch-up rule (type and address template), for playing past programmes. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `channel` ADD COLUMN `catchupType` TEXT")
+        db.execSQL("ALTER TABLE `channel` ADD COLUMN `catchupSource` TEXT")
+    }
+}

@@ -85,6 +85,12 @@ data class MediaKey(val sourceId: Long, val itemId: String) {
 
         fun recording(id: Long) = MediaKey(RECORDINGS_SOURCE, id.toString())
 
+        /** Reserved source id for catch-up: a past programme from a channel's archive. */
+        const val CATCHUP_SOURCE = -3L
+
+        /** A programme from a channel's catch-up archive (the remote id goes last: it may contain anything). */
+        fun catchup(playlistId: Long, remoteId: String, startMs: Long, stopMs: Long) = MediaKey(CATCHUP_SOURCE, "$playlistId:$startMs:$stopMs:$remoteId")
+
         fun decode(raw: String): MediaKey? {
             val i = raw.indexOf(':')
             if (i <= 0) return null

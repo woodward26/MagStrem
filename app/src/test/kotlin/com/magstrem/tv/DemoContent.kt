@@ -90,7 +90,9 @@ object DemoContent {
     fun m3u(baseUrl: String): String = buildString {
         appendLine("#EXTM3U url-tvg=\"${baseUrl}guide.xml\"")
         channels.forEachIndexed { i, c ->
-            appendLine("#EXTINF:-1 tvg-id=\"${c.id}\" tvg-chno=\"${101 + i}\" group-title=\"${c.group}\",${c.name}")
+            // BBC One has a two-day catch-up archive (Kodi's "shift" rule), to exercise catch-up.
+            val catchup = if (c.id == "bbcone.uk") " catchup=\"shift\" catchup-days=\"2\"" else ""
+            appendLine("#EXTINF:-1 tvg-id=\"${c.id}\" tvg-chno=\"${101 + i}\" group-title=\"${c.group}\"$catchup,${c.name}")
             appendLine("${baseUrl}live/${c.id}.ts")
         }
     }
@@ -112,6 +114,18 @@ object DemoContent {
             channels.forEachIndexed { ci, c ->
                 var t = start0.minus((ci % 3) * 15L, ChronoUnit.MINUTES)
                 val end = now.plus(10, ChronoUnit.HOURS)
+                // The catch-up channel also has the afternoon that already aired.
+                if (c.id == "bbcone.uk") {
+                    var h = t.minus(6, ChronoUnit.HOURS)
+                    val earlier = listOf("Homes Under the Hammer" to 60L, "Bargain Hunt" to 60L, "Escape to the Country" to 60L)
+                    var k = 0
+                    while (h.isBefore(t)) {
+                        val (title, minutes) = earlier[k % earlier.size]
+                        val stop = minOf(h.plus(minutes, ChronoUnit.MINUTES), t)
+                        appendLine("""<programme start="${f.format(h)}" stop="${f.format(stop)}" channel="${c.id}"><title>${esc(title)}</title><desc>Daytime.</desc></programme>""")
+                        h = stop; k++
+                    }
+                }
                 var i = 0
                 while (t.isBefore(end)) {
                     val (title, minutes, desc) = c.shows[i % c.shows.size]

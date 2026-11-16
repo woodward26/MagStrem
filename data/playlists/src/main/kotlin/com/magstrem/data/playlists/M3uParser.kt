@@ -87,8 +87,11 @@ internal class M3uParser {
         val a = p.attributes
         fun attr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> a[k]?.trim()?.takeIf { it.isNotEmpty() } }
         val title = p.title?.trim()?.takeIf { it.isNotEmpty() } ?: attr("tvg-name") ?: StreamUrls.titleFromUrl(url)
-        val catchupType = attr("catchup", "catchup-type")
-        val catchupDays = attr("catchup-days", "timeshift", "tvg-rec")?.toIntOrNull()
+        // A rule in the #EXTM3U line applies to every channel that does not set its own.
+        fun headerAttr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> header.attributes[k]?.trim()?.takeIf { it.isNotEmpty() } }
+        val catchupType = attr("catchup", "catchup-type") ?: headerAttr("catchup", "catchup-type")
+        val catchupDays = (attr("catchup-days", "timeshift", "tvg-rec") ?: headerAttr("catchup-days", "timeshift", "tvg-rec"))?.toIntOrNull()
+        val catchupSource = attr("catchup-source") ?: headerAttr("catchup-source")
         return PlaylistEntry(
             title = title,
             url = url,
@@ -101,7 +104,7 @@ internal class M3uParser {
             userAgent = p.userAgent ?: attr("user-agent", "http-user-agent") ?: header.userAgent,
             referrer = p.referrer ?: attr("http-referrer", "referrer", "http-referer"),
             headers = p.headers.toMap(),
-            catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays, attr("catchup-source")) else null,
+            catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays ?: catchupType?.let { 1 }, catchupSource) else null,
             attributes = a,
             drm = KodiDrm.parse(p.drmType, p.drmKey, p.drmLegacy, p.drmJson),
         )

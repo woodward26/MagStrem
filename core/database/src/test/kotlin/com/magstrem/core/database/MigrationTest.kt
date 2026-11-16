@@ -114,15 +114,35 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v8 validates`() {
+    @Test fun `v8 to v9 adds the catch-up rule and keeps channels`() {
+        helper.createDatabase(DB9, 8).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (3, 'P', 'M3U_URL', 24, 1, 0)")
+            db.execSQL(
+                "INSERT INTO channel (playlistId, generation, remoteId, number, name, streamUrl, variantKey, qualityRank, sortOrder, catchupDays) " +
+                    "VALUES (3, 1, 'c', 1, 'C', 'http://x/1.ts', 'c', 0, 0, 3)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB9, 9, true, MIGRATION_8_9).use { db ->
+            db.query("SELECT name, catchupDays, catchupType, catchupSource FROM channel").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getString(0)).isEqualTo("C")
+                assertThat(c.getInt(1)).isEqualTo(3)
+                assertThat(c.isNull(2)).isTrue()
+                assertThat(c.isNull(3)).isTrue()
+            }
+        }
+    }
+
+    @Test fun `full chain v1 to v9 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 8, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 9, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).close()
     }
 
     private companion object {
         const val DB = "migration-test"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
+        const val DB9 = "migration-test-9"
         const val DB4 = "migration-test-4"
         const val DB5 = "migration-test-5"
         const val DB6 = "migration-test-6"

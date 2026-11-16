@@ -63,6 +63,10 @@ interface PlaylistDao {
 
 @Dao
 interface ChannelDao {
+    /** Longest catch-up archive any current channel has, in days (0 when none). */
+    @Query("SELECT COALESCE(MAX(c.catchupDays), 0) FROM channel c JOIN playlist pl ON pl.id = c.playlistId AND c.generation = pl.activeGeneration")
+    suspend fun maxCatchupDays(): Int
+
     @Query("SELECT COUNT(*) FROM channel c JOIN playlist pl ON pl.id = c.playlistId AND c.generation = pl.activeGeneration WHERE c.playlistId = :playlistId")
     suspend fun countForPlaylist(playlistId: Long): Int
 

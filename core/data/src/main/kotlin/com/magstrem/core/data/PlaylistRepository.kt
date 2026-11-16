@@ -196,6 +196,7 @@ class PlaylistRepository @Inject constructor(
             userAgent = userAgent, referrer = referrer,
             headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(headerJson, it) },
             catchupDays = catchup?.days, sortOrder = index,
+            catchupType = catchup?.type, catchupSource = catchup?.source,
             drmJson = drm?.let { Json.encodeToString(headerJson, it.toMap()) },
         )
     }

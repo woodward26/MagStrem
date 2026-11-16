@@ -444,6 +444,7 @@ private fun MagStremApp(
                     onExitMultiView = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     // Back from full screen into the guide keeps the picture running in its preview window.
                     keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
+                    onPlayCatchup = { key -> nav.navigate(VodPlayerRoute(key, fromStart = true)) },
                 )
                 epgScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
@@ -451,6 +452,7 @@ private fun MagStremApp(
                     onBack = { nav.popBackStack() },
                     onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
                     onCustomize = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
+                    onPlayCatchup = { key -> nav.navigate(VodPlayerRoute(key, fromStart = true)) },
                 )
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },

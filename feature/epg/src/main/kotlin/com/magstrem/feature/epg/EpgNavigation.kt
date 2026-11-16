@@ -9,8 +9,12 @@ import kotlinx.serialization.Serializable
 @Serializable data class AssignGuideRoute(val channelId: Long)
 @Serializable data object RecordingsRoute
 
-fun NavGraphBuilder.epgScreens(onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}) {
-    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize) }
+fun NavGraphBuilder.epgScreens(
+    onPlay: (Long) -> Unit, onPlayRecording: (Long) -> Unit, onBack: () -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {},
+    /** Plays a catch-up item (an encoded media key) in the on-demand player. */
+    onPlayCatchup: (String) -> Unit = {},
+) {
+    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize, onPlayCatchup = onPlayCatchup) }
     composable<RecordingsRoute> { RecordingsScreen(onPlay = onPlayRecording) }
     composable<AssignGuideRoute> { AssignGuideScreen(onDone = onBack) }
 }

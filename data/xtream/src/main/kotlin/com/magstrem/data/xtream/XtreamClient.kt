@@ -189,6 +189,9 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
         .addPathSegment("series").addPathSegment(c.username).addPathSegment(c.password)
         .addPathSegment("$episodeId.${extension.ifBlank { "mp4" }}").build().toString()
 
+    /** The panel's address (scheme, host, port), whatever path the viewer pasted. */
+    fun serverBase(c: XtreamCredentials): String = base(c).toString().trimEnd('/')
+
     fun xmltvUrl(c: XtreamCredentials): String = base(c).newBuilder()
         .addPathSegment("xmltv.php")
         .addQueryParameter("username", c.username)
