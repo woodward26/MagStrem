@@ -112,14 +112,27 @@ class CaptionEngine(private val tap: AudioTapProcessor, private val scope: Corou
     fun start(provider: TranscriptionProvider, language: String?, translate: Boolean, positionMs: () -> Long) {
         stop()
         val queue = Channel<AudioChunk>(capacity = 2, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+        // The audio thread only hands over its 16 kHz copy (never blocks: when the chunker lags, the oldest
+        // blocks are dropped); cutting into chunks runs on a background thread, which alone owns the chunker.
+        val pcm = Channel<Pair<ShortArray, Long>>(capacity = PCM_BACKLOG, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+        val resets = Channel<Unit>(Channel.CONFLATED)
         chunker = CaptionChunker()
-        tap.sink = { samples, pos -> chunker.add(samples, pos).forEach { queue.trySend(it) } }
+        tap.sink = { samples, pos -> pcm.trySend(samples to pos) }
         _status.value = Status.Listening
         job = scope.launch {
+            launch(Dispatchers.Default) {
+                val c = chunker
+                while (true) {
+                    kotlinx.coroutines.selects.select<Unit> {
+                        resets.onReceive { c.reset(); while (pcm.tryReceive().isSuccess) Unit }
+                        pcm.onReceive { (samples, pos) -> c.add(samples, pos).forEach { queue.trySend(it) } }
+                    }
+                }
+            }
             launch {
                 // Re-anchor media time after seeks/re-prepares (needs the player, i.e. the main thread).
                 while (true) {
-                    if (tap.needsAnchor) { chunker.reset(); tap.anchor(positionMs() + TAP_LEAD_MS) }
+                    if (tap.needsAnchor) { resets.trySend(Unit); tap.anchor(positionMs() + TAP_LEAD_MS) }
                     kotlinx.coroutines.delay(250)
                 }
             }
@@ -142,6 +155,8 @@ class CaptionEngine(private val tap: AudioTapProcessor, private val scope: Corou
     private companion object {
         /** Processed audio runs ahead of what is heard by roughly the AudioTrack buffer. */
         const val TAP_LEAD_MS = 250L
+        /** Audio blocks (about 20–40 ms each) the chunker may fall behind by before the oldest are dropped. */
+        const val PCM_BACKLOG = 64
     }
 }
 

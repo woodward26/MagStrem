@@ -250,6 +250,7 @@ class LivePlayerController internal constructor(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
+            .setTrackSelector(trackSelector(context))
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(MEDIA_AUDIO, options.audioFocus)
             .build()
@@ -479,7 +480,12 @@ class LivePlayerController internal constructor(
                 },
             )
             .apply {
-                if (request.isLive) setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs).build())
+                // Hug the live edge by nudging speed at most 3% either way: catch up or fall back gently instead of
+                // rebuffering when the stream drifts.
+                if (request.isLive) setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs)
+                        .setMinPlaybackSpeed(LIVE_MIN_SPEED).setMaxPlaybackSpeed(LIVE_MAX_SPEED).build(),
+                )
                 request.drm?.let { setDrmConfiguration(PlaylistDrm.configuration(it)) }
             }
             .build()
@@ -519,6 +525,24 @@ class LivePlayerController internal constructor(
     }
 
     private var stoppedAtMs: Long? = null
+
+    /**
+     * Track choice for live TV. Adaptive streams (HLS/DASH) pick no variant larger than the screen (a 1080p TV
+     * does not decode a 4K variant; MultiView tiles cap lower still through [setMaxVideoHeight]), hardware
+     * decoders are preferred over software ones, and quality changes calmly: a step up
+     * needs 15 s of buffer and fits within 65% of the measured bandwidth, so the picture does not climb into a stall.
+     */
+    private fun trackSelector(context: Context): androidx.media3.exoplayer.trackselection.DefaultTrackSelector {
+        val adaptive = androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
+            /* minDurationForQualityIncreaseMs = */ 15_000,
+            /* maxDurationForQualityDecreaseMs = */ 25_000,
+            /* minDurationToRetainAfterDiscardMs = */ 25_000,
+            /* bandwidthFraction = */ 0.65f,
+        )
+        // Built with the context, the selector's defaults already size the viewport to the physical display and
+        // rank hardware-decodable tracks first; only the adaptive behaviour is changed here.
+        return androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context, adaptive)
+    }
 
     /** Lifecycle ON_STOP: release network and decoders (TV apps must not play in the background). */
     fun suspendPlayback() {
@@ -668,6 +692,8 @@ class LivePlayerController internal constructor(
 
     companion object {
         private const val TAG = "MagPlayer"
+        private const val LIVE_MIN_SPEED = 0.97f
+        private const val LIVE_MAX_SPEED = 1.03f
         private val MEDIA_AUDIO = androidx.media3.common.AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
         private const val DEFAULT_UA = "MagStremAI/0.1 (Android TV)"

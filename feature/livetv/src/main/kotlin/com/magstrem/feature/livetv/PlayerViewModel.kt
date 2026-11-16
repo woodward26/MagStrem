@@ -214,13 +214,23 @@ class PlayerViewModel @Inject constructor(
         return zapList.indexOfFirst { lc -> lc.variants.any { it.id == id } }
     }
 
+    private var lastStepAt = Long.MIN_VALUE / 2
+
+    /**
+     * CH+/CH−. A single press tunes at once. Presses that follow within [ZAP_BURST_MS] (a held or hammered
+     * button) move the banner straight away but open the stream only once the presses stop for [ZAP_SETTLE_MS],
+     * so surfing past ten channels opens one stream, not ten (which also matters to one-stream accounts).
+     */
     private fun step(delta: Int) {
         if (zapList.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val settle = now - lastStepAt < ZAP_BURST_MS
+        lastStepAt = now
         val current = zapList.getOrNull(currentLogicalIndex())
         val target = ChannelZapper.step(zapList, current, delta) ?: return
-        if (target.variants.size <= 1) { tune(target.primary, userInitiated = true); return }
+        if (target.variants.size <= 1) { tune(target.primary, userInitiated = true, settle = settle); return }
         // Pinned version, else the best one the connection can carry.
-        viewModelScope.launch { tune(runCatching { streamChoice.choose(target) }.getOrDefault(target.primary), userInitiated = true) }
+        viewModelScope.launch { tune(runCatching { streamChoice.choose(target) }.getOrDefault(target.primary), userInitiated = true, settle = settle) }
     }
 
     /** Learns link throughput from segmented streams (HLS/DASH downloads burst at link speed). */
@@ -266,7 +276,7 @@ class PlayerViewModel @Inject constructor(
     /** Back to the channel watched before this one (and again to return): the classic "Last" button. */
     fun previousChannel() { previousChannel?.let { tune(it, userInitiated = true) } }
 
-    private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null) {
+    private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null, settle: Boolean = false) {
         _ui.value.channel?.takeIf { it.id != channel.id && userInitiated }?.let { previousChannel = it }
         tuneJob?.cancel()
         flushSession()
@@ -275,6 +285,7 @@ class PlayerViewModel @Inject constructor(
         triedVariants += channel.id
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
+            if (settle) delay(ZAP_SETTLE_MS) // cancelled by the next press; the banner already shows this channel
             val request = cachedRequest(channel.id) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
                 _ui.update { it.copy(message = e.message ?: "Cannot open this channel.") }
                 if (autoFailover) failover()
@@ -295,6 +306,7 @@ class PlayerViewModel @Inject constructor(
         watchScores(channel)
         guideJob?.cancel()
         guideJob = viewModelScope.launch {
+            if (settle) delay(ZAP_SETTLE_MS)
             while (true) {
                 val nn = runCatching { epg.nowNext(channel.playlistId, channel.remoteId) }.getOrDefault(NowNext(null, null))
                 _ui.update { if (it.channel?.id == channel.id) it.copy(nowNext = nn) else it }
@@ -335,7 +347,24 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun seekBy(deltaMs: Long) { if (timeshiftSwitched) _controller.value?.seekBy(deltaMs) }
+    private var pendingSeekMs = 0L
+    private var seekJob: Job? = null
+
+    /**
+     * Timeshift skip. Presses add up and one seek runs once they stop for [ZAP_SETTLE_MS], so holding the
+     * button does not restart buffering at every step.
+     */
+    fun seekBy(deltaMs: Long) {
+        if (!timeshiftSwitched) return
+        pendingSeekMs += deltaMs
+        seekJob?.cancel()
+        seekJob = viewModelScope.launch {
+            delay(ZAP_SETTLE_MS)
+            val d = pendingSeekMs
+            pendingSeekMs = 0
+            _controller.value?.seekBy(d)
+        }
+    }
     fun goLive() = _controller.value?.goLive()
     fun behindLiveMs(): Long = if (timeshiftSwitched) _controller.value?.behindLiveMs ?: 0 else 0
     val timeshiftActive: Boolean get() = timeshiftSwitched
@@ -586,5 +615,9 @@ class PlayerViewModel @Inject constructor(
         /** [openGroup] value listing every channel of the playlist. */
         const val ALL_CHANNELS = -1L
         private const val PREFETCH_TTL_MS = 60_000L
+        /** Presses closer together than this are one surf: open the stream after the last. */
+        private const val ZAP_BURST_MS = 350L
+        /** How long the presses must stop before the surfed-to channel opens. */
+        private const val ZAP_SETTLE_MS = 120L
     }
 }

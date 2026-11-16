@@ -7,6 +7,52 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.24.0 (2026-11-16): IPTV performance pass (zapping, guide, captions)
+
+The five IPTV-specific costs found, each fixed:
+
+1. **Holding CH+/CH− opened a stream per channel passed** (`feature/livetv/.../PlayerViewModel.kt`, `step()`
+   and `tune()`). Each press started a new prepare, a timeshift buffer and a guide query, and on one-stream
+   Xtream accounts each aborted connection still counted. Now a single press tunes at once; presses that
+   follow within 350 ms move the banner immediately and open the stream once they stop for 120 ms.
+   Timeshift skips add up the same way (one seek after the presses stop). [IMPLEMENTED]
+2. **Every guide row rebuilt on every D-pad step** (`feature/epg/.../GuideScreen.kt`, grid items). Each move
+   made a new screen state, and every visible row recomputed its multi-day slot list and filtered all
+   reminders and recordings. Slots are now remembered per row (by its programmes and window) and the marks
+   are indexed once per change, so only the rows the cursor touches recompose. [IMPLEMENTED]
+3. **The guide's "now" line never moved** (`GuideScreen.kt`, `NowLine`). It read the clock only when composed.
+   It now reads a 30-second clock in the draw phase: it moves by redrawing, without recomposing the guide.
+   [IMPLEMENTED]
+4. **AI captions boxed every audio sample on the audio thread** (`core/playback/.../Captions.kt`,
+   `SpeechResampler` and `CaptionChunker` used `ArrayList<Short>`; 16,000 allocations a second while captions
+   are on), and the chunker was reset from the main thread while the audio thread wrote to it. Buffers are now
+   primitive arrays; the audio thread only hands over its 16 kHz copy through a dropping queue, and chunking
+   runs on a background thread that alone owns the chunker. [IMPLEMENTED] [TESTED: existing CaptionsTest]
+5. **Quality jumps on adaptive live streams** (`core/player/.../LivePlayerController.kt`). Default adaptive
+   selection steps up after 10 s at 70% of measured bandwidth; it now needs 15 s of buffer and 65%, and keeps
+   its quality longer before discarding, so it climbs less often into a stall. Live playback may now nudge
+   speed by up to ±3% to stay at the live offset rather than rebuffer. [IMPLEMENTED]
+
+Checked and already in place (no change): one player reused across zaps (only the media item changes; the
+guide preview hands its playing player to full screen); HLS chunkless preparation; MPEG-TS joins on non-IDR
+keyframes (the larger timestamp search only applies to seekable recordings and catch-up, never to live
+streams); one shared OkHttp connection pool (HTTP/2, keep-alive) for every player and request; the track
+selector's defaults already limit adaptive streams to the display size and rank hardware decoders first;
+MultiView caps each window's height and falls back to lower caps or software decoding when a codec fails;
+M3U is read line by line, XMLTV with a pull parser, Xtream lists as a JSON stream; Room runs in WAL mode,
+guide imports are written 1,000 programmes per transaction, and programme lookups use the
+(source, channel, start) and stop-time indexes; the guide grid composes only the rows on screen and, in each,
+only the programmes inside the visible time window; captions draw in their own composable, apart from the
+player controls; Coil is bounded (15% on low-RAM TVs), hardware bitmaps on, crossfade off; R8 full mode,
+resource shrinking and the baseline profile (start-up, Media3 playback, Coil, all app code) from 0.23.0.
+
+Not done, on purpose: a standby player preloading the next channel (most IPTV accounts allow one stream at a
+time). `ImmutableList` and extra `@Immutable` annotations: the stability configuration already marks the
+model types and collections stable, and strong skipping is on.
+
+Not measured: zap time, frame rate and stutter need a TV and a profiler; nothing here is device verified,
+and no claim of under-250 ms zapping is made.
+
 ## 0.23.0 (2026-11-16): performance pass (memory, D-pad, images, startup)
 
 Audit first; the five biggest costs found in the code, each fixed:

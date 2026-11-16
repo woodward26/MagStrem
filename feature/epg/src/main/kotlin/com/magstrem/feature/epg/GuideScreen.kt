@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -141,6 +143,10 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
 @Composable
 fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    // Marks per channel, rebuilt only when reminders or recordings change (not on every cursor move).
+    val reminderIndex = remember(s.reminders) { s.reminders.groupBy({ it.playlistId to it.remoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
+    val recordIndex = remember(s.recordings) { s.recordings.groupBy({ it.playlistId to it.channelRemoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
+    val gridFrom = minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
@@ -264,19 +270,25 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                         }
                                         .focusable(),
                                 ) {
-                                    itemsIndexed(s.rows, key = { _, lc -> lc.primary.id }) { index, lc ->
+                                    itemsIndexed(s.rows, key = { _, lc -> lc.primary.id }, contentType = { _, _ -> "guideRow" }) { index, lc ->
+                                        // Every D-pad step makes a new screen state. The row's slots and marks are worked out
+                                        // again only when its programmes, the window or the marks change, so the rows the
+                                        // cursor did not touch take the same values and skip recomposition.
+                                        val programmes = s.programmes[lc.primary.remoteId]
+                                        val slots = remember(programmes, gridFrom, s.to) { GuideLayout.slots(programmes.orEmpty(), gridFrom, s.to) }
+                                        val rowKey = lc.primary.playlistId to lc.primary.remoteId
                                         GuideRow(
                                             lc = lc,
                                             // Drawn from the earliest time shown, so channels without an archive show their past
                                             // greyed out while a catch-up row is browsed back; the cursor still stops at [rowFrom].
-                                            slots = GuideLayout.slots(s.programmes[lc.primary.remoteId].orEmpty(), minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from, s.to),
+                                            slots = slots,
                                             loaded = s.programmes.containsKey(lc.primary.remoteId),
                                             viewStart = s.viewStart,
                                             rowFocused = index == s.focusRow && gridFocused,
                                             playing = preview != null && s.previewChannelId == lc.primary.id,
                                             focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
-                                            reminderStarts = s.reminders.filter { it.remoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
-                                            recordStarts = s.recordings.filter { it.channelRemoteId == lc.primary.remoteId && it.playlistId == lc.primary.playlistId }.map { it.startMillis }.toSet(),
+                                            reminderStarts = reminderIndex[rowKey] ?: emptySet(),
+                                            recordStarts = recordIndex[rowKey] ?: emptySet(),
                                             timeFmt = timeFmt,
                                             span = s.span,
                                             look = look,
@@ -537,16 +549,20 @@ private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: G
 
 @Composable
 private fun NowLine(viewStart: Long, span: Long, geometry: GuideGeometry) {
-    val now = System.currentTimeMillis()
-    if (now < viewStart || now > viewStart + span) return
-    Row(Modifier.fillMaxSize()) {
-        Box(Modifier.width(geometry.channelColumn))
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            val x = (maxWidth.value * (now - viewStart) / span).dp
-            Box(Modifier.offset(x = x).width(1.dp).fillMaxHeight().background(MagColors.Sky.copy(alpha = 0.75f)))
-            Box(Modifier.offset(x = x - 2.5.dp, y = (-3).dp).size(6.dp).clip(CircleShape).background(MagColors.Sky))
-        }
-    }
+    // The clock is read in the draw phase: the line moves every 30 s by redrawing, without recomposing the guide.
+    val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock.longValue = System.currentTimeMillis() } }
+    val column = geometry.channelColumn
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val now = clock.longValue
+            if (now < viewStart || now > viewStart + span) return@drawBehind
+            val left = column.toPx()
+            val x = left + (size.width - left) * ((now - viewStart).toFloat() / span)
+            drawRect(MagColors.Sky.copy(alpha = 0.75f), topLeft = Offset(x, 0f), size = Size(1.dp.toPx(), size.height))
+            drawCircle(MagColors.Sky, radius = 3.dp.toPx(), center = Offset(x + 0.5.dp.toPx(), 0f))
+        },
+    )
 }
 
 @Composable

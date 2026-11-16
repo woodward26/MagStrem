@@ -36,28 +36,30 @@ class SpeechResampler(private val inRate: Int, private val channels: Int) {
     private val history = FloatArray(window)
     private var hIndex = 0
     private var hSum = 0f
-    private var produced = ArrayList<Short>(4096)
+    // Primitive output buffer: this runs on the audio thread, where boxing every sample would feed the GC.
+    private var produced = ShortArray(4096)
+    private var producedCount = 0
 
     /** Feeds interleaved 16-bit frames; returns the 16 kHz mono samples produced. */
     fun feed16(pcm: ShortArray, frames: Int = pcm.size / channels): ShortArray {
-        produced.clear()
+        producedCount = 0
         for (f in 0 until frames) {
             var sum = 0f
             for (c in 0 until channels) sum += pcm[f * channels + c]
             push(sum / channels)
         }
-        return ShortArray(produced.size) { produced[it] }
+        return produced.copyOf(producedCount)
     }
 
     /** Same for float PCM in [-1, 1]. */
     fun feedFloat(pcm: FloatArray, frames: Int = pcm.size / channels): ShortArray {
-        produced.clear()
+        producedCount = 0
         for (f in 0 until frames) {
             var sum = 0f
             for (c in 0 until channels) sum += pcm[f * channels + c]
             push(sum / channels * 32767f)
         }
-        return ShortArray(produced.size) { produced[it] }
+        return produced.copyOf(producedCount)
     }
 
     private fun push(sample: Float) {
@@ -69,7 +71,8 @@ class SpeechResampler(private val inRate: Int, private val channels: Int) {
         // Emit every output sample whose time falls between prev and this input sample.
         while (pos < 1.0) {
             val v = prev + (filtered - prev) * pos.toFloat()
-            produced += v.toInt().coerceIn(-32768, 32767).toShort()
+            if (producedCount == produced.size) produced = produced.copyOf(produced.size * 2)
+            produced[producedCount++] = v.toInt().coerceIn(-32768, 32767).toShort()
             pos += step
         }
         pos -= 1.0
@@ -83,7 +86,8 @@ class SpeechResampler(private val inRate: Int, private val channels: Int) {
  * transcribed (or sent anywhere).
  */
 class CaptionChunker(private val minMs: Long = 2_000, private val maxMs: Long = 6_000, private val silenceRms: Double = 300.0) {
-    private val buffer = ArrayList<Short>(AudioChunk.SPEECH_RATE * 6)
+    private var buffer = ShortArray(AudioChunk.SPEECH_RATE * 6)
+    private var size = 0
     private var startMs = -1L
     private var quietMs = 0L
     private var voicedMs = 0L
@@ -98,11 +102,12 @@ class CaptionChunker(private val minMs: Long = 2_000, private val maxMs: Long = 
         while (i < samples.size) {
             val end = minOf(samples.size, i + frame)
             var sq = 0.0
-            for (k in i until end) { buffer += samples[k]; sq += samples[k].toDouble() * samples[k] }
+            if (size + (end - i) > buffer.size) buffer = buffer.copyOf(maxOf(buffer.size * 2, size + (end - i)))
+            for (k in i until end) { buffer[size++] = samples[k]; sq += samples[k].toDouble() * samples[k] }
             val rms = sqrt(sq / (end - i))
             val ms = (end - i) * 1000L / AudioChunk.SPEECH_RATE
             if (rms < silenceRms) quietMs += ms else { quietMs = 0; voicedMs += ms }
-            val dur = buffer.size * 1000L / AudioChunk.SPEECH_RATE
+            val dur = size * 1000L / AudioChunk.SPEECH_RATE
             if (dur >= maxMs || (dur >= minMs && quietMs >= 300)) emit()?.let { out += it; startMs = positionMs + end * 1000L / AudioChunk.SPEECH_RATE }
             i = end
         }
@@ -110,11 +115,11 @@ class CaptionChunker(private val minMs: Long = 2_000, private val maxMs: Long = 
     }
 
     /** Discards buffered audio (seek, channel change). */
-    fun reset() { buffer.clear(); startMs = -1; quietMs = 0; voicedMs = 0 }
+    fun reset() { size = 0; startMs = -1; quietMs = 0; voicedMs = 0 }
 
     private fun emit(): AudioChunk? {
-        val chunk = if (voicedMs >= 300) AudioChunk(ShortArray(buffer.size) { buffer[it] }, startMs) else null
-        buffer.clear(); quietMs = 0; voicedMs = 0
+        val chunk = if (voicedMs >= 300) AudioChunk(buffer.copyOf(size), startMs) else null
+        size = 0; quietMs = 0; voicedMs = 0
         return chunk
     }
 }
