@@ -85,6 +85,7 @@ import com.magstrem.core.designsystem.requestWhenReady
 import com.magstrem.core.designsystem.kickoffText
 import com.magstrem.core.designsystem.shortTitle
 import com.magstrem.core.designsystem.statusText
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.HomeRow
 import com.magstrem.core.model.MediaItem
@@ -207,12 +208,12 @@ private fun HomeContent(
                 }
                 HomeRow.NEW_MOVIES -> if (state.newMovies.isNotEmpty()) shelf(row.name, row.title, "In your library") {
                     items(state.newMovies, key = { "nm" + it.key.encode() }) { m ->
-                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) })
+                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef())
                     }
                 }
                 HomeRow.NEW_SERIES -> if (state.newSeries.isNotEmpty()) shelf(row.name, row.title, "In your library") {
                     items(state.newSeries, key = { "ns" + it.key.encode() }) { m ->
-                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) })
+                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef())
                     }
                 }
                 HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) shelf(row.name, row.title, "From your guide") {
@@ -233,7 +234,7 @@ private fun HomeContent(
                 }
                 HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) shelf(row.name, row.title) {
                     items(state.forYouMedia, key = { it.item.key.encode() }) { r ->
-                        PosterCard(title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) })
+                        PosterCard(title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
                     }
                 }
                 HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) channelShelf(row.name, row.title, state.recent, state, now, onPlay)

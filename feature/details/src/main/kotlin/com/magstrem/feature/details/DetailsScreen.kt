@@ -80,6 +80,7 @@ import com.magstrem.core.designsystem.RatingPill
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.StateMessage
 import com.magstrem.core.designsystem.rememberArtworkAccent
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.Credit
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaType
@@ -468,7 +469,7 @@ private fun Related(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
         TvLazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 2.dp)) {
             items(items, key = { it.key.encode() }, contentType = { "poster" }) { m ->
                 com.magstrem.core.designsystem.ComposedPoster(
-                    title = m.title, imageUrl = m.posterUrl, onClick = { onOpen(m) },
+                    title = m.title, imageUrl = m.posterUrl, onClick = { onOpen(m) }, art = m.posterRef(),
                     rating = m.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
                     subtitle = listOfNotNull(m.year?.toString(), m.genres.firstOrNull()).joinToString(" · "), width = 104.dp,
                 )
@@ -515,7 +516,7 @@ private fun Similar(titles: List<MetadataTitle>, onSearch: (String) -> Unit) {
         SectionTitle("Similar titles", note = "Select one to look for it in your sources")
         TvLazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(titles, key = { "${it.isTv}${it.tmdbId}" }, contentType = { "poster" }) { t ->
-                PosterCard(t.title, t.posterUrl, onClick = { onSearch(t.title) }, subtitle = t.year?.toString(), width = 120.dp)
+                PosterCard(t.title, t.posterUrl, onClick = { onSearch(t.title) }, subtitle = t.year?.toString(), width = 120.dp, art = t.posterRef())
             }
         }
     }

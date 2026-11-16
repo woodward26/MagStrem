@@ -84,6 +84,12 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val tunneling = booleanPreferencesKey("tunneled_playback")
         val osdTimeout = intPreferencesKey("osd_timeout_s")
         val capConsent = stringPreferencesKey("captions_consent_host")
+        val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
+        val spUrl = stringPreferencesKey("spatial_posters_url")
+        val spStyle = stringPreferencesKey("spatial_posters_badge_style")
+        val spBadges = booleanPreferencesKey("spatial_posters_badges")
+        val spRankings = booleanPreferencesKey("spatial_posters_rankings")
+        val spShareKey = booleanPreferencesKey("spatial_posters_share_tmdb_key")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
 
@@ -142,6 +148,14 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ),
             tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).coerceIn(2, 10),
+            spatialPosters = com.magstrem.core.model.SpatialPostersPrefs(
+                enabled = p[Keys.spEnabled] ?: d.spatialPosters.enabled,
+                baseUrl = p[Keys.spUrl] ?: d.spatialPosters.baseUrl,
+                badgeStyle = enumOr(p[Keys.spStyle], d.spatialPosters.badgeStyle),
+                badges = p[Keys.spBadges] ?: d.spatialPosters.badges,
+                rankings = p[Keys.spRankings] ?: d.spatialPosters.rankings,
+                shareTmdbKey = p[Keys.spShareKey] ?: d.spatialPosters.shareTmdbKey,
+            ),
         )
     }
 
@@ -219,6 +233,17 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
     suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }
+    /** Saves the SpatialPosters choices. A different server address drops the consent to send it the TMDB key. */
+    suspend fun setSpatialPosters(sp: com.magstrem.core.model.SpatialPostersPrefs) = store.edit {
+        val url = sp.baseUrl.trim()
+        val sameServer = it[Keys.spUrl].orEmpty() == url
+        it[Keys.spEnabled] = sp.enabled
+        it[Keys.spUrl] = url
+        it[Keys.spStyle] = sp.badgeStyle.name
+        it[Keys.spBadges] = sp.badges
+        it[Keys.spRankings] = sp.rankings
+        it[Keys.spShareKey] = sp.shareTmdbKey && sameServer
+    }
 
     /**
      * "Set up for this TV": the values the setup replaced, as `name=value` pairs, so it can be undone; null

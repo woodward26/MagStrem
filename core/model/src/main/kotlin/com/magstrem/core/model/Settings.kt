@@ -77,7 +77,35 @@ data class AppSettings(
     val tunneledPlayback: Boolean = false,
     /** Seconds the channel banner stays up after a zap (2–10). */
     val osdTimeoutSeconds: Int = 4,
+    val spatialPosters: SpatialPostersPrefs = SpatialPostersPrefs(),
 )
+
+/**
+ * SpatialPosters: posters rendered by the viewer's own SpatialPosters server (self-hosted or their Vercel deploy)
+ * instead of plain TMDB/provider artwork. Off until switched on and given an address.
+ */
+data class SpatialPostersPrefs(
+    val enabled: Boolean = false,
+    /** Server address as typed; cleaned up when it is used. */
+    val baseUrl: String = "",
+    val badgeStyle: SpatialBadgeStyle = SpatialBadgeStyle.SHADOW,
+    /** Rating, quality and genre badges drawn on the poster by the server. */
+    val badges: Boolean = true,
+    /** Top-10 / ranking ribbons drawn by the server. */
+    val rankings: Boolean = true,
+    /** Send the viewer's own TMDB key to their server with each poster request (for servers set up without one). */
+    val shareTmdbKey: Boolean = false,
+)
+
+/** Badge looks the SpatialPosters server can draw; [param] is the value of its `bs` query parameter. */
+enum class SpatialBadgeStyle(val param: String, val label: String) {
+    SHADOW("shadow", "Shadow"),
+    PILL("pill", "Pill"),
+    BAR("bar", "Bar"),
+    COLORED("colored", "Coloured"),
+    BORDERED("bordo", "Bordered"),
+    GLASS("vetro", "Liquid glass"),
+}
 
 /**
  * Encoded sound formats a receiver or soundbar can take untouched. Some devices claim one and then play

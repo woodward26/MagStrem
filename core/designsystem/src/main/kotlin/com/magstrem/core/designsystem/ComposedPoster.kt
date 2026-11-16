@@ -92,9 +92,13 @@ fun ComposedPoster(
     width: Dp = 120.dp,
     depth: Float = 0f,
     onLongClick: (() -> Unit)? = null,
+    art: com.magstrem.core.model.PosterRef? = null,
 ) {
     var loaded by remember(imageUrl) { mutableStateOf(false) }
-    val layout = rememberPosterLayout(imageUrl, loaded)
+    // A poster from the viewer's poster server already carries rating, quality and logo: nothing is drawn over it.
+    var fromServer by remember(imageUrl) { mutableStateOf(false) }
+    val model = rememberPosterModel(imageUrl, art)
+    val layout = rememberPosterLayout(imageUrl.takeUnless { fromServer }, loaded && !fromServer)
     Column(
         modifier.width(width).graphicsLayer {
             // depth in [-1, 1]: tiles left/right of the focused one turn slightly away, like a deck.
@@ -106,7 +110,7 @@ fun ComposedPoster(
     ) {
         MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
-                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onSuccess = { loaded = true })
+                if (imageUrl != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onSuccess = { fromServer = it.result.isFromPosterServer; loaded = true })
                 else Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 if (layout != null) {
                     val chips = buildList { rating?.let { add("★ $it") }; addAll(badges) }

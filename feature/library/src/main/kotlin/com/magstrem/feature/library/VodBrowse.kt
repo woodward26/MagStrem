@@ -74,6 +74,7 @@ import com.magstrem.core.designsystem.TvButtonRow
 import com.magstrem.core.designsystem.TvLazyRow
 import com.magstrem.core.designsystem.rememberArtworkAccent
 import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -286,7 +287,7 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
         ) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
-                if (item.posterUrl != null) AsyncImage(model = item.posterUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (item.posterUrl != null) AsyncImage(model = com.magstrem.core.designsystem.rememberPosterModel(item.posterUrl, item.posterRef()), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Text(item.title, Modifier.align(Alignment.Center).padding(8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xCC000000), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
                 item.progress?.takeIf { !it.completed && it.fraction > 0f }?.let { p ->

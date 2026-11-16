@@ -52,12 +52,14 @@ fun PosterCard(
     badge: String? = null,
     width: Dp = 170.dp,
     onLongClick: (() -> Unit)? = null,
+    art: com.magstrem.core.model.PosterRef? = null,
 ) {
+    val model = rememberPosterModel(imageUrl, art)
     Column(modifier.width(width)) {
         MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (imageUrl != null) {
-                    AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
                     Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }

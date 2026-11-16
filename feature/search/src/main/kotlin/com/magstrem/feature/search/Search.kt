@@ -39,6 +39,7 @@ import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.TvTextField
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ProgrammeHit
 import com.magstrem.core.model.MediaItem
@@ -143,7 +144,7 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewM
                 item {
                     TvLazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
                         items(s.media, key = { it.key.encode() }) { m ->
-                            PosterCard(m.displayTitle, m.posterUrl, onClick = { onOpenMedia(m) }, subtitle = m.seriesTitle ?: m.year?.toString(), width = 150.dp,
+                            PosterCard(m.displayTitle, m.posterUrl, onClick = { onOpenMedia(m) }, subtitle = m.seriesTitle ?: m.year?.toString(), width = 150.dp, art = m.posterRef(),
                                 progress = m.progress?.takeIf { !it.completed }?.fraction)
                         }
                     }

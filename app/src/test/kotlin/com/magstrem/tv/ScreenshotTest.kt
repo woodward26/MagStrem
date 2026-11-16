@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
@@ -694,5 +695,20 @@ class ScreenshotTest {
         waitFor("Tunnelled playback", 5_000)
         Thread.sleep(400); compose.waitForIdle()
         shot("12b-settings-player")
+
+        // UI & on-screen display → Artwork & catalog enhancements → SpatialPosters: the tile opens its own screen.
+        guard = 0
+        while (focusedNode().label() != "UI & on-screen display" && guard++ < 6) step(Key.DirectionDown)
+        assertThat(focusedNode().label()).isEqualTo("UI & on-screen display")
+        step(Key.DirectionRight)
+        guard = 0
+        while (!focusedNode().label().startsWith("SpatialPosters artwork") && guard++ < 20) step(Key.DirectionDown)
+        assertThat(focusedNode().label()).startsWith("SpatialPosters artwork")
+        assertThat(focusedNode().label()).contains("Not set up")
+        press(Key.DirectionCenter)
+        waitFor("Enable dynamic SpatialPosters artwork", 5_000)
+        Thread.sleep(400); compose.waitForIdle()
+        compose.onNodeWithTag("spatial-status").assertExists()
+        shot("12c-spatial-posters")
     }
 }

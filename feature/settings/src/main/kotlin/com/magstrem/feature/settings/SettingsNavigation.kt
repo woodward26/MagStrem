@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object DeviceSetupRoute
 @Serializable data object GuideLookRoute
 @Serializable data object RemoteButtonsRoute
+@Serializable data object SpatialPostersRoute
 
 enum class SourceKind { M3U, XTREAM, EPG }
 
@@ -42,8 +43,10 @@ fun NavGraphBuilder.settingsScreens(
     onOpenDeviceSetup: () -> Unit = {},
     onOpenGuideLook: () -> Unit = {},
     onOpenRemoteButtons: () -> Unit = {},
+    onOpenSpatialPosters: () -> Unit = {},
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters) }
+    composable<SpatialPostersRoute> { SpatialPostersSettingsScreen() }
     composable<RemoteButtonsRoute> { RemoteButtonsScreen() }
     composable<GuideLookRoute> { GuideLookScreen() }
     composable<CompanionRoute> { CompanionScreen() }

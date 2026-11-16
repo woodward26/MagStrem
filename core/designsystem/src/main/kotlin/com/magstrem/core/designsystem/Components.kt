@@ -517,10 +517,12 @@ fun PosterCard(
     imageUrl: String? = null,
     source: String? = null,
     onLongClick: (() -> Unit)? = null,
+    art: com.magstrem.core.model.PosterRef? = null,
 ) {
+    val model = rememberPosterModel(imageUrl, art)
     MagFocusSurface(onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(120.dp).height(175.dp)) {
         if (imageUrl != null) {
-            AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xE6000000))))
         }
         if (source != null) SourceBadge(source, Modifier.align(Alignment.TopEnd).padding(7.dp))

@@ -26,6 +26,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
     @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
     @Inject lateinit var audioPolicy: com.magstrem.core.player.AudioOutputPolicy
+    @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -49,12 +50,20 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
      * Coil shares the app's OkHttp connection pool; crossfade off keeps D-pad scrolling smooth on low-end TVs.
      * Hardware bitmaps stay on (Coil's default from Android 8): decoded artwork lives in graphics memory, not on
      * the Java heap. Images are decoded at the size they are drawn (AsyncImage measures its slot). On TVs Android
-     * marks as low-RAM the in-memory image cache is held to a fixed 24 MB instead of 25% of the heap.
+     * marks as low-RAM the in-memory image cache is held to a fixed 24 MB instead of 25% of the heap. The disk cache
+     * is Coil's own bounded one (2% of the disk, 10–250 MB).
+     *
+     * Title posters can come from the viewer's SpatialPosters server ([SpatialPostersInterceptor]); the image client
+     * is the shared one plus a per-hop step that may add their TMDB key for that server only.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val lowRam = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val imageHttp = okHttp.newBuilder().addNetworkInterceptor(com.magstrem.core.data.artwork.SpatialKeyInterceptor(spatialPosters)).build()
         return ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { okHttp })) }
+            .components {
+                add(com.magstrem.tv.images.SpatialPostersInterceptor(spatialPosters))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
+            }
             .memoryCache {
                 val builder = coil3.memory.MemoryCache.Builder()
                 if (lowRam) builder.maxSizeBytes(LOW_RAM_IMAGE_CACHE_BYTES) else builder.maxSizePercent(context, 0.25)

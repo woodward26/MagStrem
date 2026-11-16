@@ -202,3 +202,20 @@ data class MediaDetails(
 data class MetadataTitle(val tmdbId: Long, val isTv: Boolean, val title: String, val year: Int?, val posterUrl: String?)
 
 data class PlexLinkCode(val pinId: Long, val code: String, val expiresAt: Long)
+
+/**
+ * Which film or show a poster belongs to, by its public catalogue ids. Lets artwork be asked from a poster server
+ * (SpatialPosters) while the title's own artwork stays the fallback. Episodes and seasons have no poster of their
+ * own there, so only films and shows produce one.
+ */
+data class PosterRef(val tv: Boolean, val tmdbId: Long? = null, val imdbId: String? = null) {
+    val isUsable: Boolean get() = (tmdbId != null && tmdbId > 0) || !imdbId.isNullOrBlank()
+}
+
+fun MediaItem.posterRef(): PosterRef? = when (type) {
+    MediaType.MOVIE -> PosterRef(tv = false, tmdbId = tmdbId, imdbId = imdbId)
+    MediaType.SERIES -> PosterRef(tv = true, tmdbId = tmdbId, imdbId = imdbId)
+    else -> null
+}?.takeIf { it.isUsable }
+
+fun MetadataTitle.posterRef(): PosterRef? = PosterRef(tv = isTv, tmdbId = tmdbId).takeIf { it.isUsable }

@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var recordingScheduler: com.magstrem.core.data.recording.RecordingScheduler
     @Inject lateinit var playlists: com.magstrem.core.data.PlaylistRepository
     @Inject lateinit var remoteCommands: com.magstrem.core.data.RemoteCommands
+    @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -189,10 +190,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
         setContent {
             val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
+            // Posters on screen are asked again when the poster-server choices change.
+            val posterArt by remember { spatialPosters.config.map { it.hashCode() } }.collectAsState(initial = 0)
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.magstrem.core.player.LocalPipHost provides pip,
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
+                    com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
                     MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands)
                 }
@@ -493,6 +497,7 @@ private fun MagStremApp(
                     onAddServer = { nav.navigate(AddServerRoute(it.name)) },
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
+                    onOpenSpatialPosters = { nav.navigate(com.magstrem.feature.settings.SpatialPostersRoute) },
                     onOpenSports = { nav.navigate(SportsSettingsRoute) },
                     onOpenLicenses = { nav.navigate(com.magstrem.feature.settings.LicensesRoute) },
                     onOpenCaptions = { nav.navigate(com.magstrem.feature.settings.CaptionSettingsRoute) },

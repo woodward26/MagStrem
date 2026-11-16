@@ -104,6 +104,7 @@ fun SettingsScreen(
     onOpenDeviceSetup: () -> Unit = {},
     onOpenGuideLook: () -> Unit = {},
     onOpenRemoteButtons: () -> Unit = {},
+    onOpenSpatialPosters: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -118,7 +119,7 @@ fun SettingsScreen(
     LaunchedEffect(section) { if (section == SettingsSection.BACKUP) viewModel.loadBackups() }
     val actions = SettingsActions(
         onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources,
-        onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons,
+        onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons, onOpenSpatialPosters,
         onAudioLanguage = { languagePicker = "audio" }, onSubtitleLanguage = { languagePicker = "subtitles" },
     )
 
@@ -209,6 +210,7 @@ private class SettingsActions(
     val deviceSetup: () -> Unit,
     val guideLook: () -> Unit,
     val remoteButtons: () -> Unit,
+    val spatialPosters: () -> Unit,
     val onAudioLanguage: () -> Unit,
     val onSubtitleLanguage: () -> Unit,
 )
@@ -428,6 +430,12 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
         val supported = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         SettingRow("Picture-in-picture", if (!supported) "Not on this TV" else if (s.pictureInPicture) "On" else "Off", { if (supported) viewModel.togglePictureInPicture() },
             subtitle = "Pressing Home while something plays keeps it in a small window over other apps.")
+    }
+    item { SectionTitle("Artwork & catalog enhancements", Modifier.padding(top = 10.dp)) }
+    item {
+        val sp = s.spatialPosters
+        SettingRow("SpatialPosters artwork", if (sp.baseUrl.isBlank()) "Not set up" else if (sp.enabled) "On" else "Off", a.spatialPosters,
+            subtitle = "Posters with title logo, ratings and quality badges from your own SpatialPosters server. Falls back to the usual artwork.")
     }
     item { SectionTitle("You", Modifier.padding(top = 10.dp)) }
     item { SettingRow("Profiles", null, a.profiles, subtitle = "Add, rename or remove profiles. Each has its own favourites, history and Home.") }

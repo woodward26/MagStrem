@@ -33,6 +33,7 @@ import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.PosterCard
 import com.magstrem.core.designsystem.StateMessage
 import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.MetadataTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,7 +91,7 @@ fun PersonScreen(onSearch: (String) -> Unit, viewModel: PersonViewModel = hiltVi
                     itemsIndexed(list, key = { _, t -> "${t.isTv}${t.tmdbId}" }, contentType = { _, _ -> "poster" }) { i, t ->
                         PosterCard(
                             t.title, t.posterUrl, onClick = { viewModel.lastSelected = i; onSearch(t.title) },
-                            subtitle = listOfNotNull(t.year?.toString(), "Series".takeIf { t.isTv }).joinToString(" · "), width = 124.dp,
+                            subtitle = listOfNotNull(t.year?.toString(), "Series".takeIf { t.isTv }).joinToString(" · "), width = 124.dp, art = t.posterRef(),
                             modifier = if (i == viewModel.lastSelected.coerceAtMost(list.lastIndex)) Modifier.focusRequester(focus) else Modifier,
                         )
                     }

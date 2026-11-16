@@ -7,6 +7,49 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.31.0 (2026-11-16): posters from your own SpatialPosters server, with the usual artwork as the fallback
+
+Checked first, against the project's source (github.com/TheAceOfficials/SpatialPosters, AGPL-3.0): the two image
+addresses are real (`/api/poster/movie/{id}` and `/api/poster/tv/{id}`; `{id}` is a TMDB id or an IMDb `tt…` id).
+Its real parameters are `bs` (badge look: shadow, pill, bar, colored, bordo, vetro), `badges=0`, `ranking=0`, `lang`,
+`region` and `fmt`. There is **no `style` or `clean` parameter**, so none is sent. The server must have a TMDB key
+(its own, or one sent as `x-api-key`). MagStrem only calls this HTTP interface; none of the project's code is in the
+app, and there is no shared public server: the viewer runs their own.
+
+- **Settings → UI & on-screen display → Artwork & catalog enhancements → SpatialPosters artwork:** the switch
+  ("Enable dynamic SpatialPosters artwork"), the server address (typed without `https://`, with a sub-path, or as a
+  pasted manifest/poster link: all cleaned up), Test, a status light (green: the server rendered a poster; red: no
+  answer; amber: not checked yet), badge style, rating/quality badges on or off, Top-10 ribbons on or off, and a
+  sample poster from the server once it works. [IMPLEMENTED] [TESTED: ScreenshotTest 12c-spatial-posters]
+- **The test is a real one:** the server's status page must answer like SpatialPosters, then it must render TMDB
+  film 550 with the chosen options; the message says which step failed (not a web address, not a SpatialPosters
+  server, no TMDB key on the server, too busy, no answer). [IMPLEMENTED] [TESTED: SpatialPostersServerTest]
+- **Routing:** posters of films and shows whose TMDB or IMDb id is known (Xtream, Jellyfin, Plex, TMDB matches) are
+  asked from the server in On demand (rows and wall), Home shelves, Search, More like this, cast filmographies and
+  the title page's suggestions. Episodes, seasons, channels, backdrops and titles without an id keep their own
+  artwork. Same pipeline as every image: decoded at the card's size, hardware bitmaps, 25 % heap / 24 MB memory
+  cache, Coil's bounded disk cache. Posters from the server already carry rating, quality and logo, so MagStrem's
+  own poster badges are not drawn over them. [IMPLEMENTED] [TESTED: SpatialPostersInterceptorTest]
+- **Fallback, never a blocked screen:** the attempt runs on the image loader's background threads behind the card's
+  placeholder. No image within 2.5 s, a server error, or a title the server does not have → the ordinary TMDB or
+  playlist artwork loads instead. After a server failure nothing more is asked from it for 30 s (doubling to 10
+  minutes while it keeps failing), then one request probes it: a dead server costs one timeout, not one per poster.
+  A title the server lacks (404) does not count against the server. [IMPLEMENTED] [TESTED: SpatialBreakerTest,
+  SpatialPostersInterceptorTest: hung server, 404, 503, closed port, feature off]
+- **"Send my TMDB key to this server"** (off by default, for servers set up without a key): sent as `x-api-key`
+  only on the network hop that goes to the configured server's poster path, never to an image host the server
+  redirects to, over plain http only inside the home network, and the consent is dropped when the address changes.
+  [IMPLEMENTED] [TESTED: SpatialPostersServerTest]
+
+Not done, with reasons: a **`style` / `clean` option** (the server has no such parameters); **posters for titles
+that have no artwork at all** (the card would need a second layout path; they keep their title card);
+**backdrops** (the server's interface for Jellyfin/Plex-style clients is posters only); status is **not kept across
+restarts** (it shows "Not checked yet" until the first poster or a test). Not device verified, and not tried against
+a live SpatialPosters server: there is none reachable from the build machine, so the behaviour is tested against a
+local server that answers the way the project's source says it does.
+
+Gate: targeted tests ✓ (16 new: URL builder, breaker, server test, Coil fallback); `assembleDebug` ✓ with no warnings. Full suite, lint and release: see the next commit.
+
 ## 0.30.0 (2026-11-16): settings in two panes, tunnelled playback, banner timeout, encrypted backup & restore
 
 Audit before this change: Settings was one long list (about 70 rows) that already had buffer profiles (Low latency /

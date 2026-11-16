@@ -66,6 +66,7 @@ import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.PosterCard
 import com.magstrem.core.designsystem.StateMessage
+import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaLibrary
 import com.magstrem.core.model.MediaSourceInfo
@@ -351,6 +352,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: 
                                     com.magstrem.core.designsystem.ComposedPoster(
                                         title = item.title,
                                         imageUrl = item.posterUrl,
+                                        art = item.posterRef(),
                                         badges = item.quality?.badges.orEmpty().take(1),
                                         rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
                                         subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
