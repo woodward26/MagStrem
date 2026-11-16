@@ -39,6 +39,9 @@ visible programmes; a rewrite would not compose less); colour sampled from the l
 on a hardware overlay surface, which the app cannot read); "zero black frame" was done in 0.25 (the last
 picture stays until the new channel's first frame). Not device verified.
 
+Gate: `assembleDebug` ✓; full unit suite rerun ✓ (313 tests, 0 failures); lint ✓; signed release ✓
+(verify-release.sh PASS, all screen models present).
+
 ## 0.27.0 (2026-11-16): On demand browse page, two-pane title page, sources from every source and add-on
 
 Audit before this change: On demand opened on one collection's poster wall; the title page put everything in
