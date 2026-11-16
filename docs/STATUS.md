@@ -7,6 +7,58 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.23.0 (2026-11-16): performance pass (memory, D-pad, images, startup)
+
+Audit first; the five biggest costs found in the code, each fixed:
+
+1. **Media buffers sized for phones with plenty of memory** (`core/player/.../LivePlayerController.kt`, load
+   control). Media3 keeps its buffer on the Java heap and by default lets the video buffer reach ~128 MB per
+   player; a preview plus the full-screen player, or the 2–8 windows of MultiView, each got that much on a TV
+   whose heap limit is 192–256 MB. Now each player gets a share of a quarter of the heap (an eighth on low-RAM
+   TVs), 12–96 MB, split between players that run together (`BufferBudget`). Time thresholds still win, so a
+   stream always reaches its minimum buffer. Start-up thresholds unchanged (0.5–1 s before playback starts,
+   by buffer profile). [IMPLEMENTED] [TESTED: BufferBudgetTest]
+2. **On demand header rebuilt on every D-pad step** (`feature/library/.../Library.kt`). The focused title was
+   screen-level state: each step through the poster wall recomposed the whole screen, crossfaded a new
+   full-width backdrop and the title header, and started their image decodes, even while holding a direction.
+   The cursor's title is now read only through `snapshotFlow` and the header follows once the cursor rests
+   130 ms. [IMPLEMENTED] [TESTED: existing D-pad/smoke tests]
+3. **Posters downloaded twice on a fresh wall** (`core/designsystem/.../ComposedPoster.kt`). The badge-placement
+   analysis asked for its own small copy at the same time as the poster, so an uncached poster could be fetched
+   twice. Analysis now waits until the poster has loaded and reads the small copy from Coil's disk cache.
+   [IMPLEMENTED]
+4. **Guide read per row while scrolling Live TV channels** (`feature/livetv/.../ChannelBrowserViewModel.kt`).
+   Each focused card queried the "coming up" programmes at once; now after the cursor rests 130 ms.
+   [IMPLEMENTED]
+5. **Artwork accent recomputed on every title page** (`core/designsystem/.../Artwork.kt`). Palette ran (off the
+   main thread) on each visit; results are now kept by artwork URL (LRU, 64). [IMPLEMENTED]
+
+Also: the guide no longer restarts its group-list query when the group changes, only when the playlist does;
+the Home billboard no longer recomposes on every key press (its idle timer reads a plain timestamp); Coil's
+memory cache is 15% instead of 25% on low-RAM TVs (hardware bitmaps stay on, crossfade stays off, images are
+decoded at the size drawn); the DVR service's forced stop on Android's time limit is bounded to 3 s on the
+main thread; the baseline profile now also covers Media3's playback loop, HLS/MPEG-TS parsing, codec
+renderers and Coil (Media3 ships no profile); release builds drop verbose/debug logging (R8 full mode, AGP's
+default, stays on; Media3, Hilt, Room and serialization bring their own keep rules; there is no Retrofit).
+
+Checked and left as they are: every lazy list and the guide grid already have stable keys and content types;
+every row remembers and restores its focused item (`tvRow` save/restore); the guide's group switch already
+waits for the cursor to rest; HLS chunkless preparation was already on; no blur is used anywhere; no database,
+playlist, guide or audio-tap work runs on the main thread (Room suspend calls, WorkManager, loader threads).
+Compose: strong skipping is on (Kotlin 2.x) and the stability config marks the model types and standard
+collections stable, so converting UI state to `ImmutableList` would not change what is skipped.
+
+Not done, on purpose: **preloading neighbouring live channels** (Media3 `DefaultPreloadManager`). It opens a
+second and third connection to the provider; most IPTV accounts allow one stream at a time and would cut off
+the channel being watched. Zapping keeps its current speed-ups (stream addresses of the channels either side
+resolved in advance, 0.5–1 s start threshold, reused player).
+
+Not measured: frame rate, input latency and zap time need a TV and a profiler; nothing here is device
+verified. The baseline profile is still hand-written rules; a profile generated from real journeys on a TV
+should replace it.
+
+Gate: `assembleDebug` ✓, `testDebugUnitTest` (see commit), lint, signed release + verify-release.sh.
+
 ## 0.22.1 (2026-11-16): Home "Recently added" rows flickering (from the user's video)
 
 - **Cause: a loop.** Loading the rows records each media source's status (its last error) in the database.

@@ -47,13 +47,17 @@ import kotlinx.coroutines.withContext
 /** Analysed layouts per artwork URL (cheap to recompute; the artwork itself is in Coil's disk cache). */
 private val layoutCache = LruCache<String, PosterLayout>(300)
 
-/** Subject-aware layout for a poster, from a 54×81 software copy analysed off the main thread. */
+/**
+ * Subject-aware layout for a poster, from a 54×81 software copy analysed off the main thread.
+ * [ready]: the poster itself has loaded. Analysis waits for it, so the small copy is decoded from Coil's disk
+ * cache instead of downloading the artwork a second time while a fresh wall scrolls in.
+ */
 @Composable
-fun rememberPosterLayout(url: String?): PosterLayout? {
+fun rememberPosterLayout(url: String?, ready: Boolean = true): PosterLayout? {
     val context = LocalContext.current
     var layout by remember(url) { mutableStateOf(url?.let { layoutCache.get(it) }) }
-    LaunchedEffect(url) {
-        if (url == null || layout != null) return@LaunchedEffect
+    LaunchedEffect(url, ready) {
+        if (url == null || layout != null || !ready) return@LaunchedEffect
         val request = ImageRequest.Builder(context).data(url).size(54, 81).allowHardware(false).build()
         val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
         layout = withContext(Dispatchers.Default) {
@@ -89,7 +93,8 @@ fun ComposedPoster(
     depth: Float = 0f,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val layout = rememberPosterLayout(imageUrl)
+    var loaded by remember(imageUrl) { mutableStateOf(false) }
+    val layout = rememberPosterLayout(imageUrl, loaded)
     Column(
         modifier.width(width).graphicsLayer {
             // depth in [-1, 1]: tiles left/right of the focused one turn slightly away, like a deck.
@@ -101,7 +106,7 @@ fun ComposedPoster(
     ) {
         MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
-                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onSuccess = { loaded = true })
                 else Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 if (layout != null) {
                     val chips = buildList { rating?.let { add("★ $it") }; addAll(badges) }

@@ -12,3 +12,12 @@
 -dontwarn javax.el.**
 # smbj decodes protocol flags via Class.getEnumConstants(); keep its enum constants.
 -keepclassmembers enum com.hierynomus.** { *; }
+
+# --- Release-only trimming (R8 full mode is AGP's default and is left on) ---
+# Media3, Hilt, Room, WorkManager, Coil, OkHttp and kotlinx.serialization ship their own consumer keep rules;
+# the app needs none beyond the serializers above (it has no Retrofit or Gson/Moshi reflection models).
+# Verbose and debug logging is dropped from release builds: no work on hot paths, nothing in logcat.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+}

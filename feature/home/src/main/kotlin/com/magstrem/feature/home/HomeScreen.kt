@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -307,12 +306,20 @@ private fun Billboard(
 ) {
     var index by rememberSaveable { mutableIntStateOf(0) }
     val slide = slides[index.coerceIn(0, slides.lastIndex)]
-    var lastKey by remember { mutableLongStateOf(0L) }
+    // Time of the last key press, kept out of snapshot state: pressing keys must not recompose the billboard
+    // or restart its timer; the timer reads it when it fires and waits on while the remote is in use.
+    val lastKeyAt = remember { longArrayOf(0L) }
     var focused by remember { mutableStateOf(false) }
     var lastButtonFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(index, slides.size, lastKey, focused) {
+    LaunchedEffect(index, slides.size, focused) {
         if (slides.size < 2 || !focused) return@LaunchedEffect
-        kotlinx.coroutines.delay(12_000)
+        var wait = SLIDE_MS
+        while (true) {
+            kotlinx.coroutines.delay(wait)
+            val idle = android.os.SystemClock.uptimeMillis() - lastKeyAt[0]
+            if (idle >= SLIDE_MS) break
+            wait = SLIDE_MS - idle
+        }
         index = (index + 1) % slides.size
     }
     // The primary button of a new slide takes focus if the billboard had it.
@@ -333,7 +340,7 @@ private fun Billboard(
                 .onFocusChanged { focused = it.hasFocus }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    lastKey = System.nanoTime()
+                    lastKeyAt[0] = android.os.SystemClock.uptimeMillis()
                     if (e.key == Key.DirectionRight && lastButtonFocused && slides.size > 1) { index = (index + 1) % slides.size; true } else false
                 }
             val last = Modifier.onFocusChanged { lastButtonFocused = it.isFocused }
@@ -503,3 +510,6 @@ private fun DrawScope.surface(sport: Sport?) {
 private fun com.magstrem.core.model.Fixture.crests() =
     com.magstrem.core.designsystem.CardCrest(home.shortName ?: home.name, home.badgeUrl) to
         com.magstrem.core.designsystem.CardCrest(away.shortName ?: away.name, away.badgeUrl)
+
+/** How long a billboard slide stays while the remote is idle. */
+private const val SLIDE_MS = 12_000L

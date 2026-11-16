@@ -131,7 +131,8 @@ class GuideViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            selection.flatMapLatest { (pid, _) -> if (pid == null) flowOf(emptyList()) else channels.observeCategories(pid) }
+            // Only the playlist decides the category list: changing category keeps the same query running.
+            selection.map { it.first }.distinctUntilChanged().flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else channels.observeCategories(pid) }
                 .collect { cats -> _state.update { it.copy(categories = cats) } }
         }
         viewModelScope.launch {

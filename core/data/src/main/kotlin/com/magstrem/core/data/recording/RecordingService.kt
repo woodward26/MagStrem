@@ -74,7 +74,8 @@ class RecordingService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Must stop within a few seconds or Android crashes the app.
-        runBlocking { engine.stopAll("Stopped by Android's background time limit (6 hours a day)") }
+        // Runs on the main thread: bounded so a slow disk cannot turn the stop into an ANR.
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(3_000) { engine.stopAll("Stopped by Android's background time limit (6 hours a day)") } }
         stopSelf()
     }
 

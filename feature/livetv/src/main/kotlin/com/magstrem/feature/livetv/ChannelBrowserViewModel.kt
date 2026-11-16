@@ -134,9 +134,11 @@ class ChannelBrowserViewModel @Inject constructor(
         focusJob?.cancel()
         focusJob = viewModelScope.launch {
             val c = channel.primary
+            // Holding a direction moves the cursor every ~50 ms: read the guide once the cursor rests, not per row.
+            delay(FOCUS_SETTLE_MS)
             schedule.value = runCatching { epg.upcoming(c.playlistId, c.remoteId, 6) }.getOrDefault(emptyList())
             if (!previewActive || c.id == previewChannel.value) return@launch
-            delay(PREVIEW_DELAY_MS)
+            delay(PREVIEW_DELAY_MS - FOCUS_SETTLE_MS)
             if (!settings.current().livePreviews) return@launch
             val request = runCatching { channels.playbackRequest(c.id) }.getOrNull() ?: return@launch
             val player = _preview.value ?: playerFactory.createPreview(settings.current().bufferProfile).also { _preview.value = it }
@@ -205,7 +207,7 @@ class ChannelBrowserViewModel @Inject constructor(
     fun hide(channel: Channel) = act { channels.setHidden(channel, true) }
     fun moveFavorite(channel: Channel, delta: Int) = viewModelScope.launch { channels.moveFavorite(channel, delta) }
 
-    private companion object { const val PREVIEW_DELAY_MS = 900L }
+    private companion object { const val PREVIEW_DELAY_MS = 900L; const val FOCUS_SETTLE_MS = 130L }
 
     private fun act(block: suspend () -> Unit) = viewModelScope.launch {
         block()

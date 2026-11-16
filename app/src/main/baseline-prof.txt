@@ -11,8 +11,29 @@ HSPLcom/magstrem/core/data/**;->**(**)**
 HSPLcom/magstrem/core/database/**;->**(**)**
 HSPLcom/magstrem/core/datastore/**;->**(**)**
 
+# Live player launch and channel zapping: ExoPlayer's playback loop, HLS and MPEG-TS parsing, the codec
+# renderers and the OkHttp data source. Media3 ships no baseline profile of its own, so without these the
+# first tune after install runs interpreted. Package-level rules (single *) keep the compiled set small.
+HSPLandroidx/media3/common/*;->**(**)**
+HSPLandroidx/media3/exoplayer/*;->**(**)**
+HSPLandroidx/media3/exoplayer/source/*;->**(**)**
+HSPLandroidx/media3/exoplayer/hls/**;->**(**)**
+HSPLandroidx/media3/exoplayer/mediacodec/*;->**(**)**
+HSPLandroidx/media3/exoplayer/video/*;->**(**)**
+HSPLandroidx/media3/exoplayer/audio/*;->**(**)**
+HSPLandroidx/media3/exoplayer/upstream/*;->**(**)**
+HSPLandroidx/media3/exoplayer/trackselection/*;->**(**)**
+HSPLandroidx/media3/extractor/ts/*;->**(**)**
+HSPLandroidx/media3/datasource/*;->**(**)**
+HSPLandroidx/media3/datasource/okhttp/*;->**(**)**
+
+# Home and On demand scrolling: Coil's request pipeline (Compose ships its own profile).
+HSPLcoil3/**;->**(**)**
+
 # Everything else in the app: guide, player, sports, library, parsers.
 HPLcom/magstrem/**;->**(**)**
 
 # Classes resolved at startup.
 Lcom/magstrem/**;
+Landroidx/media3/exoplayer/*;
+Lcoil3/**;

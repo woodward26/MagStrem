@@ -65,7 +65,7 @@ class LivePlayerFactory @Inject constructor(
      * so the full-screen player can take it over through [PlayerHandoff] while it keeps playing.
      */
     fun createPreview(profile: BufferProfile, maxVideoHeight: Int? = null, audible: Boolean = true): LivePlayerController =
-        createDetached(profile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible)).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
+        createDetached(profile, PlayerOptions(FrameRateMode.OFF, vodDiskCache = false, audioFocus = audible, memoryShare = 2)).also { c -> maxVideoHeight?.let(c::setMaxVideoHeight) }
 
     /**
      * A player that lives on its own rather than with the screen that made it, so it can be handed on through
@@ -84,7 +84,13 @@ class LivePlayerFactory @Inject constructor(
  * the Assistant or another app's sound ducks or pauses it; off for players that must not pause one another
  * (MultiView windows) or make no sound (a muted preview).
  */
-data class PlayerOptions(val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS, val vodDiskCache: Boolean = true, val audioFocus: Boolean = true)
+data class PlayerOptions(
+    val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    val vodDiskCache: Boolean = true,
+    val audioFocus: Boolean = true,
+    /** How many players share the media memory at once (MultiView windows; a preview and the full-screen player). */
+    val memoryShare: Int = 1,
+)
 
 /** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
 @dagger.Module
@@ -231,8 +237,12 @@ class LivePlayerController internal constructor(
     }
 
     init {
+        // Media buffers live on the Java heap: cap them by the heap this TV gives the app, shared between the
+        // players running together, so a 2 GB TV does not collect garbage (or run out) while playing.
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(profile.minBufferMs, profile.maxBufferMs, profile.bufferForPlaybackMs, profile.bufferForPlaybackAfterRebufferMs)
+            .setTargetBufferBytes(com.magstrem.core.playback.BufferBudget.targetBytes(am.memoryClass, am.isLowRamDevice, options.memoryShare))
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy).setDecoderManager(decoders)

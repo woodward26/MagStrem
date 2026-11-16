@@ -104,19 +104,24 @@ fun LandscapeCard(
 @Composable
 fun rememberArtworkAccent(url: String?): Color? {
     val context = LocalContext.current
-    var color by remember(url) { mutableStateOf<Color?>(null) }
+    var color by remember(url) { mutableStateOf(url?.let { accentCache.get(it) }?.let(::Color)) }
     LaunchedEffect(url) {
-        if (url == null) return@LaunchedEffect
+        if (url == null || color != null) return@LaunchedEffect
         val request = ImageRequest.Builder(context).data(url).size(128, 128).allowHardware(false).build()
         val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
         val rgb = withContext(Dispatchers.Default) {
             val p = Palette.from(bitmap).generate()
             (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch)?.rgb
         } ?: return@LaunchedEffect
-        color = Color(AccentColor.readable(rgb))
+        val accent = AccentColor.readable(rgb)
+        accentCache.put(url, accent)
+        color = Color(accent)
     }
     return color
 }
+
+/** Accents already worked out, by artwork URL: reopening a title does not decode and analyse its art again. */
+private val accentCache = android.util.LruCache<String, Int>(64)
 
 /** Pure colour maths (no Android types) so accent legibility is unit-tested. */
 object AccentColor {

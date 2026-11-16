@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
 package com.magstrem.feature.library
 
 import com.magstrem.core.designsystem.Tag
@@ -14,6 +16,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.widthIn
@@ -71,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
@@ -258,9 +262,13 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
             )
             else -> {
                 // The title under the cursor fills the top of the screen: artwork behind, what it is in front.
-                var focusedItem by remember { mutableStateOf<MediaItem?>(null) }
+                // The cursor's title is written on every D-pad step but only read by the flow below, so moving
+                // through the wall recomposes nothing; the header follows once the cursor rests (HERO_SETTLE_MS).
+                val focusedItem = remember { mutableStateOf<MediaItem?>(null) }
+                var heroItem by remember { mutableStateOf<MediaItem?>(null) }
+                LaunchedEffect(Unit) { snapshotFlow { focusedItem.value }.debounce(HERO_SETTLE_MS).collect { heroItem = it } }
                 val shown = s.shown
-                val hero = focusedItem?.takeIf { f -> shown.any { it.key == f.key } } ?: shown.firstOrNull()
+                val hero = remember(heroItem, shown) { heroItem?.takeIf { f -> shown.any { it.key == f.key } } ?: shown.firstOrNull() }
                 // A filter can leave few of the loaded titles: fetch on until the wall has something to show.
                 LaunchedEffect(s.filter, shown.size, s.nextOffset, s.loading) { if (s.filter != LibraryFilter.ALL && shown.size < 24 && !s.loading) viewModel.loadMore() }
                 Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
@@ -331,7 +339,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, viewMode
                                         progress = item.progress?.takeIf { !it.completed }?.fraction,
                                         width = 118.dp,
                                         onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else onOpen(item) },
-                                        modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedItem = item },
+                                        modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedItem.value = item },
                                     )
                                 }
                             }
@@ -438,3 +446,6 @@ private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: (
         }
     }
 }
+
+/** How long the cursor rests on a title before the header and backdrop change to it. */
+private const val HERO_SETTLE_MS = 130L
