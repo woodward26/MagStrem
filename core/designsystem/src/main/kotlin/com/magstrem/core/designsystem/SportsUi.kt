@@ -122,3 +122,19 @@ fun Fixture.visibleScoreLine(): String? = if (LocalHideScores.current) null else
 /** Compact score line for overlays: "KC 17 – 14 DEN". */
 fun Fixture.scoreBug(): String =
     if (homeScore != null && awayScore != null) "${home.abbr()} $homeScore – $awayScore ${away.abbr()}" else "${home.abbr()} v ${away.abbr()}"
+
+/**
+ * A live game's score as a small pill: "LAL 94 – 97 DET · Q4 4:48". Spoiler-free: only that it is live and
+ * who plays ("LIVE · LAL v DET").
+ */
+@androidx.compose.runtime.Composable
+fun LiveScorePill(game: Fixture, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, large: Boolean = false) {
+    val text = if (LocalHideScores.current || game.scoreLine == null) "LIVE · ${game.home.abbr()} v ${game.away.abbr()}"
+    else game.scoreBug() + (game.clock?.let { " · $it" } ?: "")
+    androidx.tv.material3.Text(
+        text, maxLines = 1, softWrap = false,
+        style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+        color = androidx.compose.ui.graphics.Color.White,
+        modifier = modifier.background(MagColors.Live.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}

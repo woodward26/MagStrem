@@ -7,6 +7,38 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.28.0 (2026-11-16): live sport in the channel list and the guide, channel versions, games in MultiView
+
+Audit before this change: the player's channel list (0.26) already kept its place between groups and
+channels by id, kept the picture playing beside it and opened on the channel playing; the guide already
+composed only the rows on screen and, in each, only the programmes in the visible time window, drew its
+now-line without recomposing, and the score ticker could already run along the bottom of the guide (Sports
+settings). Missing: live scores anywhere in either list, channel versions in the list, and a way to watch
+several live games at once from it.
+
+- **One shared live scoreboard:** games on now, placed on the viewer's channel only on firm or likely evidence
+  from the guide (never a guess), refreshed every minute while the player or the guide is open (the sports
+  sources' own caches keep the traffic as before). [IMPLEMENTED] [TESTED: LiveScoreboardTest]
+- **Channel list:** "Live games" and "My teams" (games of the viewer's favourite teams) lead the group list
+  while there are any; channel rows show the score ("LAL 94 – 97 DET · Q4 4:48"; spoiler-free: "LIVE · LAL v
+  DET"), as does the card for the focused channel. [IMPLEMENTED] [TESTED: ChannelListFocusTest]
+- **Versions:** HD/FHD/4K/backup versions of a channel are one row ("3 versions ›"); Right lists them beside
+  the list; OK plays one; Left or Back returns to the row. OK on the row plays the pinned or best version, as
+  a zap does. [IMPLEMENTED]
+- **Live games in MultiView:** in Live games / My teams, "Watch the first n together in MultiView" (2 to 4,
+  within what the TV's decoders allow) opens them in MultiView. It is offered only when the account says it
+  allows that many streams (Xtream accounts report it); for other playlists the limit is unknown and the
+  shortcut is not shown (MultiView itself stays in the player's controls). [IMPLEMENTED]
+- **Guide:** the programme airing now on a channel showing a live game carries the score pill; programmes
+  the guide marks as live broadcasts or new episodes carry LIVE / NEW, and the airing programme on a 4K
+  channel 4K; the focused programme lifts slightly (spring), drawn without recomposing the row. Titles stay
+  on one line with an ellipsis. [IMPLEMENTED]
+
+Not done, with reasons: a custom 2D LazyLayout for the guide (it already composes only visible rows and
+visible programmes; a rewrite would not compose less); colour sampled from the live picture (the video is
+on a hardware overlay surface, which the app cannot read); "zero black frame" was done in 0.25 (the last
+picture stays until the new channel's first frame). Not device verified.
+
 ## 0.27.0 (2026-11-16): On demand browse page, two-pane title page, sources from every source and add-on
 
 Audit before this change: On demand opened on one collection's poster wall; the title page put everything in

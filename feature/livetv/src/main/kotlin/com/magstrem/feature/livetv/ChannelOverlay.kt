@@ -71,8 +71,6 @@ import com.magstrem.core.model.ChannelCategory
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.LogicalChannel
-import com.magstrem.core.designsystem.abbr
-import com.magstrem.core.designsystem.scoreBug
 import com.magstrem.core.model.StreamQuality
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -407,21 +405,8 @@ private fun VersionsFlyout(entry: LogicalChannel, playingId: Long?, onPick: (Cha
     }
 }
 
-/**
- * A live game's score as a small pill: "LAL 94 – 97 DET · Q4 4:48". In spoiler-free mode only that it is live
- * and who plays ("LIVE · LAL v DET").
- */
 @Composable
-internal fun ScorePill(game: Fixture, large: Boolean = false) {
-    val hide = com.magstrem.core.designsystem.LocalHideScores.current
-    val text = if (hide || game.scoreLine == null) "LIVE · ${game.home.abbr()} v ${game.away.abbr()}"
-    else game.scoreBug() + (game.clock?.let { " · $it" } ?: "")
-    Text(
-        text, maxLines = 1, softWrap = false,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = FontWeight.Bold), color = Color.White,
-        modifier = Modifier.background(MagColors.Live.copy(alpha = 0.85f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-    )
-}
+private fun ScorePill(game: Fixture, large: Boolean = false) = com.magstrem.core.designsystem.LiveScorePill(game, large = large)
 
 @Composable
 private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modifier: Modifier, onClick: () -> Unit) {

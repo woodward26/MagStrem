@@ -95,7 +95,11 @@ class GuideViewModel @Inject constructor(
     private val recorder: RecordingRepository,
     private val settings: SettingsRepository,
     private val handoff: com.magstrem.core.player.PlayerHandoff,
+    liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
 ) : ViewModel() {
+
+    /** Live games by the channel showing each, for score pills on the programmes airing now. */
+    val liveBoard: StateFlow<com.magstrem.core.data.sports.LiveBoard> = liveScoreboard.board
 
     private val _state = MutableStateFlow(GuideUiState())
     val state: StateFlow<GuideUiState> = _state.asStateFlow()

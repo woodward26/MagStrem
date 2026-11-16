@@ -25,6 +25,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,6 +152,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val recordIndex = remember(s.recordings) { s.recordings.groupBy({ it.playlistId to it.channelRemoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
     val gridFrom = minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from
     val preview by viewModel.preview.collectAsStateWithLifecycle()
+    val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
@@ -292,6 +295,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                             rowFocused = index == s.focusRow && gridFocused,
                                             playing = preview != null && s.previewChannelId == lc.primary.id,
                                             focusedAnchor = if (index == s.focusRow && gridFocused) s.focusAnchor else null,
+                                            game = lc.variants.firstNotNullOfOrNull { liveBoard.byChannel[it.id] },
                                             reminderStarts = reminderIndex[rowKey] ?: emptySet(),
                                             recordStarts = recordIndex[rowKey] ?: emptySet(),
                                             timeFmt = timeFmt,
@@ -579,6 +583,8 @@ private fun GuideRow(
     rowFocused: Boolean,
     playing: Boolean,
     focusedAnchor: Long?,
+    /** The live game this channel shows, for a score pill on the programme airing now. */
+    game: com.magstrem.core.model.Fixture?,
     reminderStarts: Set<Long>,
     recordStarts: Set<Long>,
     timeFmt: DateFormat,
@@ -627,13 +633,20 @@ private fun GuideRow(
                 val fill = animateColorAsState(
                     when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
                 )
+                // The focused cell lifts (spring, 6%); the value is read while drawing, so its frames only repaint.
+                val lift = androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, MagMotion.lift(), label = "lift")
                 Row(
-                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight().clip(CELL_SHAPE).drawBehind { drawRect(fill.value) }
+                    Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight()
+                        .then(if (focused) Modifier.zIndex(1f) else Modifier)
+                        .graphicsLayer { scaleX = 1f + (lift.value - 1f) * 0.6f; scaleY = lift.value }
+                        .clip(CELL_SHAPE).drawBehind { drawRect(fill.value) }
                         .then(if (focused) Modifier.border(2.dp, MagColors.Sky, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (look.sportDots && p != null && p.isSport() && airing) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                    if (look.sportDots && p != null && p.isSport() && airing && game == null) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                    // The score of the game this channel shows, on the programme airing now.
+                    if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game)
                     if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
                     if (look.startTimes && p != null && w > 70.dp) Text(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp * scale),
@@ -645,6 +658,12 @@ private fun GuideRow(
                         color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (p != null && w > 140.dp) {
+                        // What the guide says about the programme: live broadcast, new episode, and a 4K channel.
+                        if (p.isLive && airing && game == null) CellBadge("LIVE", MagColors.Live)
+                        if (p.isNew) CellBadge("NEW", MagColors.Sky)
+                        if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", MagColors.TextSecondary)
+                    }
                     if (p != null && w > 60.dp) {
                         if (p.startMillis in reminderStarts) Text("⏰", fontSize = 9.5.sp)
                         if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = MagColors.Live)
@@ -743,4 +762,14 @@ private fun ProgrammeDetails(
             recording?.let { Text(if (it.state == RecordingState.RECORDING) "● Recording now" else "● Recording scheduled", color = MagColors.Live, style = MaterialTheme.typography.labelLarge) }
         }
     }
+}
+
+/** A small label inside a guide cell: LIVE, NEW, 4K. */
+@Composable
+private fun CellBadge(text: String, color: Color) {
+    Text(
+        text, maxLines = 1, softWrap = false,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold), color = color,
+        modifier = Modifier.border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+    )
 }
