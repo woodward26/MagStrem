@@ -129,6 +129,14 @@ class MetadataRepository @Inject constructor(
         return list.orEmpty().map { it.toModel() }
     }
 
+    /** A person's films and series from TMDB (cached a day); empty without a TMDB key. */
+    suspend fun personCredits(personId: Long): List<com.magstrem.core.model.MetadataTitle> = withContext(io) {
+        val tmdb = tmdbClient() ?: return@withContext emptyList()
+        runCatching {
+            cached("person:$personId:${language()}", DETAILS_TTL, kotlinx.serialization.builtins.ListSerializer(TitleDto.serializer()).nullable) { tmdb.personCredits(personId) }
+        }.getOrNull().orEmpty().map { it.toModel() }
+    }
+
     private suspend fun resolveTmdbId(tmdb: TmdbClient, item: MediaItem, isTv: Boolean): Long? {
         // Episodes/seasons: the series carries the identity.
         if (item.tmdbId != null && item.type != MediaType.EPISODE && item.type != MediaType.SEASON) return item.tmdbId

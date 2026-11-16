@@ -96,6 +96,7 @@ import com.magstrem.core.model.ScoreAlert
 import androidx.compose.material.icons.filled.Star
 import com.magstrem.feature.library.libraryScreen
 import com.magstrem.feature.details.DetailsRoute
+import com.magstrem.feature.details.personScreen
 import com.magstrem.feature.details.detailsScreen
 import com.magstrem.feature.vod.VodPlayerRoute
 import com.magstrem.feature.vod.vodPlayerScreen
@@ -422,7 +423,10 @@ private fun MagStremApp(
                     onPlay = { item, fromStart -> nav.navigate(VodPlayerRoute(item.key.encode(), fromStart)) },
                     onOpen = { nav.navigate(DetailsRoute(it.key.encode())) },
                     onSearch = { nav.navigate(SearchRoute(it)) },
+                    onPlaySource = { item, source -> nav.navigate(VodPlayerRoute(item.key.encode(), source = source)) },
+                    onPerson = { c -> c.tmdbPersonId?.let { nav.navigate(com.magstrem.feature.details.PersonRoute(it, c.name)) } },
                 )
+                personScreen(onSearch = { nav.navigate(SearchRoute(it)) })
                 vodPlayerScreen(
                     onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onSwitch = { route -> nav.navigate(route) { popUpTo<VodPlayerRoute> { inclusive = true } } },

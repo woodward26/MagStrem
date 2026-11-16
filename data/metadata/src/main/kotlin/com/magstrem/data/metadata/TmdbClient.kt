@@ -100,6 +100,20 @@ class TmdbClient(
         return (list.firstOrNull { it.str("iso_3166_1") == region } ?: list.firstOrNull { it.str("iso_3166_1") == "US" })?.str("rating")
     }
 
+    /**
+     * Films and series a person appeared in or made (`/person/{id}/combined_credits`), each title once, most
+     * popular first. Talk-show and news appearances (no poster, no date) are left out.
+     */
+    fun personCredits(personId: Long): List<TitleDto> {
+        val root = get("person/$personId/combined_credits").jsonObject
+        val all = listOf("cast", "crew").flatMap { k -> root[k]?.jsonArray.orEmpty() }.mapNotNull { el ->
+            val o = el.jsonObject
+            val isTv = o.str("media_type") == "tv"
+            title(o, isTv)?.takeIf { it.posterUrl != null && it.year != null }
+        }
+        return all.distinctBy { it.isTv to it.tmdbId }.sortedByDescending { it.popularity }
+    }
+
     private fun results(root: JsonElement, isTv: Boolean): List<TitleDto> =
         root.jsonObject["results"]?.jsonArray.orEmpty().mapNotNull { title(it.jsonObject, isTv) }
 
