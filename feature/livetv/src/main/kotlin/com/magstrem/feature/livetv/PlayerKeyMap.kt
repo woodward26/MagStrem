@@ -10,15 +10,19 @@ sealed interface PlayerKeyAction {
     data object OpenAudio : PlayerKeyAction
     data object OpenGuide : PlayerKeyAction
     data object ShowHud : PlayerKeyAction
-    data object ConfirmOrShowHud : PlayerKeyAction
+    /** The channel list over the picture (groups and channels). */
+    data object OpenChannelList : PlayerKeyAction
+    /** OK: commits typed digits if there are any, otherwise opens the channel list. */
+    data object ConfirmOrOpenList : PlayerKeyAction
     data class Seek(val deltaMs: Long) : PlayerKeyAction
 }
 
 /**
  * Remote-control mapping for the live player, as a pure function of the Android key code so it is
- * unit-testable. When an overlay (info bar or side panel) is open, D-pad and OK keys are left to
- * normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
- * With a timeshift buffer active, Left/Right seek 10 s instead of opening the info bar.
+ * unit-testable. While just watching: Up/Down (and CH±) change channel, OK and Left open the channel list,
+ * Right and Info show the controls. When something is open over the picture, D-pad and OK keys are left
+ * to normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
+ * While rewound in the timeshift buffer, Left/Right seek 10 s instead.
  */
 object PlayerKeyMap {
     fun map(keyCode: Int, overlayOpen: Boolean, timeshift: Boolean = false): PlayerKeyAction? {
@@ -36,8 +40,8 @@ object PlayerKeyMap {
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> PlayerKeyAction.ChannelUp
             KeyEvent.KEYCODE_DPAD_DOWN -> PlayerKeyAction.ChannelDown
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> PlayerKeyAction.ConfirmOrShowHud
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.ShowHud
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> PlayerKeyAction.ConfirmOrOpenList
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.OpenChannelList
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (timeshift) PlayerKeyAction.Seek(10_000) else PlayerKeyAction.ShowHud
             KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
             else -> null

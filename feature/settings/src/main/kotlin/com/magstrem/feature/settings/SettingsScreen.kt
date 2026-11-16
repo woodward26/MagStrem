@@ -188,6 +188,18 @@ fun SettingsScreen(
             }
             item {
                 SettingRow(
+                    "OK in the player's channel list", state.settings.channelListOk.label, viewModel::cycleChannelListOk,
+                    subtitle = "\"Switch and close\" goes straight back to the picture. \"List stays open\" lets you keep browsing while the new channel plays; OK again on it closes the list.",
+                )
+            }
+            item {
+                SettingRow(
+                    "Left on the player's group list", state.settings.groupsLeft.label, viewModel::cycleGroupsLeft,
+                    subtitle = "While watching, OK or Left opens the channel list; Left again reaches the groups, and once more does this.",
+                )
+            }
+            item {
+                SettingRow(
                     "Match refresh rate to video", state.settings.frameRateMode.label, viewModel::cycleFrameRateMode,
                     subtitle = "Plays 24p films and 25/50 fps broadcasts at their own rate to avoid judder. \"Always\" may blank the screen for a moment when playback starts.",
                 )

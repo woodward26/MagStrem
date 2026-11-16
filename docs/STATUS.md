@@ -7,6 +7,38 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.26.0 (2026-11-16): channel list over the picture (groups + channels), new player keys
+
+Audit of the player before this change: the channel list lived in the fourth tab of the Left panel and was a
+drill-down (groups, then OK, then channels, Back to return), so going between a group and its channels lost
+the place each time; OK opened the controls; Left opened live games.
+
+- **While watching:** Up/Down and CH± change channel (banner for 3.5 s), OK and Left open the channel list,
+  Right and Info show the controls, Guide opens the guide, digits type a number (OK commits at once), Back
+  leaves only when nothing is open. While rewound in the timeshift buffer, Left/Right still seek 10 s.
+  [IMPLEMENTED] [TESTED: PlayerKeyMapTest]
+- **Channel list over the picture:** groups on the left (Favourites, Recent, All channels, then the playlist's
+  groups, with counts), the group's channels beside them (number, logo, name, what is on, a live progress bar,
+  HD/FHD/4K and Catch-up marks), the picture still playing on the right with what is on the focused channel.
+  [IMPLEMENTED]
+- **Focus, by id, never by position:** opens on the channel playing in its group; resting on a group shows its
+  channels after 120 ms (the picture keeps playing); Right or OK enters them on the channel last visited
+  there, else the channel playing, else the first; Left from any channel returns to that list's group
+  wherever it is; Up/Down at the ends stay put; CH± and Page up/down jump eight channels; the list keeps the
+  cursor about a third of the way down while scrolling. [IMPLEMENTED] [TESTED: ChannelListFocusTest;
+  Robolectric D-pad walk: Left opens on the playing channel, Left to its group, Down, Right, Down, Left back
+  to the same group, Right back to the same channel, Back closes, Right shows the controls]
+- **OK on a channel** (Settings, Playback): "Switch and close" (default) or "Switch, list stays open" (OK again
+  on the channel playing closes it). **Left on the groups:** opens the guide (default) or closes the list.
+  [IMPLEMENTED]
+- **Hold OK on a channel:** add to / remove from Favourites, record what is on, watch in MultiView, hide the
+  channel; Back or a choice returns the cursor to the same channel. [IMPLEMENTED]
+- Live games, recent channels and "this game elsewhere" stay in their own panel (the Live games remote button,
+  or the controls' Games button).
+
+Not done: copying stream information (no use on a TV without a clipboard target); per-channel locks
+(profiles already have a PIN and a Live TV switch). Not device verified.
+
 ## 0.25.1 (2026-11-16): guide focus between groups and channels; guide loading (user report)
 
 Report: "issue with EPG and guide when moving between channel list and categories; EPG takes a long time to

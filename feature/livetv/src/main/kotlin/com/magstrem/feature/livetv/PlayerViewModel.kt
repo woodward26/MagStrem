@@ -418,7 +418,7 @@ class PlayerViewModel @Inject constructor(
 
     fun toggleScores() { _scoresVisible.value = !_scoresVisible.value }
 
-    /** Whether a sports source is set up; Left while watching then opens the list of live games. */
+    /** Whether a sports source is set up; the "Live games" remote button and the controls then offer the live games. */
     private val _sportsReady = MutableStateFlow(false)
     val sportsReady: StateFlow<Boolean> = _sportsReady.asStateFlow()
     init { viewModelScope.launch { _sportsReady.value = runCatching { sports.isConfigured() }.getOrDefault(false) } }
@@ -432,18 +432,121 @@ class PlayerViewModel @Inject constructor(
         list.filter { it.id != ui.channel?.id }.take(15)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Side panel "Channels" tab: null lists the groups; a group id (or [ALL_CHANNELS]) lists its channels. */
-    private val _group = MutableStateFlow<Long?>(null)
-    val openGroup: StateFlow<Long?> = _group.asStateFlow()
+    // ---- Channel list over the picture: groups on the left, the highlighted group's channels beside them ----
+
     private val playlistId = _ui.map { it.channel?.playlistId }.distinctUntilChanged()
+
+    /** The playlist's groups, after the shortcuts (Favourites, Recent, All channels). */
     val groups: StateFlow<List<com.magstrem.core.model.ChannelCategory>> = playlistId
         .flatMapLatest { pid -> if (pid == null) flowOf(emptyList()) else channels.observeCategories(pid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val groupChannels: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(playlistId, _group) { pid, g -> pid to g }
-        .flatMapLatest { (pid, g) -> if (pid == null || g == null) flowOf(emptyList()) else channels.observeChannels(pid, g.takeIf { it != ALL_CHANNELS }) }
+
+    /** Favourites of this playlist, for the shortcut and its count. */
+    private val favourites: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(channels.observeFavorites(), playlistId) { list, pid -> list.filter { it.playlistId == pid } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun openGroup(id: Long?) { _group.value = id }
+    /** Rows of the group list: shortcuts first, then the playlist's groups, each with its channel count. */
+    val groupRows: StateFlow<List<ChannelGroupRow>> = kotlinx.coroutines.flow.combine(groups, favourites) { g, fav -> ChannelListFocus.groupRows(g, fav.size) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The group whose channels the list shows. */
+    private val _browseGroup = MutableStateFlow(ALL_CHANNELS)
+    val browseGroup: StateFlow<Long> = _browseGroup.asStateFlow()
+
+    /** Channels of [browseGroup], tagged with it; follows the database, so favourites and hidden channels update in place. */
+    val browsePage: StateFlow<ChannelPage> = kotlinx.coroutines.flow.combine(playlistId, _browseGroup) { pid, g -> pid to g }
+        .distinctUntilChanged()
+        .flatMapLatest { (pid, g) ->
+            val list = when {
+                pid == null -> flowOf(emptyList())
+                g == FAVOURITES -> favourites
+                g == RECENT -> channels.observeRecent(40).map { list -> list.filter { it.playlistId == pid } }
+                else -> channels.observeChannels(pid, g.takeIf { it != ALL_CHANNELS })
+            }
+            list.map { ChannelPage(g, it) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList()))
+
+    /** What OK does on a channel and Left on the groups, as the viewer set them. */
+    val listPrefs: StateFlow<Pair<com.magstrem.core.model.ChannelListOk, com.magstrem.core.model.GroupsLeft>> =
+        settings.settings.map { it.channelListOk to it.groupsLeft }.distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.magstrem.core.model.ChannelListOk.ZAP_AND_CLOSE to com.magstrem.core.model.GroupsLeft.GUIDE)
+
+    /** What is on now, per channel of the playlist: one query, refreshed every minute while the list is up. */
+    val browseNow: StateFlow<Map<String, com.magstrem.core.model.EpgProgramme>> = playlistId
+        .flatMapLatest { pid ->
+            if (pid == null) flowOf(emptyMap()) else kotlinx.coroutines.flow.flow {
+                while (true) { emit(runCatching { epg.nowPlaying(pid) }.getOrDefault(emptyMap())); delay(60_000) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** The channel the cursor was on, per group, so coming back to a group lands where it was left. */
+    private val lastInGroup = HashMap<Long, Long>()
+    private var highlightJob: Job? = null
+
+    /** The group the channel playing belongs to (its own group, else All channels). */
+    fun playingGroup(): Long = _ui.value.channel?.categoryId ?: ALL_CHANNELS
+
+    /** Opens the list on the channel playing, in its group. */
+    fun openChannelList() {
+        highlightJob?.cancel()
+        val group = playingGroup()
+        _ui.value.channel?.let { lastInGroup[group] = it.id }
+        _browseGroup.value = group
+    }
+
+    /**
+     * The cursor moved onto a group: its channels replace the list once the cursor rests ([GROUP_SETTLE_MS]),
+     * so walking past ten groups does not load ten lists. The picture keeps playing.
+     */
+    fun highlightGroup(id: Long) {
+        highlightJob?.cancel()
+        if (_browseGroup.value == id) return
+        highlightJob = viewModelScope.launch { delay(GROUP_SETTLE_MS); _browseGroup.value = id }
+    }
+
+    /** Right or OK on a group: show it now, so the list the cursor walks into does not change a moment later. */
+    fun commitGroup(id: Long) {
+        highlightJob?.cancel()
+        _browseGroup.value = id
+    }
+
+    fun rememberChannel(group: Long, channelId: Long) { lastInGroup[group] = channelId }
+
+    /** Where the cursor lands in [list] for [group]: where it was left, else the channel playing, else the first. */
+    fun landingChannel(group: Long, list: List<Channel>): Long? =
+        ChannelListFocus.landing(list.map { it.id }, lastInGroup[group], _ui.value.channel?.id)
+
+    /** OK on a channel in the list. Returns true when the list should close. */
+    fun okOnChannel(id: Long, mode: com.magstrem.core.model.ChannelListOk): Boolean {
+        val playing = _ui.value.channel?.id == id
+        if (!playing) watchChannel(id)
+        return mode == com.magstrem.core.model.ChannelListOk.ZAP_AND_CLOSE || playing
+    }
+
+    /** Quick actions from the channel list (long press). */
+    fun toggleFavourite(channel: Channel) = viewModelScope.launch {
+        val fav = channels.toggleFavorite(channel)
+        _ui.update { if (it.channel?.id == channel.id) it.copy(channel = it.channel.copy(isFavorite = fav)) else it }
+        _notice.value = if (fav) "${channel.name} added to Favourites" else "${channel.name} removed from Favourites"
+    }
+
+    fun hideChannel(channel: Channel) = viewModelScope.launch {
+        channels.setHidden(channel, true)
+        _notice.value = "${channel.name} hidden. Settings → Hidden channels brings it back."
+    }
+
+    /** Records what is on now on [channel] (or the next hour when the guide has nothing). */
+    fun recordChannel(channel: Channel) = viewModelScope.launch {
+        val programme = runCatching { epg.nowNext(channel.playlistId, channel.remoteId).now }.getOrNull()
+        val result = if (programme != null) recordings.schedule(channel, programme) else recordings.recordNow(channel, null, minutes = 60)
+        _notice.value = when (result) {
+            is com.magstrem.core.model.ScheduleResult.Scheduled -> "Recording \"${result.recording.title}\" on ${channel.name}."
+            is com.magstrem.core.model.ScheduleResult.AlreadyScheduled -> "Already recording"
+            is com.magstrem.core.model.ScheduleResult.Rejected -> result.reason
+        }
+    }
 
     private val _thisGame = MutableStateFlow<ThisGame?>(null)
     /** Null while unknown or when the guide shows no live game on this channel. */
@@ -612,8 +715,13 @@ class PlayerViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "MagLive"
-        /** [openGroup] value listing every channel of the playlist. */
+        /** Group list value listing every channel of the playlist. */
         const val ALL_CHANNELS = -1L
+        /** Group list shortcuts. */
+        const val FAVOURITES = -2L
+        const val RECENT = -3L
+        /** How long the cursor rests on a group before the channel list follows it. */
+        private const val GROUP_SETTLE_MS = 120L
         private const val PREFETCH_TTL_MS = 60_000L
         /** Presses closer together than this are one surf: open the stream after the last. */
         private const val ZAP_BURST_MS = 350L

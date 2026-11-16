@@ -98,6 +98,16 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setTimeshiftMinutes(options[(i + 1) % options.size])
     }
 
+    fun cycleChannelListOk() = viewModelScope.launch {
+        val all = com.magstrem.core.model.ChannelListOk.entries
+        settingsRepo.setChannelListOk(all[(state.value.settings.channelListOk.ordinal + 1) % all.size])
+    }
+
+    fun cycleGroupsLeft() = viewModelScope.launch {
+        val all = com.magstrem.core.model.GroupsLeft.entries
+        settingsRepo.setGroupsLeft(all[(state.value.settings.groupsLeft.ordinal + 1) % all.size])
+    }
+
     fun cycleFrameRateMode() = viewModelScope.launch {
         val all = com.magstrem.core.model.FrameRateMode.entries
         settingsRepo.setFrameRateMode(all[(state.value.settings.frameRateMode.ordinal + 1) % all.size])

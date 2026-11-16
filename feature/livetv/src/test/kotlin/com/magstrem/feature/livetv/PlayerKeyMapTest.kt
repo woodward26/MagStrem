@@ -14,7 +14,14 @@ class PlayerKeyMapTest {
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_UP, overlayOpen = false)).isEqualTo(PlayerKeyAction.ChannelUp)
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_UP, overlayOpen = true)).isNull()
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_CENTER, overlayOpen = true)).isNull()
-        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_CENTER, overlayOpen = false)).isEqualTo(PlayerKeyAction.ConfirmOrShowHud)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_CENTER, overlayOpen = false)).isEqualTo(PlayerKeyAction.ConfirmOrOpenList)
+    }
+
+    @Test fun `while watching OK and Left open the channel list, Right and Info the controls`() {
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_LEFT, overlayOpen = false)).isEqualTo(PlayerKeyAction.OpenChannelList)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_RIGHT, overlayOpen = false)).isEqualTo(PlayerKeyAction.ShowHud)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_INFO, overlayOpen = false)).isEqualTo(PlayerKeyAction.ShowHud)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_LEFT, overlayOpen = true)).isNull()
     }
 
     @Test fun `channel and media keys work everywhere`() {

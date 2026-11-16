@@ -92,14 +92,15 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES, SYNC }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES, SYNC, CHANNELS }
 
 
 /**
  * Full-screen live player.
  *
- * Remote mapping with the HUD hidden: Up/Down or CH+/CH− zap, digits tune directly, OK / Left / Right /
- * Info show the HUD, Menu opens audio tracks, Play/Pause toggles. Back closes HUD/panels first, then exits.
+ * Remote mapping while just watching: Up/Down or CH+/CH− zap (with a short banner), digits tune directly,
+ * OK and Left open the channel list over the picture, Right and Info show the controls, Guide opens the guide,
+ * Menu opens audio tracks, Play/Pause toggles. Back closes whatever is open first; only then does it leave.
  */
 @Composable
 fun PlayerScreen(
@@ -121,9 +122,11 @@ fun PlayerScreen(
     val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
     val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
     val thisGame by viewModel.thisGame.collectAsStateWithLifecycle()
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
-    val openGroup by viewModel.openGroup.collectAsStateWithLifecycle()
-    val groupChannels by viewModel.groupChannels.collectAsStateWithLifecycle()
+    val groupRows by viewModel.groupRows.collectAsStateWithLifecycle()
+    val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
+    val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
+    val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
+    var listToken by remember { mutableStateOf(0) }
     var sideTab by remember { mutableStateOf(SideTab.LIVE) }
     var sideTabsFocused by remember { mutableStateOf(false) }
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
@@ -145,8 +148,15 @@ fun PlayerScreen(
     LaunchedEffect(ui.tuneCount) {
         if (ui.tuneCount == 0) return@LaunchedEffect
         bannerVisible = true
-        kotlinx.coroutines.delay(4_000)
+        kotlinx.coroutines.delay(3_500)
         bannerVisible = false
+    }
+    // The channel list over the picture, opened on the channel playing.
+    val openChannelList = {
+        viewModel.openChannelList()
+        listToken++
+        hudVisible = false
+        panel = Panel.CHANNELS
     }
     // Auto-hide HUD after inactivity (not while a panel is open).
     LaunchedEffect(hudVisible, lastInteraction, panel) {
@@ -158,6 +168,8 @@ fun PlayerScreen(
     // Focus must land on what is shown; panels and the control row are lazy lists composed a frame later,
     // so a single request can miss them and leave the remote talking to nothing.
     LaunchedEffect(hudVisible, panel) {
+        // The channel list places the cursor itself (on the channel playing).
+        if (panel == Panel.CHANNELS) return@LaunchedEffect
         val ok = when {
             panel != Panel.NONE -> panelFocus.requestWhenReady()
             hudVisible -> hudFocus.requestWhenReady()
@@ -196,8 +208,6 @@ fun PlayerScreen(
     BackHandler {
         when {
             viewModel.cancelNumeric() -> Unit
-            // In the Channels tab, Back goes from a group's channels to the list of groups first.
-            panel == Panel.GAMES && sideTab == SideTab.CHANNELS && openGroup != null -> viewModel.openGroup(null)
             panel != Panel.NONE -> panel = Panel.NONE
             hudVisible -> hudVisible = false
             else -> { if (keepsPlayingOnExit()) viewModel.handBack(); onExit() }
@@ -215,18 +225,12 @@ fun PlayerScreen(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 swallowOkUp = false
                 lastInteraction = System.nanoTime()
-                // Left while just watching opens the side panel (games on now, recent channels, this game elsewhere),
-                // to switch without leaving the picture.
-                if (event.key == androidx.compose.ui.input.key.Key.DirectionLeft && !hudVisible && panel == Panel.NONE && !viewModel.timeshiftActive) {
-                    if (sportsReady) viewModel.loadLiveGames()
-                    sideTab = if (sportsReady) SideTab.LIVE else SideTab.RECENT
-                    panel = Panel.GAMES
-                    return@onPreviewKeyEvent true
-                }
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
                 val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
                     ?: return@onPreviewKeyEvent false
+                // In the channel list, CH± and Page keys page through the list instead of changing channel.
+                if (panel == Panel.CHANNELS && (action == PlayerKeyAction.ChannelUp || action == PlayerKeyAction.ChannelDown)) return@onPreviewKeyEvent false
                 when (action) {
                     is PlayerKeyAction.Digit -> return@onPreviewKeyEvent viewModel.onDigit(action.value)
                     PlayerKeyAction.ChannelUp -> viewModel.channelUp()
@@ -235,7 +239,9 @@ fun PlayerScreen(
                     PlayerKeyAction.OpenAudio -> { hudVisible = true; panel = Panel.AUDIO }
                     PlayerKeyAction.OpenGuide -> onOpenGuide()
                     PlayerKeyAction.ShowHud -> hudVisible = true
-                    PlayerKeyAction.ConfirmOrShowHud -> if (!viewModel.confirmNumeric()) { swallowOkUp = !hudVisible; hudVisible = true }
+                    PlayerKeyAction.OpenChannelList -> openChannelList()
+                    // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
+                    PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; openChannelList() }
                     is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
                 }
                 true
@@ -267,7 +273,7 @@ fun PlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Can't play this channel", style = MaterialTheme.typography.headlineSmall)
                     Text(error, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
-                    Text("Press OK to retry, Up/Down to change channel.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                    Text("Right shows the controls (Retry). Up/Down changes channel, OK opens the channel list.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 }
             }
         }
@@ -287,7 +293,7 @@ fun PlayerScreen(
         val scoreShown = scoreboard != null && !ui.hideScores && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
         // The score sits under the title bar when that is up, measured, so it never covers the channel details
         // however many lines they take.
-        val topBarShown = (hudVisible || bannerVisible) && panel != Panel.GAMES
+        val topBarShown = (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS
         var topBarPx by remember { mutableStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         val belowTopBar = if (topBarShown && topBarPx > 0) with(density) { topBarPx.toDp() } - 30.dp else if (topBarShown) 120.dp else 24.dp
@@ -304,7 +310,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = (hudVisible || bannerVisible) && panel != Panel.GAMES,
+            visible = (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS,
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -356,16 +362,45 @@ fun PlayerScreen(
         ) {
             SidePanel(
                 tab = sideTab,
-                tabs = listOfNotNull(SideTab.LIVE.takeIf { sportsReady }, SideTab.RECENT, SideTab.GAME.takeIf { thisGame != null }, SideTab.CHANNELS),
+                tabs = listOfNotNull(SideTab.LIVE.takeIf { sportsReady }, SideTab.RECENT, SideTab.GAME.takeIf { thisGame != null }),
                 onTab = { sideTab = it },
                 onTabsFocused = { sideTabsFocused = it },
                 games = liveGames, recent = recentChannels, thisGame = thisGame,
-                groups = groups, openGroup = openGroup, groupChannels = groupChannels, onOpenGroup = viewModel::openGroup,
                 playingId = ui.channel?.id, focus = panelFocus, hideScores = ui.hideScores,
             ) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
         }
         AnimatedVisibility(
-            visible = panel != Panel.NONE && panel != Panel.GAMES,
+            visible = panel == Panel.CHANNELS,
+            enter = slideInHorizontally(MagMotion.spring()) { -it / 3 } + fadeIn(MagMotion.quick()),
+            exit = slideOutHorizontally(MagMotion.spring()) { -it / 3 } + fadeOut(MagMotion.quick()),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ChannelOverlay(
+                groups = groupRows, page = browsePage, now = browseNow,
+                playingId = ui.channel?.id, playingGroup = viewModel.playingGroup(), openToken = listToken,
+                landing = viewModel::landingChannel,
+                onHighlightGroup = viewModel::highlightGroup,
+                onCommitGroup = viewModel::commitGroup,
+                onChannelFocused = viewModel::rememberChannel,
+                onOk = { ch -> if (viewModel.okOnChannel(ch.id, listPrefs.first)) panel = Panel.NONE },
+                onAction = { action, ch ->
+                    when (action) {
+                        QuickAction.FAVOURITE, QuickAction.UNFAVOURITE -> viewModel.toggleFavourite(ch)
+                        QuickAction.RECORD -> viewModel.recordChannel(ch)
+                        QuickAction.MULTIVIEW -> onMultiView(ch.id)
+                        QuickAction.HIDE -> viewModel.hideChannel(ch)
+                    }
+                },
+                onLeftFromGroups = {
+                    when (listPrefs.second) {
+                        com.magstrem.core.model.GroupsLeft.GUIDE -> { panel = Panel.NONE; onOpenGuide() }
+                        com.magstrem.core.model.GroupsLeft.CLOSE -> panel = Panel.NONE
+                    }
+                },
+            )
+        }
+        AnimatedVisibility(
+            visible = panel != Panel.NONE && panel != Panel.GAMES && panel != Panel.CHANNELS,
             enter = slideInHorizontally(MagMotion.spring()) { it } + fadeIn(MagMotion.quick()),
             exit = slideOutHorizontally(MagMotion.spring()) { it } + fadeOut(MagMotion.quick()),
             modifier = Modifier.align(Alignment.CenterEnd),
@@ -385,7 +420,7 @@ fun PlayerScreen(
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
                 Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder)
                 Panel.SYNC -> com.magstrem.core.designsystem.AudioSyncPanel(player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay)
-                Panel.NONE, Panel.GAMES -> Unit
+                Panel.NONE, Panel.GAMES, Panel.CHANNELS -> Unit
             }
         }
 
@@ -489,9 +524,8 @@ private fun isOk(e: androidx.compose.ui.input.key.KeyEvent) = e.key.nativeKeyCod
     it == android.view.KeyEvent.KEYCODE_DPAD_CENTER || it == android.view.KeyEvent.KEYCODE_ENTER || it == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
 }
 
-private fun channelCount(n: Int) = if (n == 1) "1 channel" else "$n channels"
 
-private enum class SideTab(val label: String) { LIVE("Live now"), RECENT("Recent"), GAME("This game"), CHANNELS("Channels") }
+private enum class SideTab(val label: String) { LIVE("Live now"), RECENT("Recent"), GAME("This game") }
 
 /**
  * Left in the full-screen player: switch channel without leaving the picture. Tabs on top (Right walks
@@ -508,10 +542,6 @@ private fun SidePanel(
     games: List<LiveGame>?,
     recent: List<com.magstrem.core.model.Channel>,
     thisGame: ThisGame?,
-    groups: List<com.magstrem.core.model.ChannelCategory>,
-    openGroup: Long?,
-    groupChannels: List<com.magstrem.core.model.Channel>,
-    onOpenGroup: (Long?) -> Unit,
     playingId: Long?,
     focus: FocusRequester,
     hideScores: Boolean,
@@ -528,7 +558,6 @@ private fun SidePanel(
         SideTab.LIVE -> games?.any { it.channel != null } == true
         SideTab.RECENT -> recent.isNotEmpty()
         SideTab.GAME -> thisGame?.others?.isNotEmpty() == true
-        SideTab.CHANNELS -> true
     }
     Column(
         Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
@@ -547,8 +576,7 @@ private fun SidePanel(
             }
         }
         Text(
-            if (shown == SideTab.CHANNELS && openGroup == null) "OK opens a group · Right closes" else if (shown == SideTab.CHANNELS) "OK switches channel · Back to the groups"
-            else "OK switches channel · Right closes",
+            "OK switches channel · Right closes",
             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
         )
         when (shown) {
@@ -557,25 +585,6 @@ private fun SidePanel(
                 recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> " · $c" } ?: "")) to it.logoUrl },
                 empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
             )
-            // Every group of the playlist, then the channels of the one opened (the old Live TV screen, in the player).
-            SideTab.CHANNELS -> if (openGroup == null) {
-                androidx.compose.runtime.key("groups") {
-                    ChannelList(
-                        listOf(Triple(PlayerViewModel.ALL_CHANNELS, "All channels", channelCount(groups.sumOf { it.channelCount })) to null) +
-                            groups.map { Triple(it.id, it.name, channelCount(it.channelCount)) to null },
-                        // Walking the tabs leaves focus on them; coming back from a group's channels lands here.
-                        empty = "No groups in this playlist.", focus = focus, takeFocus = !onTabs, onWatch = { id -> onOpenGroup(id) },
-                    )
-                }
-            } else {
-                Tag(groups.firstOrNull { it.id == openGroup }?.name ?: "All channels", Modifier.padding(bottom = 6.dp, start = 4.dp))
-                androidx.compose.runtime.key("group$openGroup") {
-                    ChannelList(
-                        groupChannels.map { Triple(it.id, it.name, "Ch ${it.number}") to it.logoUrl },
-                        empty = "No channels in this group.", focus = focus.takeIf { groupChannels.isNotEmpty() }, takeFocus = true, onWatch = onWatch,
-                    )
-                }
-            }
             SideTab.GAME -> {
                 thisGame?.let { g -> Tag("Also showing ${g.fixture.shortTitle()}", Modifier.padding(bottom = 6.dp, start = 4.dp)) }
                 ChannelList(

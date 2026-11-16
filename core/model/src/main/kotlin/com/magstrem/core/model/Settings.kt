@@ -35,6 +35,10 @@ data class AppSettings(
     val recordingPostPaddingMinutes: Int = 5,
     /** Switch the TV's refresh rate to match the video (avoids judder on 24p/25p content). */
     val frameRateMode: FrameRateMode = FrameRateMode.SEAMLESS,
+    /** What OK does on a channel in the player's channel list. */
+    val channelListOk: ChannelListOk = ChannelListOk.ZAP_AND_CLOSE,
+    /** What Left does on the player's group list. */
+    val groupsLeft: GroupsLeft = GroupsLeft.GUIDE,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
     /** Keep recently streamed parts of movies on disk so seeking back is instant (progressive files only). */
     val vodDiskCache: Boolean = true,
@@ -139,6 +143,20 @@ data class CaptionSettings(
     val delaySeconds: Int = 0,
     val consentHost: String? = null,
 )
+
+/** OK on a channel in the player's channel list. */
+enum class ChannelListOk(val label: String) {
+    /** Switch to the channel and close the list. */
+    ZAP_AND_CLOSE("Switch and close"),
+    /** Switch to it and keep the list open to keep browsing; OK again on the channel playing closes the list. */
+    PREVIEW("Switch, list stays open"),
+}
+
+/** Left on the player's group list. */
+enum class GroupsLeft(val label: String) {
+    GUIDE("Opens the guide"),
+    CLOSE("Closes the list"),
+}
 
 enum class FrameRateMode(val label: String) {
     OFF("Off"),

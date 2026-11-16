@@ -65,6 +65,17 @@ object TvScroll {
     }
 
     /**
+     * Long lists walked one item per press (the player's channel list): past the first few items the focused
+     * one stays [fraction] of the way down the list and the list slides under it, so the next items are always
+     * in sight and the eye does not chase the cursor to the bottom edge. Near the start and the end the list
+     * cannot slide further and the cursor moves instead.
+     */
+    fun anchored(fraction: Float): BringIntoViewSpec = object : BringIntoViewSpec {
+        override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+            offset - containerSize * fraction
+    }
+
+    /**
      * Rows: the focused item sits at the row's first position ([leadPx] from its start) and the row slides
      * under it, one item per press. At either end the row cannot slide further and focus walks to the edge.
      */

@@ -51,6 +51,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val recordingPre = intPreferencesKey("recording_pre_padding_min")
         val recordingPost = intPreferencesKey("recording_post_padding_min")
         val frameRateMode = stringPreferencesKey("frame_rate_mode")
+        val channelListOk = stringPreferencesKey("channel_list_ok")
+        val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
         val subBackground = stringPreferencesKey("subtitle_background")
         val subColor = stringPreferencesKey("subtitle_color")
@@ -99,6 +101,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             recordingPrePaddingMinutes = p[Keys.recordingPre] ?: d.recordingPrePaddingMinutes,
             recordingPostPaddingMinutes = p[Keys.recordingPost] ?: d.recordingPostPaddingMinutes,
             frameRateMode = enumOr(p[Keys.frameRateMode], d.frameRateMode),
+            channelListOk = enumOr(p[Keys.channelListOk], d.channelListOk),
+            groupsLeft = enumOr(p[Keys.groupsLeft], d.groupsLeft),
             subtitleStyle = SubtitleStyle(
                 size = enumOr(p[Keys.subSize], d.subtitleStyle.size),
                 background = enumOr(p[Keys.subBackground], d.subtitleStyle.background),
@@ -178,6 +182,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     }
 
     suspend fun setFrameRateMode(mode: FrameRateMode) = store.edit { it[Keys.frameRateMode] = mode.name }
+    suspend fun setChannelListOk(mode: com.magstrem.core.model.ChannelListOk) = store.edit { it[Keys.channelListOk] = mode.name }
+    suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
         it[Keys.subSize] = style.size.name
         it[Keys.subBackground] = style.background.name

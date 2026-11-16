@@ -298,57 +298,55 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
         shot("07-player")
-        // Left while just watching (controls hidden): the games on now, to switch channel without leaving the picture.
+        // Left while just watching: the channel list over the picture, the cursor on the channel playing.
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
-            val texts = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text)).fetchSemanticsNodes()
-                .flatMap { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text } }.take(40)
-            throw AssertionError("Left in the player did not open the live games. Focused: ${focused()}. On screen: $texts", it)
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty() && focused().contains("Playing") } }.onFailure {
+            throw AssertionError("Left in the player should open the channel list on the channel playing. Focused: ${focused()}", it)
         }
-        Thread.sleep(1500); compose.waitForIdle()
-        System.err.println("FOCUSED in live games: " + focused())
-        shot("07b-player-live-games")
-        // Up onto the tabs, Right to the next one: the list changes, focus stays on the tabs.
-        // The list opens on the game being watched, wherever it is in the list: walk up to the tabs.
-        var ups = 0
-        while (!focused().startsWith("Live now") && ups++ < 12) press(Key.DirectionUp)
-        assertThat(focused()).startsWith("Live now")
-        press(Key.DirectionRight)
         Thread.sleep(600); compose.waitForIdle()
-        assertThat(focused()).startsWith("Recent")
-        assertThat(
-            compose.onAllNodesWithText("Channels you watch appear here.").fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodesWithText("Ch ", substring = true).fetchSemanticsNodes().isNotEmpty(),
-        ).isTrue()
-        shot("07c-player-recent")
-        // The last tab lists every category; OK on one shows its channels, Back returns to the categories.
-        var rights = 0
-        while (!focused().startsWith("Channels") && rights++ < 4) { press(Key.DirectionRight); Thread.sleep(300); compose.waitForIdle() }
-        assertThat(focused()).startsWith("Channels")
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isNotEmpty() }
-        var steps = 0
-        while (!focused().contains("News") && steps++ < 8) { press(Key.DirectionDown); Thread.sleep(200); compose.waitForIdle() }
-        System.err.println("FOCUSED in player categories: " + focused())
-        assertThat(focused()).contains("News")
-        shot("07d-player-categories")
-        press(Key.DirectionCenter)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("CNN", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        assertThat(compose.onAllNodesWithText("All channels").fetchSemanticsNodes()).isEmpty()
-        shot("07e-player-category-channels")
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isNotEmpty() }
-        System.err.println("FOCUSED back in groups: " + focused())
-        // Back closes the panel and leaves the picture alone.
+        shot("07b-player-channel-list")
+        // Left: the groups, on the group the list belongs to (the playing channel's).
+        press(Key.DirectionLeft)
+        Thread.sleep(400); compose.waitForIdle()
+        val firstGroup = focused().substringBefore(",").substringBefore("|")
+        System.err.println("FOCUSED group: " + focused())
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()).isNotEmpty()
+        // Down to another group: its channels follow once the cursor rests; the cursor stays on the groups.
+        press(Key.DirectionDown)
+        Thread.sleep(500); compose.waitForIdle()
+        // (The playing channel's group may be the last one: then go up instead.)
+        if (focused().startsWith(firstGroup)) { press(Key.DirectionUp); Thread.sleep(500); compose.waitForIdle() }
+        val group = focused().substringBefore(",").substringBefore("|")
+        assertThat(group).isNotEqualTo(firstGroup)
+        // Right enters that group's channels; Down once.
+        press(Key.DirectionRight)
+        Thread.sleep(500); compose.waitForIdle()
+        System.err.println("FOCUSED channel in $group: " + focused())
+        val channelsShown = compose.onAllNodesWithText("No channels here.").fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodesWithText("No favourites yet", substring = true).fetchSemanticsNodes().isEmpty()
+        if (channelsShown) {
+            press(Key.DirectionDown)
+            Thread.sleep(300); compose.waitForIdle()
+            val channel = focused()
+            // Left goes back to that same group, not to the top of the list.
+            press(Key.DirectionLeft)
+            Thread.sleep(400); compose.waitForIdle()
+            assertThat(focused()).startsWith(group)
+            // And Right returns to the channel left there.
+            press(Key.DirectionRight)
+            Thread.sleep(500); compose.waitForIdle()
+            assertThat(focused()).isEqualTo(channel)
+        }
+        shot("07c-player-channel-list-group")
+        // Back closes the list and leaves the picture alone.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         Thread.sleep(800); compose.waitForIdle()
-        System.err.println("FOCUSED after closing the panel: " + focused())
+        assertThat(compose.onAllNodesWithText("Groups").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty() // still in the player
-        assertThat(compose.onAllNodesWithText("OK switches channel", substring = true).fetchSemanticsNodes()).isEmpty()
-        press(Key.DirectionCenter) // HUD
+        press(Key.DirectionRight) // controls
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())
-        // OK showed the controls and did not also press their first button (Guide).
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
         assertThat(focused()).startsWith("Guide")
         shot("08-player-hud")
