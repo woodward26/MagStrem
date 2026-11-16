@@ -122,3 +122,13 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         db.execSQL("ALTER TABLE `channel` ADD COLUMN `catchupSource` TEXT")
     }
 }
+
+/** 0.29: the WeTrakr scrobble queue (events wait here while offline, signed out or without an app key). */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `wetrakr_scrobble` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `action` TEXT NOT NULL, " +
+                "`media` TEXT NOT NULL, `progress` REAL NOT NULL, `createdAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL)",
+        )
+    }
+}

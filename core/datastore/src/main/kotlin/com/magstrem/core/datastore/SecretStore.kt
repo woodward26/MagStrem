@@ -75,6 +75,52 @@ class KeystoreSecretCipher : SecretCipher {
     private companion object { const val IV_SIZE = 12 }
 }
 
+/**
+ * The Keystore cipher, with a fallback for TVs whose Keystore does not work (some budget sticks fail to create or
+ * use AES keys). Decided once per install and remembered: if the Keystore works the first time, it is always
+ * used; if it fails, a random AES-256 key kept in the app's private no-backup storage is used instead, which
+ * protects stored secrets less (anyone able to read the app's private files could read it) but keeps them out of
+ * plain text and out of backups. Secrets saved under one mode are never read under the other.
+ */
+class ResilientSecretCipher(private val context: Context) : SecretCipher {
+    private val keystore = KeystoreSecretCipher()
+    private val marker get() = java.io.File(context.noBackupFilesDir, "secrets.software")
+    private val keyFile get() = java.io.File(context.noBackupFilesDir, "secrets.key")
+
+    private val delegate: SecretCipher by lazy {
+        if (marker.exists()) return@lazy software()
+        val works = runCatching { keystore.decrypt(keystore.encrypt(byteArrayOf(1, 2, 3))).contentEquals(byteArrayOf(1, 2, 3)) }.getOrDefault(false)
+        if (works) keystore else { marker.writeText("1"); software() }
+    }
+
+    /** True when the hardware-backed Keystore could not be used on this TV. */
+    val usingSoftwareKey: Boolean get() = delegate !== keystore
+
+    private fun software(): SecretCipher {
+        val bytes = if (keyFile.exists()) keyFile.readBytes() else ByteArray(32).also { java.security.SecureRandom().nextBytes(it); keyFile.writeBytes(it) }
+        return SoftwareSecretCipher(javax.crypto.spec.SecretKeySpec(bytes, "AES"))
+    }
+
+    override fun encrypt(plain: ByteArray): ByteArray = delegate.encrypt(plain)
+    override fun decrypt(blob: ByteArray): ByteArray = delegate.decrypt(blob)
+}
+
+/** AES-256-GCM with a key held in memory (see [ResilientSecretCipher]). Same blob layout as [KeystoreSecretCipher]. */
+class SoftwareSecretCipher(private val key: SecretKey) : SecretCipher {
+    override fun encrypt(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    override fun decrypt(blob: ByteArray): ByteArray {
+        require(blob.size > 12) { "ciphertext too short" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob, 0, 12))
+        return cipher.doFinal(blob, 12, blob.size - 12)
+    }
+}
+
 private val Context.secretStore: DataStore<Preferences> by preferencesDataStore(name = "secrets")
 
 @Singleton
@@ -83,7 +129,7 @@ class DataStoreSecretStore internal constructor(
     private val cipher: SecretCipher,
 ) : SecretStore {
 
-    @Inject constructor(@ApplicationContext context: Context) : this(context.secretStore, KeystoreSecretCipher())
+    @Inject constructor(@ApplicationContext context: Context) : this(context.secretStore, ResilientSecretCipher(context))
 
     override suspend fun put(key: String, value: String) {
         val blob = Base64.encodeToString(cipher.encrypt(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)

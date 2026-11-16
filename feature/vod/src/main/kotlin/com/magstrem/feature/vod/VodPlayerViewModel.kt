@@ -85,7 +85,10 @@ class VodPlayerViewModel @Inject constructor(
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val weTrakr: com.magstrem.core.data.wetrakr.WeTrakrRepository,
 ) : ViewModel() {
+    /** WeTrakr scrobbling for the title playing (films and episodes; queued, sent when WeTrakr is set up). */
+    private var scrobble: com.magstrem.core.data.wetrakr.WeTrakrRepository.ScrobbleSession? = null
     /** Remapped remote buttons pressed while this player is on screen. */
     val remoteActions = remoteCommands.actions
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
@@ -122,6 +125,7 @@ class VodPlayerViewModel @Inject constructor(
                 val c = _controller.value ?: continue
                 if (c.isPlaying) playedMs += 1_000
                 _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs) }
+                scrobble?.tick(c.isPlaying, c.positionMs, c.durationMs)
                 checkRuntime(c)
             }
         }
@@ -183,6 +187,10 @@ class VodPlayerViewModel @Inject constructor(
 
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
         flushHistory()
+        _controller.value?.let { c -> scrobble?.stop(c.positionMs, c.durationMs) }
+        // An episode is matched on WeTrakr through its series' ids.
+        val show = if (item.type == MediaType.EPISODE) item.seriesKey?.let { k -> runCatching { library.item(k) }.getOrNull() } else null
+        scrobble = weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
         _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, frameRateMode = it.frameRateMode, pictureMode = it.pictureMode) }
@@ -213,6 +221,7 @@ class VodPlayerViewModel @Inject constructor(
 
     private fun onEnded() {
         viewModelScope.launch { save(PlaybackState.STOPPED) }
+        _controller.value?.let { c -> scrobble?.stop(c.durationMs ?: c.positionMs, c.durationMs) }
         val next = _ui.value.next ?: return
         viewModelScope.launch {
             for (s in 10 downTo 1) {
@@ -406,6 +415,7 @@ class VodPlayerViewModel @Inject constructor(
         flushHistory()
         val item = _ui.value.item
         val c = _controller.value
+        c?.let { scrobble?.stop(it.positionMs, it.durationMs) }
         if (item != null && c != null) {
             val pos = c.positionMs
             val dur = c.durationMs ?: item.runtimeMs

@@ -53,7 +53,7 @@
   }
 
   async function act(fn, okMsg) {
-    try { status('Working…'); await fn(); status(okMsg || 'Done'); }
+    try { status('Working…'); var m = await fn(); status(typeof m === 'string' ? m : (okMsg || 'Done')); }
     catch (e) {
       status(e.message, true);
       if (/Session expired|pair again/.test(e.message)) { session = null; showPairing(); }
@@ -69,7 +69,7 @@
     ]));
   }
 
-  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['settings', 'Settings']];
+  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['keys', 'API keys'], ['settings', 'Settings']];
 
   async function showDashboard(tab) {
     main.textContent = '';
@@ -144,6 +144,34 @@
         ]);
       })));
       body.appendChild(el('div', { class: 'panel' }, [field('New profile name', 'newProfile'), el('button', { text: 'Add profile', onclick: function () { act(async function () { await rpc('profile.add', { name: val('newProfile') }); showDashboard('profiles'); }); } })]));
+    },
+    keys: async function (body) {
+      // Keys are checked by the TV with each service before they are saved. Nothing stored is ever sent back:
+      // the TV only answers with masks such as ••••a8f9.
+      var k = await rpc('keys.status');
+      function save(method, params, tab) {
+        return function () { act(async function () { var r = await rpc(method, params()); await showDashboard(tab); return r.message; }); };
+      }
+      body.appendChild(el('h2', { text: 'TMDB (posters, details, cast)' }));
+      body.appendChild(el('div', { class: 'panel' }, [
+        el('p', { class: 'muted', text: 'Status: ' + k.tmdb + (k.tmdbKey ? ' · API key ' + k.tmdbKey : '') + (k.tmdbToken ? ' · token ' + k.tmdbToken : '') }),
+        el('p', { class: 'muted', text: 'Free key: themoviedb.org → Settings → API. Paste either the API key or the read access token.' }),
+        field('API key (v3)', 'tmdbKey', 'password'), field('Read access token (v4)', 'tmdbToken', 'password'),
+        el('button', { text: 'Check and save', onclick: save('keys.setTmdb', function () { return { apiKey: val('tmdbKey'), readToken: val('tmdbToken') }; }, 'keys') }),
+      ]));
+      body.appendChild(el('h2', { text: 'OMDb (IMDb and Rotten Tomatoes ratings)' }));
+      body.appendChild(el('div', { class: 'panel' }, [
+        el('p', { class: 'muted', text: k.omdb ? 'Saved: ' + k.omdb : 'Not configured. Free key: omdbapi.com/apikey.aspx' }),
+        field('OMDb key', 'omdbKey', 'password'),
+        el('button', { text: 'Save', onclick: save('keys.setOmdb', function () { return { key: val('omdbKey') }; }, 'keys') }),
+      ]));
+      body.appendChild(el('h2', { text: 'WeTrakr (scrobbling)' }));
+      body.appendChild(el('div', { class: 'panel' }, [
+        el('p', { class: 'muted', text: 'Status: ' + k.wetrakr + (k.wetrakrKey ? ' · app key ' + k.wetrakrKey : '') + (k.wetrakrSignedIn ? ' · account signed in' : '') }),
+        el('p', { class: 'muted', text: 'Register your own WeTrakr app (see api.wetrakr.com) and paste its app key. Then sign in to your account on the TV.' }),
+        field('WeTrakr app key', 'wtKey', 'password'),
+        el('button', { text: 'Check and save', onclick: save('keys.setWeTrakr', function () { return { appKey: val('wtKey') }; }, 'keys') }),
+      ]));
     },
     settings: function (body, s) {
       body.appendChild(el('h2', { text: 'Settings' }));

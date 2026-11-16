@@ -105,7 +105,7 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                     MagButton("Link Plex", onPlex)
                     MagButton("Add network share (SMB)", { onAdd(MediaServerKind.SMB) })
                     MagButton("Add add-on", { onAdd(MediaServerKind.ADDON) })
-                    MagButton("Metadata keys", onMetadata)
+                    MagButton("API keys", onMetadata)
                 }
             }
         }
@@ -266,61 +266,6 @@ fun PlexLinkScreen(onDone: () -> Unit, viewModel: PlexLinkViewModel = hiltViewMo
                 }
             }
             MagButton("Cancel", onDone)
-        }
-    }
-}
-
-// ---------- Metadata keys ----------
-
-data class MetadataKeysUi(val keys: MetadataKeys = MetadataKeys(false, false), val tmdb: String = "", val omdb: String = "", val saved: Boolean = false)
-
-@HiltViewModel
-class MetadataKeysViewModel @Inject constructor(private val repo: MetadataRepository) : ViewModel() {
-    private val form = MutableStateFlow(MetadataKeysUi())
-    val state: StateFlow<MetadataKeysUi> = combine(repo.keys, form) { k, f -> f.copy(keys = k) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MetadataKeysUi())
-
-    init { viewModelScope.launch { repo.refreshKeyState() } }
-
-    fun setTmdb(v: String) = form.update { it.copy(tmdb = v, saved = false) }
-    fun setOmdb(v: String) = form.update { it.copy(omdb = v, saved = false) }
-
-    /** Empty fields keep the existing key; use Clear to remove one. */
-    fun save() = viewModelScope.launch {
-        val f = form.value
-        repo.setKeys(f.tmdb.ifBlank { null }, f.omdb.ifBlank { null })
-        form.value = MetadataKeysUi(saved = true)
-    }
-
-    fun clear(tmdb: Boolean) = viewModelScope.launch { if (tmdb) repo.setKeys("", null) else repo.setKeys(null, "") }
-}
-
-@Composable
-fun MetadataKeysScreen(viewModel: MetadataKeysViewModel = hiltViewModel()) {
-    val s by viewModel.state.collectAsStateWithLifecycle()
-    AmbientBackground {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Metadata", style = MaterialTheme.typography.displaySmall)
-            Text(
-                "MagStrem does not ship API keys. With your own free keys it adds posters, cast, similar titles and ratings. " +
-                    "TMDB (themoviedb.org → Settings → API) gives details and TMDB user scores; OMDb (omdbapi.com) gives IMDb, Rotten Tomatoes and Metacritic scores. " +
-                    "Ratings a source does not publish are never shown.",
-                style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.width(980.dp),
-            )
-            val w = Modifier.width(720.dp)
-            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(s.tmdb, viewModel::setTmdb, "TMDB API key or read access token" + if (s.keys.hasTmdb) " (saved)" else "", w, isPassword = true)
-                if (s.keys.hasTmdb) MagButton("Clear", { viewModel.clear(tmdb = true) })
-            }
-            Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TvTextField(s.omdb, viewModel::setOmdb, "OMDb API key" + if (s.keys.hasOmdb) " (saved)" else "", w, isPassword = true, imeAction = ImeAction.Done, onImeAction = { viewModel.save() })
-                if (s.keys.hasOmdb) MagButton("Clear", { viewModel.clear(tmdb = false) })
-            }
-            s.keys.lastError?.let { Text("Last metadata error: $it", color = MagColors.Live) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagButton("Save", { viewModel.save() })
-                if (s.saved) Text("Saved", color = MagColors.Success)
-            }
         }
     }
 }

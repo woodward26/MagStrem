@@ -7,6 +7,54 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.29.0 (2026-11-16): your own keys (TMDB, OMDb, WeTrakr), pasted from your phone; WeTrakr scrobbling
+
+MagStrem ships no API keys. This release makes "bring your own key" a first-class part of the app and adds
+WeTrakr (wetrakr.com) scrobbling with the viewer's own WeTrakr app.
+
+- **Credential vault (`ByokCredentialStore`):** TMDB API key (v3) and/or read-access token (v4), OMDb key, WeTrakr app
+  key and the WeTrakr account's access/refresh tokens, encrypted at rest with AES-256-GCM. The key is held by the
+  Android Keystore; on TVs whose Keystore fails (some budget sticks), a random AES key in the app's private
+  no-backup storage is used instead (decided once per install and remembered; weaker, stated in code). Not
+  `EncryptedSharedPreferences`: that library is deprecated, and the app already had an equivalent Keystore store,
+  which this builds on. Screens see a `StateFlow` of masks (`••••a8f9`) and statuses only (Not configured / Saved,
+  not tested / Connected / Invalid key). The pre-0.29 single TMDB value moves to the right field on first start.
+  [IMPLEMENTED] [TESTED: ByokCredentialStoreTest]
+- **Interceptors:** `TmdbAuthInterceptor` adds the credential at request time (token as `Authorization: Bearer`,
+  else key as `api_key`); with neither, nothing is sent and the call fails with `TMDB_KEY_MISSING` (an IOException,
+  which OkHttp requires of interceptors), which the metadata code already treats as "use the source's own details
+  and artwork". A key TMDB refuses during normal browsing marks it "Invalid key". `WeTrakrAuthInterceptor` adds the
+  app key, API version, the app's own User-Agent and, for account calls, the bearer token.
+  [IMPLEMENTED] [TESTED: TmdbAuthInterceptorTest, WeTrakrClientTest]
+- **Checks before saving:** TMDB `GET /3/configuration`; WeTrakr app key with a public read (`GET /movies/126`) and
+  the account with `GET /account/settings`. A typed key is saved only when the service accepts it. OMDb has no free
+  check that does not spend the daily quota, so its key is saved as given (said on screen).
+- **WeTrakr:** sign-in on the TV with WeTrakr's documented device flow (code + QR to wetrakr.com/activate, polling at
+  WeTrakr's interval, slow-down honoured); tokens renewed before they expire; sign out revokes the refresh token.
+  Scrobbling for films and episodes (never live TV, catch-up or recordings) in both on-demand players, as events,
+  not heartbeats: start after 10 s of playback, pause, start again on resume or after a seek, stop at the end or on
+  leaving; WeTrakr's 80 % threshold decides "watched". Events go to a database queue first (Room v10, kept 7 days,
+  at most 200) and a WorkManager job sends them in order when there is a network, retrying with backoff; without
+  an app key and a signed-in account the queue waits and resumes on its own once both are there.
+  [IMPLEMENTED] [TESTED: ScrobbleTrackerTest, WeTrakrRepositoryTest, MigrationTest v9→v10]
+- **Paste from the phone:** Settings → API keys & scrobbling runs the existing companion server while it is open:
+  QR with the TV's address, a short-lived pairing code and a one-time secret (no lasting credential in the QR),
+  encrypted session; the phone page has a new "API keys" tab. Keys sent from the phone are checked by the TV and
+  only the answer comes back, never a stored key. Not a separate unauthenticated HTTP form: anyone on the network
+  could have written keys into the TV that way. [IMPLEMENTED] [TESTED: CompanionBackendTest]
+- **Screen:** left, TMDB / OMDb / WeTrakr cards with status badge, masks, fields (hidden input), Test connection /
+  Test and save / Clear key, WeTrakr Sign in / Sign out and scrobbles waiting; right, the phone QR (or the WeTrakr
+  sign-in code and QR while signing in) and where to get each free key. [IMPLEMENTED] [TESTED: ScreenshotTest 13-api-keys]
+
+Not done, with reasons: pasting WeTrakr access tokens by hand (WeTrakr issues them only through sign-in, and the
+device flow is the documented way for TV apps); WeTrakr watchlist/history sync into the On demand rows is the next
+step (the client already reads the lists; the rows and Room cache are not built yet). Not device verified; no real
+TMDB or WeTrakr key was used in testing (all against local test servers).
+
+Gate: `assembleDebug` ✓ (touched modules recompiled with no warnings); full unit suite rerun ✓ (344 tests,
+0 failures); lint ✓; signed release ✓ (verify-release PASS, 16 KB alignment); Hilt view models and the scrobble
+worker present in the release build ✓.
+
 ## 0.28.2 (2026-11-16): the guide is never blank — placeholder blocks, a fallback strip, and the guide source from inside the guide
 
 Before this change, a channel the guide had nothing for (no guide address, an address that fails, a channel the

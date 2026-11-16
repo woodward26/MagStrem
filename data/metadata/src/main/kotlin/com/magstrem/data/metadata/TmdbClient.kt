@@ -17,20 +17,34 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * TMDB v3 API client. The user supplies their own credential: either a v3 API key (sent as `api_key`)
- * or a v4 read-access token (sent as a Bearer header). No key is embedded in the app.
+ * TMDB v3 API client. The user supplies their own credential (no key is embedded in the app): a v3 API key
+ * (sent as `api_key`) and/or a v4 read-access token (sent as a Bearer header; preferred when both are set).
+ * The credential is read at request time by [TmdbAuthInterceptor], so a key added, changed or cleared applies to
+ * the next request without rebuilding anything.
  *
  * Blocking: call on an IO dispatcher.
  */
 class TmdbClient(
-    private val http: OkHttpClient,
-    private val credential: String,
+    http: OkHttpClient,
+    credentials: () -> TmdbCredential?,
     private val language: String = "en-US",
     private val apiBase: HttpUrl = "https://api.themoviedb.org/3/".toHttpUrl(),
     private val imageBase: String = "https://image.tmdb.org/t/p/",
 ) {
+    /** A fixed credential (either kind, told apart by its shape). */
+    constructor(
+        http: OkHttpClient,
+        credential: String,
+        language: String = "en-US",
+        apiBase: HttpUrl = "https://api.themoviedb.org/3/".toHttpUrl(),
+        imageBase: String = "https://image.tmdb.org/t/p/",
+    ) : this(http, { TmdbCredential.of(credential) }, language, apiBase, imageBase)
+
+    private val http: OkHttpClient = http.newBuilder().addInterceptor(TmdbAuthInterceptor(credentials)).build()
     private val json = Json { ignoreUnknownKeys = true }
-    private val isBearer = credential.length > 60 && credential.count { it == '.' } == 2
+
+    /** Checks the credential with TMDB's cheapest call (`/configuration`); throws [MetadataException] when refused. */
+    fun validate() { get("configuration") }
 
     fun searchMovie(query: String, year: Int?): List<TitleDto> =
         results(get("search/movie") { addQueryParameter("query", query); year?.let { addQueryParameter("year", it.toString()) } }, isTv = false)
@@ -127,10 +141,8 @@ class TmdbClient(
     private fun image(size: String, path: String?): String? = path?.takeIf { it.startsWith("/") }?.let { "$imageBase$size$it" }
 
     private fun get(path: String, params: HttpUrl.Builder.() -> Unit = {}): JsonElement {
-        val url = apiBase.newBuilder().addPathSegments(path).addQueryParameter("language", language)
-            .apply { if (!isBearer) addQueryParameter("api_key", credential) }.apply(params).build()
-        val req = Request.Builder().url(url).header("Accept", "application/json")
-            .apply { if (isBearer) header("Authorization", "Bearer $credential") }.build()
+        val url = apiBase.newBuilder().addPathSegments(path).addQueryParameter("language", language).apply(params).build()
+        val req = Request.Builder().url(url).header("Accept", "application/json").build()
         http.newCall(req).execute().use { r ->
             when (r.code) {
                 401 -> throw MetadataException("TMDB rejected the API key", MetadataException.Kind.INVALID_KEY)

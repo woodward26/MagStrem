@@ -464,3 +464,32 @@ interface StreamHealthDao {
 
 /** A count per id (source or playlist), for guide status lines. */
 data class SourceCount(val sourceId: Long, val n: Int)
+
+@Dao
+interface WeTrakrDao {
+    @Insert
+    suspend fun insert(event: WeTrakrScrobbleEntity): Long
+
+    /** Oldest first: events are sent in the order they happened. */
+    @Query("SELECT * FROM wetrakr_scrobble ORDER BY id LIMIT :limit")
+    suspend fun oldest(limit: Int): List<WeTrakrScrobbleEntity>
+
+    @Query("DELETE FROM wetrakr_scrobble WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE wetrakr_scrobble SET attempts = attempts + 1 WHERE id = :id")
+    suspend fun bumpAttempts(id: Long)
+
+    @Query("SELECT COUNT(*) FROM wetrakr_scrobble")
+    fun observeCount(): kotlinx.coroutines.flow.Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM wetrakr_scrobble")
+    suspend fun count(): Int
+
+    /** Drops events older than [before] and, beyond [keep], the oldest ones. */
+    @Query("DELETE FROM wetrakr_scrobble WHERE createdAt < :before OR id NOT IN (SELECT id FROM wetrakr_scrobble ORDER BY id DESC LIMIT :keep)")
+    suspend fun trim(before: Long, keep: Int)
+
+    @Query("DELETE FROM wetrakr_scrobble")
+    suspend fun clear()
+}

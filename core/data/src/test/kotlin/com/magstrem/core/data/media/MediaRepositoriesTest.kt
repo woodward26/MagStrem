@@ -99,7 +99,7 @@ class MediaRepositoriesTest {
             com.magstrem.data.xmltv.XmltvParser { android.util.Xml.newPullParser() }, XtreamClient(http), profiles, Dispatchers.IO,
         )
         library = LibraryRepository(sources, progress, db.recordingDao(), channelRepo, epgRepo, Dispatchers.IO)
-        metadata = MetadataRepository(http, secrets, db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
+        metadata = MetadataRepository(http, com.magstrem.core.data.ByokCredentialStore(secrets, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO), Dispatchers.IO), db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
     }
 
     @After fun tearDown() {

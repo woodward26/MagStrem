@@ -46,6 +46,7 @@ include(":data:sports")
 include(":data:recording")
 include(":data:addons")
 include(":data:companion")
+include(":data:wetrakr")
 
 include(":feature:home")
 include(":feature:livetv")

@@ -73,7 +73,10 @@ class MpvPlayerViewModel @Inject constructor(
     private val watchHistory: WatchHistoryRepository,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val weTrakr: com.magstrem.core.data.wetrakr.WeTrakrRepository,
 ) : ViewModel() {
+    /** WeTrakr scrobbling for the title playing (see the standard player). */
+    private var scrobble: com.magstrem.core.data.wetrakr.WeTrakrRepository.ScrobbleSession? = null
     /** Remapped remote buttons pressed while this player is on screen. */
     val remoteActions = remoteCommands.actions
     private val _player = MutableStateFlow<MpvPlayer?>(null)
@@ -119,6 +122,7 @@ class MpvPlayerViewModel @Inject constructor(
             while (true) {
                 delay(1_000)
                 if (state.value.let { !it.paused && !it.buffering }) playedMs += 1_000
+                state.value.let { st -> scrobble?.tick(!st.paused && !st.buffering && !st.ended, st.positionMs, st.durationMs) }
             }
         }
         viewModelScope.launch {
@@ -137,6 +141,9 @@ class MpvPlayerViewModel @Inject constructor(
 
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
         flushHistory()
+        state.value.let { st -> scrobble?.stop(st.positionMs, st.durationMs) }
+        val show = if (item.type == MediaType.EPISODE) item.seriesKey?.let { k -> runCatching { library.item(k) }.getOrNull() } else null
+        scrobble = weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
         _ui.update { it.copy(item = item, error = null, next = null, nextCountdown = null) }
@@ -163,6 +170,7 @@ class MpvPlayerViewModel @Inject constructor(
 
     private fun onEnded() {
         viewModelScope.launch { save(PlaybackState.STOPPED) }
+        state.value.let { st -> scrobble?.stop(st.durationMs ?: st.positionMs, st.durationMs) }
         if (_ui.value.next == null) return
         viewModelScope.launch {
             for (s in 10 downTo 1) {
@@ -247,6 +255,7 @@ class MpvPlayerViewModel @Inject constructor(
         flushHistory()
         val item = _ui.value.item
         val st = state.value
+        scrobble?.stop(st.positionMs, st.durationMs)
         if (item != null && st.positionMs > 0) appScope.launch { runCatching { progress.save(item, st.positionMs, st.durationMs ?: item.runtimeMs, PlaybackState.STOPPED) } }
         gate.release()
         _player.value?.release()

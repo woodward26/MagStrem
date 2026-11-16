@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import coil3.request.allowHardware
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
@@ -68,6 +70,7 @@ class ScreenshotTest {
     @BindValue @JvmField val sportsEndpoints = SportsEndpoints(espn = server.url("/espn/"))
     @BindValue @JvmField val mediaEndpoints = MediaEndpoints(plexApi = server.url("/plex/"))
     @BindValue @JvmField val metadataEndpoints = MetadataEndpoints()
+    @BindValue @JvmField val weTrakrEndpoints = com.magstrem.core.data.wetrakr.WeTrakrEndpoints(base = server.url("/wetrakr/"))
     /** Robolectric has no Android Keystore. */
     @BindValue @JvmField val secrets: SecretStore = object : SecretStore {
         private val map = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -92,6 +95,7 @@ class ScreenshotTest {
     @Inject lateinit var epg: EpgRepository
     @Inject lateinit var mediaSources: com.magstrem.core.data.media.MediaSourceRepository
     @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
+    @Inject lateinit var vault: com.magstrem.core.data.ByokCredentialStore
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -396,6 +400,31 @@ class ScreenshotTest {
 
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
+
+    @Test fun `API keys - masked keys, statuses, phone QR, and keys removed from the TV`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        // The settings list is lazy: scroll it to the row first.
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasText("API keys & scrobbling"))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("API keys & scrobbling").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Paste keys from your phone", 15_000)
+        // Nothing configured: every service says so; the phone QR is offered (or why it cannot be).
+        assertThat(compose.onAllNodesWithText("Not configured").fetchSemanticsNodes().size).isAtLeast(2) // the third card may be below the fold
+        // A key saved (as the phone would) shows only as a mask.
+        runBlocking { vault.setTmdb("3f1e2d4c5b6a7980a8f9", null) }
+        waitFor("API key ••••a8f9", 10_000)
+        assertThat(compose.onAllNodesWithText("3f1e2d4c5b6a7980a8f9", substring = true).fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Saved, not tested").fetchSemanticsNodes()).isNotEmpty()
+        Thread.sleep(600); compose.waitForIdle()
+        shot("13-api-keys")
+        compose.onAllNodesWithText("Clear key").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("TMDB key removed", 10_000)
+        assertThat(compose.onAllNodesWithText("API key ••••a8f9").fetchSemanticsNodes()).isEmpty()
+    }
 
     @Test fun `guide without guide data - placeholders, the fallback strip and the guide source panel`() {
         // A new playlist whose guide address does not answer (404).

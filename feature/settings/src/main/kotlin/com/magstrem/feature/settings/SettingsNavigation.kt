@@ -53,7 +53,7 @@ fun NavGraphBuilder.settingsScreens(
     composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys) }
     composable<AddServerRoute> { AddServerScreen(onDone = onBack) }
     composable<PlexLinkRoute> { PlexLinkScreen(onDone = onBack) }
-    composable<MetadataKeysRoute> { MetadataKeysScreen() }
+    composable<MetadataKeysRoute> { ApiKeysSettingsScreen() }
     composable<HomeLayoutRoute> { HomeLayoutScreen() }
     composable<HiddenChannelsRoute> { HiddenChannelsScreen() }
     composable<AddSourceRoute> { AddSourceScreen(onDone = onBack) }

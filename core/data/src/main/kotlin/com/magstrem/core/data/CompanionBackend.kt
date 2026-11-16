@@ -33,6 +33,7 @@ class CompanionBackend @Inject constructor(
     private val profiles: ProfileRepository,
     private val settings: SettingsRepository,
     private val scheduler: RefreshScheduler,
+    private val keys: CompanionKeyActions,
 ) : CompanionApi {
 
     override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
@@ -76,6 +77,11 @@ class CompanionBackend @Inject constructor(
         }
         "profile.switch" -> { profiles.switchTo(params.id()); JsonPrimitive(true) }
         "settings.set" -> { setSetting(params.s("key"), params.s("value")); JsonPrimitive(true) }
+        // Keys go in, are checked with the service, and only the answer comes back (never a stored key).
+        "keys.status" -> keyStatus()
+        "keys.setTmdb" -> keyResult(keys.setTmdb(params.s("apiKey").ifBlank { null }, params.s("readToken").ifBlank { null }))
+        "keys.setOmdb" -> keyResult(keys.setOmdb(params.s("key")))
+        "keys.setWeTrakr" -> keyResult(keys.setWeTrakrAppKey(params.s("appKey").also { require(it.isNotBlank()) { "Enter the WeTrakr app key" } }))
         else -> throw IllegalArgumentException("Unknown action")
     }
 
@@ -104,6 +110,20 @@ class CompanionBackend @Inject constructor(
                 add(option("privateViewing", "Private viewing", onOff(s.privateViewing), ON_OFF))
             })
         }
+    }
+
+    private fun keyStatus(): JsonObject {
+        val k = keys.state()
+        return buildJsonObject {
+            put("tmdb", k.tmdbStatus.label); k.tmdbApiKeyMask?.let { put("tmdbKey", it) }; k.tmdbTokenMask?.let { put("tmdbToken", it) }
+            k.omdbMask?.let { put("omdb", it) }
+            put("wetrakr", k.weTrakrStatus.label); k.weTrakrAppKeyMask?.let { put("wetrakrKey", it) }; put("wetrakrSignedIn", k.weTrakrSignedIn)
+        }
+    }
+
+    private fun keyResult(r: com.magstrem.core.data.media.KeyTestResult): JsonObject {
+        if (!r.ok) throw IllegalArgumentException(r.message)
+        return buildJsonObject { put("message", r.message) }
     }
 
     private suspend fun setSetting(key: String, value: String) {

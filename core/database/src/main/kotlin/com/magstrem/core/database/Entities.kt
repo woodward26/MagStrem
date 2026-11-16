@@ -212,3 +212,15 @@ data class EpgMappingEntity(
     val reason: String,
     val updatedAt: Long,
 )
+
+/** One WeTrakr scrobble event waiting to be sent ([media] is the title as JSON: ids, title, year, episode). */
+@Entity(tableName = "wetrakr_scrobble")
+data class WeTrakrScrobbleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** start, pause or stop. */
+    val action: String,
+    val media: String,
+    val progress: Double,
+    val createdAt: Long,
+    val attempts: Int = 0,
+)

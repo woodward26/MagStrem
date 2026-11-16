@@ -133,9 +133,17 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v9 validates`() {
+    @Test fun `v9 to v10 adds the WeTrakr scrobble queue`() {
+        helper.createDatabase(DB10, 9).close()
+        helper.runMigrationsAndValidate(DB10, 10, true, MIGRATION_9_10).use { db ->
+            db.execSQL("INSERT INTO wetrakr_scrobble (action, media, progress, createdAt, attempts) VALUES ('start', '{}', 1.5, 1, 0)")
+            db.query("SELECT COUNT(*) FROM wetrakr_scrobble").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v10 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 9, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 10, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).close()
     }
 
     private companion object {
@@ -143,6 +151,7 @@ class MigrationTest {
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"
+        const val DB10 = "migration-test-10"
         const val DB4 = "migration-test-4"
         const val DB5 = "migration-test-5"
         const val DB6 = "migration-test-6"

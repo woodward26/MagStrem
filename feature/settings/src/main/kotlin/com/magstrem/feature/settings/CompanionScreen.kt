@@ -60,18 +60,18 @@ data class CompanionUiState(
 )
 
 /**
- * Runs the companion server only while this screen is open (closing the screen closes the server and ends
- * every phone session). LAN only; nothing goes through the internet and no account is involved.
+ * The phone/web companion server for one screen: started with the screen, closed with it (closing ends every
+ * phone session). LAN only; nothing goes through the internet and no account is involved. Pairing needs the
+ * short-lived code shown on the TV; the QR holds that code and a one-time secret, never a lasting credential.
  */
-@HiltViewModel
-class CompanionViewModel @Inject constructor(backend: CompanionBackend) : ViewModel() {
+class CompanionHost(backend: CompanionBackend, private val scope: kotlinx.coroutines.CoroutineScope) {
     private val pairing = PairingManager()
     private val server = CompanionServer(pairing, backend, port = PORT)
     private val _state = MutableStateFlow(CompanionUiState())
     val state: StateFlow<CompanionUiState> = _state.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { server.start() }.isSuccess }
             if (!ok) { _state.value = CompanionUiState(error = "Port $PORT is in use; close other apps and try again"); return@launch }
             val ips = lanAddresses()
@@ -91,15 +91,24 @@ class CompanionViewModel @Inject constructor(backend: CompanionBackend) : ViewMo
 
     fun newCode() = pairing.rotate()
     fun disconnectAll() = pairing.revokeAll()
+    fun close() = server.close()
 
     private fun lanAddresses(): List<String> = runCatching {
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isVirtual }
             .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }.map { it.hostAddress!! }
     }.getOrDefault(emptyList())
 
-    override fun onCleared() = server.close()
-
     private companion object { const val PORT = 8765 }
+}
+
+@HiltViewModel
+class CompanionViewModel @Inject constructor(backend: CompanionBackend) : ViewModel() {
+    private val host = CompanionHost(backend, viewModelScope)
+    val state: StateFlow<CompanionUiState> = host.state
+
+    fun newCode() = host.newCode()
+    fun disconnectAll() = host.disconnectAll()
+    override fun onCleared() = host.close()
 }
 
 @Composable
@@ -140,9 +149,9 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
     }
 }
 
-/** QR (ZXing, Apache-2.0). Holds only the local address, the short-lived code and a one-time secret. */
+/** QR (ZXing, Apache-2.0). Callers put only addresses and short-lived codes in it, never a lasting credential. */
 @Composable
-private fun QrCode(text: String, modifier: Modifier) {
+internal fun QrCode(text: String, modifier: Modifier) {
     val matrix = remember(text) {
         QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
     }

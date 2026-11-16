@@ -5,7 +5,6 @@ import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.database.MetadataCacheDao
 import com.magstrem.core.database.MetadataCacheEntity
-import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.model.MediaDetails
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaType
@@ -42,6 +41,9 @@ data class MetadataEndpoints(
 
 data class MetadataKeys(val hasTmdb: Boolean, val hasOmdb: Boolean, val lastError: String? = null)
 
+/** The answer of a key check. [invalid]: the service refused the key itself (not a network problem). */
+data class KeyTestResult(val ok: Boolean, val message: String, val invalid: Boolean = false)
+
 /**
  * Enriches items with TMDB details and OMDb ratings using keys the user enters. Results are cached in
  * Room (details 7 days, ratings 3 days, title matches 30 days; negative matches 2 days) so browsing does
@@ -50,7 +52,7 @@ data class MetadataKeys(val hasTmdb: Boolean, val hasOmdb: Boolean, val lastErro
 @Singleton
 class MetadataRepository @Inject constructor(
     private val http: OkHttpClient,
-    private val secrets: SecretStore,
+    private val vault: com.magstrem.core.data.ByokCredentialStore,
     private val cache: MetadataCacheDao,
     private val endpoints: MetadataEndpoints,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
@@ -60,13 +62,53 @@ class MetadataRepository @Inject constructor(
     val keys: StateFlow<MetadataKeys> = _keys.asStateFlow()
 
     suspend fun refreshKeyState() = withContext(io) {
-        _keys.value = _keys.value.copy(hasTmdb = secrets.get(TMDB_KEY) != null, hasOmdb = secrets.get(OMDB_KEY) != null)
+        vault.awaitLoaded()
+        val st = vault.state.value
+        _keys.value = _keys.value.copy(hasTmdb = st.isTmdbConfigured, hasOmdb = st.omdbMask != null)
     }
 
+    /**
+     * TMDB: a v3 API key or a v4 read-access token (told apart by shape); OMDb: its key. null leaves a key as it
+     * is, blank removes it.
+     */
     suspend fun setKeys(tmdb: String?, omdb: String?) = withContext(io) {
-        tmdb?.trim()?.let { if (it.isEmpty()) secrets.remove(TMDB_KEY) else secrets.put(TMDB_KEY, it) }
-        omdb?.trim()?.let { if (it.isEmpty()) secrets.remove(OMDB_KEY) else secrets.put(OMDB_KEY, it) }
-        _keys.value = MetadataKeys(secrets.get(TMDB_KEY) != null, secrets.get(OMDB_KEY) != null)
+        tmdb?.trim()?.let { t ->
+            when {
+                t.isEmpty() -> vault.clearTmdb()
+                com.magstrem.data.metadata.TmdbCredential.looksLikeReadToken(t) -> vault.setTmdb(null, t)
+                else -> vault.setTmdb(t, null)
+            }
+        }
+        omdb?.let { vault.setOmdb(it.trim().ifEmpty { "" }) }
+        refreshKeyState()
+    }
+
+    /**
+     * Checks TMDB credentials with `GET /configuration`. With [apiKey] or [readToken] given, those are checked and
+     * saved only if TMDB accepts them; with neither, the saved ones are checked. The result is remembered as the
+     * key's status ("Connected" / "Invalid key").
+     */
+    suspend fun testTmdb(apiKey: String? = null, readToken: String? = null): KeyTestResult = withContext(io) {
+        vault.awaitLoaded()
+        val candidate = if (apiKey.isNullOrBlank() && readToken.isNullOrBlank()) vault.tmdbCredential()
+            else com.magstrem.data.metadata.TmdbCredential(apiKey?.trim()?.takeIf { it.isNotEmpty() }, readToken?.trim()?.takeIf { it.isNotEmpty() })
+        if (candidate == null) return@withContext KeyTestResult(false, "Enter a TMDB API key or read-access token first")
+        val saving = !apiKey.isNullOrBlank() || !readToken.isNullOrBlank()
+        val result = try {
+            TmdbClient(http, { candidate }, language(), endpoints.tmdbApi, endpoints.tmdbImages).validate()
+            KeyTestResult(true, "TMDB accepted the key")
+        } catch (e: MetadataException) {
+            if (e.kind == MetadataException.Kind.INVALID_KEY) KeyTestResult(false, "TMDB refused this key", invalid = true)
+            else KeyTestResult(false, "Could not check with TMDB: ${e.message}")
+        } catch (e: java.io.IOException) {
+            KeyTestResult(false, "Could not reach TMDB (${e.javaClass.simpleName})")
+        }
+        if (saving && result.ok) vault.setTmdb(candidate.apiKey.orEmpty(), candidate.readToken.orEmpty())
+        if (result.ok || result.invalid) {
+            if (!saving || result.ok) vault.setTmdbStatus(if (result.ok) com.magstrem.core.data.KeyStatus.CONNECTED else com.magstrem.core.data.KeyStatus.INVALID, result.message)
+        }
+        refreshKeyState()
+        result
     }
 
     suspend fun details(item: MediaItem): MediaDetails = withContext(io) {
@@ -112,6 +154,8 @@ class MetadataRepository @Inject constructor(
         } catch (e: MetadataException) {
             Log.w(TAG, "metadata unavailable: ${e.kind}")
             _keys.value = _keys.value.copy(lastError = e.message)
+            // A key TMDB refuses shows as "Invalid key" in Settings straight away.
+            if (e.kind == MetadataException.Kind.INVALID_KEY) vault.setTmdbStatus(com.magstrem.core.data.KeyStatus.INVALID, "TMDB refused the key")
             base
         } catch (e: java.io.IOException) {
             base // offline: show what the source provided
@@ -119,7 +163,7 @@ class MetadataRepository @Inject constructor(
     }
 
     private suspend fun ratings(imdbId: String): List<Rating> {
-        val key = secrets.get(OMDB_KEY) ?: return emptyList()
+        val key = vault.omdbKey() ?: return emptyList()
         val list = cached("omdb:$imdbId", RATINGS_TTL, ListSerializer(RatingDto.serializer()).nullable) {
             runCatching { OmdbClient(http, key, endpoints.omdbApi).ratings(imdbId) }.getOrElse { e ->
                 if (e is MetadataException && e.kind == MetadataException.Kind.INVALID_KEY) throw e
@@ -172,8 +216,13 @@ class MetadataRepository @Inject constructor(
         return v
     }
 
-    private suspend fun tmdbClient(): TmdbClient? =
-        secrets.get(TMDB_KEY)?.let { TmdbClient(http, it, language(), endpoints.tmdbApi, endpoints.tmdbImages) }
+    /** Null without a TMDB credential: callers then keep the source's own details and artwork, sending nothing. */
+    private suspend fun tmdbClient(): TmdbClient? {
+        vault.awaitLoaded()
+        if (vault.tmdbCredential() == null) return null
+        // The credential is read at request time (TmdbAuthInterceptor): a key cleared meanwhile stops requests at once.
+        return TmdbClient(http, vault::tmdbCredential, language(), endpoints.tmdbApi, endpoints.tmdbImages)
+    }
 
     private fun language() = Locale.getDefault().toLanguageTag().ifBlank { "en-US" }
 
@@ -181,8 +230,6 @@ class MetadataRepository @Inject constructor(
 
     private companion object {
         const val TAG = "MagMetadata"
-        const val TMDB_KEY = "metadata:tmdb"
-        const val OMDB_KEY = "metadata:omdb"
         const val NEGATIVE = "null"
         const val DETAILS_TTL = 7 * 86_400_000L
         const val RATINGS_TTL = 3 * 86_400_000L
