@@ -69,6 +69,10 @@ import com.magstrem.core.designsystem.requestWhenReady
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
 import com.magstrem.core.model.EpgProgramme
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.LogicalChannel
+import com.magstrem.core.designsystem.abbr
+import com.magstrem.core.designsystem.scoreBug
 import com.magstrem.core.model.StreamQuality
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -77,14 +81,24 @@ import java.text.DateFormat
 @Immutable
 data class ChannelGroupRow(val id: Long, val name: String, val count: Int?)
 
-/** The channels the list shows and the group they belong to (so the screen never mistakes one group's list for another's). */
+/**
+ * The channels the list shows and the group they belong to (so the screen never mistakes one group's list for
+ * another's). Each entry is one row: a channel with its versions (HD, FHD, 4K, backup) when there are several.
+ */
 @Immutable
-data class ChannelPage(val group: Long, val channels: List<Channel>)
+data class ChannelPage(val group: Long, val entries: List<com.magstrem.core.model.LogicalChannel>) {
+    val ids: List<Long> get() = entries.map { it.primary.id }
+}
 
 /** Pure rules of the channel list, kept apart from the UI so they are unit-tested. */
 object ChannelListFocus {
-    /** Shortcuts first, then the playlist's groups. Recent has no count (it is a moving list). */
-    fun groupRows(groups: List<ChannelCategory>, favourites: Int): List<ChannelGroupRow> = buildList {
+    /**
+     * Live sport first while there is any (games on now, then the viewer's teams), then the shortcuts, then the
+     * playlist's groups. Recent has no count (it is a moving list).
+     */
+    fun groupRows(groups: List<ChannelCategory>, favourites: Int, liveGames: Int = 0, myTeams: Int = 0): List<ChannelGroupRow> = buildList {
+        if (liveGames > 0) add(ChannelGroupRow(PlayerViewModel.LIVE_GAMES, "Live games", liveGames))
+        if (myTeams > 0) add(ChannelGroupRow(PlayerViewModel.MY_TEAMS, "My teams", myTeams))
         add(ChannelGroupRow(PlayerViewModel.FAVOURITES, "Favourites", favourites))
         add(ChannelGroupRow(PlayerViewModel.RECENT, "Recent", null))
         add(ChannelGroupRow(PlayerViewModel.ALL_CHANNELS, "All channels", groups.sumOf { it.channelCount }))
@@ -132,16 +146,22 @@ internal fun ChannelOverlay(
     groups: List<ChannelGroupRow>,
     page: ChannelPage,
     now: Map<String, EpgProgramme>,
+    /** Live games by the channel showing each. */
+    games: Map<Long, Fixture>,
     playingId: Long?,
     playingGroup: Long,
     /** Changes every time the list opens: focus then goes to the channel playing. */
     openToken: Int,
-    landing: (group: Long, channels: List<Channel>) -> Long?,
+    /** Games MultiView may show at once from this list (0: not offered; the account's connections are unknown or 1). */
+    multiViewSlots: Int,
+    landing: (group: Long, entries: List<LogicalChannel>) -> Long?,
     onHighlightGroup: (Long) -> Unit,
     onCommitGroup: (Long) -> Unit,
     onChannelFocused: (group: Long, channelId: Long) -> Unit,
-    onOk: (Channel) -> Unit,
+    onOk: (LogicalChannel) -> Unit,
+    onVersion: (Channel) -> Unit,
     onAction: (QuickAction, Channel) -> Unit,
+    onMultiView: (List<Long>) -> Unit,
     onLeftFromGroups: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -149,23 +169,28 @@ internal fun ChannelOverlay(
     val channelList = rememberLazyListState()
     val groupFocus = remember { FocusRequester() }
     val channelFocus = remember { FocusRequester() }
-    // The channel that carries [channelFocus]; moving it and requesting focus is how the cursor is placed.
+    // The row that carries [channelFocus]; moving it and requesting focus is how the cursor is placed.
     var target by remember { mutableStateOf<Long?>(null) }
     // Set when the cursor should go into the channel list once the list of [enterGroup] is on screen.
     var enterGroup by remember { mutableStateOf<Long?>(null) }
-    var focusedChannel by remember { mutableStateOf<Channel?>(null) }
+    var focused by remember { mutableStateOf<LogicalChannel?>(null) }
     var actionsFor by remember { mutableStateOf<Channel?>(null) }
+    var versionsFor by remember { mutableStateOf<LogicalChannel?>(null) }
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     // The live progress bars read this clock in the draw phase: a minute tick repaints them without recomposing rows.
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock.longValue = System.currentTimeMillis() } }
+    val sportsGroup = page.group == PlayerViewModel.LIVE_GAMES || page.group == PlayerViewModel.MY_TEAMS
+    val showMultiView = sportsGroup && multiViewSlots >= 2 && page.entries.size >= 2
+    // The MultiView row sits above the channels; list indexes shift by one when it is there.
+    val offset = if (showMultiView) 1 else 0
 
     fun focusChannel(id: Long?) {
         if (id == null) return
         target = id
-        val index = page.channels.indexOfFirst { it.id == id }
+        val index = page.entries.indexOfFirst { it.primary.id == id }
         scope.launch {
-            if (index >= 0) channelList.scrollToItem((index - ChannelListFocus.ROWS_ABOVE).coerceAtLeast(0))
+            if (index >= 0) channelList.scrollToItem((index + offset - ChannelListFocus.ROWS_ABOVE).coerceAtLeast(0))
             channelFocus.requestWhenReady()
         }
     }
@@ -184,7 +209,7 @@ internal fun ChannelOverlay(
         val g = enterGroup ?: return@LaunchedEffect
         if (page.group != g) return@LaunchedEffect
         enterGroup = null
-        if (page.channels.isEmpty()) focusGroups() else focusChannel(landing(g, page.channels))
+        if (page.entries.isEmpty()) focusGroups() else focusChannel(landing(g, page.entries))
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -241,9 +266,13 @@ internal fun ChannelOverlay(
                     .padding(top = 26.dp, start = 10.dp, end = 18.dp),
             ) {
                 Tag(groups.firstOrNull { it.id == page.group }?.name ?: "Channels", Modifier.padding(start = 8.dp, bottom = 8.dp))
-                if (page.channels.isEmpty()) {
+                if (page.entries.isEmpty()) {
                     Text(
-                        if (page.group == PlayerViewModel.FAVOURITES) "No favourites yet. Hold OK on a channel to add it." else "No channels here.",
+                        when (page.group) {
+                            PlayerViewModel.FAVOURITES -> "No favourites yet. Hold OK on a channel to add it."
+                            PlayerViewModel.LIVE_GAMES, PlayerViewModel.MY_TEAMS -> "No live games on your channels right now."
+                            else -> "No channels here."
+                        },
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(8.dp),
                     )
                 } else ProvideTvScroll(remember { TvScroll.anchored(0.35f) }) {
@@ -252,12 +281,13 @@ internal fun ChannelOverlay(
                         modifier = Modifier.fillMaxSize()
                             .onPreviewKeyEvent { e ->
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                val ids = page.channels.map { it.id }
+                                val ids = page.ids
                                 when (e.key) {
                                     Key.DirectionLeft -> { focusGroups(); true }
-                                    Key.DirectionRight -> true // nothing to the right but the picture: stay
-                                    Key.ChannelUp, Key.PageUp -> { focusChannel(ChannelListFocus.page(ids, focusedChannel?.id, -ChannelListFocus.PAGE)); true }
-                                    Key.ChannelDown, Key.PageDown -> { focusChannel(ChannelListFocus.page(ids, focusedChannel?.id, ChannelListFocus.PAGE)); true }
+                                    // Right on a channel with several versions lists them; otherwise nothing is to the right: stay.
+                                    Key.DirectionRight -> { focused?.takeIf { it.variants.size > 1 }?.let { versionsFor = it }; true }
+                                    Key.ChannelUp, Key.PageUp -> { focusChannel(ChannelListFocus.page(ids, focused?.primary?.id, -ChannelListFocus.PAGE)); true }
+                                    Key.ChannelDown, Key.PageDown -> { focusChannel(ChannelListFocus.page(ids, focused?.primary?.id, ChannelListFocus.PAGE)); true }
                                     else -> false
                                 }
                             }
@@ -272,14 +302,29 @@ internal fun ChannelOverlay(
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        items(page.channels, key = { it.id }, contentType = { "channel" }) { ch ->
+                        if (showMultiView) item(key = "multiview", contentType = "action") {
+                            val n = minOf(multiViewSlots, page.entries.size)
+                            MagFocusSurface(
+                                onClick = { onMultiView(page.entries.take(n).map { it.primary.id }) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                                container = MagColors.Sky.copy(alpha = 0.10f), modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(MagIcons.MultiView, contentDescription = null, modifier = Modifier.size(14.dp), tint = MagColors.Sky)
+                                    Text("Watch the first $n together in MultiView", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                }
+                            }
+                        }
+                        items(page.entries, key = { it.primary.id }, contentType = { "channel" }) { entry ->
+                            val ch = entry.primary
+                            val playingHere = entry.variants.any { it.id == playingId }
                             ChannelLine(
-                                ch, now[ch.remoteId], playing = ch.id == playingId, clock = clock, fmt = fmt,
+                                ch, now[ch.remoteId], playing = playingHere, versions = entry.variants.size,
+                                game = entry.variants.firstNotNullOfOrNull { games[it.id] }, clock = clock, fmt = fmt,
                                 modifier = (if (ch.id == target) Modifier.focusRequester(channelFocus) else Modifier)
                                     .onFocusChanged {
-                                        if (it.isFocused) { focusedChannel = ch; target = ch.id; onChannelFocused(page.group, ch.id) }
+                                        if (it.isFocused) { focused = entry; target = ch.id; onChannelFocused(page.group, ch.id) }
                                     },
-                                onClick = { onOk(ch) },
+                                onClick = { onOk(entry) },
                                 onLongClick = { actionsFor = ch },
                             )
                         }
@@ -288,28 +333,94 @@ internal fun ChannelOverlay(
             }
         }
         // ---- What is on the focused channel, over the picture ----
-        focusedChannel?.let { ch ->
+        val shownEntry = focused
+        if (shownEntry != null && versionsFor == null) {
+            val ch = shownEntry.primary
             val p = now[ch.remoteId]
+            val game = shownEntry.variants.firstNotNullOfOrNull { games[it.id] }
             GlassPanel(Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 26.dp).width(maxWidth * 0.27f)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${ch.number}  ${ch.name}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    game?.let { g -> ScorePill(g, large = true) }
                     if (p != null) {
                         Text(p.title, style = MaterialTheme.typography.bodyLarge, color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${fmt.format(java.util.Date(p.startMillis))} – ${fmt.format(java.util.Date(p.stopMillis))}", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary)
                     } else Text("No programme information", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary)
-                    Text(if (ch.id == playingId) "Playing · OK closes the list" else "OK switches · hold OK for more", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
+                    Text(
+                        listOfNotNull(
+                            if (shownEntry.variants.any { it.id == playingId }) "Playing · OK closes the list" else "OK switches",
+                            "Right: ${shownEntry.variants.size} versions".takeIf { shownEntry.variants.size > 1 },
+                            "hold OK for more",
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+                    )
                 }
             }
+        }
+        // ---- Versions of the focused channel (Right), beside the list ----
+        versionsFor?.let { entry ->
+            VersionsFlyout(
+                entry, playingId,
+                onPick = { v -> versionsFor = null; onVersion(v) },
+                onClose = { versionsFor = null; focusChannel(entry.primary.id) },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 26.dp).width(maxWidth * 0.27f),
+            )
         }
         actionsFor?.let { ch ->
             QuickActions(
                 ch,
-                onPick = { a -> actionsFor = null; onAction(a, ch); focusChannel(ch.id) },
-                onDismiss = { actionsFor = null; focusChannel(ch.id) },
+                onPick = { a -> actionsFor = null; onAction(a, ch); focusChannel(focused?.primary?.id ?: ch.id) },
+                onDismiss = { actionsFor = null; focusChannel(focused?.primary?.id ?: ch.id) },
                 modifier = Modifier.align(Alignment.Center),
             )
         }
     }
+}
+
+/** A channel's versions (Right on its row): quality and name; OK plays one; Left or Back returns to the row. */
+@Composable
+private fun VersionsFlyout(entry: LogicalChannel, playingId: Long?, onPick: (Channel) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestWhenReady() }
+    BackHandler(onBack = onClose)
+    GlassPanel(modifier) {
+        Column(
+            Modifier.onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onClose(); true } else false },
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Tag("Versions of ${entry.primary.name}")
+            entry.variants.forEachIndexed { i, v ->
+                MagFocusSurface(
+                    onClick = { onPick(v) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                    container = if (v.id == playingId) MagColors.Sky.copy(alpha = 0.14f) else Color(0x0FFFFFFF),
+                    modifier = Modifier.fillMaxWidth().height(40.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Down) cancelFocusChange() } },
+                ) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (v.quality.label.isNotEmpty()) MicroBadge(v.quality.label)
+                        Text(v.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (v.id == playingId) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A live game's score as a small pill: "LAL 94 – 97 DET · Q4 4:48". In spoiler-free mode only that it is live
+ * and who plays ("LIVE · LAL v DET").
+ */
+@Composable
+internal fun ScorePill(game: Fixture, large: Boolean = false) {
+    val hide = com.magstrem.core.designsystem.LocalHideScores.current
+    val text = if (hide || game.scoreLine == null) "LIVE · ${game.home.abbr()} v ${game.away.abbr()}"
+    else game.scoreBug() + (game.clock?.let { " · $it" } ?: "")
+    Text(
+        text, maxLines = 1, softWrap = false,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = FontWeight.Bold), color = Color.White,
+        modifier = Modifier.background(MagColors.Live.copy(alpha = 0.85f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+    )
 }
 
 @Composable
@@ -323,15 +434,18 @@ private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modi
             val icon = when (g.id) {
                 PlayerViewModel.FAVOURITES -> MagIcons.Star
                 PlayerViewModel.RECENT -> MagIcons.History
+                PlayerViewModel.LIVE_GAMES -> MagIcons.Sports
+                PlayerViewModel.MY_TEAMS -> MagIcons.Heart
                 else -> MagIcons.Channels
             }
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (shown) MagColors.Sky else MagColors.Mute)
+            val live = g.id == PlayerViewModel.LIVE_GAMES || g.id == PlayerViewModel.MY_TEAMS
+            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (shown || live) MagColors.Sky else MagColors.Mute)
             Text(
                 g.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (shown || live) FontWeight.SemiBold else FontWeight.Normal),
             )
             if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
-            g.count?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MagColors.Mute) }
+            g.count?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = if (live) MagColors.Live else MagColors.Mute) }
         }
     }
 }
@@ -341,6 +455,8 @@ private fun ChannelLine(
     ch: Channel,
     programme: EpgProgramme?,
     playing: Boolean,
+    versions: Int,
+    game: Fixture?,
     clock: androidx.compose.runtime.LongState,
     fmt: DateFormat,
     modifier: Modifier,
@@ -360,12 +476,16 @@ private fun ChannelLine(
                     Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
                     if (ch.quality.rank >= StreamQuality.HD.rank) MicroBadge(ch.quality.label)
+                    if (versions > 1) MicroBadge("$versions versions ›")
                     if ((ch.catchupDays ?: 0) > 0) MicroBadge("Catch-up")
                 }
-                Text(
-                    programme?.title ?: "",
-                    style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    game?.let { ScorePill(it) }
+                    Text(
+                        programme?.title ?: "", Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 // The live progress of the programme on now, drawn (not composed) from the shared clock.
                 if (programme != null) Spacer(
                     Modifier.padding(top = 4.dp).fillMaxWidth().height(2.dp).drawBehind {

@@ -85,6 +85,7 @@ class PlayerViewModel @Inject constructor(
     private val sports: SportsRepository,
     private val timeshift: TimeshiftSession,
     private val recordings: com.magstrem.core.data.recording.RecordingRepository,
+    private val liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
@@ -183,6 +184,8 @@ class PlayerViewModel @Inject constructor(
             }
             zapList = if (prefs.groupVariants) channels.logicalZapList(channel.playlistId)
             else channels.zapList(channel.playlistId).map { LogicalChannel(it, listOf(it)) }
+            groupVariants = prefs.groupVariants
+            playlistChannelIds.value = zapList.flatMapTo(HashSet()) { lc -> lc.variants.map { it.id } }
             tune(channel, userInitiated = true)
         }
         observePlayback()
@@ -445,9 +448,21 @@ class PlayerViewModel @Inject constructor(
     private val favourites: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(channels.observeFavorites(), playlistId) { list, pid -> list.filter { it.playlistId == pid } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Rows of the group list: shortcuts first, then the playlist's groups, each with its channel count. */
-    val groupRows: StateFlow<List<ChannelGroupRow>> = kotlinx.coroutines.flow.combine(groups, favourites) { g, fav -> ChannelListFocus.groupRows(g, fav.size) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Live games by the channel showing each (refreshed every minute while the player is open). */
+    val liveBoard: StateFlow<com.magstrem.core.data.sports.LiveBoard> = liveScoreboard.board
+
+    /** Channel ids of the playing playlist, so live games on other playlists' channels are not listed here. */
+    private val playlistChannelIds = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Live-game channels of this playlist, and those showing one of the viewer's teams. */
+    private val liveIds = kotlinx.coroutines.flow.combine(liveBoard, playlistChannelIds) { b, ids ->
+        b.byChannel.keys.filter { it in ids } to b.myTeams.filter { it in ids }
+    }.distinctUntilChanged()
+
+    /** Rows of the group list: live sport first (when there is any), then shortcuts, then the playlist's groups. */
+    val groupRows: StateFlow<List<ChannelGroupRow>> = kotlinx.coroutines.flow.combine(groups, favourites, liveIds) { g, fav, live ->
+        ChannelListFocus.groupRows(g, fav.size, liveGames = live.first.size, myTeams = live.second.size)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The group whose channels the list shows. */
     private val _browseGroup = MutableStateFlow(ALL_CHANNELS)
@@ -457,13 +472,21 @@ class PlayerViewModel @Inject constructor(
     val browsePage: StateFlow<ChannelPage> = kotlinx.coroutines.flow.combine(playlistId, _browseGroup) { pid, g -> pid to g }
         .distinctUntilChanged()
         .flatMapLatest { (pid, g) ->
-            val list = when {
-                pid == null -> flowOf(emptyList())
-                g == FAVOURITES -> favourites
-                g == RECENT -> channels.observeRecent(40).map { list -> list.filter { it.playlistId == pid } }
-                else -> channels.observeChannels(pid, g.takeIf { it != ALL_CHANNELS })
+            fun single(list: List<Channel>) = list.map { LogicalChannel(it, listOf(it)) }
+            when {
+                pid == null -> flowOf(ChannelPage(g, emptyList()))
+                g == FAVOURITES -> favourites.map { ChannelPage(g, single(it)) }
+                g == RECENT -> channels.observeRecent(40).map { list -> ChannelPage(g, single(list.filter { it.playlistId == pid })) }
+                g == LIVE_GAMES || g == MY_TEAMS -> liveIds.map { (all, mine) ->
+                    val ids = if (g == LIVE_GAMES) all else mine
+                    val board = liveBoard.value.byChannel
+                    // By competition, then channel number: games of one league sit together.
+                    ChannelPage(g, single(ids.mapNotNull { runCatching { channels.channel(it) }.getOrNull() }
+                        .sortedWith(compareBy({ board[it.id]?.league?.name }, { it.number }))))
+                }
+                // Versions of one channel (HD, FHD, 4K, backup) are one row; Right on it lists them.
+                else -> channels.observeLogical(pid, g.takeIf { it != ALL_CHANNELS }, groupVariants).map { ChannelPage(g, it) }
             }
-            list.map { ChannelPage(g, it) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList()))
 
@@ -481,6 +504,9 @@ class PlayerViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    /** Whether versions of a channel are shown as one row (the viewer's setting). */
+    private var groupVariants = true
+
     /** The channel the cursor was on, per group, so coming back to a group lands where it was left. */
     private val lastInGroup = HashMap<Long, Long>()
     private var highlightJob: Job? = null
@@ -491,6 +517,7 @@ class PlayerViewModel @Inject constructor(
     /** Opens the list on the channel playing, in its group. */
     fun openChannelList() {
         highlightJob?.cancel()
+        _ui.value.channel?.playlistId?.let(::checkConnections)
         val group = playingGroup()
         _ui.value.channel?.let { lastInGroup[group] = it.id }
         _browseGroup.value = group
@@ -514,9 +541,40 @@ class PlayerViewModel @Inject constructor(
 
     fun rememberChannel(group: Long, channelId: Long) { lastInGroup[group] = channelId }
 
-    /** Where the cursor lands in [list] for [group]: where it was left, else the channel playing, else the first. */
-    fun landingChannel(group: Long, list: List<Channel>): Long? =
-        ChannelListFocus.landing(list.map { it.id }, lastInGroup[group], _ui.value.channel?.id)
+    /** Where the cursor lands in [entries] for [group]: where it was left, else the channel playing, else the first. */
+    fun landingChannel(group: Long, entries: List<LogicalChannel>): Long? {
+        val playing = _ui.value.channel?.id
+        val playingRow = entries.firstOrNull { e -> e.variants.any { it.id == playing } }?.primary?.id
+        return ChannelListFocus.landing(entries.map { it.primary.id }, lastInGroup[group], playingRow)
+    }
+
+    /** OK on a row: plays its pinned or best version (as a zap does). Returns true when the list should close. */
+    fun okOnEntry(entry: LogicalChannel, mode: com.magstrem.core.model.ChannelListOk): Boolean {
+        val playing = entry.variants.any { it.id == _ui.value.channel?.id }
+        if (!playing) viewModelScope.launch {
+            val pick = if (entry.variants.size <= 1) entry.primary else runCatching { streamChoice.choose(entry) }.getOrDefault(entry.primary)
+            tune(pick, userInitiated = true)
+        }
+        return mode == com.magstrem.core.model.ChannelListOk.ZAP_AND_CLOSE || playing
+    }
+
+    /** How many games MultiView may show at once here: 2–4 when the account allows that many streams, else 0. */
+    private val _multiViewSlots = MutableStateFlow(0)
+    val multiViewSlots: StateFlow<Int> = _multiViewSlots.asStateFlow()
+    private var limitChecked: Long? = null
+
+    /**
+     * MultiView needs one connection per window. Only an Xtream account says how many it allows; for other
+     * playlists the limit is unknown, so the shortcut is not offered (MultiView itself stays in the controls).
+     */
+    private fun checkConnections(playlistId: Long) {
+        if (limitChecked == playlistId) return
+        limitChecked = playlistId
+        viewModelScope.launch {
+            val limit = runCatching { channels.connectionLimit(playlistId) }.getOrNull()
+            _multiViewSlots.value = if (limit != null && limit >= 2) minOf(limit, 4) else 0
+        }
+    }
 
     /** OK on a channel in the list. Returns true when the list should close. */
     fun okOnChannel(id: Long, mode: com.magstrem.core.model.ChannelListOk): Boolean {
@@ -720,6 +778,9 @@ class PlayerViewModel @Inject constructor(
         /** Group list shortcuts. */
         const val FAVOURITES = -2L
         const val RECENT = -3L
+        /** Sports shortcuts, listed only while there are live games on the viewer's channels. */
+        const val LIVE_GAMES = -4L
+        const val MY_TEAMS = -5L
         /** How long the cursor rests on a group before the channel list follows it. */
         private const val GROUP_SETTLE_MS = 120L
         private const val PREFETCH_TTL_MS = 60_000L

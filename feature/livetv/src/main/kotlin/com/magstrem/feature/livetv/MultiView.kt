@@ -74,7 +74,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
-@Serializable data class MultiViewRoute(val channelId: Long)
+/** [more]: further channels to open in the next windows, comma-separated ids (live games picked together). */
+@Serializable data class MultiViewRoute(val channelId: Long, val more: String = "")
 
 data class MultiViewWindow(val channel: Channel?, val controller: LivePlayerController?, val heightCap: Int)
 
@@ -124,6 +125,9 @@ class MultiViewViewModel @Inject constructor(
                     notice = plan.limits.firstOrNull()?.let { l -> "MultiView limited to ${plan.windows}: $l" })
             }
             assign(0, start)
+            // Games chosen together fill the next windows, as many as the plan allows.
+            val more = savedState.get<String>("more").orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }
+            more.take(_state.value.windows.size - 1).forEachIndexed { i, id -> channels.channel(id)?.let { assign(i + 1, it) } }
             monitor()
         }
     }

@@ -447,6 +447,9 @@ private fun MagStremApp(
                     // MultiView replaces the full-screen player (frees its decoder and connection).
                     onMultiView = { id -> nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(id)) { popUpTo<PlayerRoute> { inclusive = true } } },
                     onExitMultiView = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
+                    onMultiViewMany = { ids ->
+                        nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(ids.first(), ids.drop(1).joinToString(","))) { popUpTo<PlayerRoute> { inclusive = true } }
+                    },
                     // Back from full screen into the guide keeps the picture running in its preview window.
                     keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
                     onPlayCatchup = { key -> nav.navigate(VodPlayerRoute(key, fromStart = true)) },

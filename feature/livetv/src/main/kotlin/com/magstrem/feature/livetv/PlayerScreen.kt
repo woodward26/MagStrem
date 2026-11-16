@@ -107,6 +107,8 @@ fun PlayerScreen(
     onExit: () -> Unit,
     onOpenGuide: () -> Unit,
     onMultiView: (Long) -> Unit = {},
+    /** Several live games at once (from the channel list's Live games); falls back to the first channel. */
+    onMultiViewMany: (List<Long>) -> Unit = { ids -> ids.firstOrNull()?.let(onMultiView) },
     /** True when Back returns to a screen that can keep the picture playing (the guide). */
     keepsPlayingOnExit: () -> Boolean = { false },
     /** Plays a catch-up item (encoded media key) in the on-demand player: "Start over". */
@@ -126,6 +128,8 @@ fun PlayerScreen(
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
     val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
     val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
+    val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
+    val multiViewSlots by viewModel.multiViewSlots.collectAsStateWithLifecycle()
     var listToken by remember { mutableStateOf(0) }
     var sideTab by remember { mutableStateOf(SideTab.LIVE) }
     var sideTabsFocused by remember { mutableStateOf(false) }
@@ -376,13 +380,16 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             ChannelOverlay(
-                groups = groupRows, page = browsePage, now = browseNow,
+                groups = groupRows, page = browsePage, now = browseNow, games = liveBoard.byChannel,
                 playingId = ui.channel?.id, playingGroup = viewModel.playingGroup(), openToken = listToken,
+                multiViewSlots = multiViewSlots,
                 landing = viewModel::landingChannel,
                 onHighlightGroup = viewModel::highlightGroup,
                 onCommitGroup = viewModel::commitGroup,
                 onChannelFocused = viewModel::rememberChannel,
-                onOk = { ch -> if (viewModel.okOnChannel(ch.id, listPrefs.first)) panel = Panel.NONE },
+                onOk = { entry -> if (viewModel.okOnEntry(entry, listPrefs.first)) panel = Panel.NONE },
+                onVersion = { v -> if (viewModel.okOnChannel(v.id, listPrefs.first)) panel = Panel.NONE },
+                onMultiView = { ids -> panel = Panel.NONE; onMultiViewMany(ids) },
                 onAction = { action, ch ->
                     when (action) {
                         QuickAction.FAVOURITE, QuickAction.UNFAVOURITE -> viewModel.toggleFavourite(ch)

@@ -12,6 +12,13 @@ class ChannelListFocusTest {
         assertThat(rows.map { it.id }).containsExactly(PlayerViewModel.FAVOURITES, PlayerViewModel.RECENT, PlayerViewModel.ALL_CHANNELS, 7L, 8L).inOrder()
     }
 
+    @Test fun `live sport groups lead the list only while there are games`() {
+        val rows = ChannelListFocus.groupRows(listOf(ChannelCategory(7, 1, "News", 2)), favourites = 0, liveGames = 3, myTeams = 1)
+        assertThat(rows.map { it.name }).containsExactly("Live games", "My teams", "Favourites", "Recent", "All channels", "News").inOrder()
+        assertThat(rows.take(2).map { it.count }).containsExactly(3, 1).inOrder()
+        assertThat(ChannelListFocus.groupRows(emptyList(), favourites = 0, liveGames = 0, myTeams = 0).map { it.name }).containsExactly("Favourites", "Recent", "All channels").inOrder()
+    }
+
     @Test fun `landing prefers where the cursor was left, then the channel playing, then the first`() {
         val ids = listOf(10L, 11L, 12L)
         assertThat(ChannelListFocus.landing(ids, remembered = 12, playing = 11)).isEqualTo(12)
