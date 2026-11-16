@@ -90,6 +90,8 @@ data class PlayerOptions(
     val audioFocus: Boolean = true,
     /** How many players share the media memory at once (MultiView windows; a preview and the full-screen player). */
     val memoryShare: Int = 1,
+    /** Ask for tunnelled playback (used only where the TV's decoders support it). */
+    val tunneling: Boolean = false,
 )
 
 /** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
@@ -251,7 +253,10 @@ class LivePlayerController internal constructor(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(loadControl)
-            .setTrackSelector(trackSelector(context))
+            .setTrackSelector(trackSelector(context).also { ts ->
+                // Media3 enables tunnelling only when the selected audio and video renderers both support it.
+                if (options.tunneling) ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(true))
+            })
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(MEDIA_AUDIO, options.audioFocus)
             .build()

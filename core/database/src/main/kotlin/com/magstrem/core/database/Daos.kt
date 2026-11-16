@@ -168,6 +168,10 @@ interface ChannelDao {
     @Upsert
     suspend fun upsertPrefs(prefs: List<ChannelPrefEntity>)
 
+    /** Favourite and hidden marks of every profile (for backups). */
+    @Query("SELECT * FROM channel_pref WHERE isFavorite = 1 OR isHidden = 1")
+    suspend fun markedPrefs(): List<ChannelPrefEntity>
+
     @Transaction
     suspend fun toggleFavorite(profileId: Long, playlistId: Long, remoteId: String, now: Long): Boolean {
         val current = pref(profileId, playlistId, remoteId) ?: ChannelPrefEntity(profileId, playlistId, remoteId)
@@ -232,6 +236,9 @@ interface EpgDao {
 
     @Query("UPDATE epg_source SET enabled = :enabled WHERE id = :id")
     suspend fun setSourceEnabled(id: Long, enabled: Boolean)
+
+    @Query("SELECT * FROM epg_source ORDER BY id")
+    suspend fun allSources(): List<EpgSourceEntity>
 
     /**
      * Guides often declare a channel more than once (merged feeds, the same `<channel>` repeated after its

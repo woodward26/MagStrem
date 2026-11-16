@@ -172,7 +172,7 @@ class PlayerViewModel @Inject constructor(
             // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
             _controller.value = (
                 handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
-                    ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false))
+                    ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false, tunneling = prefs.tunneledPlayback))
                 ).also {
                     it.setAudioDelayMs(prefs.audioDelayMs)
                     it.setLanguagePreferences(prefs.preferredAudioLanguage, prefs.preferredSubtitleLanguage)
@@ -489,6 +489,10 @@ class PlayerViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList()))
+
+    /** How long the channel banner stays after a zap (Settings → UI & on-screen display). */
+    val osdTimeoutMs: StateFlow<Long> = settings.settings.map { it.osdTimeoutSeconds * 1_000L }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 4_000L)
 
     /** What OK does on a channel and Left on the groups, as the viewer set them. */
     val listPrefs: StateFlow<Pair<com.magstrem.core.model.ChannelListOk, com.magstrem.core.model.GroupsLeft>> =

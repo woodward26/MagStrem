@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -139,7 +140,7 @@ class RemoteNavigationTest {
         compose.waitUntil(10_000) { has("Wrong PIN") }
         pressAll(listOf(Key.DirectionUp, Key.DirectionUp, Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter))
         compose.waitUntil(10_000) { !has("Settings are locked") }
-        compose.waitUntil(10_000) { has("Phone & web setup") }
+        compose.waitUntil(10_000) { has("Playlists & sources") }
     }
 
     @Test fun `remote buttons - learn the red button, give it a job, and it does it from anywhere`() {
@@ -151,6 +152,13 @@ class RemoteNavigationTest {
         repeat(10) { press(Key.DirectionDown) }
         compose.waitForIdle()
         press(Key.DirectionCenter) // Sources & settings
+        // Remote buttons live in the "UI & on-screen display" area of the settings rail.
+        waitFor("UI & on-screen display")
+        compose.onNodeWithText("UI & on-screen display").requestFocus()
+        compose.waitForIdle()
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).let { lists ->
+            lists.fetchSemanticsNodes().indices.forEach { i -> runCatching { lists[i].performScrollToNode(androidx.compose.ui.test.hasText("Remote buttons")) } }
+        }
         waitFor("Remote buttons")
         compose.onNodeWithText("Remote buttons").requestFocus()
         press(Key.DirectionCenter)
@@ -189,11 +197,17 @@ class RemoteNavigationTest {
         compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
         press(Key.DirectionCenter)
         compose.waitForIdle()
-        compose.onNodeWithText("Phone & web setup").assertExists()
-        press(Key.DirectionRight) // from the rail into the settings list
-        press(Key.DirectionDown)
+        // Two panes: the cursor lands on the settings rail, on the first area, whose settings show beside it.
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasText("Playlists & sources")).fetchSemanticsNodes()).isNotEmpty()
+        compose.onNodeWithText("Add M3U playlist").assertExists()
+        press(Key.DirectionRight) // from the rail into the area's settings
         compose.waitForIdle()
-        compose.onNodeWithText("Phone & web setup").assertExists()
+        // Something in the pane has the cursor now, not the rail.
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()).hasSize(1)
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasText("Playlists & sources")).fetchSemanticsNodes()).isEmpty()
+        press(Key.DirectionLeft) // and back to the rail, on the same area
+        compose.waitForIdle()
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasText("Playlists & sources")).fetchSemanticsNodes()).isNotEmpty()
     }
 
 

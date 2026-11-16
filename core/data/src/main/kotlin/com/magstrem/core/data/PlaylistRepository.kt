@@ -83,6 +83,25 @@ class PlaylistRepository @Inject constructor(
         id
     }
 
+    /**
+     * An Xtream account from a backup: saved without the login check (the TV may be offline while restoring);
+     * the first refresh checks it and reports a wrong login on the playlist as usual.
+     */
+    suspend fun restoreXtream(name: String, server: String, username: String, password: String): Long = withContext(io) {
+        val creds = XtreamCredentials(server.trim(), username.trim(), password)
+        val id = playlistDao.insert(
+            PlaylistEntity(
+                name = name.trim(), type = PlaylistSourceType.XTREAM.name, epgUrlHint = null, userAgent = null,
+                autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = System.currentTimeMillis(),
+            ),
+        )
+        secrets.put(SecretKeys.xtreamServer(id), creds.serverUrl)
+        secrets.put(SecretKeys.xtreamUser(id), creds.username)
+        secrets.put(SecretKeys.xtreamPass(id), creds.password)
+        epgDao.insertSource(EpgSourceEntity(name = "$name guide", url = null, playlistId = id))
+        id
+    }
+
     suspend fun delete(id: Long) = withContext(io) {
         epgDao.deleteSourcesForPlaylist(id)
         playlistDao.delete(id) // channels, categories, prefs cascade

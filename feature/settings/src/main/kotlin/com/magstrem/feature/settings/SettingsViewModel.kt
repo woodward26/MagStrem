@@ -39,6 +39,7 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
     private val scheduler: RefreshScheduler,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
+    private val backups: com.magstrem.core.data.BackupRepository,
 ) : ViewModel() {
     private val _historyCleared = MutableStateFlow(false)
     val historyCleared: StateFlow<Boolean> = _historyCleared
@@ -167,4 +168,72 @@ class SettingsViewModel @Inject constructor(
     fun toggleGroupVariants() = viewModelScope.launch { settingsRepo.setGroupVariants(!state.value.settings.groupVariants) }
     fun toggleAutoFailover() = viewModelScope.launch { settingsRepo.setAutoFailover(!state.value.settings.autoFailover) }
     fun toggleAutoPlay() = viewModelScope.launch { settingsRepo.setAutoPlayLast(!state.value.settings.autoPlayLastChannel) }
+
+    // ---------- Sliders (Left/Right steps) ----------
+
+    /** Guide time correction in 15-minute steps, −12 h to +12 h. */
+    fun stepEpgShift(direction: Int) = viewModelScope.launch {
+        settingsRepo.setEpgShift(state.value.settings.epgTimeShiftMinutes + 15 * direction)
+    }
+
+    fun cycleEpgDaysBy(direction: Int) = viewModelScope.launch {
+        settingsRepo.setEpgDays(state.value.settings.epgDaysAhead + direction)
+    }
+
+    fun stepOsdTimeout(direction: Int) = viewModelScope.launch {
+        settingsRepo.setOsdTimeoutSeconds(state.value.settings.osdTimeoutSeconds + direction)
+    }
+
+    fun stepNumericTimeout(direction: Int) = viewModelScope.launch {
+        settingsRepo.setNumericTimeout(state.value.settings.numericEntryTimeoutMs + 250L * direction)
+    }
+
+    fun stepSubtitleHeight(direction: Int) = viewModelScope.launch {
+        val st = state.value.settings.subtitleStyle
+        settingsRepo.setSubtitleStyle(st.copy(bottomPaddingPercent = (st.bottomPaddingPercent + 2 * direction).coerceIn(0, 30)))
+    }
+
+    fun toggleTunneling() = viewModelScope.launch { settingsRepo.setTunneledPlayback(!state.value.settings.tunneledPlayback) }
+
+    // ---------- Backup ----------
+
+    private val _backup = MutableStateFlow(BackupUi())
+    val backup: StateFlow<BackupUi> = _backup
+
+    fun loadBackups() = viewModelScope.launch {
+        val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { backups.list() }
+        _backup.value = _backup.value.copy(files = files, folder = backups.folder.absolutePath)
+    }
+
+    fun setPassphrase(v: String) { _backup.value = _backup.value.copy(passphrase = v, message = null) }
+
+    fun exportBackup() = backupTask {
+        val f = backups.export(_backup.value.passphrase.toCharArray())
+        "Saved ${f.name}. Keep the passphrase: without it the file cannot be opened."
+    }
+
+    fun restoreBackup(name: String) = backupTask {
+        val r = backups.restore(name, _backup.value.passphrase.toCharArray())
+        "Restored: ${r.playlists} playlists, ${r.guides} guides, ${r.profiles} profiles, ${r.marks} favourite/hidden channels" +
+            (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Settings and keys updated; playlists are loading."
+    }
+
+    private fun backupTask(block: suspend () -> String) {
+        if (_backup.value.busy) return
+        viewModelScope.launch {
+            _backup.value = _backup.value.copy(busy = true, message = "Working…")
+            val msg = try { block() } catch (e: Exception) { e.message ?: "That did not work" }
+            _backup.value = _backup.value.copy(busy = false, message = msg)
+            loadBackups()
+        }
+    }
 }
+
+/** Backup & restore: files found on this TV, the passphrase being typed, and the last result. */
+data class BackupUi(
+    val files: List<com.magstrem.core.data.BackupFile> = emptyList(),
+    val folder: String = "",
+    val passphrase: String = "",
+    val busy: Boolean = false,
+    val message: String? = null,
+)

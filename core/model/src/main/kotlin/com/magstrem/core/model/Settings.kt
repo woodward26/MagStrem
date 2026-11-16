@@ -70,6 +70,13 @@ data class AppSettings(
     /** Sound formats never sent to the receiver untouched: the TV decodes them instead. */
     val passthroughOff: Set<PassthroughFormat> = emptySet(),
     val captions: CaptionSettings = CaptionSettings(),
+    /**
+     * Tunnelled playback: video and audio go straight from the decoders to the TV, which keeps them in sync itself
+     * (fewer dropped frames on some 4K HDR TVs). Only used when the TV's decoders support it; off by default.
+     */
+    val tunneledPlayback: Boolean = false,
+    /** Seconds the channel banner stays up after a zap (2–10). */
+    val osdTimeoutSeconds: Int = 4,
 )
 
 /**

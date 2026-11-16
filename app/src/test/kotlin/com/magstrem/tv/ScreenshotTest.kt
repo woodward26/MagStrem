@@ -406,9 +406,10 @@ class ScreenshotTest {
         waitFor("Live now", 20_000)
         open("Sources & settings")
         Thread.sleep(800); compose.waitForIdle()
-        // The settings list is lazy: scroll it to the row first.
-        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasText("API keys & scrobbling"))
+        // API keys live in the "Backup & keys" area of the settings rail.
+        compose.onAllNodesWithText("Backup & keys").onFirst().requestFocus()
         compose.waitForIdle()
+        waitFor("API keys & scrobbling")
         compose.onAllNodesWithText("API keys & scrobbling").onFirst().requestFocus()
         press(Key.DirectionCenter)
         waitFor("Paste keys from your phone", 15_000)
@@ -672,6 +673,10 @@ class ScreenshotTest {
         // Settings: Down from a playlist goes to its own first button, then on to the next line's first button.
         open("Sources & settings")
         Thread.sleep(800); compose.waitForIdle()
+        // Two panes: the cursor arrives on the settings rail, showing "Playlists & sources"; Right enters it.
+        assertThat(focusedNode().label()).isEqualTo("Playlists & sources")
+        shot("12-settings")
+        step(Key.DirectionRight)
         var guard = 0
         while (!focusedNode().label().startsWith("Demo IPTV,") && guard++ < 14) assertFirstOfLine(step(Key.DirectionDown), "settings line")
         assertThat(focusedNode().label()).startsWith("Demo IPTV,")
@@ -681,5 +686,13 @@ class ScreenshotTest {
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Add M3U playlist")
         assertThat(step(Key.DirectionUp).label()).isEqualTo("Delete") // the row remembers where it was left
         assertThat(step(Key.DirectionUp).label()).startsWith("Demo IPTV,")
+        // Left from the pane goes back to the rail on the area being shown; Down shows the next area at once.
+        assertThat(step(Key.DirectionLeft).label()).isEqualTo("Playlists & sources")
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("EPG & guide")
+        waitFor("Guide time correction", 5_000)
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Player & buffering")
+        waitFor("Tunnelled playback", 5_000)
+        Thread.sleep(400); compose.waitForIdle()
+        shot("12b-settings-player")
     }
 }

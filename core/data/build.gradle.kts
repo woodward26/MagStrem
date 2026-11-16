@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.magstrem.android.library)
     alias(libs.plugins.magstrem.hilt)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {

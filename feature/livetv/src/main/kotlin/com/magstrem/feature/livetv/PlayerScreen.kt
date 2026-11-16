@@ -156,7 +156,7 @@ fun PlayerScreen(
     LaunchedEffect(ui.tuneCount) {
         if (ui.tuneCount == 0) return@LaunchedEffect
         bannerVisible = true
-        kotlinx.coroutines.delay(3_500)
+        kotlinx.coroutines.delay(viewModel.osdTimeoutMs.value)
         bannerVisible = false
     }
     // The channel list over the picture, opened on the channel playing.

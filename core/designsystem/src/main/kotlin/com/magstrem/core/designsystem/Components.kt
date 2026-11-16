@@ -42,6 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -640,6 +643,51 @@ fun MagSwitch(checked: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun SwitchRow(title: String, checked: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, value: String? = null) {
     SettingRow(title = title, value = value, subtitle = subtitle, onClick = { onToggle(!checked) }, modifier = modifier) { MagSwitch(checked) }
+}
+
+/**
+ * A setting with a range: Left and Right step the value while the row has the cursor (Up and Down leave it, as on
+ * every row). The track shows where the value sits in its range.
+ */
+@Composable
+fun SliderRow(
+    title: String,
+    valueLabel: String,
+    fraction: Float,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    val accent = LocalMagAccent.current.color
+    MagFocusSurface(
+        onClick = {},
+        modifier = modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key) {
+                androidx.compose.ui.input.key.Key.DirectionLeft -> { onStep(-1); true }
+                androidx.compose.ui.input.key.Key.DirectionRight -> { onStep(1); true }
+                else -> false
+            }
+        },
+        shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.TextPrimary)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text("‹  $valueLabel  ›", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = MagColors.TextSecondary, modifier = Modifier.padding(start = 8.dp))
+            }
+            Box(
+                Modifier.fillMaxWidth().height(4.dp).drawBehind {
+                    val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+                    drawRoundRect(Color(0x33FFFFFF), cornerRadius = r)
+                    drawRoundRect(accent, size = androidx.compose.ui.geometry.Size(size.width * fraction.coerceIn(0f, 1f), size.height), cornerRadius = r)
+                },
+            )
+        }
+    }
 }
 
 /**

@@ -7,6 +7,46 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.30.0 (2026-11-16): settings in two panes, tunnelled playback, banner timeout, encrypted backup & restore
+
+Audit before this change: Settings was one long list (about 70 rows) that already had buffer profiles (Low latency /
+Balanced / Stable, each a real Media3 load-control profile), refresh-rate matching (`Surface.setFrameRate` /
+display-mode switching), per-format passthrough (AC3, E-AC3, DTS, TrueHD...), subtitle language/size/background/
+colour/height, AI captions, guide time correction, the channel-list zap behaviour ("switch and close" versus "list
+stays open", i.e. direct zap versus browsing while the channel plays behind) and the guide's look (row height, hours
+on screen, text size). Missing: a structure you can find things in, tunnelled playback, a banner timeout, range
+controls, and backup.
+
+- **Two panes:** a settings rail (~28 %) with Playlists & sources, EPG & guide, Player & buffering, Audio, video &
+  codecs, Subtitles, UI & on-screen display, Backup & keys, About; the area under the cursor shows on the right
+  (~72 %) at once. Right enters it; Left from its edge and Back return to the rail on the same area (rows that used to
+  hand Left to the app's own rail now hand it to the settings rail); Back on the rail leaves Settings. The rail
+  remembers its place (`focusRestorer`). Every existing setting moved into an area; none was removed.
+  [IMPLEMENTED] [TESTED: RemoteNavigationTest, ScreenshotTest 12-settings, 12b-settings-player]
+- **Sliders:** a D-pad slider row (Left/Right step the value, the track shows where it sits) for guide days, guide
+  time correction (−12 h to +12 h in 15-minute steps), banner time, channel number entry time and subtitle height.
+  [IMPLEMENTED]
+- **Tunnelled playback** (Player & buffering): asks Media3 for tunnelling, which it enables only when the TV's audio
+  and video decoders both support it. Off by default. [IMPLEMENTED]
+- **Channel banner time** (UI & on-screen display): 2 to 10 s; the zap banner follows it. [IMPLEMENTED]
+- **Encrypted backup & restore** (Backup & keys): settings, playlists with their addresses and logins, guide
+  sources, profiles, favourite and hidden channels, and the viewer's API keys, in one file encrypted with a
+  passphrase (PBKDF2-HMAC-SHA256, 210,000 rounds; AES-256-GCM). Saved in the app's folder on the TV's storage
+  (no permission needed; copy it to a USB stick or another TV); restore adds what is missing (playlists already
+  there are kept) and refreshes. Not included: watch history, recordings, WeTrakr sign-in. Xtream logins are
+  restored without a network check, so a restore works offline. [IMPLEMENTED] [TESTED: BackupRepositoryTest]
+
+Not done, with reasons: **Stalker (MAC) portals** (they authenticate as a set-top box by imitating its MAC address
+and identity; the app does not imitate devices; said in the Sources area); **WebDAV / Google Drive sync** (Drive
+needs an OAuth app registration and a Google account flow; the app stays usable without any account, as the
+project requires; backups go through a file instead); **a `DefaultAllocator` slab-size switch** (not a
+viewer-meaningful choice: buffer profiles already size the allocator); **a hardware-decoder priority switch**
+(Media3 already ranks hardware decoders first; the player's controls switch a stream to the FFmpeg software decoder);
+**separate per-playlist guide time offsets** (the correction applies to every guide). Not device verified.
+
+Gate: `assembleDebug` ✓ (touched modules recompiled with no warnings); full unit suite rerun ✓ (346 tests,
+0 failures); lint ✓; signed release ✓ (verify-release PASS, 16 KB alignment); Hilt view models present ✓.
+
 ## 0.29.0 (2026-11-16): your own keys (TMDB, OMDb, WeTrakr), pasted from your phone; WeTrakr scrobbling
 
 MagStrem ships no API keys. This release makes "bring your own key" a first-class part of the app and adds

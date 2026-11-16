@@ -81,6 +81,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val capLang = stringPreferencesKey("captions_language")
         val capTranslate = booleanPreferencesKey("captions_translate")
         val capDelay = intPreferencesKey("captions_delay_s")
+        val tunneling = booleanPreferencesKey("tunneled_playback")
+        val osdTimeout = intPreferencesKey("osd_timeout_s")
         val capConsent = stringPreferencesKey("captions_consent_host")
         fun homeRows(profileId: Long) = stringPreferencesKey("home_rows_$profileId")
     }
@@ -138,6 +140,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
                 delaySeconds = p[Keys.capDelay] ?: d.captions.delaySeconds,
                 consentHost = p[Keys.capConsent],
             ),
+            tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
+            osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).coerceIn(2, 10),
         )
     }
 
@@ -213,6 +217,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPreferredAudioLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.audioLang) else it[Keys.audioLang] = code }
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
+    suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
+    suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }
 
     /**
      * "Set up for this TV": the values the setup replaced, as `name=value` pairs, so it can be undone; null
@@ -251,6 +257,36 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** Records explicit consent to send audio to [host] (only for the currently configured service). */
     suspend fun grantCaptionConsent(host: String?) = store.edit { if (host == null) it.remove(Keys.capConsent) else it[Keys.capConsent] = host }
 
+    /**
+     * Every setting as text, for a backup. Left out: what only makes sense on this TV or for profile ids that a
+     * restore renumbers (active profile, last channel, per-profile Home layouts, internal keyed values).
+     */
+    suspend fun exportPreferences(): Map<String, String> = store.data.first().asMap().mapNotNull { (k, v) ->
+        if (k.name in LOCAL_ONLY || k.name.startsWith("home_rows_") || k.name.startsWith("kv_")) return@mapNotNull null
+        val encoded = when (v) {
+            is Boolean -> "b:$v"
+            is Int -> "i:$v"
+            is Long -> "l:$v"
+            is String -> "s:$v"
+            else -> return@mapNotNull null
+        }
+        k.name to encoded
+    }.toMap()
+
+    /** Writes settings from a backup ([exportPreferences]); unknown kinds and local-only keys are skipped. */
+    suspend fun importPreferences(values: Map<String, String>) = store.edit { p ->
+        values.forEach { (name, encoded) ->
+            if (name in LOCAL_ONLY || name.startsWith("home_rows_") || name.startsWith("kv_") || encoded.length < 2 || encoded[1] != ':') return@forEach
+            val raw = encoded.substring(2)
+            when (encoded[0]) {
+                'b' -> raw.toBooleanStrictOrNull()?.let { p[booleanPreferencesKey(name)] = it }
+                'i' -> raw.toIntOrNull()?.let { p[intPreferencesKey(name)] = it }
+                'l' -> raw.toLongOrNull()?.let { p[longPreferencesKey(name)] = it }
+                's' -> p[stringPreferencesKey(name)] = raw
+            }
+        }
+    }
+
     /** Small keyed values that do not deserve their own schema (pinned versions, throughput estimates). */
     suspend fun keyed(name: String): String? = store.data.first()[stringPreferencesKey("kv_$name")]
     suspend fun setKeyed(name: String, value: String?) = store.edit { if (value == null) it.remove(stringPreferencesKey("kv_$name")) else it[stringPreferencesKey("kv_$name")] = value }
@@ -272,3 +308,6 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setLastChannel(id: Long) = store.edit { it[Keys.lastChannel] = id }
     suspend fun setAutoPlayLast(enabled: Boolean) = store.edit { it[Keys.autoPlayLast] = enabled }
 }
+
+/** Settings a backup never carries (they belong to this TV or to profile ids a restore renumbers). */
+private val LOCAL_ONLY = setOf("active_profile_id", "last_channel_id")
