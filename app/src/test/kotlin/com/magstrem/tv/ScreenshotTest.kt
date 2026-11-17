@@ -70,7 +70,7 @@ class ScreenshotTest {
     private val server = MockWebServer().apply { start() }
     init { server.dispatcher = DemoContent.dispatcher { server.url("/").toString() } }
 
-    @BindValue @JvmField val sportsEndpoints = SportsEndpoints(espn = server.url("/espn/"))
+    @BindValue @JvmField val sportsEndpoints = SportsEndpoints(espn = server.url("/espn/"), mlb = server.url("/mlb/"), nhl = server.url("/nhl/"))
     @BindValue @JvmField val mediaEndpoints = MediaEndpoints(plexApi = server.url("/plex/"))
     @BindValue @JvmField val metadataEndpoints = MetadataEndpoints()
     @BindValue @JvmField val weTrakrEndpoints = com.magstrem.core.data.wetrakr.WeTrakrEndpoints(base = server.url("/wetrakr/"))

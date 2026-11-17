@@ -214,6 +214,7 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     fun clear(provider: SportsProviderId) = viewModelScope.launch { sports.setKey(provider, null) }
     fun toggleOverlay() = viewModelScope.launch { settings.setSportsOverlay(!state.value.settings.overlayEnabled) }
     fun toggleEspn() = viewModelScope.launch { sports.setEspnEnabled(!state.value.settings.espnEnabled) }
+    fun toggleLeagueFeeds() = viewModelScope.launch { sports.setLeagueFeedsEnabled(!state.value.settings.leagueFeedsEnabled) }
     fun toggleTicker() = viewModelScope.launch { settings.setTickerEnabled(!state.value.tickerEnabled) }
     fun toggleHideScores() = viewModelScope.launch { settings.setHideScores(!state.value.hideScores) }
     fun toggleTickerFeed(feed: com.magstrem.core.model.TickerFeed) = viewModelScope.launch {

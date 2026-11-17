@@ -70,6 +70,8 @@ data class SportsEndpoints(
     val sportsDbV1: HttpUrl = "https://www.thesportsdb.com/api/v1/json/".toHttpUrl(),
     val sportsDbV2: HttpUrl = "https://www.thesportsdb.com/api/v2/json/".toHttpUrl(),
     val espn: HttpUrl = "https://site.api.espn.com/apis/".toHttpUrl(),
+    val mlb: HttpUrl = "https://statsapi.mlb.com/api/".toHttpUrl(),
+    val nhl: HttpUrl = "https://api-web.nhle.com/v1/".toHttpUrl(),
 )
 
 /**
@@ -98,8 +100,14 @@ class SportsRepository @Inject constructor(
     private var providerCache: Pair<String, List<SportsProvider>>? = null
     private val memory = HashMap<String, Pair<Long, Any>>()
 
-    val settingsFlow: Flow<SportsSettings> = combine(keyState, settings.sportsFeeds, settings.sportsOverlay, settings.espnEnabled) { k, feeds, overlay, espn ->
-        k.copy(preferredFeeds = feeds, overlayEnabled = overlay, espnEnabled = espn)
+    val settingsFlow: Flow<SportsSettings> = combine(keyState, settings.sportsFeeds, settings.sportsOverlay, settings.espnEnabled, settings.leagueFeedsEnabled) { k, feeds, overlay, espn, leagueFeeds ->
+        k.copy(preferredFeeds = feeds, overlayEnabled = overlay, espnEnabled = espn, leagueFeedsEnabled = leagueFeeds)
+    }
+
+    suspend fun setLeagueFeedsEnabled(enabled: Boolean) = withContext(io) {
+        settings.setLeagueFeedsEnabled(enabled)
+        providerCache = null
+        synchronized(memory) { memory.clear() }
     }
 
     suspend fun setEspnEnabled(enabled: Boolean) = withContext(io) {
@@ -117,6 +125,7 @@ class SportsRepository @Inject constructor(
             SportsProviderId.FOOTBALL_DATA -> FD_KEY
             SportsProviderId.THESPORTSDB -> TSDB_KEY
             SportsProviderId.ESPN -> return@withContext // keyless: use setEspnEnabled
+            SportsProviderId.MLB_STATS, SportsProviderId.NHL_WEB -> return@withContext // keyless: use setLeagueFeedsEnabled
         }
         if (key.isNullOrBlank()) secrets.remove(k) else secrets.put(k, key.trim())
         providerCache = null
@@ -162,10 +171,13 @@ class SportsRepository @Inject constructor(
         val fd = secrets.get(FD_KEY)
         val ts = secrets.get(TSDB_KEY)
         val espn = settings.espnEnabled.first()
-        val sig = "${fd?.hashCode()}:${ts?.hashCode()}:$espn"
+        val leagueFeeds = settings.leagueFeedsEnabled.first()
+        val sig = "${fd?.hashCode()}:${ts?.hashCode()}:$espn:$leagueFeeds"
         providerCache?.takeIf { it.first == sig }?.let { return it.second }
         val list = listOfNotNull(
             if (espn) EspnProvider(http, base = endpoints.espn) else null,
+            if (leagueFeeds) com.magstrem.data.sports.MlbProvider(http, endpoints.mlb) else null,
+            if (leagueFeeds) com.magstrem.data.sports.NhlProvider(http, endpoints.nhl) else null,
             fd?.let { FootballDataProvider(http, it, endpoints.footballData) },
             ts?.let { TheSportsDbProvider(http, it, endpoints.sportsDbV1, endpoints.sportsDbV2) },
         )
@@ -334,8 +346,9 @@ class SportsRepository @Inject constructor(
     // ---------------- internals ----------------
 
     /**
-     * Same match from several providers: keep the richest. ESPN publishes clocks, stats and broadcasters;
-     * then football-data.org for football; then TheSportsDB. Broadcasters from any copy are merged in.
+     * Same match from several providers: keep the richest. ESPN publishes clocks, stats and broadcasters; then
+     * the league's own feed (MLB, NHL); then football-data.org for football; then TheSportsDB. Broadcasters from
+     * every copy are merged in, the league's own list first: it names each regional network.
      */
     private fun dedupe(list: List<Fixture>): List<Fixture> = list
         .groupBy { "${norm(it.home.name)}|${norm(it.away.name)}|${it.startMillis / (15 * 60_000)}" }
@@ -343,11 +356,13 @@ class SportsRepository @Inject constructor(
             val best = same.minByOrNull { f ->
                 when {
                     f.id.startsWith(SportsProviderId.ESPN.name) -> 0
+                    f.id.startsWith(SportsProviderId.MLB_STATS.name) || f.id.startsWith(SportsProviderId.NHL_WEB.name) -> 1
                     f.sport == Sport.SOCCER && f.id.startsWith(SportsProviderId.FOOTBALL_DATA.name) -> 1
                     else -> 2
                 }
             }!!
-            best.copy(broadcasts = same.flatMap { it.broadcasts }.distinctBy { it.name.lowercase() })
+            val league = same.filter { it.id.startsWith(SportsProviderId.MLB_STATS.name) || it.id.startsWith(SportsProviderId.NHL_WEB.name) }
+            best.copy(broadcasts = (league + (same - league.toSet())).flatMap { it.broadcasts }.distinctBy { it.name.lowercase() })
         }
 
     private fun norm(name: String) = NameNormalizer.normalize(name).tokens.filter { it !in setOf("fc", "afc", "cf", "sc", "ac", "club") }.joinToString(" ")

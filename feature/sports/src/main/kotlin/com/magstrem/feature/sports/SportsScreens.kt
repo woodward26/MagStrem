@@ -147,6 +147,12 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
                 subtitle = "No key needed. Live clocks, stats, broadcasters, and down & distance for American football. " +
                     "This is ESPN's undocumented website data: it can change or stop without notice, and ESPN's terms restrict commercial reuse.",
             )
+            SettingRow(
+                "MLB and NHL league feeds", if (s.settings.leagueFeedsEnabled) "On" else "Off", viewModel::toggleLeagueFeeds,
+                subtitle = "No key needed. Straight from the two leagues' own app feeds: every regional and national TV network per game, " +
+                    "the count, outs and runners in baseball, goals, assists and shots in hockey, and standings. Like ESPN's, these feeds are undocumented, " +
+                    "can change without notice, and the leagues allow personal, non-commercial use only.",
+            )
             val w = Modifier.width(640.dp)
             Row(Modifier.tvRowGroup(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvTextField(s.footballData, viewModel::setFootballData, "football-data.org token" + if (s.settings.footballDataKey) " (saved)" else "", w, isPassword = true)

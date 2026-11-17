@@ -77,7 +77,13 @@ class SportsRepositoryTest {
                 return when {
                     p == "/fd/matches" -> { fdCalls++; ok("""{"matches":[${fdMatch()}]}""") }
                     p == "/espn/site/v2/sports/soccer/eng.1/scoreboard" -> ok("""{"events":[${espnArsenal()}]}""")
+                    p == "/espn/site/v2/sports/hockey/nhl/scoreboard" -> ok("""{"events":[${espnBruins()}]}""")
                     p.startsWith("/espn/") -> ok("""{"events":[]}""")
+                    // The league feeds: one NHL evening; nothing else on.
+                    p == "/nhl/schedule/2026-11-16" -> ok(nhlWeek())
+                    p.startsWith("/nhl/schedule/") -> ok("""{"gameWeek":[]}""")
+                    p.startsWith("/nhl/score/") -> ok("""{"games":[]}""")
+                    p == "/mlb/v1/schedule" -> ok("""{"dates":[]}""")
                     p == "/fd/competitions/2021/standings" -> ok("""{"standings":[{"type":"TOTAL","table":[{"position":1,"team":{"id":57,"name":"Arsenal FC"},"playedGames":10,"won":8,"draw":1,"lost":1,"points":25}]}]}""")
                     p.endsWith("/eventsday.php") -> ok("""{"events":[${tsdbArsenal()},${tsdbNba()}]}""")
                     p.endsWith("/searchteams.php") -> ok("""{"teams":[{"idTeam":"133604","strTeam":"Arsenal","strTeamAlternate":"Gunners"}]}""")
@@ -109,7 +115,7 @@ class SportsRepositoryTest {
         epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
         sports = SportsRepository(
             context, http, secrets, settings, db.sportsDao(), db.epgDao(), playlists, channels, profiles,
-            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/")), Dispatchers.IO,
+            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/"), server.url("/mlb/"), server.url("/nhl/")), Dispatchers.IO,
         )
     }
 
@@ -132,6 +138,7 @@ class SportsRepositoryTest {
     @Test fun `providers merge, dedupe, cache and match to channels`() = runBlocking<Unit> {
         val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
         sports.setEspnEnabled(false)
+        sports.setLeagueFeedsEnabled(false)
         assertThat(sports.isConfigured()).isFalse()
         assertThat(sports.fixtures(date, ZoneOffset.UTC)).isEmpty()
 
@@ -158,6 +165,38 @@ class SportsRepositoryTest {
         ).inOrder()
         assertThat(where.first().reason).contains("Premier League Live")
         assertThat(where.none { it.channelName.contains("News") }).isTrue()
+    }
+
+    /** One game in the shape api-web.nhle.com sends (see data/sports test resources for the real sample it is cut from). */
+    private fun nhlWeek() = """{"gameWeek":[{"date":"2026-11-17","games":[{"id":2026020333,"season":20262027,"gameType":2,"venue":{"default":"TD Garden"},
+        "startTimeUTC":"2026-11-18T00:00:00Z","gameState":"FUT","gameScheduleState":"OK",
+        "tvBroadcasts":[{"id":651,"market":"A","countryCode":"US","network":"ABTV ","sequenceNumber":202},{"id":31,"market":"H","countryCode":"US","network":"NESN","sequenceNumber":115}],
+        "awayTeam":{"id":26,"commonName":{"default":"Kings"},"placeName":{"default":"Los Angeles"},"abbrev":"LAK"},
+        "homeTeam":{"id":6,"commonName":{"default":"Bruins"},"placeName":{"default":"Boston"},"abbrev":"BOS"}}]}]}"""
+    private fun espnBruins() = """{"id":"77","date":"2026-11-18T00:00Z","status":{"type":{"name":"STATUS_SCHEDULED","state":"pre","shortDetail":"11/17 - 7:00 PM EST"}},
+        "competitions":[{"broadcasts":[{"market":"national","names":["ESPN+"]},{"market":"home","names":["NESN"]}],"competitors":[
+          {"homeAway":"home","team":{"id":"1","displayName":"Boston Bruins","abbreviation":"BOS"}},
+          {"homeAway":"away","team":{"id":"8","displayName":"Los Angeles Kings","abbreviation":"LA"}}]}]}"""
+
+    @Test fun `a league's own feed joins ESPN's copy of a game, adds its networks, and carries the game alone when ESPN is off`() = runBlocking<Unit> {
+        val day = java.time.LocalDate.parse("2026-11-17")
+        val eastern = java.time.ZoneId.of("America/New_York")
+        val both = sports.fixtures(day, eastern).filter { it.sport == Sport.ICE_HOCKEY }
+        // One game, not two: ESPN's copy leads (its page has the stats), the league's networks are listed first.
+        assertThat(both.map { it.id.substringBefore(':') }).containsExactly("ESPN")
+        assertThat(both.single().broadcasts.map { it.name }).containsExactly("NESN", "ABTV", "ESPN+").inOrder()
+
+        sports.setEspnEnabled(false)
+        val alone = sports.fixtures(day, eastern).single { it.sport == Sport.ICE_HOCKEY }
+        assertThat(alone.id).isEqualTo("NHL_WEB:2026020333")
+        assertThat(alone.title).isEqualTo("Boston Bruins vs Los Angeles Kings")
+        assertThat(alone.broadcasts.map { it.name to it.region }).containsExactly("NESN" to "us", "ABTV" to "us").inOrder()
+        assertThat(sports.isConfigured()).isTrue() // no key needed
+
+        // Switched off, the leagues' hosts are not asked at all.
+        sports.setLeagueFeedsEnabled(false)
+        assertThat(sports.fixtures(day, eastern)).isEmpty()
+        assertThat(sports.isConfigured()).isFalse()
     }
 
     @Test fun `espn is on by default and its copy of a match wins, keeping broadcasters`() = runBlocking<Unit> {

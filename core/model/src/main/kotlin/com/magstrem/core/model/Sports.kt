@@ -6,6 +6,10 @@ enum class SportsProviderId(val label: String) {
     THESPORTSDB("TheSportsDB"),
     /** Undocumented public JSON used by espn.com; may change without notice; terms restrict commercial reuse. */
     ESPN("ESPN (unofficial)"),
+    /** MLB's own feed behind its site and apps: the league's data, undocumented, personal non-commercial use only. */
+    MLB_STATS("MLB (league feed)"),
+    /** The NHL's own feed behind nhl.com and its app: the league's data, undocumented, personal non-commercial use only. */
+    NHL_WEB("NHL (league feed)"),
 }
 
 /** A broadcaster the data source lists for a fixture, with its region when known ("us"). */
@@ -154,6 +158,8 @@ data class SportsSettings(
     val preferredFeeds: List<String> = emptyList(),
     val overlayEnabled: Boolean = true,
     val espnEnabled: Boolean = true,
+    /** The leagues' own feeds for MLB and the NHL (no key). */
+    val leagueFeedsEnabled: Boolean = true,
 )
 
 data class ScoreAlert(val fixtureId: String, val title: String, val message: String)

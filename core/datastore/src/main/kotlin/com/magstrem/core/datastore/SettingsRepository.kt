@@ -44,6 +44,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val sportsFeeds = stringPreferencesKey("sports_feeds")
         val sportsOverlay = booleanPreferencesKey("sports_overlay")
         val espnEnabled = booleanPreferencesKey("sports_espn_enabled")
+        val leagueFeeds = booleanPreferencesKey("sports_league_feeds_enabled")
         val tickerEnabled = booleanPreferencesKey("ticker_enabled")
         val tickerFeeds = stringPreferencesKey("ticker_feeds")
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
@@ -187,6 +188,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** ESPN's unofficial feed: on by default (product decision), switchable per user/market. */
     val espnEnabled: Flow<Boolean> = store.data.map { it[Keys.espnEnabled] ?: true }
     suspend fun setEspnEnabled(enabled: Boolean) = store.edit { it[Keys.espnEnabled] = enabled }
+    /** The MLB and NHL league feeds as sports sources (on unless switched off). */
+    val leagueFeedsEnabled: Flow<Boolean> = store.data.map { it[Keys.leagueFeeds] ?: true }
+    suspend fun setLeagueFeedsEnabled(enabled: Boolean) = store.edit { it[Keys.leagueFeeds] = enabled }
 
     /** Score ticker at the bottom of the TV screens. */
     val tickerEnabled: Flow<Boolean> = store.data.map { it[Keys.tickerEnabled] ?: true }
