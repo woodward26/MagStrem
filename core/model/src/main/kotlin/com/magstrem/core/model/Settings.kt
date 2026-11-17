@@ -82,8 +82,10 @@ data class AppSettings(
      * (fewer dropped frames on some 4K HDR TVs). Only used when the TV's decoders support it; off by default.
      */
     val tunneledPlayback: Boolean = false,
-    /** Seconds the channel banner stays up after a zap (2–10). */
+    /** Seconds the channel banner stays up after a zap (2–10), or 0: it stays until Back or Info. */
     val osdTimeoutSeconds: Int = 4,
+    /** Theme, densities, banner and text size (Settings → Appearance & themes). */
+    val appearance: AppearanceSettings = AppearanceSettings.Default,
     val spatialPosters: SpatialPostersPrefs = SpatialPostersPrefs(),
     /** A small readout of missed interface frames, for checking smoothness on this TV. */
     val showFrameCounter: Boolean = false,

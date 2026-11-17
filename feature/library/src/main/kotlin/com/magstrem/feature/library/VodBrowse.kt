@@ -225,7 +225,9 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
 
 @Composable
 private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> Unit, onOpen: (MediaItem?) -> Unit) {
-    val accent = rememberArtworkAccent(item?.backdropUrl ?: item?.posterUrl)
+    // Artwork colour only when the viewer chose it, and only once the cursor has rested on a title.
+    val fromArt = com.magstrem.core.designsystem.LocalAppearance.current.accent == com.magstrem.core.model.AccentSource.FromArtwork
+    val accent = rememberArtworkAccent((item?.posterUrl ?: item?.backdropUrl).takeIf { fromArt }, debounceMs = 800)
     Box(modifier) {
         Crossfade(item?.backdropUrl ?: item?.posterUrl, animationSpec = tween(250), label = "hero") { url ->
             if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())

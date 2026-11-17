@@ -126,7 +126,9 @@ fun DetailsScreen(
     val s by viewModel.state.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reload() }
     val item = s.details?.item ?: s.item
-    val accent = rememberArtworkAccent(item?.backdropUrl ?: item?.posterUrl)
+    // The title's own colour on its page when the viewer chose artwork accents; the theme's accent otherwise.
+    val fromArt = com.magstrem.core.designsystem.LocalAppearance.current.accent == com.magstrem.core.model.AccentSource.FromArtwork
+    val accent = rememberArtworkAccent((item?.posterUrl ?: item?.backdropUrl).takeIf { fromArt }, debounceMs = 800)
     val playFocus = remember { FocusRequester() }
     val sourcesFocus = remember { FocusRequester() }
     // The cursor lands on Play / Resume as soon as that button exists; a series' button waits for its episodes.

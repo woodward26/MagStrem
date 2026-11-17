@@ -193,8 +193,20 @@ class MainActivity : ComponentActivity() {
             val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
             // Posters on screen are asked again when the poster-server choices change.
             val posterArt by remember { spatialPosters.config.map { it.hashCode() } }.collectAsState(initial = 0)
+            // Appearance is collected once, here, and handed down: screens never read settings keys for how they look.
+            val appearance by remember { settings.settings.map { it.appearance }.distinctUntilChanged() }
+                .collectAsState(initial = com.magstrem.core.model.AppearanceSettings.Default)
+            // "Follow the TV" for extra contrast: Android's high-contrast text accessibility switch.
+            val systemContrast = remember {
+                runCatching { android.provider.Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) == 1 }.getOrDefault(false)
+            }
+            androidx.compose.runtime.SideEffect {
+                val tokens = com.magstrem.core.designsystem.ThemeManager.resolve(appearance, systemContrast)
+                if (com.magstrem.core.designsystem.ActiveTheme.tokens != tokens) com.magstrem.core.designsystem.ActiveTheme.tokens = tokens
+            }
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
+                    com.magstrem.core.designsystem.LocalAppearance provides appearance,
                     com.magstrem.core.player.LocalPipHost provides pip,
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,

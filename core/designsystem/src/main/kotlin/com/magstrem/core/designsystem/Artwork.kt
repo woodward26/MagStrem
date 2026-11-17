@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,33 +101,53 @@ fun LandscapeCard(
 }
 
 /**
- * Samples an accent colour from artwork (AndroidX Palette) for focus rings and ambient glow, adjusted so
- * it stays legible on the dark UI. Decoding happens on a 128px thumbnail off the main thread.
+ * Samples an accent colour from poster artwork (AndroidX Palette), adjusted so it stays legible on the dark UI.
+ * Decoding happens on a 128px thumbnail and the analysis on Dispatchers.Default; results are cached by URL.
+ * Nothing is sampled until [url] has stayed the same for [debounceMs] (focus resting on the item), and artwork
+ * that is too grey or too close to the surface gives null: the caller keeps the theme's accent. Meant for the
+ * info banner and the now-playing surface only, never the app's chrome.
  */
 @Composable
-fun rememberArtworkAccent(url: String?): Color? {
+fun rememberArtworkAccent(url: String?, debounceMs: Long = 0, surface: Color = MagColors.S1): Color? {
     val context = LocalContext.current
-    var color by remember(url) { mutableStateOf(url?.let { accentCache.get(it) }?.let(::Color)) }
+    var color by remember(url) { mutableStateOf(url?.let { accentCache.get(it) }?.takeIf { it != NO_ACCENT }?.let(::Color)) }
+    val surfaceArgb = surface.toArgb()
     LaunchedEffect(url) {
-        if (url == null || color != null) return@LaunchedEffect
+        if (url == null || color != null || accentCache.get(url) == NO_ACCENT) return@LaunchedEffect
+        // Restarted on every change of url: only a url that stays put this long is analysed.
+        if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
         val request = ImageRequest.Builder(context).data(url).size(128, 128).allowHardware(false).build()
         val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return@LaunchedEffect
         val rgb = withContext(Dispatchers.Default) {
             val p = Palette.from(bitmap).generate()
             (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.mutedSwatch ?: p.dominantSwatch)?.rgb
         } ?: return@LaunchedEffect
-        val accent = AccentColor.readable(rgb)
-        accentCache.put(url, accent)
-        color = Color(accent)
+        val accent = AccentColor.gated(rgb, surfaceArgb)
+        accentCache.put(url, accent ?: NO_ACCENT)
+        color = accent?.let(::Color)
     }
     return color
 }
+
+/** Cached "this artwork gives no usable accent", so it is not analysed again. */
+private const val NO_ACCENT = 0
 
 /** Accents already worked out, by artwork URL: reopening a title does not decode and analyse its art again. */
 private val accentCache = android.util.LruCache<String, Int>(64)
 
 /** Pure colour maths (no Android types) so accent legibility is unit-tested. */
 object AccentColor {
+    /**
+     * The quality gate for artwork accents: null when the sampled colour is too grey (saturation under 0.15) or its
+     * luminance too close to [surfaceArgb] (contrast under 1.5:1), so the theme's accent stays; otherwise [readable].
+     */
+    fun gated(argb: Int, surfaceArgb: Int): Int? {
+        val (_, s, _) = toHsl(argb)
+        if (s < 0.15f) return null
+        if (contrast(argb or (0xFF shl 24), surfaceArgb or (0xFF shl 24)) < 1.5) return null
+        return readable(argb)
+    }
+
     /** Clamps lightness to [0.55, 0.80] and saturation to ≥ 0.35 so the accent reads on #07090F. */
     fun readable(argb: Int): Int {
         val (h, s, l) = toHsl(argb)
