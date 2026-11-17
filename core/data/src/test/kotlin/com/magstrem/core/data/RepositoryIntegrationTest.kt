@@ -5,6 +5,7 @@ import android.util.Xml
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.magstrem.core.database.MagStremDatabase
 import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.datastore.SettingsRepository
@@ -509,5 +510,46 @@ class RepositoryIntegrationTest {
         assertThat(f.of(now - 30 * 3_600_000L, 0, now).stale).isFalse() // off: never "stale"
         assertThat(f.of(null, 6, now).label).isEqualTo("Not loaded yet")
         assertThat(f.intervalLabel(0)).isEqualTo("Off")
+    }
+
+    @Test fun `provider health counts come from the database, diagnostics name each failure, and the export carries no logins`() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        playlistBody = m3u(
+            Triple("CNN.us", "CNN HD", "http://s/live/bob/secret123/1.ts"),
+            Triple("", "UK: BBC News FHD", "http://s/live/bob/secret123/2.ts"),
+        )
+        xmltvBody = guide()
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString() + "?password=secret123", null, null)
+        playlists.refresh(id)
+        epg.refreshAll()
+        val http = OkHttpClient()
+        val health = ProviderHealthRepository(
+            context, db.playlistDao(), playlists, channels, epg, secrets,
+            com.magstrem.core.data.onboarding.PlaylistProbe(http, XtreamClient(http), Dispatchers.IO), CrashRecorder(context), Dispatchers.IO,
+        )
+        val h = health.health(id)
+        assertThat(h.channels).isEqualTo(2)
+        assertThat(h.withGuide).isAtLeast(1)
+        assertThat(h.missingGuide).isEqualTo(h.channels - h.withGuide)
+        // Cached for a minute: a second read makes no new query result even if the database changed.
+        val before = server.requestCount
+        assertThat(health.health(id)).isEqualTo(h)
+        assertThat(server.requestCount).isEqualTo(before) // opening the screen makes no network call
+        // Diagnostics: six steps; the playlist answers, there is no catch-up channel; a broken playlist names its error.
+        val steps = health.runDiagnostics(id)
+        assertThat(steps.map { it.name }).containsExactly("Network", "Playlist", "Guide", "Catch-up", "Storage", "Decoders").inOrder()
+        assertWithMessage(steps.joinToString("\n") { "${it.name} ${it.ok} ${it.detail}" }).that(steps.first { it.name == "Playlist" }.ok).isTrue()
+        assertThat(steps.first { it.name == "Catch-up" }.ok).isNull()
+        playlistCode = 503
+        assertThat(health.runDiagnostics(id).first { it.name == "Playlist" }.detail).startsWith("HTTP 503")
+        assertThat(steps.joinToString { it.detail }).doesNotContain("secret123")
+        // Export: a zip of health.json, logs.txt, device.json, with no login or address in it.
+        com.magstrem.core.common.Breadcrumbs.add("opened http://s/live/bob/secret123/1.ts")
+        val zip = health.exportBundle()
+        val entries = java.util.zip.ZipFile(zip).use { z -> z.entries().toList().associate { e -> e.name to z.getInputStream(e).readBytes().decodeToString() } }
+        assertThat(entries.keys).containsExactly("health.json", "logs.txt", "device.json")
+        assertThat(entries["health.json"]).contains("\"channels\":2")
+        entries.values.forEach { text -> assertThat(text).doesNotContain("secret123"); assertThat(text).doesNotContain("bob") }
+        com.magstrem.core.common.Breadcrumbs.clear()
     }
 }

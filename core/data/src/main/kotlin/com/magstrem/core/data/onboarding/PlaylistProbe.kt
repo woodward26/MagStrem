@@ -153,6 +153,12 @@ class PlaylistProbe @Inject constructor(
         )
     }
 
+    /** A HEAD to [url]: the HTTP status (any answer means the server is reachable), or the network failure. */
+    suspend fun reachable(url: String): Int = withContext(io) {
+        // Connection: close, so a server that wrongly sends a body with HEAD cannot spoil the next request.
+        http.newCall(Request.Builder().url(url).head().header("Connection", "close").build()).execute().use { it.code }
+    }
+
     /** "I'm not sure": the address's shape first, then its first bytes. */
     suspend fun detect(raw: String): Detection {
         val byUrl = PlaylistDetector.fromUrl(raw)

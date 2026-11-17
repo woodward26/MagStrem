@@ -109,6 +109,7 @@ fun SettingsScreen(
     onOpenRemoteButtons: () -> Unit = {},
     onOpenSpatialPosters: () -> Unit = {},
     onOpenParental: () -> Unit = {},
+    onOpenProviderHealth: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -126,6 +127,7 @@ fun SettingsScreen(
         onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources,
         onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons, onOpenSpatialPosters, onOpenParental,
         onAudioLanguage = { languagePicker = "audio" }, onSubtitleLanguage = { languagePicker = "subtitles" },
+        providerHealth = onOpenProviderHealth,
     )
 
     AmbientBackground(
@@ -226,6 +228,7 @@ private class SettingsActions(
     val parental: () -> Unit,
     val onAudioLanguage: () -> Unit,
     val onSubtitleLanguage: () -> Unit,
+    val providerHealth: () -> Unit = {},
 )
 
 @Composable
@@ -284,6 +287,9 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
             "Stalker (MAC) portals are not supported: they need a device identity this app does not imitate.",
             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
         )
+    }
+    if (state.playlists.isNotEmpty()) item {
+        SettingRow("Provider health", null, a.providerHealth, subtitle = "Channels, guide coverage, catch-up and dead channels per playlist; run diagnostics; export a support bundle.")
     }
     item { SectionTitle("More sources", Modifier.padding(top = 14.dp)) }
     item { SettingRow("Media servers", null, a.mediaSources, subtitle = "Jellyfin, Emby, Plex and network shares. Xtream accounts add their movies and series automatically.") }

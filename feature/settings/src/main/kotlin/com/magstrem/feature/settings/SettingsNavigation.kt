@@ -46,9 +46,11 @@ fun NavGraphBuilder.settingsScreens(
     onOpenRemoteButtons: () -> Unit = {},
     onOpenSpatialPosters: () -> Unit = {},
     onOpenParental: () -> Unit = {},
+    onOpenProviderHealth: () -> Unit = {},
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth) }
     composable<SpatialPostersRoute> { SpatialPostersSettingsScreen() }
+    composable<ProviderHealthRoute> { ProviderHealthScreen(onEdit = onBack) }
     composable<RemoteButtonsRoute> { RemoteButtonsScreen() }
     composable<GuideLookRoute> { GuideLookScreen() }
     composable<CompanionRoute> { CompanionScreen() }

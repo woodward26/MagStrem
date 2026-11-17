@@ -246,6 +246,11 @@ class EpgRepository @Inject constructor(
         }
     }
 
+    /** The guide address a playlist's first enabled guide source uses (for diagnostics; never shown or logged). */
+    suspend fun guideUrlFor(playlistId: Long): String? = withContext(io) {
+        epgDao.enabledSources().filter { it.playlistId == playlistId || it.playlistId == null }.firstNotNullOfOrNull { resolveUrl(it) }
+    }
+
     private suspend fun resolveUrl(source: EpgSourceEntity): String? {
         source.url?.let { return it }
         val playlistId = source.playlistId ?: return null

@@ -32,6 +32,23 @@ private const val VISIBLE = "COALESCE(p.isHidden, 0) = 0"
 
 @Dao
 interface PlaylistDao {
+    /** Provider Health: every count for one playlist in a single query (active generation only). */
+    @Query(
+        """
+        SELECT
+          (SELECT COUNT(*) FROM channel c JOIN playlist p ON p.id = c.playlistId AND c.generation = p.activeGeneration WHERE c.playlistId = :id) AS channels,
+          (SELECT COUNT(*) FROM channel c JOIN playlist p ON p.id = c.playlistId AND c.generation = p.activeGeneration
+             JOIN epg_mapping m ON m.playlistId = c.playlistId AND m.remoteId = c.remoteId
+             WHERE c.playlistId = :id AND m.status IN ('EXACT', 'AUTO', 'CONFIRMED', 'MANUAL')) AS withGuide,
+          (SELECT COUNT(*) FROM channel c JOIN playlist p ON p.id = c.playlistId AND c.generation = p.activeGeneration
+             WHERE c.playlistId = :id AND (c.catchupDays > 0 OR c.catchupType IS NOT NULL)) AS catchup,
+          (SELECT COUNT(*) FROM stream_health h WHERE h.playlistId = :id AND h.reachable = 0) AS dead,
+          (SELECT c.remoteId FROM channel c JOIN playlist p ON p.id = c.playlistId AND c.generation = p.activeGeneration
+             WHERE c.playlistId = :id AND c.catchupDays > 0 ORDER BY c.sortOrder LIMIT 1) AS catchupSample
+        """,
+    )
+    suspend fun health(id: Long): PlaylistHealthRow
+
     @Query("UPDATE playlist SET autoRefreshHours = :hours WHERE id = :playlistId")
     suspend fun setAutoRefreshHours(playlistId: Long, hours: Int)
 
@@ -555,3 +572,6 @@ interface WeTrakrDao {
     @Query("DELETE FROM wetrakr_scrobble")
     suspend fun clear()
 }
+
+/** One playlist's counts for Provider Health. */
+data class PlaylistHealthRow(val channels: Int, val withGuide: Int, val catchup: Int, val dead: Int, val catchupSample: String?)
