@@ -16,6 +16,7 @@ import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.StreamQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -63,5 +64,41 @@ class ReminderRepositoryTest {
     @Test fun `programmes that already started cannot get a reminder`() = runBlocking {
         val now = System.currentTimeMillis()
         assertThat(repo.add(channel, EpgProgramme("x", now - 60_000, now + 60_000, "Running"))).isNull()
+    }
+
+    @Test fun `when a reminder fires the TV shows a notification that opens the channel, and the app gets a banner, not a channel change`() = runBlocking {
+        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        // The app's TV launcher entry, which the notification opens (this library's test has no activity of its own).
+        val main = android.content.ComponentName(context.packageName, "com.magstrem.tv.MainActivity")
+        org.robolectric.Shadows.shadowOf(context.packageManager).apply {
+            addActivityIfNotPresent(main)
+            addIntentFilterForActivity(main, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER) })
+        }
+        val now = System.currentTimeMillis()
+        val r = repo.add(channel, EpgProgramme("x", now + 3_600_000, now + 7_200_000, "Late News"))!!
+        val banner = kotlinx.coroutines.CompletableDeferred<com.magstrem.core.model.Reminder>()
+        val watcher = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { banner.complete(repo.alerts.first()) }
+        kotlinx.coroutines.delay(100)
+        val worker = androidx.work.testing.TestListenableWorkerBuilder<com.magstrem.core.data.work.ReminderWorker>(context)
+            .setInputData(androidx.work.workDataOf(com.magstrem.core.data.work.ReminderWorker.KEY_ID to r.id))
+            .setWorkerFactory(object : androidx.work.WorkerFactory() {
+                override fun createWorker(appContext: Context, workerClassName: String, workerParameters: androidx.work.WorkerParameters) =
+                    com.magstrem.core.data.work.ReminderWorker(appContext, workerParameters, repo)
+            })
+            .build()
+        assertThat(worker.doWork()).isEqualTo(androidx.work.ListenableWorker.Result.success())
+
+        // In the app: an event the shell shows as a banner (OK opens the channel); nothing tunes by itself.
+        assertThat(kotlinx.coroutines.withTimeout(5_000) { banner.await() }.title).isEqualTo("Late News")
+        watcher.cancel()
+        // Outside the app: a notification whose action opens the app on that channel. High importance, no full-screen intent.
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        val posted = org.robolectric.Shadows.shadowOf(nm).allNotifications.single()
+        assertThat(posted.extras.getString(android.app.Notification.EXTRA_TITLE)).isEqualTo("Late News")
+        assertThat(posted.fullScreenIntent).isNull()
+        assertThat(nm.getNotificationChannel("reminders").importance).isEqualTo(android.app.NotificationManager.IMPORTANCE_HIGH)
+        val opened = org.robolectric.Shadows.shadowOf(posted.contentIntent).savedIntent
+        assertThat(opened.getLongExtra(com.magstrem.core.data.work.ReminderWorker.EXTRA_PLAYLIST_ID, -1)).isEqualTo(channel.playlistId)
+        assertThat(opened.getStringExtra(com.magstrem.core.data.work.ReminderWorker.EXTRA_REMOTE_ID)).isEqualTo("r1")
     }
 }

@@ -68,7 +68,7 @@ class DatabaseScaleTest {
             for (c in 0 until 5_000) writeUtf8("<channel id=\"ch$c.tv\"><display-name>Channel $c HD</display-name></channel>")
             for (c in 0 until 5_000) for (p in 0 until 48) {
                 val start = now - 6 * 3_600_000L + p * 30 * 60_000L
-                writeUtf8("<programme start=\"${xt(start)}\" stop=\"${xt(start + 30 * 60_000L)}\" channel=\"ch$c.tv\"><title>Show $p</title></programme>")
+                writeUtf8("<programme start=\"${xt(start)}\" stop=\"${xt(start + 30 * 60_000L)}\" channel=\"ch$c.tv\"><title>Show $p</title><desc>Episode $p of a long-running series, with guests, news from the week and a look ahead.</desc></programme>")
             }
             writeUtf8("</tv>")
         }
@@ -119,6 +119,8 @@ class DatabaseScaleTest {
         val hits = timed("searchChannels") { channels.search("Channel 1999", 60) }
         assertThat(hits.map { it.name }).contains("Channel 1999 HD")
         timed("searchProgrammes") { epg.searchProgrammes("Show 47", 60) }
+        // Titles and descriptions, on a word that is in neither: the whole table is read, the worst case.
+        timed("searchProgrammesMiss") { epg.searchProgrammes("zzqx", 60) }
 
         // Budgets are generous on purpose (host CPU, Robolectric SQLite); they catch order-of-magnitude regressions.
         assertThat(results.getValue("playlistRefresh20k")).isLessThan(60_000)
@@ -127,6 +129,8 @@ class DatabaseScaleTest {
         assertThat(results.getValue("nowPlaying")).isLessThan(3_000)
         assertThat(results.getValue("zapListWarm")).isLessThan(3_000)
         assertThat(results.getValue("searchChannels")).isLessThan(1_000)
+        assertThat(results.getValue("searchProgrammes")).isLessThan(1_000)
+        assertThat(results.getValue("searchProgrammesMiss")).isLessThan(1_500)
 
         // The guide grid query must use the programme index, never scan the programme table.
         val plan = db.openHelper.readableDatabase.query(

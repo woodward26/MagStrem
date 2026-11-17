@@ -354,7 +354,12 @@ class EpgRepository @Inject constructor(
     suspend fun searchProgrammes(query: String, limit: Int = 60): List<ProgrammeHit> = withContext(io) {
         val q = query.trim().replace("%", "")
         if (q.length < 2) return@withContext emptyList()
-        epgDao.searchProgrammes(q, System.currentTimeMillis(), limit, profiles.activeId()).map {
+        val now = System.currentTimeMillis()
+        val profile = profiles.activeId()
+        // Titles first (the usual question, and the quick one); descriptions only to fill up the list.
+        val byTitle = epgDao.searchProgrammes(q, now, limit, profile)
+        val rows = if (byTitle.size >= limit) byTitle else byTitle + epgDao.searchProgrammeDescriptions(q, now, limit - byTitle.size, profile)
+        rows.map {
             ProgrammeHit(it.channelDbId, it.channelName, it.channelNumber, it.logoUrl, EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title, it.subTitle))
         }
     }

@@ -116,7 +116,7 @@ class RepositoryIntegrationTest {
             <channel id="BBCNews.uk"><display-name>BBC News</display-name></channel>
             <programme start="${xmltvTime(now - 600_000)}" stop="${xmltvTime(now + 600_000)}" channel="CNN.us"><title>Newsroom</title></programme>
             <programme start="${xmltvTime(now + 600_000)}" stop="${xmltvTime(now + 1_200_000)}" channel="CNN.us"><title>Later</title></programme>
-            <programme start="${xmltvTime(now - 600_000)}" stop="${xmltvTime(now + 600_000)}" channel="BBCNews.uk"><title>BBC Bulletin</title></programme>
+            <programme start="${xmltvTime(now - 600_000)}" stop="${xmltvTime(now + 600_000)}" channel="BBCNews.uk"><title>BBC Bulletin</title><desc>Headlines, then the weather.</desc></programme>
         </tv>"""
     }
 
@@ -198,6 +198,8 @@ class RepositoryIntegrationTest {
         val window = epg.guide(id, listOf(cnn.remoteId, bbcAfter.remoteId), System.currentTimeMillis() - 3_600_000, System.currentTimeMillis() + 3_600_000)
         assertThat(window[cnn.remoteId]!!.map { it.title }).containsExactly("Newsroom", "Later").inOrder()
         assertThat(epg.searchProgrammes("bullet").single().channelName).isEqualTo("UK: BBC News FHD")
+        // A word only in the description finds the programme too.
+        assertThat(epg.searchProgrammes("weather").map { it.programme.title }).containsExactly("BBC Bulletin")
         assertThat(channels.search("cnn").single().name).isEqualTo("CNN HD")
 
         // A second profile sees none of the first profile's favourites; hiding is per profile.
