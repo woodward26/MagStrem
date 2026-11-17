@@ -3,6 +3,12 @@ package com.magstrem.core.model
 /** Height of a guide row. */
 enum class GuideRowSize(val label: String, val heightDp: Int) { COMPACT("Compact", 30), STANDARD("Standard", 36), LARGE("Large", 46), EXTRA_LARGE("Extra large", 58) }
 
+/**
+ * How much the guide fits on screen, independent of the channel-list rows: Dense (more rows, one-line titles)
+ * for the two smaller row sizes, Comfortable (taller cells, two-line titles) for the two larger.
+ */
+enum class GuideDensity { DENSE, COMFORTABLE }
+
 /** Size of the guide's text, relative to standard. */
 enum class GuideTextSize(val label: String, val scale: Float) { SMALL("Small", 0.88f), STANDARD("Standard", 1f), LARGE("Large", 1.15f), EXTRA_LARGE("Extra large", 1.32f) }
 
@@ -42,6 +48,11 @@ data class GuideLook(
     val clock: Boolean = true,
 ) {
     val spanMillis: Long get() = (hoursOnScreen * 3_600_000L).toLong()
+
+    val density: GuideDensity get() = if (rowSize.heightDp <= GuideRowSize.STANDARD.heightDp) GuideDensity.DENSE else GuideDensity.COMFORTABLE
+
+    /** Lines a programme title may take in a cell: never cut to nothing, two where the cell is tall enough. */
+    val titleLines: Int get() = if (density == GuideDensity.COMFORTABLE) 2 else 1
 
     fun encode(): String = listOf(
         "num=${b(channelNumbers)}", "logo=${b(channelLogos)}", "name=${b(channelNames)}", "row=${rowSize.name}", "hours=$hoursOnScreen",

@@ -484,10 +484,11 @@ fun WideCard(
     logoUrl: String? = null,
     crests: Pair<CardCrest, CardCrest>? = null,
 ) {
+    val wideW = shelfCardWidth(ShelfCard.WIDE, 220.dp)
     var imageFailed by remember(imageUrl) { mutableStateOf(false) }
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val art = imageUrl?.takeIf { it.isNotBlank() && !imageFailed }
-    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (art == null) CardSurface else null, border = null, modifier = modifier.width(220.dp).height(124.dp)) {
+    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (art == null) CardSurface else null, border = null, modifier = modifier.width(wideW).height(ShelfSizing.height(ShelfCard.WIDE, wideW))) {
         if (art != null) {
             AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(), onError = { imageFailed = true })
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.85f)))))
@@ -497,8 +498,9 @@ fun WideCard(
                     .clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.7f)).padding(3.dp),
             ) { AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onError = { logoFailed = true }) }
         } else {
-            // Top area between the badges and the text: crests, logo or initials, centred.
-            Box(Modifier.fillMaxWidth().height(80.dp).padding(top = 20.dp), contentAlignment = Alignment.Center) {
+            // Top area between the badges and the text: crests, logo or initials, centred. Left out on dense shelves,
+            // where the card is too short for it and the title would run over it.
+            if (wideW >= 180.dp) Box(Modifier.fillMaxWidth().height(80.dp).padding(top = 20.dp), contentAlignment = Alignment.Center) {
                 when {
                     crests != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 40.dp, neutral = true)
@@ -541,8 +543,9 @@ fun PosterCard(
     onLongClick: (() -> Unit)? = null,
     art: com.magstrem.core.model.PosterRef? = null,
 ) {
+    val posterW = shelfCardWidth(ShelfCard.POSTER, 120.dp)
     val model = rememberPosterModel(imageUrl, art)
-    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(120.dp).height(175.dp)) {
+    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(posterW).height(ShelfSizing.height(ShelfCard.POSTER, posterW))) {
         if (imageUrl != null) {
             AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to MagColors.scrim(0.9f))))

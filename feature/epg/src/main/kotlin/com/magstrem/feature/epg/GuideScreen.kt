@@ -2,6 +2,7 @@ package com.magstrem.feature.epg
 
 import androidx.compose.foundation.lazy.items
 import com.magstrem.core.designsystem.hairlineDivider
+import androidx.compose.ui.text.drawText
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -137,6 +138,9 @@ internal data class GuideGeometry(val rowHeight: Dp, val rowGap: Dp, val logoSiz
         }
     }
 }
+/** The guide's measures for the rows inside it: rows read their height from here, not from a constant. */
+internal val LocalGuideGeometry = androidx.compose.runtime.staticCompositionLocalOf { GuideGeometry.of(com.magstrem.core.model.GuideLook()) }
+
 private val CELL_SHAPE = RoundedCornerShape(5.dp)
 
 /** True for programmes the guide marks as sport. */
@@ -344,6 +348,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                         val programmes = s.programmes[lc.primary.remoteId]
                                         val slots = remember(programmes, gridFrom, s.to) { GuideLayout.slots(programmes.orEmpty(), gridFrom, s.to) }
                                         val rowKey = lc.primary.playlistId to lc.primary.remoteId
+                                        androidx.compose.runtime.CompositionLocalProvider(LocalGuideGeometry provides geometry) {
                                         GuideRow(
                                             lc = lc,
                                             // Drawn from the earliest time shown, so channels without an archive show their past
@@ -363,6 +368,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                             geometry = geometry,
                                             locked = locks.isLocked(lc.primary),
                                         )
+                                        }
                                     }
                                 }
                                 if (look.nowLine) NowLine(s.viewStart, s.span, geometry)
@@ -746,7 +752,7 @@ private fun categoryIcon(name: String): androidx.compose.ui.graphics.vector.Imag
 @Composable
 private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: GuideGeometry, onNow: () -> Unit, group: String?) {
     Row(
-        Modifier.fillMaxWidth().height(32.dp).drawBehind { drawRect(MagColors.Line, topLeft = Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, 1f)) },
+        Modifier.fillMaxWidth().height(32.dp).hairlineDivider(MagColors.Line),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.width(geometry.channelColumn).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -768,9 +774,12 @@ private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: G
 
 @Composable
 private fun NowLine(viewStart: Long, span: Long, geometry: GuideGeometry) {
-    // The clock is read in the draw phase: the line moves every 30 s by redrawing, without recomposing the guide.
+    // The clock is read in the draw phase: the line moves once a minute by redrawing, never animating and without
+    // recomposing the guide.
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock.longValue = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); clock.longValue = System.currentTimeMillis() } }
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val label = androidx.compose.ui.text.TextStyle(fontSize = com.magstrem.core.designsystem.MagType.MIN_TEXT, fontWeight = FontWeight.Bold)
     val column = geometry.channelColumn
     Box(
         Modifier.fillMaxSize().drawBehind {
@@ -778,8 +787,16 @@ private fun NowLine(viewStart: Long, span: Long, geometry: GuideGeometry) {
             if (now < viewStart || now > viewStart + span) return@drawBehind
             val left = column.toPx()
             val x = left + (size.width - left) * ((now - viewStart).toFloat() / span)
-            drawRect(MagColors.Sky.copy(alpha = 0.75f), topLeft = Offset(x, 0f), size = Size(1.dp.toPx(), size.height))
-            drawCircle(MagColors.Sky, radius = 3.dp.toPx(), center = Offset(x + 0.5.dp.toPx(), 0f))
+            val w = 2.dp.toPx()
+            drawRect(MagColors.Sky, topLeft = Offset(x - w / 2, 0f), size = Size(w, size.height))
+            // A small LIVE tab at the top of the line.
+            val text = measurer.measure("LIVE", label)
+            val padH = 4.dp.toPx(); val padV = 1.dp.toPx()
+            drawRoundRect(
+                MagColors.Sky, topLeft = Offset(x - text.size.width / 2f - padH, 0f),
+                size = Size(text.size.width + padH * 2, text.size.height + padV * 2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+            )
+            drawText(text, color = MagColors.OnSky, topLeft = Offset(x - text.size.width / 2f, padV))
         },
     )
 }
@@ -809,7 +826,7 @@ private fun GuideRow(
     val scale = look.textSize.scale
     val accent by animateColorAsState(if (rowFocused) MagColors.Sky else MagColors.Text, MagMotion.quick(), label = "row")
     // The cursor's row is "selected" for accessibility services (and tests): the grid itself holds the focus.
-    Row(Modifier.fillMaxWidth().height(geometry.rowHeight).semantics { selected = rowFocused }) {
+    Row(Modifier.fillMaxWidth().height(LocalGuideGeometry.current.rowHeight).semantics { selected = rowFocused }) {
         Row(Modifier.width(geometry.channelColumn).fillMaxHeight().padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (look.channelLogos) ChannelLogo(c.logoUrl, c.name, size = geometry.logoSize, alternates = remember(lc) { lc.logoAlternates })
             if (look.channelNumbers) Text(
@@ -843,34 +860,45 @@ private fun GuideRow(
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
                 val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
                 // Read while drawing, not composing: the fade repaints the cell without recomposing the row.
+                // Fill themes turn the focused cell light; ring themes keep it dark and rely on the ring and lift.
+                val fillFocus = focused && com.magstrem.core.designsystem.ActiveTheme.tokens.focusStyle == com.magstrem.core.designsystem.FocusStyle.FILL
                 val fill = animateColorAsState(
-                    when { focused -> MagColors.FocusFill; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
+                    when { fillFocus -> MagColors.FocusFill; focused -> MagColors.S2; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
                 )
-                // The focused cell lifts (spring, 6%); the value is read while drawing, so its frames only repaint.
-                val lift = androidx.compose.animation.core.animateFloatAsState(if (focused) 1.06f else 1f, MagMotion.lift(), label = "lift")
+                // The focused cell lifts a little (a row-sized element: more would cover the neighbours), 120 ms ease-out;
+                // the value is read while drawing, so its frames only repaint.
+                val lift = androidx.compose.animation.core.animateFloatAsState(
+                    if (focused) com.magstrem.core.designsystem.FocusSpec.ROW_SCALE else 1f,
+                    androidx.compose.animation.core.tween(com.magstrem.core.designsystem.FocusSpec.ANIM_MS, easing = androidx.compose.animation.core.EaseOut), label = "lift",
+                )
+                // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
+                val dimmed = !focused && p != null && ended && look.dimEnded && !replayable
                 Row(
                     Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight()
                         .then(if (focused) Modifier.zIndex(1f) else Modifier)
-                        .graphicsLayer { scaleX = 1f + (lift.value - 1f) * 0.6f; scaleY = lift.value }
+                        .graphicsLayer {
+                            scaleX = 1f + (lift.value - 1f) * 0.6f; scaleY = lift.value
+                            alpha = if (dimmed) com.magstrem.core.designsystem.ActiveTheme.tokens.pastProgramDim else 1f
+                        }
                         .clip(CELL_SHAPE).drawBehind { drawRect(fill.value) }
-                        .then(if (focused) Modifier.border(2.dp, MagColors.Sky, CELL_SHAPE) else Modifier)
+                        .then(if (focused) Modifier.border(com.magstrem.core.designsystem.ActiveTheme.tokens.focusRingWidth, MagColors.Ring, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (look.sportDots && p != null && p.isSport() && airing && game == null) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
                     // The score of the game this channel shows, on the programme airing now.
                     if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game)
-                    if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
+                    if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (fillFocus) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
                     if (look.startTimes && p != null && w > 70.dp) Text(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
-                        color = if (focused) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
+                        color = if (fillFocus) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
                     )
                     // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                     Text(
                         p?.title ?: if (loaded) "No information" else "…",
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = MagType.atLeast(13.sp * scale), fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
-                        color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; p.synthetic -> MagColors.TextSecondary; else -> MagColors.Text },
+                        maxLines = look.titleLines, overflow = TextOverflow.Ellipsis, softWrap = look.titleLines > 1,
+                        color = when { fillFocus -> MagColors.FocusText; p == null -> MagColors.Dim; p.synthetic -> MagColors.TextSecondary; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 140.dp) {

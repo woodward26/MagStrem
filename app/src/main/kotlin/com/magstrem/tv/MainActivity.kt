@@ -200,13 +200,17 @@ class MainActivity : ComponentActivity() {
             val systemContrast = remember {
                 runCatching { android.provider.Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) == 1 }.getOrDefault(false)
             }
+            // Resolved here, in composition, so a new appearance recomposes this scope and the effect runs again
+            // (a value read only inside the effect would not).
+            val tokens = remember(appearance, systemContrast) { com.magstrem.core.designsystem.ThemeManager.resolve(appearance, systemContrast) }
             androidx.compose.runtime.SideEffect {
-                val tokens = com.magstrem.core.designsystem.ThemeManager.resolve(appearance, systemContrast)
                 if (com.magstrem.core.designsystem.ActiveTheme.tokens != tokens) com.magstrem.core.designsystem.ActiveTheme.tokens = tokens
             }
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.magstrem.core.designsystem.LocalAppearance provides appearance,
+                    com.magstrem.core.designsystem.LocalChannelRowDensity provides appearance.channelRows,
+                    com.magstrem.core.designsystem.LocalHomeRowDensity provides appearance.homeRows,
                     com.magstrem.core.player.LocalPipHost provides pip,
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,

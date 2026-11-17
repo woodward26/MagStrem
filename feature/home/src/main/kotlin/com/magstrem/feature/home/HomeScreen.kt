@@ -291,15 +291,24 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
 private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key, contentType = "shelf") {
     val memory = com.magstrem.core.designsystem.LocalFocusMemory.current
     val rowFocus = remember { FocusRequester() }
+    val density = com.magstrem.core.designsystem.LocalHomeRowDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints {
+    // Cards are sized so exactly the chosen number fits between the safe-area paddings (4 or 6 per row, or posters).
+    val cardsWidth = maxWidth - Spacing.ContentStart - Spacing.SafeHorizontal
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalShelfWidth provides cardsWidth) {
     Column {
         SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
         TvLazyRow(
             modifier = if (memory != null) Modifier.focusMemory(memory, key, rowFocus) else Modifier,
             focusRequester = rowFocus,
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            // A new density keeps the focused card where it was, at the leading edge.
+            anchorKey = density,
+            horizontalArrangement = Arrangement.spacedBy(com.magstrem.core.designsystem.ShelfSizing.Gap),
             contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 6.dp, bottom = 10.dp),
             content = content,
         )
+    }
+    }
     }
 }
 

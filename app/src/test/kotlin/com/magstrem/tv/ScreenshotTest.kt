@@ -441,6 +441,34 @@ class ScreenshotTest {
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
 
     /**
+     * Densities and themes rendered: six cards per row on Home (Netflix-style dense option), compact channel rows,
+     * a comfortable guide with two-line titles, and a ring-focus theme.
+     */
+    @Test fun `appearance - six per row, compact channel rows, comfortable guide, ring theme`() {
+        seed()
+        runBlocking {
+            settings.updateAppearance { it.copy(themeId = "classic_teal", homeRows = com.magstrem.core.model.HomeRowDensity.SIX_UP, channelRows = com.magstrem.core.model.ChannelRowDensity.COMPACT) }
+            settings.setGuideLook(com.magstrem.core.model.GuideLook(rowSize = com.magstrem.core.model.GuideRowSize.LARGE))
+        }
+        waitFor("Live now", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        assertWithMessage("stored").that(runBlocking { settings.current().appearance.themeId }).isEqualTo("classic_teal")
+        assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo("classic_teal")
+        step(Key.DirectionDown) // into the first shelf
+        val card = focusedNode()
+        // Cards of this shelf fully on screen: exactly six fit between the safe-area paddings.
+        val shelf = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
+            .filter { kotlin.math.abs(it.boundsInRoot.center.y - card.boundsInRoot.center.y) < 14f && kotlin.math.abs(it.size.width - card.size.width) < 8 }
+        val visible = shelf.filter { it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= 1920f - 96f + 4f }
+        assertWithMessage("cards on the first shelf: ${shelf.map { it.boundsInRoot }}").that(visible.size).isEqualTo(6)
+        shot("30-home-six-up-classic-teal")
+        open("Live guide")
+        Thread.sleep(1500); compose.waitForIdle()
+        shot("31-guide-comfortable")
+        runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default); settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
+    }
+
+    /**
      * No focus traps (Apple TV rule): on every main screen, every press leaves exactly one focused item, whole on
      * screen, and from anywhere Left keeps going until it reaches the side menu, from where Right goes back in.
      */

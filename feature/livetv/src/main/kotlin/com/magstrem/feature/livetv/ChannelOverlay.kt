@@ -1,5 +1,7 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
 import com.magstrem.core.designsystem.BackLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -448,18 +450,26 @@ private fun ChannelLine(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val density = com.magstrem.core.designsystem.LocalChannelRowDensity.current
     MagFocusSurface(
         onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
         container = if (playing) MagColors.Sky.copy(alpha = 0.12f) else MagColors.overlay(0.05f),
-        modifier = modifier.fillMaxWidth().height(58.dp),
+        modifier = modifier.fillMaxWidth().height(density.heightDp.dp),
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(ch.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge, color = if (playing) MagColors.Sky else MagColors.TextSecondary, maxLines = 1)
-            ChannelLogo(ch.logoUrl, ch.name, size = 40.dp)
+        // Hierarchy (YouTube TV lineage): number (quiet, tabular), name, what is on, live progress; the logo is
+        // small and only where the row has room. The channel playing now gets an accent bar on the left and a dot.
+        Row(
+            Modifier.fillMaxSize()
+                .then(if (playing) Modifier.drawBehind { drawRect(MagColors.Sky, size = Size(2.dp.toPx(), size.height)) } else Modifier)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(ch.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, maxLines = 1)
+            if (density != com.magstrem.core.model.ChannelRowDensity.COMPACT) ChannelLogo(ch.logoUrl, ch.name, size = 24.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
+                    if (playing) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MagColors.Live).semantics { contentDescription = "Playing" })
                     if (ch.quality.rank >= StreamQuality.HD.rank) MicroBadge(ch.quality.label)
                     if (versions > 1) MicroBadge("$versions versions ›")
                     if ((ch.catchupDays ?: 0) > 0) MicroBadge("Catch-up")
@@ -468,7 +478,9 @@ private fun ChannelLine(
                     game?.let { ScorePill(it) }
                     Text(
                         programme?.title ?: "", Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+                        // Two lines where the row is tall enough (Poster), one otherwise.
+                        maxLines = if (density == com.magstrem.core.model.ChannelRowDensity.POSTER) 2 else 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 // The live progress of the programme on now, drawn (not composed) from the shared clock.
