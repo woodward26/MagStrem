@@ -7,6 +7,68 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.33.0 (2026-11-17): themes and the 10-foot design system
+
+The guide-app ergonomics (dense guide, thick focus ring, what is playing marked) as a themeable design system,
+plus behaviour borrowed from Apple TV (focus physics, safe area, focus memory, no traps), Netflix (row pinning,
+per-row memory, 4 or 6 per row) and YouTube TV (guide density, strong titles). Names are our own: no other
+product's name appears in the code or on screen.
+
+**Design system** (core/designsystem)
+- `ThemeTokens`: one data class per theme, no defaults; `ActiveTheme` (snapshot state) behind the `MagColors`
+  facade, `LocalThemeTokens` for scoped previews. No colour literal outside the token objects (DesignRulesTest).
+  [IMPLEMENTED] [TESTED: ThemeRulesTest, DesignRulesTest]
+- Focus: `FocusVisualState` (unfocused, focused, pressed, selected, playing, recording) and `FocusSpec`: cards
+  1.08×, selected 1.10×, pressed 0.98×, rows and buttons 1.04×; shadow 8/16 dp; ring ≥ 2 dp in the theme colour on
+  the frame focus arrives, scale/shadow/ring width over 120 ms ease-out, all in the graphics layer or draw phase.
+  Every state changes at least two channels. [TESTED: ThemeRulesTest, FocusEngineTest ring-on-first-frame]
+- Type: body and labels Medium or heavier, nothing under 12 sp (46 sizes raised), titles ≥ 16 sp, channel names and
+  guide titles ≥ 14 sp, card titles two lines reserved. [TESTED: ThemeRulesTest, DesignRulesTest]
+- Safe area 48/24 dp on Home, Live TV, guide, On demand, Sports and Settings; `hairlineDivider()` for decorative
+  lines only. [IMPLEMENTED]
+
+**Themes**: Lumen (default, as before), Classic Teal, OLED Black (white rings, muted accents), Midnight Blue, Amber
+Warmth, Matrix Green; all pass the contrast rules (text ≥ 4.5:1 on background and both surfaces, ring ≥ 3:1, ended
+programmes at the dim alpha ≥ 3:1). Accent: the theme's, your own from a 24-swatch grid (moved to the nearest
+readable shade when needed, and the screen says so), or the playing title's artwork colour on its page and the On
+demand hero only (grey or surface-like art rejected, 800 ms debounce, cached). Extra contrast on, off or following
+Android's high-contrast text setting. [TESTED: ThemeRulesTest, ThemeManagerTest]
+
+**Focus and rows**: Home gives focus back to the row left (Back from a title or the player); rows keep the focused
+card at the leading edge, keep their place while scrolled away, and re-anchor when the card size changes; parallax
+only on posters with a real second layer (studio logo), within 8 dp; a walk over Home, guide, On demand, Sports and
+Settings finds no focus trap (Left reaches the menu in ≤ 6 presses). [TESTED: FocusEngineTest, ScreenshotTest
+no-trap walk]
+
+**Densities**: Home 4 or 6 wide cards per row (or posters), sized to fit exactly; channel list rows 44/56/120 dp
+with number, name, programme, 2 dp progress, 24 dp logo, and an accent bar plus live dot on the channel playing;
+guide Dense (one-line titles) or Comfortable (two-line), ended programmes dimmed by alpha, 2 dp now line with a
+LIVE tab updated once a minute. [TESTED: DensityTest, ScreenshotTest appearance renders]
+
+**Info banner**: 2–10 s or stays until Back/Info; details at the top or above the controls; three shade strengths
+(the live picture cannot be blurred, see below); quick info (resolution/HDR, audio, bitrate, catch-up, clock).
+[TESTED: OsdLookTest]
+
+**Settings → Appearance & themes**, with a preview card that shows the theme under the cursor without changing the
+app; one `AppearanceSettings` value on disk; Reset writes `AppearanceSettings.Default`; text size 0.85–1.25×.
+[TESTED: AppearancePersistenceTest, ScreenshotTest settings preview]
+
+Fixed on the way: the chosen theme was never applied after start-up (the root read it only inside its effect);
+with no idle border the focus ring grew from zero and was missing on the first frames; changing card size moved the
+focused card 80 px off its place. All three were found by the new tests.
+
+Deviations, agreed before work started: focus fill kept as a per-theme style (Lumen, Midnight Blue) beside the ring
+style; rows and guide cells lift 1.04× rather than 1.08× (wider elements would cover their neighbours); a theme
+change recomposes what shows colour once, on confirm (previewing touches only the preview card); text size scales
+type rather than LocalDensity; banner "blur" is shade strength, because Compose blur cannot reach the video surface
+under the banner; the guide keeps its four row sizes (Dense = the two smaller); screenshot comparison uses the
+existing Robolectric harness, no Paparazzi/Roborazzi; artwork colours cached in memory, not in Room;
+LocalContentColor still set at the root (the TV library's default is black). Compose compiler reports:
+`./gradlew assembleDebug -PcomposeReports=true` (build/compose-reports per module). Nothing is device verified,
+and focus response time on hardware is an estimate, not a measurement.
+
+Gate: in progress.
+
 ## 0.32.0 (2026-11-17): consolidation pass — playback recovery, catch-up for Flussonic, parental locks, dead-channel check, more sports sources
 
 Targets every Android TV / Google TV box sold in the US, not a chip family: nothing below depends on a SoC; where a
