@@ -169,7 +169,8 @@ fun PlayerScreen(
     val osdAtBottom = appearance.osdPosition == com.magstrem.core.model.OsdPosition.BOTTOM
     var hudPx by remember { mutableStateOf(0) }
     // A banner that stays: Back puts it away (and only it, the player stays).
-    androidx.activity.compose.BackHandler(enabled = bannerVisible && !hudVisible && panel == Panel.NONE && viewModel.osdTimeoutMs.value == 0L) { bannerVisible = false }
+    val osdTimeout by viewModel.osdTimeoutMs.collectAsStateWithLifecycle()
+    androidx.activity.compose.BackHandler(enabled = bannerVisible && !hudVisible && panel == Panel.NONE && osdTimeout == 0L) { bannerVisible = false }
     // The channel list over the picture, opened on the channel playing.
     val openChannelList = {
         viewModel.openChannelList()
