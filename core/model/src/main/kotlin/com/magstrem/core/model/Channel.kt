@@ -50,6 +50,9 @@ data class ChannelHealth(
     val checkedAt: Long?,
     val lastVideo: String?,
 ) {
+    /** The last check found nothing (confirmed twice, see the background check), and it has not played since. */
+    val offline: Boolean get() = reachable == false
+
     /** "[1080p50 • 140ms]" style label; null when nothing is known. */
     val label: String?
         get() = listOfNotNull(lastVideo, latencyMs?.let { "${it}ms" }, if (reachable == false) "offline" else null)

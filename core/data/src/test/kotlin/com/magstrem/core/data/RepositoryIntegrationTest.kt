@@ -45,6 +45,7 @@ class RepositoryIntegrationTest {
     private lateinit var db: MagStremDatabase
     private lateinit var server: MockWebServer
     private val secrets = MemorySecrets()
+    private val flakyCalls = java.util.concurrent.atomic.AtomicInteger()
     private lateinit var playlists: PlaylistRepository
     private lateinit var channels: ChannelRepository
     private lateinit var epg: EpgRepository
@@ -81,6 +82,7 @@ class RepositoryIntegrationTest {
                 "/xmltv.php" -> MockResponse.Builder().body(xmltvBody).build()
                 "/ok.ts" -> MockResponse.Builder().body("G-ts-bytes").build()
                 "/gone.ts" -> MockResponse.Builder().code(404).build()
+                "/flaky.ts" -> if (flakyCalls.getAndIncrement() == 0) MockResponse.Builder().code(503).build() else MockResponse.Builder().body("G-ts-bytes").build()
                 "/bad.m3u8" -> MockResponse.Builder().body("<html>blocked</html>").build()
                 "/good.m3u8" -> MockResponse.Builder().body("#EXTM3U\n#EXT-X-VERSION:3\n").build()
                 else -> MockResponse.Builder().code(404).build()
@@ -213,6 +215,39 @@ class RepositoryIntegrationTest {
         assertThat(profiles.delete(kids)).isTrue()
         assertThat(profiles.activeId()).isNotEqualTo(kids)
         assertThat(channels.zapList(id)).hasSize(2)
+    }
+
+    @Test fun `background check marks a stream dead only after two failures, playing clears it, and hidden lists leave it out`() = runBlocking {
+        val gate = com.magstrem.core.common.PlaybackGate()
+        val health = StreamHealthRepository(db.streamHealthDao(), Dispatchers.IO)
+        val probe = StreamProbe(OkHttpClient(), channels, health, gate, Dispatchers.IO)
+        playlistBody = m3u(
+            Triple("", "Works", server.url("/ok.ts").toString()),
+            Triple("", "Dead", server.url("/gone.ts").toString()),
+            Triple("", "Hiccup", server.url("/flaky.ts").toString()),
+        )
+        val pid = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(pid)
+        assertThat(channels.dueForCheck(System.currentTimeMillis(), 10)).hasSize(3)
+
+        // Nothing is checked while something plays.
+        gate.acquire()
+        assertThat(probe.sample(10, retryDelayMs = 0)).isEqualTo(0)
+        gate.release()
+
+        assertThat(probe.sample(10, retryDelayMs = 0)).isEqualTo(3)
+        val byName = channels.zapList(pid).associateBy { it.name }
+        assertThat(byName.getValue("Works").health?.offline).isFalse()
+        assertThat(byName.getValue("Hiccup").health?.offline).isFalse() // failed once, answered on the second try
+        assertThat(byName.getValue("Dead").health?.offline).isTrue()
+        assertThat(channels.dueForCheck(System.currentTimeMillis() - SAMPLE_MAX_AGE_MS, 10)).isEmpty()
+
+        assertThat(channels.observeLogical(pid, null, grouped = true, hideOffline = true).first().map { it.primary.name }).containsExactly("Works", "Hiccup")
+        assertThat(channels.observeLogical(pid, null, grouped = true).first()).hasSize(3)
+
+        // Real playback proves it works again.
+        health.recordPlayback(byName.getValue("Dead"), "720p", 900)
+        assertThat(channels.channel(byName.getValue("Dead").id)?.health?.offline).isFalse()
     }
 
     @Test fun `parental locks stop a locked group and channel until the main PIN opens them`() = runBlocking {

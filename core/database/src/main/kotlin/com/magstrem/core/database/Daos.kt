@@ -63,6 +63,14 @@ interface PlaylistDao {
 
 @Dao
 interface ChannelDao {
+    /** Channels not checked since [before], never-checked first: what the background sampler looks at next. */
+    @Query(
+        """SELECT c.id FROM channel c LEFT JOIN stream_health h ON h.playlistId = c.playlistId AND h.remoteId = c.remoteId
+           WHERE $ACTIVE_CHANNEL AND (h.checkedAt IS NULL OR h.checkedAt < :before)
+           ORDER BY COALESCE(h.checkedAt, 0), c.id LIMIT :limit""",
+    )
+    suspend fun dueForCheck(before: Long, limit: Int): List<Long>
+
     /** Longest catch-up archive any current channel has, in days (0 when none). */
     @Query("SELECT COALESCE(MAX(c.catchupDays), 0) FROM channel c JOIN playlist pl ON pl.id = c.playlistId AND c.generation = pl.activeGeneration")
     suspend fun maxCatchupDays(): Int
@@ -481,7 +489,9 @@ interface StreamHealthDao {
     @Transaction
     suspend fun recordPlayback(playlistId: Long, remoteId: String, at: Long, video: String?, startupMs: Int?) {
         val current = get(playlistId, remoteId) ?: StreamHealthEntity(playlistId, remoteId)
-        upsert(current.copy(lastVideo = video ?: current.lastVideo, lastStartupMs = startupMs ?: current.lastStartupMs, lastPlayedAt = at))
+        // Real playback proves the stream works: an earlier failed check no longer marks it offline.
+        upsert(current.copy(lastVideo = video ?: current.lastVideo, lastStartupMs = startupMs ?: current.lastStartupMs, lastPlayedAt = at,
+            reachable = if (current.reachable == false) true else current.reachable, error = if (current.reachable == false) null else current.error))
     }
 }
 

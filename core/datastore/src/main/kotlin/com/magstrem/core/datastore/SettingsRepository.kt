@@ -90,6 +90,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val capConsent = stringPreferencesKey("captions_consent_host")
         val frameCounter = booleanPreferencesKey("show_frame_counter")
         val autoStop = intPreferencesKey("auto_stop_minutes")
+        val deadCheck = booleanPreferencesKey("dead_channel_check")
+        val hideDead = booleanPreferencesKey("hide_dead_channels")
         val lowLatency = androidx.datastore.preferences.core.stringSetPreferencesKey("low_latency_channels")
         val parentalChannels = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_channels")
         val parentalGroups = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_groups")
@@ -163,6 +165,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).coerceIn(2, 10),
             showFrameCounter = p[Keys.frameCounter] ?: d.showFrameCounter,
             autoStopMinutes = (p[Keys.autoStop] ?: d.autoStopMinutes).coerceIn(0, 720),
+            deadChannelCheck = p[Keys.deadCheck] ?: d.deadChannelCheck,
+            hideDeadChannels = p[Keys.hideDead] ?: d.hideDeadChannels,
             spatialPosters = com.magstrem.core.model.SpatialPostersPrefs(
                 enabled = p[Keys.spEnabled] ?: d.spatialPosters.enabled,
                 baseUrl = p[Keys.spUrl] ?: d.spatialPosters.baseUrl,
@@ -273,6 +277,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setParentalGroup(key: String, locked: Boolean) = store.edit { it[Keys.parentalGroups] = (it[Keys.parentalGroups] ?: emptySet()).let { s -> if (locked) s + key else s - key } }
     suspend fun setAutoStopMinutes(minutes: Int) = store.edit { it[Keys.autoStop] = minutes.coerceIn(0, 720) }
     suspend fun setShowFrameCounter(enabled: Boolean) = store.edit { it[Keys.frameCounter] = enabled }
+    suspend fun setDeadChannelCheck(enabled: Boolean) = store.edit { it[Keys.deadCheck] = enabled }
+    suspend fun setHideDeadChannels(enabled: Boolean) = store.edit { it[Keys.hideDead] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }
     /** Saves the SpatialPosters choices. A different server address drops the consent to send it the TMDB key. */
     suspend fun setSpatialPosters(sp: com.magstrem.core.model.SpatialPostersPrefs) = store.edit {

@@ -86,7 +86,7 @@ class ChannelBrowserViewModel @Inject constructor(
     private val nowPlaying = MutableStateFlow<Map<String, EpgProgramme>>(emptyMap())
     private val menu = MutableStateFlow<LogicalChannel?>(null)
     private val playlists = playlistRepository.observe()
-    private val grouped = settings.settings.map { it.groupVariants }.distinctUntilChanged()
+    private val grouped = settings.settings.map { it.groupVariants to it.hideDeadChannels }.distinctUntilChanged()
 
     init {
         viewModelScope.launch {
@@ -112,8 +112,8 @@ class ChannelBrowserViewModel @Inject constructor(
             id == null -> flowOf(emptyList())
             // Favourites are specific streams the user chose, in the user's order: never regrouped.
             f is CategoryFilter.Favorites -> channels.observeFavorites().map { list -> list.filter { it.playlistId == id }.map { LogicalChannel(it, listOf(it)) } }
-            f is CategoryFilter.Category -> channels.observeLogical(id, f.id, g)
-            else -> channels.observeLogical(id, null, g)
+            f is CategoryFilter.Category -> channels.observeLogical(id, f.id, g.first, g.second)
+            else -> channels.observeLogical(id, null, g.first, g.second)
         }
     }
 

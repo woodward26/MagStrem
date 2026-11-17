@@ -201,7 +201,8 @@ class GuideViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val grouped = settings.current().groupVariants
-            selection.flatMapLatest { (pid, cat) -> if (pid == null) flowOf(null) else channels.observeLogical(pid, cat, grouped) }
+            val hideOffline = settings.current().hideDeadChannels
+            selection.flatMapLatest { (pid, cat) -> if (pid == null) flowOf(null) else channels.observeLogical(pid, cat, grouped, hideOffline) }
                 .collectLatest { rows ->
                     // Favourite/health changes re-emit the same rows: keep loaded programmes unless the playlist changed.
                     val playlistChanged = _state.value.playlistId != selection.value.first

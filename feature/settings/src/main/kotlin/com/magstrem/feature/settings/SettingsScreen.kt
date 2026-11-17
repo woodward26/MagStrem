@@ -336,6 +336,14 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
             subtitle = "Ultra-low latency starts and zaps fastest; Balanced suits most connections; High stability holds the most so weak connections stall least. Applies to the next channel opened.")
     }
     item { SwitchRow("Automatic failover", s.autoFailover, { viewModel.toggleAutoFailover() }, subtitle = "If a stream fails, switch to the channel's next version automatically.") }
+    item {
+        SwitchRow("Check for dead channels", s.deadChannelCheck, { viewModel.toggleDeadChannelCheck() },
+            subtitle = "Every few hours, on Wi-Fi or Ethernet and while nothing plays, a few channels are opened for a moment to see whether they answer. A channel is marked offline only after failing twice; playing it clears the mark.")
+    }
+    if (s.deadChannelCheck) item {
+        SwitchRow("Hide dead channels", s.hideDeadChannels, { viewModel.toggleHideDeadChannels() },
+            subtitle = "Leaves streams marked offline out of the guide and channel lists. A channel stays while one of its versions works; Favourites are never hidden.")
+    }
     item { SwitchRow("Group stream versions", s.groupVariants, { viewModel.toggleGroupVariants() }, subtitle = "Show HD / FHD / 4K / backup copies of a channel as one entry with selectable versions.") }
     item {
         SettingRow("Pause & rewind live TV (timeshift)", s.timeshiftMinutes.let { if (it == 0) "Off" else "$it min" }, viewModel::cycleTimeshift,

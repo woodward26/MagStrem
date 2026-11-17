@@ -95,6 +95,29 @@ class EpgRefreshWorker @AssistedInject constructor(
     }
 }
 
+/**
+ * The opt-in dead-channel check (Settings → Playback). Each run looks at a few channels on an unmetered network
+ * while nothing plays; see [com.magstrem.core.data.StreamProbe.sample]. Does nothing while the setting is off.
+ */
+@HiltWorker
+class ChannelCheckWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val probe: com.magstrem.core.data.StreamProbe,
+    private val settings: com.magstrem.core.datastore.SettingsRepository,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        if (!settings.current().deadChannelCheck) return Result.success()
+        runCatching { probe.sample(SAMPLE) }
+        return Result.success()
+    }
+
+    companion object {
+        /** Channels per run: a full list of a few thousand is covered in about a week, a few connections a time. */
+        const val SAMPLE = 60
+    }
+}
+
 /** The quiet notification a long refresh runs under. */
 internal object RefreshNotice {
     private const val CHANNEL = "refresh"
@@ -123,6 +146,13 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
         wm.enqueueUniquePeriodicWork(
             PERIODIC_PLAYLISTS, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<PlaylistRefreshWorker>(24, TimeUnit.HOURS).setConstraints(network).build(),
+        )
+        // Runs every few hours on Wi-Fi or Ethernet; the worker itself does nothing unless the check is switched on.
+        wm.enqueueUniquePeriodicWork(
+            PERIODIC_CHANNEL_CHECK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ChannelCheckWorker>(4, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+                .build(),
         )
         wm.enqueueUniquePeriodicWork(
             PERIODIC_EPG, ExistingPeriodicWorkPolicy.KEEP,
@@ -198,6 +228,7 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
     private companion object {
         const val PERIODIC_PLAYLISTS = "periodic-playlists"
         const val PERIODIC_EPG = "periodic-epg"
+        const val PERIODIC_CHANNEL_CHECK = "periodic-channel-check"
         const val ON_DEMAND = "refresh-now"
         const val ON_DEMAND_EPG = "refresh-epg-now"
     }

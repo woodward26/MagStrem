@@ -197,6 +197,8 @@ class SettingsViewModel @Inject constructor(
     fun stepFrameRateDelay(direction: Int) = viewModelScope.launch {
         settingsRepo.setFrameRateSwitchDelayMs(state.value.settings.frameRateSwitchDelayMs + direction * 500)
     }
+    fun toggleDeadChannelCheck() = viewModelScope.launch { settingsRepo.setDeadChannelCheck(!state.value.settings.deadChannelCheck) }
+    fun toggleHideDeadChannels() = viewModelScope.launch { settingsRepo.setHideDeadChannels(!state.value.settings.hideDeadChannels) }
     fun toggleFrameCounter() = viewModelScope.launch { settingsRepo.setShowFrameCounter(!state.value.settings.showFrameCounter) }
     fun stepOsdTimeout(direction: Int) = viewModelScope.launch {
         settingsRepo.setOsdTimeoutSeconds(state.value.settings.osdTimeoutSeconds + direction)

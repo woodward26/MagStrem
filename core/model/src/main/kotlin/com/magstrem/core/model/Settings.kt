@@ -89,6 +89,10 @@ data class AppSettings(
     val showFrameCounter: Boolean = false,
     /** Stop playback after this many minutes without a button press while something plays (0 = never). */
     val autoStopMinutes: Int = 0,
+    /** Opt-in: a few channels a time are checked in the background (Wi-Fi or Ethernet, nothing playing). */
+    val deadChannelCheck: Boolean = false,
+    /** Leaves streams the check found dead out of the guide and channel lists. */
+    val hideDeadChannels: Boolean = false,
 )
 
 /**

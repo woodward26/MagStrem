@@ -51,8 +51,15 @@ class ChannelRepository @Inject constructor(
         profile.flatMapLatest { pid -> channelDao.observeChannelsOf(playlistId, pid).map { rows -> rows.map { it.toModel() } } }
 
     /** Channels as logical entries; with [grouped] false every stream is its own entry. */
-    fun observeLogical(playlistId: Long, categoryId: Long?, grouped: Boolean): Flow<List<LogicalChannel>> =
-        observeChannels(playlistId, categoryId).map { list -> if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) } }
+    /** [hideOffline]: leaves out streams the background check found dead (a channel stays while one version works). */
+    fun observeLogical(playlistId: Long, categoryId: Long?, grouped: Boolean, hideOffline: Boolean = false): Flow<List<LogicalChannel>> =
+        observeChannels(playlistId, categoryId).map { all ->
+            val list = if (hideOffline) all.filterNot { it.health?.offline == true } else all
+            if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) }
+        }
+
+    /** Channels the background check should look at next. */
+    suspend fun dueForCheck(before: Long, limit: Int): List<Long> = withContext(io) { channelDao.dueForCheck(before, limit) }
 
     fun observeFavorites(): Flow<List<Channel>> =
         profile.flatMapLatest { pid -> channelDao.observeFavorites(pid).map { rows -> rows.map { it.toModel() } } }
@@ -108,9 +115,9 @@ class ChannelRepository @Inject constructor(
     }
 
     /** Resolves a channel to a playable request, injecting credentials for Xtream at the last moment. */
-    suspend fun playbackRequest(channelId: Long): PlaybackRequest = withContext(io) {
+    suspend fun playbackRequest(channelId: Long, enforceLocks: Boolean = true): PlaybackRequest = withContext(io) {
         val ch = channelDao.get(channelId) ?: throw PlaybackUnavailableException("Channel no longer exists (playlist was refreshed)")
-        parental?.let { p -> channelDao.getRow(channelId, profiles.activeId())?.toModel()?.let { p.check(it) } }
+        if (enforceLocks) parental?.let { p -> channelDao.getRow(channelId, profiles.activeId())?.toModel()?.let { p.check(it) } }
         requestFor(ch)
     }
 

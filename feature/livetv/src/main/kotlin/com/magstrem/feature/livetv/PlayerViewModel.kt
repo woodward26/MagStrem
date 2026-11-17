@@ -189,9 +189,12 @@ class PlayerViewModel @Inject constructor(
                 _ui.update { it.copy(message = "This channel is no longer available.") }
                 return@launch
             }
-            zapList = if (prefs.groupVariants) channels.logicalZapList(channel.playlistId)
-            else channels.zapList(channel.playlistId).map { LogicalChannel(it, listOf(it)) }
+            zapList = (if (prefs.groupVariants) channels.logicalZapList(channel.playlistId)
+            else channels.zapList(channel.playlistId).map { LogicalChannel(it, listOf(it)) })
+                // Zapping skips channels the background check found dead (the one asked for always stays).
+                .filter { lc -> !prefs.hideDeadChannels || lc.variants.any { it.health?.offline != true || it.id == channel.id } }
             groupVariants = prefs.groupVariants
+            hideOffline = prefs.hideDeadChannels
             playlistChannelIds.value = zapList.flatMapTo(HashSet()) { lc -> lc.variants.map { it.id } }
             tune(channel, userInitiated = true)
         }
@@ -502,7 +505,7 @@ class PlayerViewModel @Inject constructor(
                         .sortedWith(compareBy({ board[it.id]?.league?.name }, { it.number }))))
                 }
                 // Versions of one channel (HD, FHD, 4K, backup) are one row; Right on it lists them.
-                else -> channels.observeLogical(pid, g.takeIf { it != ALL_CHANNELS }, groupVariants).map { ChannelPage(g, it) }
+                else -> channels.observeLogical(pid, g.takeIf { it != ALL_CHANNELS }, groupVariants, hideOffline).map { ChannelPage(g, it) }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList()))
@@ -527,6 +530,8 @@ class PlayerViewModel @Inject constructor(
 
     /** Whether versions of a channel are shown as one row (the viewer's setting). */
     private var groupVariants = true
+    /** Whether channels the background check found dead are left out (the viewer's setting). */
+    private var hideOffline = false
 
     /** The channel the cursor was on, per group, so coming back to a group lands where it was left. */
     private val lastInGroup = HashMap<Long, Long>()
