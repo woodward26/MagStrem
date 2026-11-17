@@ -465,6 +465,17 @@ class ScreenshotTest {
         open("Live guide")
         Thread.sleep(1500); compose.waitForIdle()
         shot("31-guide-comfortable")
+        // Settings → Appearance & themes: the cursor on a theme previews it in the card beside the list only.
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Appearance & themes").onFirst().requestFocus()
+        compose.waitForIdle()
+        waitFor("Amber Warmth")
+        compose.onAllNodesWithText("Amber Warmth").onFirst().requestFocus()
+        Thread.sleep(400); compose.waitForIdle()
+        waitFor("Preview · OK to use it")
+        assertWithMessage("previewing leaves the app's theme alone").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo("classic_teal")
+        shot("32-settings-appearance-preview")
         runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default); settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
     }
 

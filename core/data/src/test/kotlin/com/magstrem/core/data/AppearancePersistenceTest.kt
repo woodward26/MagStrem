@@ -1,0 +1,43 @@
+package com.magstrem.core.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import com.magstrem.core.datastore.SettingsRepository
+import com.magstrem.core.model.AccentSource
+import com.magstrem.core.model.AppearanceSettings
+import com.magstrem.core.model.HomeRowDensity
+import com.magstrem.core.model.OsdPosition
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** Appearance is written to disk as one value (it survives the app being killed) and Reset is the canonical default. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AppearancePersistenceTest {
+    @Test fun `appearance is on disk, read back whole, and reset to the canonical default`() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = SettingsRepository(context)
+        val chosen = AppearanceSettings(themeId = "amber_warmth", accent = AccentSource.Custom(0x12ABEF), homeRows = HomeRowDensity.SIX_UP, osdPosition = OsdPosition.BOTTOM, fontScale = 1.1f)
+        settings.setAppearance(chosen)
+        settings.setOsdTimeoutSeconds(0)
+        assertThat(settings.current().appearance).isEqualTo(chosen)
+        assertThat(settings.current().osdTimeoutSeconds).isEqualTo(0) // stays until dismissed
+        // On disk, not only in memory: the preferences file holds the encoded value a restarted process decodes.
+        val file = File(context.filesDir, "datastore").walkTopDown().first { it.isFile && it.name.endsWith(".preferences_pb") }
+        val raw = String(file.readBytes(), Charsets.ISO_8859_1)
+        val stored = Regex("theme=[^\\u0000-\\u001f]*").find(raw)!!.value
+        assertThat(AppearanceSettings.decode(stored)).isEqualTo(chosen)
+        // Partial update keeps everything else.
+        settings.updateAppearance { it.copy(parallax = false) }
+        assertThat(settings.current().appearance).isEqualTo(chosen.copy(parallax = false))
+        // Reset writes exactly the canonical default.
+        settings.setAppearance(AppearanceSettings.Default)
+        assertThat(settings.current().appearance).isEqualTo(AppearanceSettings.Default)
+        settings.setOsdTimeoutSeconds(4)
+    }
+}

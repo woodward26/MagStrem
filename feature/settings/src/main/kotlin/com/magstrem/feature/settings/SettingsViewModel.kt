@@ -200,6 +200,18 @@ class SettingsViewModel @Inject constructor(
     fun toggleDeadChannelCheck() = viewModelScope.launch { settingsRepo.setDeadChannelCheck(!state.value.settings.deadChannelCheck) }
     fun toggleHideDeadChannels() = viewModelScope.launch { settingsRepo.setHideDeadChannels(!state.value.settings.hideDeadChannels) }
     fun toggleFrameCounter() = viewModelScope.launch { settingsRepo.setShowFrameCounter(!state.value.settings.showFrameCounter) }
+    /** Appearance is one value: every change rewrites it whole (see AppearanceSettings). */
+    fun updateAppearance(change: (com.magstrem.core.model.AppearanceSettings) -> com.magstrem.core.model.AppearanceSettings) =
+        viewModelScope.launch { settingsRepo.updateAppearance(change) }
+
+    fun setOsdTimeout(seconds: Int) = viewModelScope.launch { settingsRepo.setOsdTimeoutSeconds(seconds) }
+
+    /** Back to the canonical defaults (AppearanceSettings.Default and the default banner time), not re-typed values. */
+    fun resetAppearance() = viewModelScope.launch {
+        settingsRepo.setAppearance(com.magstrem.core.model.AppearanceSettings.Default)
+        settingsRepo.setOsdTimeoutSeconds(com.magstrem.core.model.AppSettings().osdTimeoutSeconds)
+    }
+
     fun stepOsdTimeout(direction: Int) = viewModelScope.launch {
         settingsRepo.setOsdTimeoutSeconds(state.value.settings.osdTimeoutSeconds + direction)
     }

@@ -202,9 +202,11 @@ class MainActivity : ComponentActivity() {
             }
             // Resolved here, in composition, so a new appearance recomposes this scope and the effect runs again
             // (a value read only inside the effect would not).
+            val fontScale = appearance.fontScale
             val tokens = remember(appearance, systemContrast) { com.magstrem.core.designsystem.ThemeManager.resolve(appearance, systemContrast) }
             androidx.compose.runtime.SideEffect {
                 if (com.magstrem.core.designsystem.ActiveTheme.tokens != tokens) com.magstrem.core.designsystem.ActiveTheme.tokens = tokens
+                if (com.magstrem.core.designsystem.TypeScale.scale != fontScale) com.magstrem.core.designsystem.TypeScale.scale = fontScale
             }
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(

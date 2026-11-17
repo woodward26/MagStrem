@@ -67,6 +67,7 @@ enum class SettingsSection(val title: String, val blurb: String) {
     AUDIO_VIDEO("Audio, video & codecs", "Refresh rate, picture shape, sound to your receiver, and this TV's decoders."),
     SUBTITLES("Subtitles", "Language, look and AI live captions."),
     INTERFACE("UI & on-screen display", "Banners, the channel list, Home, profiles and your remote."),
+    APPEARANCE("Appearance & themes", "Theme, accent colour, how dense Home and the lists are, the info banner and text size."),
     BACKUP("Backup & keys", "Encrypted backup and restore, and your own API keys."),
     ABOUT("About", "This app and its licences."),
 }
@@ -78,6 +79,7 @@ private fun SettingsSection.icon(): ImageVector = when (this) {
     SettingsSection.AUDIO_VIDEO -> MagIcons.Film
     SettingsSection.SUBTITLES -> MagIcons.News
     SettingsSection.INTERFACE -> MagIcons.Settings
+    SettingsSection.APPEARANCE -> MagIcons.Globe
     SettingsSection.BACKUP -> MagIcons.History
     SettingsSection.ABOUT -> MagIcons.Info
 }
@@ -155,8 +157,12 @@ fun SettingsScreen(
                 // Left at their edge to "the rail" hand it to the settings rail (on the area shown), not the app's.
                 androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railFocus.getValue(section)) {
                 androidx.compose.runtime.key(section) {
+                    val themePreview = remember { com.magstrem.core.designsystem.ThemePreviewSession() }
+                    // Leaving the area drops any theme being previewed.
+                    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { themePreview.cancel() } }
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = PaddingValues(bottom = 30.dp, end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -167,9 +173,12 @@ fun SettingsScreen(
                             SettingsSection.AUDIO_VIDEO -> audioVideoPane(state, viewModel, actions, audioLangRow)
                             SettingsSection.SUBTITLES -> subtitlesPane(state, viewModel, actions, subtitleLangRow)
                             SettingsSection.INTERFACE -> interfacePane(state, viewModel, actions)
+                            SettingsSection.APPEARANCE -> appearancePane(state, viewModel, themePreview)
                             SettingsSection.BACKUP -> backupPane(backup, viewModel, actions)
                             SettingsSection.ABOUT -> aboutPane(actions)
                         }
+                    }
+                    if (section == SettingsSection.APPEARANCE) AppearancePreview(themePreview, Modifier.width(300.dp))
                     }
                 }
                 }
@@ -445,7 +454,7 @@ private fun LazyListScope.subtitlesPane(state: SettingsUiState, viewModel: Setti
 private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: SettingsViewModel, a: SettingsActions) {
     val s = state.settings
     item {
-        SliderRow("Channel banner on screen", "${s.osdTimeoutSeconds} s", (s.osdTimeoutSeconds - 2) / 8f, viewModel::stepOsdTimeout,
+        SliderRow("Channel banner on screen", osdTimeoutLabel(s.osdTimeoutSeconds), ((s.osdTimeoutSeconds.takeIf { it > 0 } ?: 10) - 2) / 8f, viewModel::stepOsdTimeout,
             subtitle = "How long the channel and programme banner stays after changing channel.")
     }
     item {

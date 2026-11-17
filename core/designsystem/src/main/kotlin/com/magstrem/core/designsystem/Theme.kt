@@ -148,14 +148,40 @@ object MagFonts {
 /** Tabular figures: digits all the same width, so channel numbers, times, clocks and scores line up and do not jitter. */
 private const val TNUM = "tnum"
 
+/**
+ * The viewer's text size (0.85–1.25×). Snapshot state: text that reads a style follows a change; layouts that do
+ * not read text are not touched (a LocalDensity override would re-measure every layout in the app).
+ */
+object TypeScale {
+    private val state = androidx.compose.runtime.mutableFloatStateOf(1f)
+    var scale: Float
+        get() = state.floatValue
+        set(value) { state.floatValue = value }
+
+    fun apply(style: TextStyle, s: Float = scale): TextStyle {
+        if (s == 1f) return style
+        val size = style.fontSize.takeIf { it.isSp }?.let { MagType.atLeast((it.value * s).sp) } ?: style.fontSize
+        val line = style.lineHeight.takeIf { it.isSp }?.let { (it.value * s).sp } ?: style.lineHeight
+        return style.copy(fontSize = size, lineHeight = line)
+    }
+
+    fun apply(t: Typography, s: Float): Typography = if (s == 1f) t else Typography(
+        displayLarge = apply(t.displayLarge, s), displayMedium = apply(t.displayMedium, s), displaySmall = apply(t.displaySmall, s),
+        headlineLarge = apply(t.headlineLarge, s), headlineMedium = apply(t.headlineMedium, s), headlineSmall = apply(t.headlineSmall, s),
+        titleLarge = apply(t.titleLarge, s), titleMedium = apply(t.titleMedium, s), titleSmall = apply(t.titleSmall, s),
+        bodyLarge = apply(t.bodyLarge, s), bodyMedium = apply(t.bodyMedium, s), bodySmall = apply(t.bodySmall, s),
+        labelLarge = apply(t.labelLarge, s), labelMedium = apply(t.labelMedium, s), labelSmall = apply(t.labelSmall, s),
+    )
+}
+
 /** Extra text styles the Material type scale has no slot for. */
 object MagType {
     /** Small uppercase kicker ("PREMIER LEAGUE · 74'"). */
-    val Tag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.08.em, fontFeatureSettings = TNUM)
-    val Hero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = (-0.01).em)
-    val ScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
-    val Section = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
-    val Score = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 23.sp, fontFeatureSettings = TNUM)
+    private val baseTag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.08.em, fontFeatureSettings = TNUM)
+    private val baseHero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = (-0.01).em)
+    private val baseScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
+    private val baseSection = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
+    private val baseScore = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 23.sp, fontFeatureSettings = TNUM)
     /** Never below 12 sp, whatever a size setting multiplies it by. */
     fun atLeast(size: androidx.compose.ui.unit.TextUnit, min: androidx.compose.ui.unit.TextUnit = MIN_TEXT): androidx.compose.ui.unit.TextUnit =
         if (size.value < min.value) min else size
@@ -163,7 +189,15 @@ object MagType {
     /** The smallest text anywhere (badges, tags, metadata). */
     val MIN_TEXT = 12.sp
 
-    val Badge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.04.em, fontFeatureSettings = TNUM)
+    private val baseBadge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.04.em, fontFeatureSettings = TNUM)
+
+    // Scaled by the viewer's text size (Settings → Appearance & themes); never below the 12 sp floor.
+    val Tag: TextStyle get() = TypeScale.apply(baseTag)
+    val Hero: TextStyle get() = TypeScale.apply(baseHero)
+    val ScreenTitle: TextStyle get() = TypeScale.apply(baseScreenTitle)
+    val Section: TextStyle get() = TypeScale.apply(baseSection)
+    val Score: TextStyle get() = TypeScale.apply(baseScore)
+    val Badge: TextStyle get() = TypeScale.apply(baseBadge)
 }
 
 private fun schemeOf(t: ThemeTokens) = darkColorScheme(
@@ -213,7 +247,9 @@ internal val MagTypography = Typography(
 fun MagStremTheme(content: @Composable () -> Unit) {
     val tokens = ActiveTheme.tokens
     val scheme = androidx.compose.runtime.remember(tokens) { schemeOf(tokens) }
-    MaterialTheme(colorScheme = scheme, shapes = shapes, typography = MagTypography) {
+    val scale = TypeScale.scale
+    val typography = androidx.compose.runtime.remember(scale) { TypeScale.apply(MagTypography, scale) }
+    MaterialTheme(colorScheme = scheme, shapes = shapes, typography = typography) {
         // LocalContentColor is set here on purpose: the TV library's default is black, which would make every
         // Text without its own colour invisible on the dark background.
         CompositionLocalProvider(
