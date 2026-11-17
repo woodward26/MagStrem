@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -174,7 +175,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     var opening by remember { mutableStateOf(false) }
     LaunchedEffect(categoriesFocused) { if (categoriesFocused) opening = false }
     val categoriesOpen = look.categories == com.magstrem.core.model.GuideCategoryMode.ALWAYS || categoriesFocused || opening
-    val categoryWidth by androidx.compose.animation.core.animateDpAsState(if (categoriesOpen) CATEGORY_COLUMN else 0.dp, MagMotion.spring(), label = "groups")
+    // Kept as a State and read only where the column is measured: the fold then re-lays-out the guide on each
+    // animation frame without recomposing the whole screen.
+    val categoryWidth = androidx.compose.animation.core.animateDpAsState(if (categoriesOpen) CATEGORY_COLUMN else 0.dp, MagMotion.spring(), label = "groups")
     // Full-screen playback must never compete with the preview for the provider's connection.
     // OK on the channel in the preview hands that player over, still running.
     val play: (Long) -> Unit = { id -> viewModel.handOffPreview(id); onPlay(id) }
@@ -227,7 +230,13 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 }
                 Row(Modifier.weight(1f)) {
                     CategoryColumn(
-                        Modifier.width(categoryWidth).clipToBounds().onFocusChanged { categoriesFocused = it.hasFocus },
+                        Modifier
+                            .layout { measurable, constraints ->
+                                val w = categoryWidth.value.roundToPx().coerceAtLeast(0)
+                                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                                layout(w, placeable.height) { placeable.place(0, 0) }
+                            }
+                            .clipToBounds().onFocusChanged { categoriesFocused = it.hasFocus },
                         s, categoryList, categoryFocus,
                         onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
                         onCategory = { viewModel.chooseCategory(it); scope.launch { gridFocus.requestWhenReady() } },
