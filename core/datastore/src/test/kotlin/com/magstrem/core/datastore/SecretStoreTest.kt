@@ -42,9 +42,31 @@ class SecretStoreTest {
         assertThat(store.get("playlist:1:password")).isNull()
     }
 
+    @Test fun `a secret is decrypted once per run, and a new value or a removal is seen at once`() = runTest {
+        var decrypts = 0
+        val counting = object : SecretCipher {
+            private val inner = FakeCipher()
+            override fun encrypt(plain: ByteArray) = inner.encrypt(plain)
+            override fun decrypt(blob: ByteArray): ByteArray { decrypts++; return inner.decrypt(blob) }
+        }
+        val ds = storeFile()
+        DataStoreSecretStore(ds, counting).put("playlist:1:password", "hunter2")
+        // A new run (a fresh store over the same file): the first read goes through the cipher, the next ones do not.
+        val store = DataStoreSecretStore(ds, counting)
+        repeat(5) { assertThat(store.get("playlist:1:password")).isEqualTo("hunter2") }
+        assertThat(decrypts).isEqualTo(1)
+        store.put("playlist:1:password", "changed")
+        assertThat(store.get("playlist:1:password")).isEqualTo("changed")
+        store.remove("playlist:1:password")
+        assertThat(store.get("playlist:1:password")).isNull()
+        assertThat(decrypts).isEqualTo(1)
+        assertThat(ds.data.first()[stringPreferencesKey("playlist:1:password")]).isNull() // and nothing readable is left on disk
+    }
+
     @Test fun `undecryptable secret reads as missing`() = runTest {
-        val store = DataStoreSecretStore(storeFile(), BrokenCipher())
-        store.put("k", "v")
-        assertThat(store.get("k")).isNull()
+        val ds = storeFile()
+        DataStoreSecretStore(ds, BrokenCipher()).put("k", "v")
+        // A later run, with the key gone: what is on disk can no longer be read.
+        assertThat(DataStoreSecretStore(ds, BrokenCipher()).get("k")).isNull()
     }
 }

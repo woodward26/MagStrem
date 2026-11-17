@@ -47,10 +47,18 @@ class SpatialPostersInterceptor(private val posters: SpatialPosters, private val
         /** Longest a card waits for the server before showing its ordinary artwork. */
         const val TIMEOUT_MS = 2_500L
 
-        /** A timeout (null), a network error, or a 429/5xx means the server is in trouble; other answers concern only this title. */
+        /**
+         * A timeout (null), a network error, or a 429/5xx means the server is in trouble; other answers concern only
+         * this title. An address not asked again because it failed recently ([RememberedImageFailure]) is judged by
+         * the answer it got then.
+         */
         fun classify(error: ErrorResult?): SpatialFailure {
-            val http = error?.throwable as? HttpException ?: return SpatialFailure.SERVER
-            return if (http.response.code == 429 || http.response.code >= 500) SpatialFailure.SERVER else SpatialFailure.TITLE
+            val code = when (val t = error?.throwable) {
+                is HttpException -> t.response.code
+                is RememberedImageFailure -> t.code
+                else -> return SpatialFailure.SERVER
+            }
+            return if (code == 429 || code >= 500) SpatialFailure.SERVER else SpatialFailure.TITLE
         }
     }
 }

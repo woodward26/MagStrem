@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -252,21 +253,31 @@ fun StatusPill(text: String, modifier: Modifier = Modifier, dot: Color? = null) 
     }
 }
 
-/** Channel logo, or a coloured tile with the first letters of the name (as in the guide reference). */
+/**
+ * Channel logo, or a coloured tile with the first letters of the name (as in the guide reference). When the
+ * channel's own logo is missing or does not load, [alternates] are tried in turn (the logos of the channel's other
+ * versions) before the lettered tile.
+ */
 @Composable
-fun ChannelLogo(url: String?, name: String, modifier: Modifier = Modifier, size: Dp = 25.dp) {
-    var failed by remember(url) { mutableStateOf(false) }
+fun ChannelLogo(url: String?, name: String, modifier: Modifier = Modifier, size: Dp = 25.dp, alternates: List<String> = emptyList()) {
+    val candidates = remember(url, alternates) { logoCandidates(url, alternates) }
+    var index by remember(candidates) { mutableIntStateOf(0) }
+    val current = candidates.getOrNull(index)
     Box(
-        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(if (url.isNullOrBlank() || failed) MagColors.artColor(name) else MagColors.S2),
+        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(if (current == null) MagColors.artColor(name) else MagColors.S2),
         contentAlignment = Alignment.Center,
     ) {
-        if (url.isNullOrBlank() || failed) {
+        if (current == null) {
             Text(logoLetters(name), style = MagType.Score.copy(fontSize = (size.value * 0.36f).sp), color = Color.White, maxLines = 1)
         } else {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.1f), onError = { failed = true })
+            AsyncImage(model = current, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.1f), onError = { index++ })
         }
     }
 }
+
+/** The addresses to try for a logo, in order: the channel's own, then the others, without blanks or repeats. */
+internal fun logoCandidates(url: String?, alternates: List<String>): List<String> =
+    (listOfNotNull(url) + alternates).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
 internal fun logoLetters(name: String): String {
     val words = name.split(' ', '-', ':', '|', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }

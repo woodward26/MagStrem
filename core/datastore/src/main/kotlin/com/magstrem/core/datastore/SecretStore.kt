@@ -40,24 +40,50 @@ interface SecretCipher {
  * AES-256-GCM with a non-exportable key held by the Android Keystore (hardware-backed where the
  * device supports it). Blob layout: [12-byte IV][ciphertext+tag].
  *
+ * [strongBox]: when the key is first created, ask for it to live in the device's separate security chip
+ * (StrongBox, Android 9+). Few TVs have one; where it is missing or refuses, the key is created in the ordinary
+ * hardware-backed Keystore instead. A key that already exists is used as it is, whichever kind it is.
+ *
  * Replaces the deprecated androidx.security EncryptedSharedPreferences.
  */
-class KeystoreSecretCipher : SecretCipher {
+class KeystoreSecretCipher(private val strongBox: Boolean = false) : SecretCipher {
     private val alias = "magstrem.secrets.v1"
+
+    /** True when this run created the key in StrongBox (so a key that then proves unusable can be made again without it). */
+    @Volatile var createdInStrongBox: Boolean = false
+        private set
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
-        )
+        fun spec(inStrongBox: Boolean) = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .apply { if (inStrongBox && android.os.Build.VERSION.SDK_INT >= 28) setIsStrongBoxBacked(true) }
+            .build()
+        if (strongBox && strongBoxAllowed && android.os.Build.VERSION.SDK_INT >= 28) {
+            // StrongBoxUnavailableException (a ProviderException) or any other refusal: fall through to the ordinary key.
+            runCatching { generator.init(spec(true)); generator.generateKey() }.onSuccess { createdInStrongBox = true; return it }
+        }
+        generator.init(spec(false))
         return generator.generateKey()
     }
+
+    /**
+     * Removes a StrongBox key this run created, so the next use creates an ordinary one. Only ever called before
+     * anything was stored under it (see [ResilientSecretCipher]); a key from an earlier run is never touched.
+     */
+    fun dropStrongBoxKeyCreatedNow(): Boolean {
+        if (!createdInStrongBox) return false
+        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias) }
+        createdInStrongBox = false
+        strongBoxAllowed = false
+        return true
+    }
+
+    @Volatile private var strongBoxAllowed = true
 
     override fun encrypt(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -83,13 +109,17 @@ class KeystoreSecretCipher : SecretCipher {
  * plain text and out of backups. Secrets saved under one mode are never read under the other.
  */
 class ResilientSecretCipher(private val context: Context) : SecretCipher {
-    private val keystore = KeystoreSecretCipher()
+    private val keystore = KeystoreSecretCipher(
+        strongBox = android.os.Build.VERSION.SDK_INT >= 28 && context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_STRONGBOX_KEYSTORE),
+    )
     private val marker get() = java.io.File(context.noBackupFilesDir, "secrets.software")
     private val keyFile get() = java.io.File(context.noBackupFilesDir, "secrets.key")
 
     private val delegate: SecretCipher by lazy {
         if (marker.exists()) return@lazy software()
-        val works = runCatching { keystore.decrypt(keystore.encrypt(byteArrayOf(1, 2, 3))).contentEquals(byteArrayOf(1, 2, 3)) }.getOrDefault(false)
+        fun roundTrip() = runCatching { keystore.decrypt(keystore.encrypt(byteArrayOf(1, 2, 3))).contentEquals(byteArrayOf(1, 2, 3)) }.getOrDefault(false)
+        // A security chip that made the key but cannot use it: make an ordinary Keystore key and try once more.
+        val works = roundTrip() || (keystore.dropStrongBoxKeyCreatedNow() && roundTrip())
         if (works) keystore else { marker.writeText("1"); software() }
     }
 
@@ -131,21 +161,31 @@ class DataStoreSecretStore internal constructor(
 
     @Inject constructor(@ApplicationContext context: Context) : this(context.secretStore, ResilientSecretCipher(context))
 
+    /**
+     * Values already read or written in this run. Every channel change needs the playlist's login, and each read
+     * through the Keystore is a round trip to the TV's secure hardware (slower still on a StrongBox chip); what is
+     * on disk stays encrypted exactly as before, and nothing here outlives the process.
+     */
+    private val decrypted = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     override suspend fun put(key: String, value: String) {
         val blob = Base64.encodeToString(cipher.encrypt(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         store.edit { it[stringPreferencesKey(key)] = blob }
+        decrypted[key] = value
     }
 
     override suspend fun get(key: String): String? {
+        decrypted[key]?.let { return it }
         val blob = store.data.first()[stringPreferencesKey(key)] ?: return null
         return runCatching { String(cipher.decrypt(Base64.decode(blob, Base64.NO_WRAP)), Charsets.UTF_8) }
             // A key invalidated by the OS (e.g. lock-screen reset on some OEMs) makes the secret
             // unrecoverable; surface "missing" so the UI asks the user to re-enter it.
-            .getOrNull()
+            .getOrNull()?.also { decrypted[key] = it }
     }
 
     override suspend fun remove(key: String) {
         store.edit { it.remove(stringPreferencesKey(key)) }
+        decrypted.remove(key)
     }
 }
 

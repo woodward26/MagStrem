@@ -139,7 +139,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
             com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
         } else if (focused != null) {
             Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF1B2440), MagColors.Night), radius = 900f))) {
-                ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp)
+                ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp, alternates = focused.logoAlternates)
             }
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC000000), 0.32f to Color(0x44000000), 0.6f to Color(0xBB0B0F19), 1f to Color(0xF50B0F19))))
@@ -252,10 +252,11 @@ private fun ChannelCard(lc: LogicalChannel, programme: EpgProgramme?, now: Long,
                 lc.variants.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { Text(it.label, style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.TextSecondary) }
                 if (c.health?.reachable == false) Text("OFFLINE", style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.Live)
             }
-            if (c.logoUrl.isNullOrBlank()) {
+            val otherLogos = remember(lc) { lc.logoAlternates }
+            if (c.logoUrl.isNullOrBlank() && otherLogos.isEmpty()) {
                 Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 13.5.sp, lineHeight = 15.sp), color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp))
-            } else ChannelLogo(c.logoUrl, c.name, Modifier.align(Alignment.Center), size = 40.dp)
+            } else ChannelLogo(c.logoUrl, c.name, Modifier.align(Alignment.Center), size = 40.dp, alternates = otherLogos)
             if (c.isFavorite) Text("★", color = MagColors.Amber, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 9.dp))
             if (programme != null) ProgressLine(programme.progressAt(now), Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 22.dp, bottom = 7.dp), color = Color.White, height = 2.5.dp)
         }

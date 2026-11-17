@@ -508,7 +508,7 @@ private fun GuideHeader(row: LogicalChannel?, programme: EpgProgramme?, previewi
                         key == null -> Unit
                         !key.startsWith("logo:") -> AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         row != null -> Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.18f), Color.Transparent), radius = 700f))) {
-                            ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center).padding(end = 120.dp, top = 24.dp), size = 72.dp)
+                            ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center).padding(end = 120.dp, top = 24.dp), size = 72.dp, alternates = row.logoAlternates)
                         }
                     }
                 }
@@ -551,7 +551,7 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
         val subtitle = programme?.subTitle ?: programme?.episodeNumber ?: programme?.categories?.firstOrNull()
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, size = 22.dp)
+            if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, alternates = row.logoAlternates, size = 22.dp)
             if (programme != null) {
                 Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
                 Box(Modifier.width(1.dp).height(14.dp).background(MagColors.Line))
@@ -755,7 +755,7 @@ private fun GuideRow(
     // The cursor's row is "selected" for accessibility services (and tests): the grid itself holds the focus.
     Row(Modifier.fillMaxWidth().height(geometry.rowHeight).semantics { selected = rowFocused }) {
         Row(Modifier.width(geometry.channelColumn).fillMaxHeight().padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (look.channelLogos) ChannelLogo(c.logoUrl, c.name, size = geometry.logoSize)
+            if (look.channelLogos) ChannelLogo(c.logoUrl, c.name, size = geometry.logoSize, alternates = remember(lc) { lc.logoAlternates })
             if (look.channelNumbers) Text(
                 c.number.toString(), Modifier.width(geometry.numberWidth), textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp * scale), color = accent, maxLines = 1,

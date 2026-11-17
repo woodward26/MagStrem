@@ -59,6 +59,9 @@ data class ChannelHealth(
 /** One logical channel with all its alternative streams; [primary] is the preferred variant. */
 data class LogicalChannel(val primary: Channel, val variants: List<Channel>) {
     val hasAlternatives: Boolean get() = variants.size > 1
+
+    /** The other versions' logos, for when this channel's own is missing or does not load (HD, FHD and SD entries often differ only there). */
+    val logoAlternates: List<String> get() = variants.mapNotNull { it.logoUrl?.takeIf { u -> u.isNotBlank() && u != primary.logoUrl } }.distinct()
 }
 
 data class ChannelCategory(

@@ -62,6 +62,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
         return ImageLoader.Builder(context)
             .components {
                 add(com.magstrem.tv.images.SpatialPostersInterceptor(spatialPosters))
+                // After the poster server's step, so a refusal there is remembered per address too.
+                add(com.magstrem.tv.images.FailedImageInterceptor())
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
             }
             .memoryCache {
