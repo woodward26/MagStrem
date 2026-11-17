@@ -247,7 +247,8 @@ private fun MagStremApp(
     val destination = entry?.destination
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
-        destination?.hasRoute<VodPlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true
+        destination?.hasRoute<VodPlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
+        inPip // the guide's preview in a corner window: no rail or ticker around it
     val scope = rememberCoroutineScope()
     var alert by remember { mutableStateOf<Reminder?>(null) }
     val contentRequester = remember { FocusRequester() }

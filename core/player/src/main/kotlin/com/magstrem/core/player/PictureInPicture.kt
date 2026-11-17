@@ -12,8 +12,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * player screens (which say when there is a picture worth keeping, and hide their controls while it is small).
  */
 class PipHost {
-    /** A player screen is showing video that is playing. */
-    var eligible by mutableStateOf(false)
+    /**
+     * Screens with a picture worth keeping. A set, not a flag: during a screen change the incoming screen claims
+     * before the outgoing one lets go, and that must not clear the incoming claim.
+     */
+    internal val claims = androidx.compose.runtime.mutableStateSetOf<Any>()
+
+    /** A screen is showing video that is playing. Setting it claims (or lets go) on behalf of the caller. */
+    var eligible: Boolean
+        get() = claims.isNotEmpty()
+        set(value) { if (value) claims += this else claims -= this }
     /** The activity is in picture-in-picture mode now. */
     var active by mutableStateOf(false)
 }
@@ -25,8 +33,9 @@ val LocalPipHost = staticCompositionLocalOf<PipHost?> { null }
 fun PipEligibleEffect(playing: Boolean) {
     val host = LocalPipHost.current ?: return
     DisposableEffect(host, playing) {
-        host.eligible = playing
-        onDispose { host.eligible = false }
+        val claim = Any()
+        if (playing) host.claims += claim
+        onDispose { host.claims -= claim }
     }
 }
 

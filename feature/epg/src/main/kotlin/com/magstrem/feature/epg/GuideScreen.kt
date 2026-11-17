@@ -187,6 +187,24 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         viewModel.startPreview()
         onDispose { viewModel.stopPreview() }
     }
+    // The preview must not play on in the background (Home without picture-in-picture, or the window closed):
+    // stopped with the app, back on the live edge when it returns.
+    val suspended = remember { booleanArrayOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { preview?.let { it.suspendPlayback(); suspended[0] = true } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { if (suspended[0]) { suspended[0] = false; preview?.resumePlayback() } }
+    // Home while the preview plays shrinks it into a corner window (when the viewer turned that on). The grid is
+    // not composed while there: only the picture, and the guide comes back as it was, cursor included.
+    com.magstrem.core.player.PipEligibleEffect(preview != null)
+    val inPip = com.magstrem.core.player.inPictureInPicture()
+    val wasPip = remember { booleanArrayOf(false) }
+    LaunchedEffect(inPip) {
+        if (inPip) wasPip[0] = true
+        else if (wasPip[0]) { wasPip[0] = false; if (s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
+    }
+    if (inPip) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } }
+        return
+    }
     // Back closes one thing at a time: the programme details, then the groups drawer (when it slid out only because
     // the cursor went into it), and only then leaves the guide. Handled on the key path, before navigation.
     val drawerOut = categoriesFocused && look.categories != com.magstrem.core.model.GuideCategoryMode.ALWAYS

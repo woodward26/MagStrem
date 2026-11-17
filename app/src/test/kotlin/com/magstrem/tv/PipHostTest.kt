@@ -53,4 +53,19 @@ class PipHostTest {
         shown = false; compose.waitForIdle()
         assertThat(host.eligible).isFalse() // leaving the player screen
     }
+
+    @Test fun `a screen change does not lose the incoming screen's claim`() {
+        val host = PipHost()
+        var screen by mutableStateOf(0)
+        compose.setContent {
+            CompositionLocalProvider(LocalPipHost provides host) {
+                // Both screens are on during the change (as in an animated transition); the old one leaves last.
+                if (screen <= 1) Box { PipEligibleEffect(true) } // guide with its preview
+                if (screen >= 1) Box { PipEligibleEffect(true) } // full-screen player
+            }
+        }
+        screen = 1; compose.waitForIdle()
+        screen = 2; compose.waitForIdle()
+        assertThat(host.eligible).isTrue()
+    }
 }
