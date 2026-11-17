@@ -39,6 +39,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
+/** The guide's own programme search: what is typed and what matched. */
+data class GuideSearchUi(val query: String = "", val searching: Boolean = false, val hits: List<com.magstrem.core.model.ProgrammeHit> = emptyList())
+
 data class GuideUiState(
     val loading: Boolean = true,
     val playlists: List<Playlist> = emptyList(),
@@ -166,6 +169,11 @@ class GuideViewModel @Inject constructor(
                     }
                     ensureLoaded()
                     focusPreviewedChannel()
+                    // A search result in another group: the group was opened for it, now go to its row.
+                    pendingJump?.let { hit ->
+                        pendingJump = null
+                        if (!jumpTo(hit)) _state.update { it.copy(message = "${hit.channelName} is not in this playlist's list") }
+                    }
                 }
         }
         // A guide refresh that finishes while the guide is open (or since it was last loaded) brings new
@@ -438,6 +446,64 @@ class GuideViewModel @Inject constructor(
         _sourcePanel.update { it?.copy(urlResult = null) }
     }
 
+    // ---------- Programme search inside the guide ----------
+
+    private val _search = MutableStateFlow<GuideSearchUi?>(null)
+    /** Non-null while the search panel is open. */
+    val search: StateFlow<GuideSearchUi?> = _search.asStateFlow()
+    private var searchJob: Job? = null
+    private var pendingJump: com.magstrem.core.model.ProgrammeHit? = null
+
+    fun openSearch() { _search.value = GuideSearchUi() }
+    fun closeSearch() { searchJob?.cancel(); _search.value = null }
+
+    /** Upcoming programmes whose title matches, a moment after typing stops. */
+    fun setSearchQuery(query: String) {
+        val wanted = query.trim().length >= 2
+        _search.update { it?.copy(query = query, searching = wanted, hits = if (wanted) it.hits else emptyList()) }
+        searchJob?.cancel()
+        if (!wanted) return
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
+            val hits = runCatching { epg.searchProgrammes(query, 40) }.getOrDefault(emptyList())
+            _search.update { it?.copy(searching = false, hits = hits) }
+        }
+    }
+
+    /**
+     * Puts the cursor on [hit] in the grid: its channel's row, at the programme's time. A channel outside the
+     * group or filter being shown opens "All channels" first.
+     */
+    fun goToProgramme(hit: com.magstrem.core.model.ProgrammeHit) {
+        closeSearch()
+        // A group the cursor was resting on must not load a moment later and move the grid again.
+        categoryJob?.cancel()
+        pendingCategory = null
+        if (jumpTo(hit)) return
+        val s = _state.value
+        val inGroup = selection.value.second != null
+        if (inGroup || s.sportsOnly || s.hdOnly) {
+            pendingJump = hit
+            _state.update { it.copy(sportsOnly = false, hdOnly = false) }
+            if (inGroup) selectCategory(null)
+            else {
+                _state.update { it.copy(rows = filtered(allRows, it)) }
+                pendingJump = null
+                if (!jumpTo(hit)) _state.update { it.copy(message = "${hit.channelName} is not in this playlist's list") }
+            }
+        } else _state.update { it.copy(message = "${hit.channelName} is not in this playlist's list") }
+    }
+
+    private fun jumpTo(hit: com.magstrem.core.model.ProgrammeHit): Boolean {
+        val s = _state.value
+        val row = s.rows.indexOfFirst { lc -> lc.primary.id == hit.channelId || lc.variants.any { it.id == hit.channelId } }
+        if (row < 0) return false
+        val anchor = maxOf(hit.programme.startMillis, System.currentTimeMillis()).coerceIn(s.from, maxOf(s.from, s.to - 1))
+        _state.update { it.copy(focusRow = row, focusAnchor = anchor, viewStart = GuideLayout.floorToHalfHour(anchor).coerceIn(it.from, maxOf(it.from, it.to - it.span))) }
+        ensureLoaded()
+        return true
+    }
+
     fun slotsFor(row: Int): List<GuideSlot> {
         val s = _state.value
         val lc = s.rows.getOrNull(row) ?: return emptyList()
@@ -542,6 +608,7 @@ class GuideViewModel @Inject constructor(
         private const val CATEGORY_DELAY_MS = 350L
         /** A channel the panel had nothing for is asked again after this, when the cursor comes back to it. */
         private const val PANEL_RETRY_MS = 120_000L
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
 

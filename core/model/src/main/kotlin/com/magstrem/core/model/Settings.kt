@@ -85,6 +85,8 @@ data class AppSettings(
     /** Seconds the channel banner stays up after a zap (2–10). */
     val osdTimeoutSeconds: Int = 4,
     val spatialPosters: SpatialPostersPrefs = SpatialPostersPrefs(),
+    /** A small readout of missed interface frames, for checking smoothness on this TV. */
+    val showFrameCounter: Boolean = false,
 )
 
 /**

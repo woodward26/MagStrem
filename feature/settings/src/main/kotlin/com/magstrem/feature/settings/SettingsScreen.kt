@@ -433,6 +433,10 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     }
     item { SwitchRow("Show stream details in the info bar", s.showStreamInfo, { viewModel.toggleStreamInfo() }) }
     item {
+        SwitchRow("Show interface frame counter", s.showFrameCounter, { viewModel.toggleFrameCounter() },
+            subtitle = "For checking smoothness on this TV: counts frames the interface missed on each screen. Leave off for normal use.")
+    }
+    item {
         SettingRow("OK in the player's channel list", s.channelListOk.label, viewModel::cycleChannelListOk,
             subtitle = "\"Switch and close\" zaps straight back to the picture. \"List stays open\" plays the channel behind the list while you keep browsing; OK again closes it.")
     }

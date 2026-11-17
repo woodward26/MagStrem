@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
@@ -255,6 +257,32 @@ class ScreenshotTest {
         press(Key.DirectionRight)
         Thread.sleep(1200); compose.waitForIdle()
         shot("04-guide-moved")
+        // Find a programme: from the groups column, type part of a title, pick it, and the grid is on it.
+        repeat(8) { if (!focused().contains("All channels") && !focused().startsWith("Sports")) press(Key.DirectionLeft) }
+        Thread.sleep(700); compose.waitForIdle()
+        var findGuard = 0
+        while (!focused().startsWith("Find a programme") && findGuard++ < 24) press(Key.DirectionDown)
+        check(focused().startsWith("Find a programme")) { "Down the groups column should reach Find a programme, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("Part of the title", 5_000)
+        compose.onNodeWithContentDescription("Part of the title").performTextInput("dune")
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Type at least two letters.").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Searching…").fetchSemanticsNodes().isEmpty()
+        }
+        Thread.sleep(300); compose.waitForIdle()
+        shot("03e-guide-search")
+        // (A real remote's Down leaves the field for the first result; the test harness's keys are not a D-pad
+        // device to the text field, so the result takes focus directly.)
+        compose.onAllNodesWithText("HBO · ", substring = true).onFirst().requestFocus()
+        compose.waitForIdle()
+        check(focused().contains("Dune")) { "the first result should be the film, got ${focused()}" }
+        press(Key.DirectionCenter)
+        Thread.sleep(1500); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Part of the title").fetchSemanticsNodes()).isEmpty()
+        // The group changed from Kids to all channels for it, and the header shows the programme the cursor is now on.
+        assertThat(compose.onAllNodesWithText("Dune: Part Two").fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("HBO", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("03f-guide-search-result")
         open("Sports")
         waitFor("Hub", 20_000)
         Thread.sleep(1500); compose.waitForIdle()

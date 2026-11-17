@@ -156,6 +156,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
     val sourcePanel by viewModel.sourcePanel.collectAsStateWithLifecycle()
+    val searchPanel by viewModel.search.collectAsStateWithLifecycle()
     val refreshStatus by viewModel.refreshStatus.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
@@ -187,11 +188,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val drawerOut = categoriesFocused && look.categories != com.magstrem.core.model.GuideCategoryMode.ALWAYS
     fun guideBack(): Boolean = when {
         sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
+        searchPanel != null -> { viewModel.closeSearch(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
         drawerOut && s.rows.isNotEmpty() -> { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() }; true }
         else -> false
     }
-    BackHandler(enabled = sourcePanel != null || s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
@@ -235,6 +237,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         // Right before the pause on a group is over still opens that group, not the one before.
                         onRight = { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() } },
                         onCustomize = onCustomize,
+                        onSearch = viewModel::openSearch,
                     )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
@@ -352,6 +355,13 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             LaunchedEffect(msg) { kotlinx.coroutines.delay(3_000); viewModel.clearMessage() }
             GlassPanel(Modifier.align(Alignment.TopCenter).padding(24.dp)) { Text(msg, color = MagColors.Warning) }
         }
+        searchPanel?.let { ui ->
+            GuideSearchPanel(
+                ui, onQuery = viewModel::setSearchQuery,
+                onPick = { hit -> viewModel.goToProgramme(hit); scope.launch { gridFocus.requestWhenReady() } },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
         sourcePanel?.let { ui ->
             GuideSourcePanel(
                 ui, refreshStatus,
@@ -360,6 +370,43 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 onClose = { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() } },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
+        }
+    }
+}
+
+/**
+ * Programme search inside the guide: type part of a title, pick a result, and the grid moves to that channel at
+ * that time. Upcoming programmes only (what the guide can show); Back closes it.
+ */
+@Composable
+private fun GuideSearchPanel(ui: GuideSearchUi, onQuery: (String) -> Unit, onPick: (com.magstrem.core.model.ProgrammeHit) -> Unit, modifier: Modifier) {
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { field.requestWhenReady() }
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    GlassPanel(modifier.fillMaxHeight().width(520.dp).padding(vertical = 16.dp, horizontal = 12.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "head") {
+                Text("Find a programme", style = MaterialTheme.typography.headlineSmall)
+                com.magstrem.core.designsystem.TvTextField(
+                    ui.query, onQuery, "Part of the title", Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(field),
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                )
+            }
+            item(key = "state") {
+                val note = when {
+                    ui.query.trim().length < 2 -> "Type at least two letters."
+                    ui.searching -> "Searching…"
+                    ui.hits.isEmpty() -> "Nothing coming up with that in the title."
+                    else -> null
+                }
+                if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            }
+            items(ui.hits, key = { "${it.channelId}-${it.programme.startMillis}" }) { hit ->
+                com.magstrem.core.designsystem.SettingRow(
+                    hit.programme.title, null, { onPick(hit) },
+                    subtitle = "${hit.channelName} · ${fmt.format(java.util.Date(hit.programme.startMillis))}",
+                )
+            }
         }
     }
 }
@@ -567,6 +614,7 @@ private fun CategoryColumn(
     onHdOnly: () -> Unit,
     onRight: () -> Unit,
     onCustomize: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     // The list keeps its full width while the column around it folds, so it slides out instead of squashing.
     Box(modifier.fillMaxHeight()) {
@@ -596,6 +644,7 @@ private fun CategoryColumn(
         item(key = "h-filters") { Tag("Filters", Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp)) }
         item(key = "f-sport") { CategoryItem(MagIcons.Sports, "Live sport", null, s.sportsOnly, onClick = onSportsOnly, toggle = true) }
         item(key = "f-hd") { CategoryItem(MagIcons.Guide, "HD only", null, s.hdOnly, onClick = onHdOnly, toggle = true) }
+        item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch, modifier = Modifier.padding(top = 8.dp)) }
         item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize, modifier = Modifier.padding(top = 8.dp)) }
     }
     }

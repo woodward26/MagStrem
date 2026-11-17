@@ -335,6 +335,7 @@ private fun MagStremApp(
     // The viewer's own remote buttons (Settings → Remote buttons).
     val remoteMap by remember { settings.settings.map { it.remoteButtons }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptyMap())
     val capturing by remoteCommands.capturing.collectAsStateWithLifecycle()
+    val showFrameCounter by remember { settings.settings.map { it.showFrameCounter }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val livePlayer = destination?.hasRoute<PlayerRoute>() == true
     val anyPlayer = livePlayer || destination?.hasRoute<VodPlayerRoute>() == true
     val remoteScope = rememberCoroutineScope()
@@ -564,6 +565,8 @@ private fun MagStremApp(
         ) {
             com.magstrem.core.designsystem.ScoreTicker(tickerItems, label = if (hideScores) "Games" else "Latest scores")
         }
+
+        if (showFrameCounter && !inPip) com.magstrem.core.designsystem.FrameCounterOverlay(resetKey = route, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
 
         AnimatedVisibility(scoreAlert != null && alert == null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val sa = scoreAlert ?: return@AnimatedVisibility

@@ -188,6 +188,7 @@ class SettingsViewModel @Inject constructor(
     fun stepFrameRateDelay(direction: Int) = viewModelScope.launch {
         settingsRepo.setFrameRateSwitchDelayMs(state.value.settings.frameRateSwitchDelayMs + direction * 500)
     }
+    fun toggleFrameCounter() = viewModelScope.launch { settingsRepo.setShowFrameCounter(!state.value.settings.showFrameCounter) }
     fun stepOsdTimeout(direction: Int) = viewModelScope.launch {
         settingsRepo.setOsdTimeoutSeconds(state.value.settings.osdTimeoutSeconds + direction)
     }
