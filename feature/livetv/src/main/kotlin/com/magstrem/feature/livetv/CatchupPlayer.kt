@@ -143,6 +143,12 @@ data class CatchupUi(
     val scrubTargetMs: Long? = null,
     val error: String? = null,
     val reopening: Boolean = false,
+    /** The programme played to its end (it has finished airing): the picture is paused on its last frame. */
+    val ended: Boolean = false,
+    /** Other versions of the channel whose archive covers this programme, when the one playing failed. */
+    val otherVersions: Int = 0,
+    /** Which version of the channel the archive comes from, when there are several ("2 of 3"). */
+    val versionLabel: String? = null,
 )
 
 @HiltViewModel
@@ -172,6 +178,11 @@ class CatchupPlayerViewModel @Inject constructor(
 
     private class Parts(val playlistId: Long, val startMs: Long, val stopMs: Long, val remoteId: String)
 
+    /** The channel version the archive is asked from: the programme's own, or another one after a failure. */
+    private var remoteId: String? = null
+    /** Versions of the channel that keep this programme in their archive (filled when one fails). */
+    private var versions: List<com.magstrem.core.model.Channel> = emptyList()
+
     init {
         gate.acquire()
         parts = runCatching {
@@ -180,6 +191,7 @@ class CatchupPlayerViewModel @Inject constructor(
         }.getOrNull()
         viewModelScope.launch {
             val p = parts ?: run { _ui.update { it.copy(error = "This programme can't be found") }; return@launch }
+            remoteId = p.remoteId
             val s = settings.current()
             _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, vodDiskCache = false, tunneling = s.tunneledPlayback)).also {
                 it.setAudioDelayMs(s.audioDelayMs)
@@ -203,6 +215,15 @@ class CatchupPlayerViewModel @Inject constructor(
                 val now = System.currentTimeMillis()
                 if (now - t.nowMs > 30_000) _ui.update { u -> u.copy(timeline = u.timeline?.copy(nowMs = now)) }
                 if (!_ui.value.reopening) _clockMs.value = t.clockAt(c.positionMs)
+                // A finished programme stops at its own end, even when the archive stream runs on into the next one
+                // (Flussonic's timeshift_abs and some Xtream archives do), or when the stream itself has ended.
+                val atEnd = !t.onAir && !_ui.value.reopening && !_ui.value.ended &&
+                    (c.state.value.phase == com.magstrem.core.player.PlaybackPhase.ENDED ||
+                        (c.state.value.phase == com.magstrem.core.player.PlaybackPhase.PLAYING && c.positionMs + t.archiveStartMs >= t.stopMs - END_STOP_MS))
+                if (atEnd) {
+                    if (c.state.value.phase == com.magstrem.core.player.PlaybackPhase.PLAYING) c.togglePause()
+                    _ui.update { it.copy(ended = true) }
+                }
             }
         }
     }
@@ -210,11 +231,13 @@ class CatchupPlayerViewModel @Inject constructor(
     /** Asks the archive for the programme from clock time [fromMs] and plays it. */
     private fun open(fromMs: Long) {
         val p = parts ?: return
+        val rid = remoteId ?: p.remoteId
         reopenJob?.cancel()
         reopenJob = viewModelScope.launch {
-            _ui.update { it.copy(reopening = true, error = null) }
-            val stream = runCatching { channels.catchupStream(p.playlistId, p.remoteId, p.startMs, p.stopMs, fromMs) }.getOrElse { e ->
+            _ui.update { it.copy(reopening = true, error = null, ended = false) }
+            val stream = runCatching { channels.catchupStream(p.playlistId, rid, p.startMs, p.stopMs, fromMs) }.getOrElse { e ->
                 _ui.update { it.copy(reopening = false, error = e.message ?: "The archive could not be opened") }
+                findOtherVersions()
                 return@launch
             }
             val timeline = ArchiveTimeline(p.startMs, p.stopMs, stream.archiveStartMs, System.currentTimeMillis())
@@ -260,8 +283,33 @@ class CatchupPlayerViewModel @Inject constructor(
         return true
     }
 
-    fun startOver() { cancelScrub(); parts?.let { jumpTo(it.startMs) } }
+    fun startOver() {
+        cancelScrub()
+        val p = parts ?: return
+        if (_ui.value.ended) { _ui.update { it.copy(ended = false) }; open(p.startMs) } else jumpTo(p.startMs)
+    }
     fun retry() { open(_clockMs.value.takeIf { it > 0 } ?: parts?.startMs ?: return) }
+
+    /** The player reported a failure: look for other versions of the channel that keep this programme. */
+    fun onPlaybackFailed() { viewModelScope.launch { findOtherVersions() } }
+
+    private suspend fun findOtherVersions() {
+        val p = parts ?: return
+        if (versions.isEmpty()) versions = runCatching { channels.catchupVersions(p.playlistId, p.remoteId, p.startMs) }.getOrDefault(emptyList())
+        val current = remoteId ?: p.remoteId
+        _ui.update { it.copy(otherVersions = versions.count { v -> v.remoteId != current }) }
+    }
+
+    /** Plays the same moment from the next version of the channel (HD, FHD, backup …) whose archive covers it. */
+    fun tryOtherVersion() {
+        val p = parts ?: return
+        if (versions.size < 2) return
+        val i = versions.indexOfFirst { it.remoteId == (remoteId ?: p.remoteId) }
+        val next = versions[(i + 1).mod(versions.size)]
+        remoteId = next.remoteId
+        _ui.update { it.copy(versionLabel = "${next.name} (version ${versions.indexOf(next) + 1} of ${versions.size})", otherVersions = 0) }
+        retry()
+    }
     fun togglePause() = _controller.value?.togglePause()
 
     fun onStart() = _controller.value?.resumePlayback()
@@ -273,7 +321,11 @@ class CatchupPlayerViewModel @Inject constructor(
         _controller.value = null
     }
 
-    private companion object { const val SCRUB_COMMIT_MS = 800L }
+    private companion object {
+        const val SCRUB_COMMIT_MS = 800L
+        /** A finished programme is stopped this close to its end (the twice-a-second clock would overshoot otherwise). */
+        const val END_STOP_MS = 500L
+    }
 }
 
 /**
@@ -296,6 +348,7 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
     val barFocus = remember { FocusRequester() }
     val errorFocus = remember { FocusRequester() }
     val failed = ui.error != null || (player.error != null && player.phase == PlaybackPhase.ERROR)
+    LaunchedEffect(player.phase == PlaybackPhase.ERROR) { if (player.phase == PlaybackPhase.ERROR) viewModel.onPlaybackFailed() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
@@ -324,7 +377,7 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
         Modifier.fillMaxSize().background(Color.Black)
             .onBackKey(::onBack)
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || failed) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown || failed || ui.ended) return@onPreviewKeyEvent false
                 lastKey = System.nanoTime()
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
@@ -355,9 +408,31 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Can't play this from the archive", style = MaterialTheme.typography.headlineSmall)
                     Text(ui.error ?: player.error.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+                    if (ui.otherVersions > 0) Text(
+                        "Another version of this channel keeps its own archive of this programme.",
+                        style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                    )
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MagButton("Try again", viewModel::retry, Modifier.focusRequester(errorFocus))
-                        ui.channelId?.let { id -> MagButton("Watch live", { onWatchLive(id) }, live = true) }
+                        if (ui.otherVersions > 0) MagButton("Other version", viewModel::tryOtherVersion, Modifier.focusRequester(errorFocus))
+                        MagButton("Try again", viewModel::retry, if (ui.otherVersions > 0) Modifier else Modifier.focusRequester(errorFocus))
+                        ui.channelId?.let { id -> MagButton("Jump to live", { onWatchLive(id) }, live = true) }
+                        MagButton("Back", onExit)
+                    }
+                }
+            }
+            return@Box
+        }
+
+        if (ui.ended) {
+            val endFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { endFocus.requestWhenReady() }
+            GlassPanel(Modifier.align(Alignment.Center).width(600.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("End of the programme", style = MaterialTheme.typography.headlineSmall)
+                    Text(ui.title, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ui.channelId?.let { id -> MagButton("Jump to live", { onWatchLive(id) }, Modifier.focusRequester(endFocus), live = true) }
+                        MagButton("Start over", viewModel::startOver, if (ui.channelId == null) Modifier.focusRequester(endFocus) else Modifier, icon = MagIcons.Restart)
                         MagButton("Back", onExit)
                     }
                 }
@@ -406,7 +481,7 @@ private fun ArchiveHud(
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tag("Catch-up", color = LocalMagAccent.current.color)
-                    Text(ui.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
+                    Text(ui.versionLabel ?: ui.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
                     if (t != null) Text("${fmt.format(Date(t.startMs))} – ${fmt.format(Date(t.stopMs))}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 }
                 Text(ui.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -428,7 +503,9 @@ private fun ArchiveHud(
             MagIconButton(MagIcons.Forward10, "Forward 30 seconds", onForward30)
             MagButton("Start over", onStartOver, icon = MagIcons.Restart)
             Spacer(Modifier.weight(1f))
-            if (ui.channelId != null) MagButton(if (t?.onAir == true) "Watch live" else "Channel now", onWatchLive, live = t?.onAir == true)
+            // Always offered: the archive of a programme that is still on air ends at the live edge, an older one
+            // at its own end; either way the channel as it airs now is one press away.
+            if (ui.channelId != null) MagButton("Jump to live", onWatchLive, live = true)
         }
     }
 }

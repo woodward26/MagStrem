@@ -51,6 +51,8 @@ class PlaybackStressTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests.incrementAndGet()
+                // An archive the server no longer has.
+                if (request.url.encodedPath.startsWith("/gone")) return MockResponse.Builder().code(if (request.url.encodedPath.contains("410")) 410 else 404).build()
                 if (failuresLeft > 0) { failuresLeft--; return MockResponse.Builder().code(503).build() }
                 return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build()
             }
@@ -217,6 +219,30 @@ class PlaybackStressTest {
         assertThat(c.state.value.recoveryNote).isNull()
         assertThat(c.state.value.error).isNull()
         c.release()
+    }
+
+    @Test fun `an archive the server does not have fails at once with its reason, without four retries`() {
+        for (path in listOf("/gone/404/a.ts", "/gone/410/b.ts")) {
+            val c = controller()
+            val before = requests.get()
+            c.play(PlaybackRequest(1, server.url(path).toString(), emptyMap(), null, isLive = false, archive = true))
+            until(20_000) { c.state.value.phase == PlaybackPhase.ERROR }
+            assertThat(c.state.value.errorKind).isEqualTo(PlaybackErrorKind.ARCHIVE_UNAVAILABLE)
+            assertThat(c.state.value.error).contains(if ("410" in path) "HTTP 410" else "HTTP 404")
+            assertThat(c.state.value.retryAttempt).isEqualTo(0)
+            // The loader's own opening attempts only: no reconnect rounds afterwards.
+            val atError = requests.get()
+            assertThat(atError - before).isAtMost(4)
+            repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(2) }
+            assertThat(requests.get()).isEqualTo(atError)
+            c.release()
+        }
+        // The same answer for a live channel is a server problem, handled by the ordinary retries.
+        val live = controller()
+        live.play(PlaybackRequest(2, server.url("/gone/404/live.ts").toString(), emptyMap(), null))
+        until(60_000) { live.state.value.phase == PlaybackPhase.ERROR || live.state.value.phase == PlaybackPhase.RECOVERING }
+        assertThat(live.state.value.errorKind).isNotEqualTo(PlaybackErrorKind.ARCHIVE_UNAVAILABLE)
+        live.release()
     }
 
     @Test fun `persistent failure ends in a readable error, not a crash or a retry loop`() {

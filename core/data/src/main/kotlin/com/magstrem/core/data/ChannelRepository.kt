@@ -155,8 +155,9 @@ class ChannelRepository @Inject constructor(
         val ch = channelDao.getByRemoteId(playlistId, remoteId) ?: throw PlaybackUnavailableException("Channel is no longer in the playlist")
         val live = requestFor(ch)
         val now = System.currentTimeMillis()
-        if (!com.magstrem.core.playback.Catchup.available(ch.catchupDays, startMs, now)) throw PlaybackUnavailableException("This programme is not in the channel's catch-up archive")
+        com.magstrem.core.playback.Catchup.check(ch.catchupDays, startMs, now).message?.let { throw PlaybackUnavailableException(it) }
         val xtreamChannel = ch.streamUrl.startsWith(PlaylistRepository.XTREAM_SCHEME)
+        val style = com.magstrem.core.playback.Catchup.style(xtreamChannel, ch.catchupType, ch.catchupSource, ch.streamUrl)
         val step = com.magstrem.core.playback.Catchup.startGranularityMs(xtreamChannel, ch.catchupType, ch.catchupSource, ch.streamUrl)
         val from = fromMs.coerceIn(startMs, maxOf(startMs, minOf(stopMs, now) - 1_000))
         val archiveStart = from - Math.floorMod(from, step)
@@ -171,7 +172,20 @@ class ChannelRepository @Inject constructor(
             com.magstrem.core.playback.Catchup.m3u(ch.streamUrl, ch.catchupType, ch.catchupSource, archiveStart, stopMs, now)
                 ?: throw PlaybackUnavailableException("The playlist marks this channel for catch-up but does not say where its archive is")
         }
-        CatchupStream(live.copy(url = url, isLive = false, startPositionMs = 0, archive = true), archiveStart)
+        // The address with its login, tokens and Xtream path parts removed: enough to see which form was built.
+        android.util.Log.i("ChannelRepository", "catch-up ${style.name}: ${com.magstrem.core.common.Redaction.url(url)}")
+        CatchupStream(live.copy(url = url, isLive = false, startPositionMs = 0, archive = true), archiveStart, style)
+    }
+
+    /**
+     * The versions of a channel (HD, FHD, backup …) whose own archive covers a programme starting at [startMs], the
+     * given one first; another version may keep an archive when this one's is missing or refused.
+     */
+    suspend fun catchupVersions(playlistId: Long, remoteId: String, startMs: Long): List<com.magstrem.core.model.Channel> = withContext(io) {
+        val ch = channelByRemoteId(playlistId, remoteId) ?: return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        variants(ch).filter { com.magstrem.core.playback.Catchup.available(it.catchupDays, startMs, now) }
+            .sortedBy { if (it.remoteId == remoteId) 0 else 1 }
     }
 
     /** Simultaneous streams the account allows (Xtream `max_connections`); null for M3U or when unknown. */
@@ -186,4 +200,8 @@ class ChannelRepository @Inject constructor(
 }
 
 /** A catch-up stream and where on the clock it really begins (see [ChannelRepository.catchupStream]). */
-data class CatchupStream(val request: PlaybackRequest, val archiveStartMs: Long)
+data class CatchupStream(
+    val request: PlaybackRequest,
+    val archiveStartMs: Long,
+    val style: com.magstrem.core.playback.CatchupStyle = com.magstrem.core.playback.CatchupStyle.UNKNOWN,
+)

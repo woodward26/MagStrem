@@ -219,6 +219,19 @@ class LivePlayerController internal constructor(
         override fun onPlayerError(error: PlaybackException) {
             val request = current ?: return
             if (tryFfmpeg(error, request)) return
+            // An archive the server says is not there (or not there any more) does not come back by asking again.
+            val code = httpStatus(error)
+            if (request.archive && code in ARCHIVE_GONE) {
+                Log.w(TAG, "archive refused: HTTP $code for ${com.magstrem.core.common.Redaction.url(request.url)}")
+                _state.update {
+                    it.copy(
+                        phase = PlaybackPhase.ERROR, errorKind = PlaybackErrorKind.ARCHIVE_UNAVAILABLE, recoveryNote = null,
+                        error = if (code == 403) "The provider refused the archive for this time (HTTP 403). Your account may not include catch-up."
+                        else "The provider has no archive for this time (HTTP $code). It may have expired, or this channel does not record it.",
+                    )
+                }
+                return
+            }
             when (error.errorCode) {
                 PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     Log.i(TAG, "behind live window, re-syncing")
@@ -775,6 +788,19 @@ class LivePlayerController internal constructor(
         private const val DEFAULT_UA = "MagStremAI/0.1 (Android TV)"
         private const val MAX_RETRIES = 4
         private val sessionIds = AtomicInteger()
+        /** HTTP answers that mean an archive is not available: no point retrying them. */
+        private val ARCHIVE_GONE = setOf(403, 404, 410)
+
+        /** The HTTP status behind a playback error, when there is one. */
+        internal fun httpStatus(error: Throwable): Int? {
+            var t: Throwable? = error
+            repeat(8) {
+                (t as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.let { return it.responseCode }
+                t = t?.cause ?: return null
+            }
+            return null
+        }
+
         private val RETRYABLE = setOf(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

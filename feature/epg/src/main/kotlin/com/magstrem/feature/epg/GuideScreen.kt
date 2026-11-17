@@ -296,7 +296,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                                     when {
                                                         catchup != null -> { viewModel.stopPreview(); onPlayCatchup(catchup) }
                                                         row != null && (p == null || p.isAiringAt(now)) -> play(row.primary.id)
-                                                        else -> viewModel.showDetails()
+                                                        else -> {
+                                                            // An aired programme the archive does not reach: say why, then show its details.
+                                                            if (row != null && p != null && p.stopMillis <= now) s.archiveProblem(row, p)?.let(viewModel::showMessage)
+                                                            viewModel.showDetails()
+                                                        }
                                                     }
                                                     true
                                                 }

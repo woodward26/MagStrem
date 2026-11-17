@@ -10,7 +10,7 @@ enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING
 enum class DecoderChoice(val label: String) { AUTO("Auto"), HARDWARE("Hardware"), FFMPEG("FFmpeg") }
 
 /** Why playback failed: UNSUPPORTED_FORMAT lets on-demand sources fall back to server transcoding. */
-enum class PlaybackErrorKind { UNSUPPORTED_FORMAT, NETWORK, OTHER }
+enum class PlaybackErrorKind { UNSUPPORTED_FORMAT, NETWORK, OTHER, /** A catch-up archive the server says is not there. */ ARCHIVE_UNAVAILABLE }
 
 /** One selectable audio or subtitle track. [groupIndex]/[trackIndex] address it in the current Tracks. */
 data class TrackOption(

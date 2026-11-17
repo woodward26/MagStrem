@@ -86,10 +86,23 @@ data class GuideUiState(
         return maxOf(archiveFrom, GuideLayout.floorToHalfHour(System.currentTimeMillis() - days * 86_400_000L))
     }
 
-    /** The catch-up item for [programme] on [lc] (encoded media key), when its archive covers it. */
+    /**
+     * The catch-up item for [programme] on [lc] (encoded media key), when an archive covers it: the channel's own,
+     * else that of another of its versions (HD, FHD, backup …), which providers sometimes record instead.
+     */
     fun catchupKey(lc: LogicalChannel, programme: EpgProgramme): String? {
-        if (!com.magstrem.core.playback.Catchup.available(lc.primary.catchupDays, programme.startMillis, System.currentTimeMillis())) return null
-        return com.magstrem.core.model.MediaKey.catchup(lc.primary.playlistId, lc.primary.remoteId, programme.startMillis, programme.stopMillis).encode()
+        val now = System.currentTimeMillis()
+        val ch = (listOf(lc.primary) + lc.variants).firstOrNull { com.magstrem.core.playback.Catchup.available(it.catchupDays, programme.startMillis, now) } ?: return null
+        return com.magstrem.core.model.MediaKey.catchup(ch.playlistId, ch.remoteId, programme.startMillis, programme.stopMillis).encode()
+    }
+
+    /** Why [programme] on [lc] cannot be played from an archive, in words for the viewer; null when it can. */
+    fun archiveProblem(lc: LogicalChannel, programme: EpgProgramme): String? {
+        val now = System.currentTimeMillis()
+        val checks = (listOf(lc.primary) + lc.variants).map { com.magstrem.core.playback.Catchup.check(it.catchupDays, programme.startMillis, now) }
+        if (checks.any { it == com.magstrem.core.playback.ArchiveCheck.Ok }) return null
+        // The most telling reason: an archive that is too short says more than none at all.
+        return (checks.filterIsInstance<com.magstrem.core.playback.ArchiveCheck.Expired>().maxByOrNull { it.days } ?: checks.first()).message
     }
 
     /** Milliseconds of programmes across the grid. */
@@ -602,6 +615,7 @@ class GuideViewModel @Inject constructor(
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }
+    fun showMessage(text: String) = _state.update { it.copy(message = text) }
 
     companion object {
         /** Two hours of programme time are visible at once. */

@@ -74,3 +74,65 @@ class CatchupTest {
         assertThat(Catchup.startGranularityMs(false, null, null, "http://panel.tv:8080/u/p/42.ts")).isEqualTo(60_000)
     }
 }
+
+class CatchupFlussonicTest {
+    private val start = 1_794_767_400_000L // 2026-11-15 18:30 UTC
+    private val end = start + 90 * 60_000L
+    private val after = start + 150 * 60_000L // the programme has ended
+    private val during = start + 30 * 60_000L // still on air
+
+    private fun fs(live: String, type: String = "flussonic", now: Long = after) = Catchup.m3u(live, type, null, start, end, now)
+
+    @Test fun `ended programmes get a fixed window, programmes on air a window up to now`() {
+        assertThat(fs("https://fs.example/sport1/index.m3u8?token=t")).isEqualTo("https://fs.example/sport1/index-1794767400-5400.m3u8?token=t")
+        assertThat(fs("https://fs.example/sport1/index.m3u8?token=t", now = during)).isEqualTo("https://fs.example/sport1/index-1794767400-now.m3u8?token=t")
+        assertThat(fs("https://fs.example/sport1/video.m3u8")).isEqualTo("https://fs.example/sport1/video-1794767400-5400.m3u8")
+        assertThat(fs("https://fs.example/sport1/tracks-v1a1/mono.m3u8")).isEqualTo("https://fs.example/sport1/tracks-v1a1/mono-1794767400-5400.m3u8")
+    }
+
+    @Test fun `dash and mpeg-ts outputs`() {
+        assertThat(fs("https://fs.example/sport1/index.mpd")).isEqualTo("https://fs.example/sport1/index-1794767400-5400.mpd")
+        assertThat(fs("https://fs.example/sport1/index.mpd", now = during)).isEqualTo("https://fs.example/sport1/index-1794767400-now.mpd")
+        assertThat(fs("http://fs.example:8080/sport1/mpegts?token=t")).isEqualTo("http://fs.example:8080/sport1/timeshift_abs-1794767400.ts?token=t")
+        assertThat(fs("http://fs.example/sport1/index.ts")).isEqualTo("http://fs.example/sport1/timeshift_abs-1794767400.ts")
+    }
+
+    @Test fun `flussonic-hls and flussonic-ts ask for that form whatever the live address uses`() {
+        assertThat(fs("http://fs.example/sport1/mpegts?token=t", "flussonic-hls")).isEqualTo("http://fs.example/sport1/index-1794767400-5400.m3u8?token=t")
+        assertThat(fs("http://fs.example/sport1/index.m3u8?token=t", "flussonic-ts")).isEqualTo("http://fs.example/sport1/timeshift_abs-1794767400.ts?token=t")
+        assertThat(fs("http://fs.example/sport1/index.m3u8", "flussonic-hls")).isEqualTo("http://fs.example/sport1/index-1794767400-5400.m3u8")
+        assertThat(fs("http://fs.example/sport1", "flussonic")).isNull() // no output name: nothing to build on
+    }
+
+    @Test fun `flussonic is recognised without a catchup type only from names nobody else uses`() {
+        assertThat(Catchup.m3u("http://fs.example/sport1/mpegts", null, null, start, end, after)).isEqualTo("http://fs.example/sport1/timeshift_abs-1794767400.ts")
+        assertThat(Catchup.m3u("http://fs.example/sport1/video.m3u8", "default", null, start, end, after)).isEqualTo("http://fs.example/sport1/video-1794767400-5400.m3u8")
+        assertThat(Catchup.m3u("http://cdn.example/sport1/index.m3u8", null, null, start, end, after)).isNull() // too common a name to guess
+        assertThat(Catchup.startGranularityMs(false, null, null, "http://fs.example/sport1/mpegts")).isEqualTo(1_000)
+    }
+
+    @Test fun `the style of each channel is told apart`() {
+        assertThat(Catchup.style(true, null, null, "xtream://42")).isEqualTo(CatchupStyle.XTREAM)
+        assertThat(Catchup.style(false, "fs", null, "http://x/a/index.m3u8")).isEqualTo(CatchupStyle.FLUSSONIC)
+        assertThat(Catchup.style(false, "flussonic-ts", null, "http://x/a/index.m3u8")).isEqualTo(CatchupStyle.FLUSSONIC)
+        assertThat(Catchup.style(false, "shift", null, "http://x/a.m3u8")).isEqualTo(CatchupStyle.SHIFT)
+        assertThat(Catchup.style(false, "append", "?utc={utc}", "http://x/a.m3u8")).isEqualTo(CatchupStyle.APPEND)
+        assertThat(Catchup.style(false, "append", null, "http://x/a.m3u8")).isEqualTo(CatchupStyle.SHIFT)
+        assertThat(Catchup.style(false, "default", "http://x/{utc}.ts", "http://x/a.m3u8")).isEqualTo(CatchupStyle.TEMPLATE)
+        assertThat(Catchup.style(false, null, null, "http://panel.tv:8080/u/p/42.ts")).isEqualTo(CatchupStyle.XC)
+        assertThat(Catchup.style(false, null, null, "http://fs.example/sport1/mpegts")).isEqualTo(CatchupStyle.FLUSSONIC)
+        assertThat(Catchup.style(false, null, null, "http://cdn.example/a/index.m3u8")).isEqualTo(CatchupStyle.UNKNOWN)
+    }
+
+    @Test fun `the archive window says why a programme cannot be played`() {
+        val now = start + 60_000
+        assertThat(Catchup.check(7, start - 6 * 86_400_000L, now)).isEqualTo(ArchiveCheck.Ok)
+        assertThat(Catchup.check(3, start - 4 * 86_400_000L, now)).isEqualTo(ArchiveCheck.Expired(3))
+        assertThat(ArchiveCheck.Expired(3).message).isEqualTo("This programme is older than the channel's 3-day archive")
+        assertThat(ArchiveCheck.Expired(1).message).isEqualTo("This programme is older than the channel's 1-day archive")
+        assertThat(Catchup.check(0, start, now)).isEqualTo(ArchiveCheck.NoArchive)
+        assertThat(Catchup.check(null, start, now)).isEqualTo(ArchiveCheck.NoArchive)
+        assertThat(Catchup.check(3, now + 1, now)).isEqualTo(ArchiveCheck.NotStarted)
+        assertThat(ArchiveCheck.Ok.message).isNull()
+    }
+}
