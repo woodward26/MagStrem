@@ -59,7 +59,8 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.magstrem.core.data.RecommendationRepository
 import com.magstrem.core.data.media.LibraryRepository
-import com.magstrem.core.data.media.MediaSourceRepository
+import com.magstrem.core.data.media.VodPool
+import com.magstrem.core.data.media.VodShelves
 import com.magstrem.core.data.media.ProgressRepository
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
@@ -81,8 +82,6 @@ import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,33 +95,35 @@ import javax.inject.Inject
 @Immutable
 data class BrowseRow(val id: String, val title: String, val note: String?, val items: List<MediaItem>)
 
-/** The rows that can be built from titles the sources returned; pure, so it is unit-tested. */
+/**
+ * The rows of one tab, cut from that tab's [VodPool] (so no row can hold the other type); pure, so it is
+ * unit-tested. Rows with too few titles to browse are left out; a title appears once per row.
+ */
 object BrowseRows {
-    /**
-     * [recent]: newest titles of each source; [pool]: everything loaded (recent plus the first page of each
-     * collection). Rows with too few titles to browse are left out; a title appears once per row.
-     */
     fun build(
         kind: LibraryKind,
         continuing: List<MediaItem>,
         picks: List<MediaItem>,
-        recent: List<MediaItem>,
-        pool: List<MediaItem>,
+        trending: List<MediaItem>,
+        pool: VodPool,
+        random: List<MediaItem>,
     ): List<BrowseRow> = buildList {
         fun row(id: String, title: String, note: String?, items: List<MediaItem>, min: Int = 3) {
-            val list = items.distinctBy { it.key }.take(30)
+            val list = items.filter { kind.holds(it) }.distinctBy { it.key }.take(30)
             if (list.size >= min) add(BrowseRow(id, title, note, list))
         }
-        val own = pool.filter { kind.holds(it) && it.type != MediaType.SEASON && it.type != MediaType.EPISODE }
-        row("continue", "Continue watching", null, continuing, min = 1)
-        row("picks", "Picks for you", "From what you watch on this TV", picks.filter { kind.holds(it) })
-        row("recent", "Recently added", null, recent.filter { kind.holds(it) })
-        row("top", "Top rated", "By your sources' ratings", own.filter { (it.serverRating ?: 0.0) > 0 }.sortedByDescending { it.serverRating })
+        val movies = kind == LibraryKind.MOVIES
+        // Continue watching keeps episodes (they are what you resume), so it is filtered by the show's type, not the pool.
+        continuing.filter { kind.holds(it.type) }.distinctBy { it.key }.take(30)
+            .takeIf { it.isNotEmpty() }?.let { add(BrowseRow("continue", "Continue watching", null, it)) }
+        row("trending", if (movies) "Trending movies" else "Trending shows", "Trending this week on TMDB, from your sources", trending)
+        row("recent", if (movies) "New releases" else "New episodes", if (movies) "Newest on your sources" else "Shows added or updated on your sources", VodShelves.newReleases(pool))
+        row("top", "Top rated", "By your sources' ratings", VodShelves.topRated(pool))
+        row("picks", "Picks for you", "From what you watch on this TV", picks)
+        VodShelves.genres(pool).forEach { genre -> row("genre:$genre", genre, null, VodShelves.byGenre(pool, genre)) }
         // 4K only where a server analysed the file (verified), never from a title.
-        row("uhd", "In 4K", "Verified by your media server", own.filter { it.quality?.uhd == true })
-        own.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(4).forEach { (genre, _) ->
-            row("genre:$genre", genre, null, own.filter { genre in it.genres })
-        }
+        row("uhd", "In 4K", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
+        row("random", if (movies) "Random movies" else "Random shows", "Shuffled once per session", random)
     }
 }
 
@@ -130,7 +131,6 @@ data class BrowseUiState(val kind: LibraryKind? = null, val rows: List<BrowseRow
 
 @HiltViewModel
 class VodBrowseViewModel @Inject constructor(
-    private val sources: MediaSourceRepository,
     private val library: LibraryRepository,
     private val progress: ProgressRepository,
     private val recommendations: RecommendationRepository,
@@ -142,17 +142,19 @@ class VodBrowseViewModel @Inject constructor(
     /** The card opened last ("row|key"), so coming back from its page lands on it. */
     var lastOpened: String? = null
 
-    fun load(kind: LibraryKind) {
-        if (_state.value.kind == kind && job != null) return
+    /** [refresh]: gather the titles again rather than reuse this session's (Refresh on the empty page). */
+    fun load(kind: LibraryKind, refresh: Boolean = false) {
+        if (!refresh && _state.value.kind == kind && job != null) return
         job?.cancel()
         _state.value = BrowseUiState(kind = kind, loading = true)
         job = viewModelScope.launch {
-            val type = if (kind == LibraryKind.SERIES) MediaType.SERIES else MediaType.MOVIE
+            val type = kind.contentType
             var continuing = emptyList<MediaItem>()
             var picks = emptyList<MediaItem>()
-            var recent = emptyList<MediaItem>()
-            var pool = emptyList<MediaItem>()
-            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, recent, pool), loading = !done) }
+            var trending = emptyList<MediaItem>()
+            var pool = VodPool(type, emptyList(), emptyList())
+            var random = emptyList<MediaItem>()
+            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random), loading = !done) }
             launch {
                 progress.observeContinueWatching(30).collect { list ->
                     continuing = list.filter { e -> kind.holds(e.type) }.map { e ->
@@ -163,20 +165,11 @@ class VodBrowseViewModel @Inject constructor(
                 }
             }
             launch { picks = runCatching { recommendations.media(30) }.getOrDefault(emptyList()).map { it.item }; publish(false) }
-            val all = runCatching { sources.all() }.getOrDefault(emptyList())
-            // Every source at once; a slow or offline one is dropped after 12 s rather than holding the page back.
-            val perSource = all.map { src ->
-                async {
-                    withTimeoutOrNull(12_000) {
-                        val newest = runCatching { library.recentlyAdded(src.id, 24, type) }.getOrDefault(emptyList())
-                        val libs = runCatching { library.libraries(src.id) }.getOrDefault(emptyList()).filter { kind.holds(it.kind) }.take(2)
-                        val pages = libs.flatMap { l -> runCatching { library.page(src.id, l.id, 0, 60).items }.getOrDefault(emptyList()) }
-                        newest to pages
-                    } ?: (emptyList<MediaItem>() to emptyList())
-                }
-            }.awaitAll()
-            recent = perSource.flatMap { it.first }
-            pool = (recent + perSource.flatMap { it.second }).distinctBy { it.key }
+            // One gathering per tab (every source at once, a slow one dropped after 12 s); every row is cut from it.
+            pool = runCatching { library.vodPool(type, refresh) }.getOrDefault(pool)
+            random = runCatching { library.getRandomBatch(type, 20) }.getOrDefault(emptyList())
+            publish(false)
+            trending = runCatching { withTimeoutOrNull(8_000) { library.getTrending(type) } }.getOrNull().orEmpty()
             publish(true)
         }
     }

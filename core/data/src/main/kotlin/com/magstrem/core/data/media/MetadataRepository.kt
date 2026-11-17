@@ -216,6 +216,15 @@ class MetadataRepository @Inject constructor(
         return v
     }
 
+    /**
+     * TMDB's trending titles of one kind as (TMDB id, title, year), or null when the viewer has no TMDB key: no
+     * source we read says what is trending, so without TMDB there is no Trending row rather than an invented one.
+     */
+    suspend fun trending(isTv: Boolean): List<VodShelves.Trend>? = withContext(io) {
+        val tmdb = tmdbClient() ?: return@withContext null
+        runCatching { tmdb.trending(isTv).map { VodShelves.Trend(it.tmdbId, it.title, it.year) } }.getOrNull()
+    }
+
     /** Null without a TMDB credential: callers then keep the source's own details and artwork, sending nothing. */
     private suspend fun tmdbClient(): TmdbClient? {
         vault.awaitLoaded()

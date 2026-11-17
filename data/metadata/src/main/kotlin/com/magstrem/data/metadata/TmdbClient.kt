@@ -52,6 +52,9 @@ class TmdbClient(
     fun searchTv(query: String, year: Int?): List<TitleDto> =
         results(get("search/tv") { addQueryParameter("query", query); year?.let { addQueryParameter("first_air_date_year", it.toString()) } }, isTv = true)
 
+    /** TMDB's trending titles this week (the closest thing to "trending" any of our sources offers). */
+    fun trending(isTv: Boolean): List<TitleDto> = results(get(if (isTv) "trending/tv/week" else "trending/movie/week"), isTv)
+
     /** Resolves an IMDb id (as Jellyfin/Plex often provide) to a TMDB title. */
     fun findByImdb(imdbId: String): TitleDto? {
         val root = get("find/$imdbId") { addQueryParameter("external_source", "imdb_id") }.jsonObject

@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -29,7 +30,57 @@ class LibraryRepository @Inject constructor(
     private val channels: com.magstrem.core.data.ChannelRepository,
     private val epg: com.magstrem.core.data.EpgRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+    private val metadata: MetadataRepository? = null,
+    private val settings: com.magstrem.core.datastore.SettingsRepository? = null,
 ) {
+    private companion object { const val POOL_TTL_MS = 10 * 60_000L }
+
+    // ---- Movies / TV Shows tabs: one repository, typed accessors (coroutine functions, not flows) ----
+
+    private val pools = java.util.concurrent.ConcurrentHashMap<com.magstrem.core.model.VodContentType, Pair<Long, VodPool>>()
+    private val poolLocks = com.magstrem.core.model.VodContentType.entries.associateWith { kotlinx.coroutines.sync.Mutex() }
+    private val shuffle = SessionShuffle()
+
+    /**
+     * The titles a tab is built from, gathered from every source (each answering within 12 s, or left out), kept
+     * for 10 minutes so the rows of one tab come from one fetch. Sources the viewer switched off for this type
+     * (Settings → Playlists & sources) give nothing.
+     */
+    suspend fun vodPool(type: com.magstrem.core.model.VodContentType, refresh: Boolean = false): VodPool = poolLocks.getValue(type).withLock {
+        val now = System.currentTimeMillis()
+        pools[type]?.takeIf { !refresh && now - it.first < POOL_TTL_MS }?.second?.let { return@withLock it }
+        val excluded = settings?.vodExcludedSources(type).orEmpty()
+        val mediaType = if (type == com.magstrem.core.model.VodContentType.SERIES) MediaType.SERIES else MediaType.MOVIE
+        val perSource = coroutineScope {
+            sources.all().filter { it.id !in excluded }.map { src ->
+                async {
+                    withTimeoutOrNull(12_000) {
+                        val newest = runCatching { recentlyAdded(src.id, 24, mediaType) }.getOrDefault(emptyList())
+                        val libs = runCatching { libraries(src.id) }.getOrDefault(emptyList()).filter { com.magstrem.core.model.VodContentType.of(it.kind) == type }.take(2)
+                        val pages = libs.flatMap { l -> runCatching { page(src.id, l.id, 0, 60).items }.getOrDefault(emptyList()) }
+                        newest to pages
+                    } ?: (emptyList<MediaItem>() to emptyList())
+                }
+            }.awaitAll()
+        }
+        VodPool.of(type, perSource.flatMap { it.first }, perSource.flatMap { it.second }).also { pools[type] = now to it }
+    }
+
+    suspend fun getNewReleases(type: com.magstrem.core.model.VodContentType): List<MediaItem> = VodShelves.newReleases(vodPool(type))
+    suspend fun getTopRated(type: com.magstrem.core.model.VodContentType): List<MediaItem> = VodShelves.topRated(vodPool(type))
+    suspend fun getGenres(type: com.magstrem.core.model.VodContentType, max: Int = 4): List<String> = VodShelves.genres(vodPool(type), max)
+    suspend fun getByGenre(type: com.magstrem.core.model.VodContentType, genre: String): List<MediaItem> = VodShelves.byGenre(vodPool(type), genre)
+
+    /** Empty without a TMDB key: no source says what is trending, so the row is left out rather than made up. */
+    suspend fun getTrending(type: com.magstrem.core.model.VodContentType): List<MediaItem> =
+        metadata?.trending(isTv = type == com.magstrem.core.model.VodContentType.SERIES)?.let { VodShelves.trending(vodPool(type), it) }.orEmpty()
+
+    /** The same shuffle for the whole session, per type. */
+    suspend fun getRandomBatch(type: com.magstrem.core.model.VodContentType, size: Int): List<MediaItem> = shuffle.row(vodPool(type), size)
+
+    /** Forget the gathered titles (sources added, removed or switched off); Random keeps its seeds. */
+    fun clearVodPools() { pools.clear(); shuffle.reset() }
+
     suspend fun libraries(sourceId: Long): List<MediaLibrary> = guarded(sourceId) { sources.client(sourceId).libraries() }
 
     suspend fun page(sourceId: Long, libraryId: String, offset: Int, limit: Int = 60): MediaPage = guarded(sourceId) {

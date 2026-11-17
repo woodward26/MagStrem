@@ -96,6 +96,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val lowLatency = androidx.datastore.preferences.core.stringSetPreferencesKey("low_latency_channels")
         val parentalChannels = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_channels")
         val parentalGroups = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_groups")
+        /** "sourceId:MOVIE" / "sourceId:SERIES": a media source switched off for that tab. */
+        val vodExcluded = androidx.datastore.preferences.core.stringSetPreferencesKey("vod_excluded_sources")
+        val vodLanding = stringPreferencesKey("vod_landing_tab")
+        val vodLast = stringPreferencesKey("vod_last_tab")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -283,6 +287,24 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setAppearance(a: com.magstrem.core.model.AppearanceSettings) = store.edit { it[Keys.appearance] = a.encode() }
     suspend fun updateAppearance(change: (com.magstrem.core.model.AppearanceSettings) -> com.magstrem.core.model.AppearanceSettings) =
         store.edit { it[Keys.appearance] = change(com.magstrem.core.model.AppearanceSettings.decode(it[Keys.appearance])).encode() }
+    /** Media sources switched off for one on-demand tab ([type] MOVIE or SERIES). */
+    val vodExcluded: Flow<Set<String>> = store.data.map { it[Keys.vodExcluded] ?: emptySet() }
+
+    suspend fun vodExcludedSources(type: com.magstrem.core.model.VodContentType): Set<Long> =
+        vodExcluded.first().mapNotNull { e -> e.split(':').takeIf { it.size == 2 && it[1] == type.name }?.get(0)?.toLongOrNull() }.toSet()
+
+    suspend fun setVodSourceEnabled(sourceId: Long, type: com.magstrem.core.model.VodContentType, enabled: Boolean) = store.edit {
+        val key = "$sourceId:${type.name}"
+        val cur = it[Keys.vodExcluded] ?: emptySet()
+        it[Keys.vodExcluded] = if (enabled) cur - key else cur + key
+    }
+
+    /** Which on-demand tab the remote's on-demand button opens: MOVIE (default), SERIES or LAST. */
+    val vodLanding: Flow<String> = store.data.map { it[Keys.vodLanding] ?: "MOVIE" }
+    val vodLastTab: Flow<String> = store.data.map { it[Keys.vodLast] ?: "MOVIE" }
+    suspend fun setVodLanding(value: String) = store.edit { it[Keys.vodLanding] = value }
+    suspend fun setVodLastTab(value: String) = store.edit { it[Keys.vodLast] = value }
+
     suspend fun setDeadChannelCheck(enabled: Boolean) = store.edit { it[Keys.deadCheck] = enabled }
     suspend fun setHideDeadChannels(enabled: Boolean) = store.edit { it[Keys.hideDead] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = if (seconds == 0) 0 else seconds.coerceIn(2, 10) }
