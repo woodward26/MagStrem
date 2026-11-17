@@ -7,6 +7,58 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.34.0 (2026-11-17): Movies and TV Shows as separate tabs
+
+On demand is split into two rail tabs, **Movies** and **TV Shows**. There is still one details screen and one
+library repository; nothing was duplicated. There is no stored VOD catalogue (titles come live from each source),
+so there is no database migration.
+
+**Classification** (core:model `VodContentClassifier`, deterministic, done where each source is read)
+- Rules in order: Xtream endpoint (get_vod_* is a movie, get_series* is a series); the source's own declared type
+  (Jellyfin/Emby Type, Plex type, add-on type); M3U markers (series tag, Series / TV Shows group); heuristics
+  (season or episode numbers, SxxExx / 1x02 in the name, season folders on shares); otherwise Movie, and the
+  default is counted. Every client (Xtream, Jellyfin/Emby, Plex, add-ons, SMB) sets `MediaItem.contentType`
+  through it. [TESTED: VodContentClassifierTest, MediaServerClientsTest]
+- Settings → Diagnostics shows, per source, how the titles read this session were sorted (movies, shows, and how
+  many were movies only by default). [TESTED: VodSortingLinesTest]
+- Accuracy against real providers' playlists has **not** been measured: only fixtures and mock servers.
+
+**Typed repository** (core:data `LibraryRepository`)
+- `getNewReleases`, `getTopRated`, `getGenres` / `getByGenre`, `getTrending`, `getRandomBatch` per content type,
+  all cut from one gathering per tab (every source at once, 12 s each, kept 10 minutes). Rows cannot mix types.
+  [TESTED: VodShelvesTest, MediaRepositoriesTest typed accessors]
+- Trending is TMDB's weekly trending list matched to titles in your sources (by TMDB id, else title and year).
+  Without a TMDB key the row is left out and nothing is sent. [TESTED: MediaRepositoriesTest]
+- Random: seeded once per type per session (no SQL random); the same row every time you come back. [TESTED]
+
+**Tabs** (feature:library)
+- Two routes, `MoviesRoute` and `TvShowsRoute`: each tab keeps its own back stack, view models, rows and the poster
+  opened last. Switching tabs from a title page and back returns to that title page. [TESTED: ScreenshotTest
+  "movies and tv shows - each tab keeps its own back stack"]
+- Rows: Continue watching, Trending (with TMDB), New releases / New episodes, Top rated, Picks for you, up to four
+  genres, In 4K (server-verified), Random. A library too small for any shelf shows All movies / All shows.
+  [TESTED: BrowseRowsTest]
+- Empty tab: "No movies in this playlist" / "No TV shows in this playlist" with Refresh and Manage sources.
+  [TESTED: ScreenshotTest 09c-tv-shows-empty]
+- The title page branches on type (seasons and episodes for a series, none for a film). [TESTED: ScreenshotTest
+  10b-series-details]
+- The remote's on-demand button opens Movies, TV Shows or the tab used last (kept across restarts); set under
+  Settings → Media servers. [TESTED: VodTabsTest, MediaRepositoriesTest landing]
+- Each media source can be switched off for Movies or for TV Shows (Settings → Media servers); the open tab
+  gathers again, the other tab is untouched. [TESTED: MediaRepositoriesTest, ScreenshotTest]
+
+**Search**: chips All / Movies / TV Shows (default All) filter the on-demand results of one search; episodes count
+as TV Shows. [TESTED: MediaFilterTest]
+
+**Not done / limits**
+- M3U playlists' VOD entries are still channels in Live TV, not titles in Movies or TV Shows.
+- Type switches are per media source, not per IPTV playlist (Xtream sources follow their playlist).
+- Continue watching and Picks for you are kept on the tabs (filtered by type), beyond the brief's row list.
+- No macrobenchmark of tab switching (it would need a new dependency); no device run.
+- Live TV and EPG code paths were not changed.
+
+Gate: (pending)
+
 ## 0.33.0 (2026-11-17): themes and the 10-foot design system
 
 The guide-app ergonomics (dense guide, thick focus ring, what is playing marked) as a themeable design system,
