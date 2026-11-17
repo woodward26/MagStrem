@@ -91,6 +91,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val frameCounter = booleanPreferencesKey("show_frame_counter")
         val autoStop = intPreferencesKey("auto_stop_minutes")
         val lowLatency = androidx.datastore.preferences.core.stringSetPreferencesKey("low_latency_channels")
+        val parentalChannels = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_channels")
+        val parentalGroups = androidx.datastore.preferences.core.stringSetPreferencesKey("parental_locked_groups")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -264,6 +266,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val key = "$playlistId:$remoteId"
         it[Keys.lowLatency] = (it[Keys.lowLatency] ?: emptySet()).let { set -> if (enabled) set + key else set - key }
     }
+    /** Parental locks (see ParentalLocks in core:data): channels as `playlistId:remoteId`, groups as `playlistId:name`. */
+    val parentalChannels: Flow<Set<String>> = store.data.map { it[Keys.parentalChannels] ?: emptySet() }
+    val parentalGroups: Flow<Set<String>> = store.data.map { it[Keys.parentalGroups] ?: emptySet() }
+    suspend fun setParentalChannel(key: String, locked: Boolean) = store.edit { it[Keys.parentalChannels] = (it[Keys.parentalChannels] ?: emptySet()).let { s -> if (locked) s + key else s - key } }
+    suspend fun setParentalGroup(key: String, locked: Boolean) = store.edit { it[Keys.parentalGroups] = (it[Keys.parentalGroups] ?: emptySet()).let { s -> if (locked) s + key else s - key } }
     suspend fun setAutoStopMinutes(minutes: Int) = store.edit { it[Keys.autoStop] = minutes.coerceIn(0, 720) }
     suspend fun setShowFrameCounter(enabled: Boolean) = store.edit { it[Keys.frameCounter] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }

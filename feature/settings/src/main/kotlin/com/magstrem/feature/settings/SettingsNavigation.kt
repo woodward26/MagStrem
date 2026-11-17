@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object DiagnosticsRoute
 @Serializable data object HomeLayoutRoute
 @Serializable data object HiddenChannelsRoute
+@Serializable data object ParentalLocksRoute
 @Serializable data object MediaSourcesRoute
 @Serializable data class AddServerRoute(val kind: String)
 @Serializable data object PlexLinkRoute
@@ -44,8 +45,9 @@ fun NavGraphBuilder.settingsScreens(
     onOpenGuideLook: () -> Unit = {},
     onOpenRemoteButtons: () -> Unit = {},
     onOpenSpatialPosters: () -> Unit = {},
+    onOpenParental: () -> Unit = {},
 ) {
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental) }
     composable<SpatialPostersRoute> { SpatialPostersSettingsScreen() }
     composable<RemoteButtonsRoute> { RemoteButtonsScreen() }
     composable<GuideLookRoute> { GuideLookScreen() }
@@ -59,6 +61,7 @@ fun NavGraphBuilder.settingsScreens(
     composable<MetadataKeysRoute> { ApiKeysSettingsScreen() }
     composable<HomeLayoutRoute> { HomeLayoutScreen() }
     composable<HiddenChannelsRoute> { HiddenChannelsScreen() }
+    composable<ParentalLocksRoute> { ParentalLocksScreen() }
     composable<AddSourceRoute> { AddSourceScreen(onDone = onBack) }
     composable<EpgReviewRoute> { EpgReviewScreen() }
     composable<DiagnosticsRoute> { DiagnosticsScreen() }

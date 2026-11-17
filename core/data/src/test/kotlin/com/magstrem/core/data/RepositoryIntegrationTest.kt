@@ -215,6 +215,51 @@ class RepositoryIntegrationTest {
         assertThat(channels.zapList(id)).hasSize(2)
     }
 
+    @Test fun `parental locks stop a locked group and channel until the main PIN opens them`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = SettingsRepository(context)
+        val locks = ParentalLocks(settings, profiles)
+        val guarded = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, XtreamClient(OkHttpClient()), profiles, Dispatchers.IO, locks)
+        playlistBody = m3u(Triple("", "Late Film", "http://s/live/1.ts"), Triple("", "Cartoons", "http://s/live/2.ts"))
+        val pid = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(pid)
+        val all = channels.zapList(pid)
+        val film = all.first { it.name == "Late Film" }
+        val cartoons = all.first { it.name == "Cartoons" }
+        try {
+            assertThat(locks.canLock()).isFalse() // no PIN on the main profile yet
+            profiles.setPin(profiles.mainProfile()!!.id, "1234")
+            assertThat(locks.canLock()).isTrue()
+
+            // The whole group, named with other spacing and case than the playlist uses.
+            locks.setGroupLocked(pid, "  NEWS ", true)
+            assertThat(runCatching { guarded.playbackRequest(film.id) }.exceptionOrNull()).isInstanceOf(ChannelLockedException::class.java)
+            assertThat(runCatching { guarded.playbackRequest(cartoons.id) }.exceptionOrNull()).isInstanceOf(ChannelLockedException::class.java)
+            // The unguarded repository (tests, DVR by remote id) is not affected.
+            assertThat(channels.playbackRequest(film.id).url).isEqualTo("http://s/live/1.ts")
+
+            // Only one channel.
+            locks.setGroupLocked(pid, "News", false)
+            locks.setChannelLocked(film, true)
+            assertThat(runCatching { guarded.playbackRequest(film.id) }.exceptionOrNull()).isInstanceOf(ChannelLockedException::class.java)
+            assertThat(guarded.playbackRequest(cartoons.id).url).isEqualTo("http://s/live/2.ts")
+
+            // Wrong PIN keeps it shut, the right one opens every lock for the session, Lock now shuts them again.
+            assertThat(locks.unlock("9999")).isNotEqualTo(ProfileRepository.PinResult.Ok)
+            assertThat(locks.isLocked(film)).isTrue()
+            assertThat(locks.unlock("1234")).isEqualTo(ProfileRepository.PinResult.Ok)
+            assertThat(guarded.playbackRequest(film.id).url).isEqualTo("http://s/live/1.ts")
+            locks.relock()
+            assertThat(locks.isLocked(film)).isTrue()
+            assertThat(ParentalLocks.isMarked(film, setOf(ParentalLocks.channelKey(pid, film.remoteId)), emptySet())).isTrue()
+            assertThat(ParentalLocks.isMarked(cartoons, emptySet(), setOf(ParentalLocks.groupKey(pid, "news")))).isTrue()
+            assertThat(ParentalLocks.isMarked(cartoons, emptySet(), setOf(ParentalLocks.groupKey(pid + 1, "news")))).isFalse()
+        } finally {
+            locks.setChannelLocked(film, false)
+            locks.setGroupLocked(pid, "News", false)
+        }
+    }
+
     @Test fun `DRM declared in the playlist reaches the player request, and clear channels have none`() = runBlocking {
         playlistBody = """
             #EXTM3U

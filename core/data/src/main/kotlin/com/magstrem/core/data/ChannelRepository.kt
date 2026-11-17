@@ -34,6 +34,8 @@ class ChannelRepository @Inject constructor(
     private val xtream: XtreamClient,
     private val profiles: ProfileRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+    /** Parental locks; null in tests that do not need them. */
+    private val parental: ParentalLocks? = null,
 ) {
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
     private val profile = profiles.activeProfileId
@@ -108,6 +110,7 @@ class ChannelRepository @Inject constructor(
     /** Resolves a channel to a playable request, injecting credentials for Xtream at the last moment. */
     suspend fun playbackRequest(channelId: Long): PlaybackRequest = withContext(io) {
         val ch = channelDao.get(channelId) ?: throw PlaybackUnavailableException("Channel no longer exists (playlist was refreshed)")
+        parental?.let { p -> channelDao.getRow(channelId, profiles.activeId())?.toModel()?.let { p.check(it) } }
         requestFor(ch)
     }
 
@@ -153,6 +156,7 @@ class ChannelRepository @Inject constructor(
      */
     suspend fun catchupStream(playlistId: Long, remoteId: String, startMs: Long, stopMs: Long, fromMs: Long = startMs): CatchupStream = withContext(io) {
         val ch = channelDao.getByRemoteId(playlistId, remoteId) ?: throw PlaybackUnavailableException("Channel is no longer in the playlist")
+        parental?.let { p -> channelByRemoteId(playlistId, remoteId)?.let { p.check(it) } }
         val live = requestFor(ch)
         val now = System.currentTimeMillis()
         com.magstrem.core.playback.Catchup.check(ch.catchupDays, startMs, now).message?.let { throw PlaybackUnavailableException(it) }

@@ -42,6 +42,22 @@ import javax.inject.Inject
 /** The guide's own programme search: what is typed and what matched. */
 data class GuideSearchUi(val query: String = "", val searching: Boolean = false, val hits: List<com.magstrem.core.model.ProgrammeHit> = emptyList())
 
+/** Parental locks as the guide shows them. */
+data class GuideLocks(
+    val channels: Set<String> = emptySet(),
+    val groups: Set<String> = emptySet(),
+    /** Opened with the PIN in this session. */
+    val open: Boolean = false,
+    /** The main profile has a PIN, so channels can be locked from here. */
+    val canLock: Boolean = false,
+    /** A locked group waiting for the PIN (its id; null = nothing asks). */
+    val pinForGroup: Long? = null,
+    val pinError: String? = null,
+) {
+    fun isLocked(c: com.magstrem.core.model.Channel) = !open && com.magstrem.core.data.ParentalLocks.isMarked(c, channels, groups)
+    fun isMarked(c: com.magstrem.core.model.Channel) = com.magstrem.core.data.ParentalLocks.isMarked(c, channels, groups)
+}
+
 data class GuideUiState(
     val loading: Boolean = true,
     val playlists: List<Playlist> = emptyList(),
@@ -121,7 +137,26 @@ class GuideViewModel @Inject constructor(
     private val handoff: com.magstrem.core.player.PlayerHandoff,
     liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
     private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
+    private val parental: com.magstrem.core.data.ParentalLocks,
 ) : ViewModel() {
+    private val _locks = MutableStateFlow(GuideLocks())
+    val locks: StateFlow<GuideLocks> = _locks.asStateFlow()
+
+    /** Locks or unlocks a single channel (needs the main profile's PIN to exist). */
+    fun toggleChannelLock(row: LogicalChannel) = viewModelScope.launch {
+        val locked = _locks.value.isMarked(row.primary)
+        parental.setChannelLocked(row.primary, !locked)
+        _state.update { it.copy(details = null, message = if (locked) "${row.primary.name} unlocked" else "${row.primary.name} locked: it needs the main profile's PIN to play") }
+    }
+
+    fun submitGroupPin(pin: String) = viewModelScope.launch {
+        val id = _locks.value.pinForGroup ?: return@launch
+        val result = parental.unlock(pin)
+        if (result == com.magstrem.core.data.ProfileRepository.PinResult.Ok) { _locks.update { it.copy(pinForGroup = null, pinError = null) }; selectCategory(id) }
+        else _locks.update { it.copy(pinError = result.error) }
+    }
+
+    fun cancelGroupPin() = _locks.update { it.copy(pinForGroup = null, pinError = null) }
 
     /** Live games by the channel showing each, for score pills on the programmes airing now. */
     val liveBoard: StateFlow<com.magstrem.core.data.sports.LiveBoard> = liveScoreboard.board
@@ -206,6 +241,12 @@ class GuideViewModel @Inject constructor(
         viewModelScope.launch { settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l -> _state.update { it.copy(look = l) } } }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
         viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(parental.lockedChannels, parental.lockedGroups, parental.unlocked) { c, g, open -> Triple(c, g, open) }.collect { (c, g, open) ->
+                val can = runCatching { parental.canLock() }.getOrDefault(false)
+                _locks.update { it.copy(channels = c, groups = g, open = open, canLock = can) }
+            }
+        }
+        viewModelScope.launch {
             recorder.observe().collect { r -> _state.update { it.copy(recordings = r.filter { x -> x.state == RecordingState.SCHEDULED || x.state == RecordingState.RECORDING }) } }
         }
     }
@@ -218,7 +259,17 @@ class GuideViewModel @Inject constructor(
     }
 
     fun selectPlaylist(id: Long) { if (selection.value.first != id) selection.value = id to null; _state.update { it.copy(focusRow = 0) } }
-    fun selectCategory(id: Long?) { selection.value = selection.value.first to id; _state.update { it.copy(focusRow = 0) } }
+    fun selectCategory(id: Long?) {
+        // A locked group is not opened without the PIN.
+        val pid = selection.value.first
+        val name = id?.let { cid -> _state.value.categories.firstOrNull { it.id == cid }?.name }
+        val l = _locks.value
+        if (pid != null && name != null && !l.open && com.magstrem.core.data.ParentalLocks.groupKey(pid, name) in l.groups) {
+            _locks.update { it.copy(pinForGroup = id, pinError = null) }
+            return
+        }
+        selection.value = selection.value.first to id; _state.update { it.copy(focusRow = 0) }
+    }
 
     fun cycleCategory() {
         val cats = _state.value.categories

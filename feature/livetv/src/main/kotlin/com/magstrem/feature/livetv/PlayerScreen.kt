@@ -248,6 +248,8 @@ fun PlayerScreen(
                 // then press that button too (it would open the guide).
                 if (event.type == KeyEventType.KeyUp && swallowOkUp && isOk(event)) { swallowOkUp = false; return@onPreviewKeyEvent true }
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // The PIN pad takes every key (its PIN is a sequence of remote presses).
+                if (ui.lockedChannel != null) return@onPreviewKeyEvent false
                 swallowOkUp = false
                 lastInteraction = System.nanoTime()
                 // Right closes it, except on the tabs, where it moves to the next tab.
@@ -311,6 +313,16 @@ fun PlayerScreen(
         }
 
         NumericOverlay(ui.numericPending, ui.numericNotFound, Modifier.align(Alignment.TopEnd).padding(40.dp))
+
+        ui.lockedChannel?.let { locked ->
+            com.magstrem.core.designsystem.BackLayer(onBack = viewModel::cancelLockPin)
+            com.magstrem.core.designsystem.PinPad(
+                title = "${locked.name} is locked",
+                message = "Enter the main profile's PIN. Locked channels stay open until MagStrem is restarted.",
+                onSubmit = { pin -> viewModel.submitLockPin(pin) }, onCancel = viewModel::cancelLockPin,
+                modifier = Modifier.align(Alignment.Center), error = ui.lockError,
+            )
+        }
 
         // The score is not on screen all the time. It comes up with the controls, for a few seconds when the
         // score changes, or while the viewer has pinned it. Non-focusable: never steals the remote.

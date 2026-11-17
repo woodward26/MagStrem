@@ -32,6 +32,7 @@ object MagIcons {
     val Settings = outline("settings", circle(12f, 12f, 3f), "M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2")
     val Search = outline("search", circle(11f, 11f, 7f), "M20 20l-4-4")
     val Channels = outline("channels", "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01")
+    val Lock = outline("lock", rect(5f, 11f, 14f, 10f, 2f), "M8 11V7a4 4 0 0 1 8 0v4")
     val Play = outline("play", filled = listOf("M7 4.5v15l12.5-7.5z"))
     val News = outline("news", rect(3f, 4f, 15f, 16f, 1.5f), "M18 8h3v10a2 2 0 0 1-2 2h-1M7 8h7M7 12h7M7 16h4")
     val Film = outline("film", rect(3f, 4f, 18f, 16f, 2f), "M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4")

@@ -532,6 +532,7 @@ private fun MagStremApp(
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onOpenSpatialPosters = { nav.navigate(com.magstrem.feature.settings.SpatialPostersRoute) },
+                    onOpenParental = { nav.navigate(com.magstrem.feature.settings.ParentalLocksRoute) },
                     onOpenSports = { nav.navigate(SportsSettingsRoute) },
                     onOpenLicenses = { nav.navigate(com.magstrem.feature.settings.LicensesRoute) },
                     onOpenCaptions = { nav.navigate(com.magstrem.feature.settings.CaptionSettingsRoute) },

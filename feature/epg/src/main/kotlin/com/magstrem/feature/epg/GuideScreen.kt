@@ -158,6 +158,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
     val sourcePanel by viewModel.sourcePanel.collectAsStateWithLifecycle()
     val searchPanel by viewModel.search.collectAsStateWithLifecycle()
+    val locks by viewModel.locks.collectAsStateWithLifecycle()
     val refreshStatus by viewModel.refreshStatus.collectAsStateWithLifecycle()
     val gridFocus = remember { FocusRequester() }
     val detailsFocus = remember { FocusRequester() }
@@ -333,6 +334,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                             span = s.span,
                                             look = look,
                                             geometry = geometry,
+                                            locked = locks.isLocked(lc.primary),
                                         )
                                     }
                                 }
@@ -347,6 +349,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             val row = s.rows.getOrNull(s.focusRow)
             if (row != null) {
                 val p = slot.programme
+                val lockAction = if (locks.canLock) (if (locks.isMarked(row.primary)) "Unlock channel" else "Lock channel") to { viewModel.toggleChannelLock(row); Unit } else null
+                androidx.compose.runtime.CompositionLocalProvider(LocalChannelLock provides lockAction) {
                 ProgrammeDetails(slot, row, p != null && viewModel.reminderFor(p, row.primary.remoteId) != null, detailsFocus, timeFmt,
                     recording = p?.let { viewModel.recordingFor(it, row.primary.remoteId) },
                     onWatch = { play(row.primary.id) },
@@ -362,7 +366,17 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     modifier = Modifier.align(Alignment.CenterEnd),
                     onGuideSource = { viewModel.hideDetails(); viewModel.openSourcePanel() },
                 )
+                }
             }
+        }
+        if (locks.pinForGroup != null) {
+            com.magstrem.core.designsystem.BackLayer(onBack = viewModel::cancelGroupPin)
+            com.magstrem.core.designsystem.PinPad(
+                title = "This group is locked",
+                message = "Enter the main profile's PIN. Locked groups stay open until MagStrem is restarted.",
+                onSubmit = viewModel::submitGroupPin, onCancel = viewModel::cancelGroupPin,
+                modifier = Modifier.align(Alignment.Center), error = locks.pinError,
+            )
         }
         s.message?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(3_000); viewModel.clearMessage() }
@@ -760,6 +774,8 @@ private fun GuideRow(
     span: Long,
     look: com.magstrem.core.model.GuideLook,
     geometry: GuideGeometry,
+    /** Parental lock in force: marked beside the name. */
+    locked: Boolean = false,
 ) {
     val c = lc.primary
     val now = System.currentTimeMillis()
@@ -776,6 +792,7 @@ private fun GuideRow(
             if (look.channelNames) Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp * scale), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             else Spacer(Modifier.weight(1f))
             when {
+                locked -> Icon(MagIcons.Lock, contentDescription = "Locked", tint = MagColors.Warning, modifier = Modifier.size(13.dp))
                 playing -> Icon(MagIcons.Play, contentDescription = "Playing in the preview", tint = MagColors.Sky, modifier = Modifier.size(12.dp))
                 (c.catchupDays ?: 0) > 0 -> Icon(MagIcons.History, contentDescription = "Catch-up", tint = MagColors.Mute, modifier = Modifier.size(13.dp))
             }
@@ -852,7 +869,11 @@ private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: 
     MagButton(if (row.primary.isFavorite) "Remove from Favourites" else "Add to Favourites", onFavorite)
     MagButton("Assign guide data", onAssignGuide)
     MagButton("Hide channel", onHide)
+    LocalChannelLock.current?.let { (label, onLock) -> MagButton(label, onLock) }
 }
+
+/** The lock button for the channel in the details panel ("Lock channel" / "Unlock channel"); null when locks cannot be set. */
+private val LocalChannelLock = androidx.compose.runtime.staticCompositionLocalOf<Pair<String, () -> Unit>?> { null }
 
 @Composable
 private fun ProgrammeDetails(

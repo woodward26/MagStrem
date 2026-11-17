@@ -105,6 +105,7 @@ fun SettingsScreen(
     onOpenGuideLook: () -> Unit = {},
     onOpenRemoteButtons: () -> Unit = {},
     onOpenSpatialPosters: () -> Unit = {},
+    onOpenParental: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -120,7 +121,7 @@ fun SettingsScreen(
     LaunchedEffect(section) { if (section == SettingsSection.BACKUP) viewModel.loadBackups() }
     val actions = SettingsActions(
         onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources,
-        onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons, onOpenSpatialPosters,
+        onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons, onOpenSpatialPosters, onOpenParental,
         onAudioLanguage = { languagePicker = "audio" }, onSubtitleLanguage = { languagePicker = "subtitles" },
     )
 
@@ -212,6 +213,7 @@ private class SettingsActions(
     val guideLook: () -> Unit,
     val remoteButtons: () -> Unit,
     val spatialPosters: () -> Unit,
+    val parental: () -> Unit,
     val onAudioLanguage: () -> Unit,
     val onSubtitleLanguage: () -> Unit,
 )
@@ -468,6 +470,7 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     item { SectionTitle("You", Modifier.padding(top = 10.dp)) }
     item { SettingRow("Profiles", null, a.profiles, subtitle = "Add, rename or remove profiles. Each has its own favourites, history and Home.") }
     item { SettingRow("Home screen layout", null, a.homeLayout, subtitle = "Choose and order the rows on Home for this profile.") }
+    item { SettingRow("Parental locks", null, a.parental, subtitle = "Lock channel groups or single channels behind the main profile's PIN.") }
     item { SettingRow("Hidden channels", null, a.hidden, subtitle = "Restore channels you hid from lists.") }
     item { SettingRow("Remote buttons", null, a.remoteButtons, subtitle = "Give your remote's buttons the jobs you want.") }
     item { SwitchRow("Private viewing", s.privateViewing, { viewModel.togglePrivateViewing() }, subtitle = "While on, nothing is added to Continue watching, recent channels or your servers' history.") }

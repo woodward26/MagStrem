@@ -44,6 +44,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class LiveUiState(
+    /** A locked channel waiting for the PIN (parental locks); null when nothing asks. */
+    val lockedChannel: Channel? = null,
+    /** What the PIN pad says after a wrong try. */
+    val lockError: String? = null,
     val channel: Channel? = null,
     val variants: List<Channel> = emptyList(),
     val nowNext: NowNext = NowNext(null, null),
@@ -92,6 +96,7 @@ class PlayerViewModel @Inject constructor(
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
+    private val parental: com.magstrem.core.data.ParentalLocks,
 ) : ViewModel() {
     /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
     private var session: Pair<Channel, Long>? = null
@@ -294,7 +299,14 @@ class PlayerViewModel @Inject constructor(
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
             if (settle) delay(ZAP_SETTLE_MS) // cancelled by the next press; the banner already shows this channel
-            val request = (cachedRequest(channel.id) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
+            // A prefetched request was made before the lock check: locked channels always go through the repository.
+            val request = ((if (parental.isLocked(channel)) null else cachedRequest(channel.id)) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
+                if (e is com.magstrem.core.data.ChannelLockedException) {
+                    // Stop whatever played before: a locked channel shows nothing, not the previous picture.
+                    _controller.value?.suspendPlayback()
+                    _ui.update { it.copy(lockedChannel = channel, lockError = null, message = "${channel.name} is locked") }
+                    return@launch
+                }
                 _ui.update { it.copy(message = e.message ?: "Cannot open this channel.") }
                 if (autoFailover) failover()
                 return@launch
@@ -693,6 +705,18 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bufferedMs(): Long = _controller.value?.bufferedMs ?: 0
+
+    /** The PIN for a locked channel: right opens every lock for the session and plays the channel. */
+    fun submitLockPin(pin: String) = viewModelScope.launch {
+        val channel = _ui.value.lockedChannel ?: return@launch
+        val result = parental.unlock(pin)
+        if (result == com.magstrem.core.data.ProfileRepository.PinResult.Ok) {
+            _ui.update { it.copy(lockedChannel = null, lockError = null, message = null) }
+            tune(channel, userInitiated = true)
+        } else _ui.update { it.copy(lockError = result.error) }
+    }
+
+    fun cancelLockPin() = _ui.update { it.copy(lockedChannel = null, lockError = null) }
 
     /** How far behind the broadcast the picture is, when the stream can say (HLS, DASH); null otherwise. */
     fun liveOffsetMs(): Long? = _controller.value?.liveOffsetMs()
