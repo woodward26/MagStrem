@@ -157,6 +157,7 @@ class XtreamVodClient(
         val name = o.str("name") ?: return null
         return MediaItem(
             key = MediaKey(sourceId, "m$id.$ext"), type = MediaType.MOVIE, title = name,
+            contentType = classify("get_vod_streams", name),
             posterUrl = o.str("stream_icon"), serverRating = o.dbl("rating")?.takeIf { it > 0 },
             tmdbId = (o.str("tmdb") ?: o.str("tmdb_id"))?.toLongOrNull()?.takeIf { it > 0 },
             year = o.str("year")?.toIntOrNull(),
@@ -167,6 +168,7 @@ class XtreamVodClient(
         val id = o.long("series_id") ?: return null
         return MediaItem(
             key = MediaKey(sourceId, "s$id"), type = MediaType.SERIES, title = o.str("name") ?: return null,
+            contentType = classify("get_series", o.str("name").orEmpty()),
             year = (o.str("releaseDate") ?: o.str("release_date"))?.take(4)?.toIntOrNull(),
             overview = o.str("plot"), posterUrl = o.str("cover"), backdropUrl = backdrop(o),
             genres = o.str("genre")?.split(',', '/')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
@@ -181,6 +183,7 @@ class XtreamVodClient(
         val info = o.obj("info")
         return MediaItem(
             key = MediaKey(sourceId, "e$id.$ext"), type = MediaType.EPISODE,
+            contentType = classify("get_series_info", o.str("title").orEmpty()),
             title = o.str("title") ?: "Episode ${o.str("episode_num")}",
             overview = info?.str("plot"), posterUrl = info?.str("movie_image") ?: season.posterUrl, backdropUrl = season.backdropUrl,
             runtimeMs = info?.long("duration_secs")?.times(1000), parentKey = season.key, seriesKey = season.seriesKey,
@@ -213,4 +216,11 @@ class XtreamVodClient(
         const val RECENT_TTL_MS = 30 * 60_000L
         const val RECENT_KEEP = 40
     }
+
+    /** Xtream says what a title is by the endpoint it comes from. */
+    private fun classify(endpoint: String, title: String) =
+        com.magstrem.core.model.VodContentClassifier.classify(
+            com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.XTREAM, title, endpoint = endpoint, sourceKey = sourceId.toString()),
+        ).type
+
 }

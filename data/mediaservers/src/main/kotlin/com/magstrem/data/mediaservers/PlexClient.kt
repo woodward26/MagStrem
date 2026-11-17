@@ -171,6 +171,9 @@ class PlexServerClient(
         return MediaItem(
             key = MediaKey(sourceId, key),
             type = type,
+            contentType = com.magstrem.core.model.VodContentClassifier.classify(
+                com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.PLEX, m.str("title").orEmpty(), declaredType = m.str("type"), sourceKey = sourceId.toString()),
+            ).type,
             title = m.str("title") ?: "Untitled",
             quality = QualityInfo.plex(m.arr("Media").firstOrNull()?.objOrNull()),
             year = m.int("year"),

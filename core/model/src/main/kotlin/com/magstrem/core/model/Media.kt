@@ -131,6 +131,11 @@ data class MediaItem(
     val premiereAt: Long? = null,
     /** Technical quality read from the file's own media info (never guessed from the title). */
     val quality: MediaQuality? = null,
+    /**
+     * Movies or TV Shows tab. Set by the source client when it reads the server's answer (VodContentClassifier);
+     * the default follows [type], which is right for every source except loose files on a share.
+     */
+    val contentType: VodContentType = VodContentType.of(type),
 ) {
     val isPlayable: Boolean get() = type == MediaType.MOVIE || type == MediaType.EPISODE || type == MediaType.VIDEO
 

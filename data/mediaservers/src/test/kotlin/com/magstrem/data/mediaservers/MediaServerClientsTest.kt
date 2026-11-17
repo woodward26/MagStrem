@@ -92,6 +92,8 @@ class MediaServerClientsTest {
 
         val show = page.items[1]
         assertThat(show.type).isEqualTo(MediaType.SERIES)
+        assertThat(show.contentType).isEqualTo(com.magstrem.core.model.VodContentType.SERIES) // Jellyfin Type=Series
+        assertThat(matrix.contentType).isEqualTo(com.magstrem.core.model.VodContentType.MOVIE)
         val season = c.children(show).single()
         val ep = c.children(season).single()
         assertThat(ep.displayTitle).isEqualTo("S1 E1 · Pilot")
@@ -183,6 +185,7 @@ class MediaServerClientsTest {
         assertThat(movies.nextOffset).isEqualTo(1)
         val m = movies.items.single()
         assertThat(m.key.itemId).isEqualTo("m501.mkv")
+        assertThat(m.contentType).isEqualTo(com.magstrem.core.model.VodContentType.MOVIE) // get_vod_streams
         assertThat(c.stream(m).url).endsWith("/movie/u/p/501.mkv")
         val detail = c.item(m.key.itemId)
         assertThat(detail.tmdbId).isEqualTo(603)
@@ -196,6 +199,9 @@ class MediaServerClientsTest {
         val ep = c.children(seasons[1]).single()
         assertThat(ep.key.itemId).isEqualTo("e9002.mp4")
         assertThat(ep.displayTitle).isEqualTo("S2 E1 · Return")
+        // get_series and get_series_info: the show and its episodes are TV Shows content.
+        assertThat(show.contentType).isEqualTo(com.magstrem.core.model.VodContentType.SERIES)
+        assertThat(ep.contentType).isEqualTo(com.magstrem.core.model.VodContentType.SERIES)
         assertThat(c.stream(ep).url).endsWith("/series/u/p/9002.mp4")
 
         // Recently added: newest first by the panel's "added" date, films and series apart.

@@ -62,6 +62,10 @@ class SmbMediaClient(
         return MediaItem(
             key = MediaKey(sourceId, e.path),
             type = MediaType.VIDEO,
+            // Loose files: an episode pattern in the name or a "Season n" folder puts it under TV Shows.
+            contentType = com.magstrem.core.model.VodContentClassifier.classify(
+                com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.SMB, e.name, season = clean.season, episode = clean.episode, path = e.path, sourceKey = sourceId.toString()),
+            ).type,
             title = clean.title,
             year = clean.year,
             seasonNumber = clean.season,

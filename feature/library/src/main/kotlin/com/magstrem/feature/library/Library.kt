@@ -122,7 +122,7 @@ data class LibraryUiState(
 
     /** The titles of the open collection that pass [filter]. Folders always show, so they stay browsable. */
     val shown: List<MediaItem>
-        get() = items.filter { it.type == MediaType.FOLDER || kind.holds(it.type) }.let { list ->
+        get() = items.filter { it.type == MediaType.FOLDER || kind.holds(it) }.let { list ->
             when (filter) {
                 LibraryFilter.ALL -> list
                 LibraryFilter.UNWATCHED -> list.filter { it.type == MediaType.FOLDER || (it.progress == null && !it.serverCompleted && (it.serverPositionMs ?: 0) == 0L) }
@@ -140,6 +140,12 @@ enum class LibraryKind(val label: String, val noun: String) {
         SERIES -> type == MediaType.SERIES || type == MediaType.SEASON || type == MediaType.EPISODE
         MOVIES -> type != MediaType.SERIES && type != MediaType.SEASON && type != MediaType.EPISODE
     }
+
+    /** Whether a title belongs in this tab: decided by its content type, set when the source was read. */
+    fun holds(item: MediaItem): Boolean = item.type != MediaType.FOLDER && item.contentType == contentType
+
+    val contentType: com.magstrem.core.model.VodContentType
+        get() = if (this == SERIES) com.magstrem.core.model.VodContentType.SERIES else com.magstrem.core.model.VodContentType.MOVIE
 }
 
 /** Which titles of a collection the wall shows. Applies to what has been loaded; more loads as you scroll. */

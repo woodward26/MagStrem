@@ -215,6 +215,9 @@ class JellyfinClient(
         val backdrop = image(id, "Backdrop/0", backdropTag, 1080)
             ?: o.str("ParentBackdropItemId")?.let { pid -> image(pid, "Backdrop/0", (o["ParentBackdropImageTags"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }, 1080) }
         return MediaItem(
+            contentType = com.magstrem.core.model.VodContentClassifier.classify(
+                com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.JELLYFIN, o.str("Name").orEmpty(), declaredType = o.str("Type"), sourceKey = sourceId.toString()),
+            ).type,
             key = MediaKey(sourceId, id),
             type = type,
             title = o.str("Name") ?: "Untitled",

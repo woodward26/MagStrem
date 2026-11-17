@@ -113,10 +113,10 @@ object BrowseRows {
             val list = items.distinctBy { it.key }.take(30)
             if (list.size >= min) add(BrowseRow(id, title, note, list))
         }
-        val own = pool.filter { kind.holds(it.type) && it.type != MediaType.SEASON && it.type != MediaType.EPISODE }
+        val own = pool.filter { kind.holds(it) && it.type != MediaType.SEASON && it.type != MediaType.EPISODE }
         row("continue", "Continue watching", null, continuing, min = 1)
-        row("picks", "Picks for you", "From what you watch on this TV", picks.filter { kind.holds(it.type) })
-        row("recent", "Recently added", null, recent.filter { kind.holds(it.type) })
+        row("picks", "Picks for you", "From what you watch on this TV", picks.filter { kind.holds(it) })
+        row("recent", "Recently added", null, recent.filter { kind.holds(it) })
         row("top", "Top rated", "By your sources' ratings", own.filter { (it.serverRating ?: 0.0) > 0 }.sortedByDescending { it.serverRating })
         // 4K only where a server analysed the file (verified), never from a title.
         row("uhd", "In 4K", "Verified by your media server", own.filter { it.quality?.uhd == true })
@@ -196,7 +196,7 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
     val focused = remember(kind) { mutableStateOf<MediaItem?>(null) }
     var hero by remember(kind) { mutableStateOf<MediaItem?>(null) }
     LaunchedEffect(kind) { snapshotFlow { focused.value }.debounce(120).collect { if (it != null) hero = it } }
-    val shownHero = (hero ?: s.rows.firstOrNull()?.items?.firstOrNull())?.takeIf { s.kind == kind && kind.holds(it.type) }
+    val shownHero = (hero ?: s.rows.firstOrNull()?.items?.firstOrNull())?.takeIf { s.kind == kind && kind.holds(it) }
     val restore = remember { FocusRequester() }
     val restoreTarget = viewModel.lastOpened
     LaunchedEffect(restoreTarget, s.rows.isNotEmpty()) { if (restoreTarget != null && s.rows.isNotEmpty()) restore.requestWhenReady() }

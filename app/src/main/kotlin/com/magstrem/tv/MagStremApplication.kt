@@ -33,6 +33,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
 
     override fun onCreate() {
         super.onCreate()
+        // Titles no rule could place go under Movies; logged (source kind only, no titles) so misclassifications show.
+        com.magstrem.core.model.VodContentClassifier.onDefaulted = { raw -> android.util.Log.i("MagVod", "classified as movie by default (${raw.source})") }
         scheduler.schedulePeriodic()
         // Live games are matched to channels through the guide: make sure it is current from the start.
         scheduler.refreshEpgIfStale(epg)

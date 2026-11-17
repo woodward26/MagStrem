@@ -300,6 +300,9 @@ class StremioAddonClient(
         val year = o.s("releaseInfo")?.take(4)?.toIntOrNull() ?: o.s("year")?.take(4)?.toIntOrNull()
         return MediaItem(
             key = MediaKey(sourceId, "$type|$id"), type = kind, title = o.s("name") ?: return null, year = year,
+            contentType = com.magstrem.core.model.VodContentClassifier.classify(
+                com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.ADDON, o.s("name").orEmpty(), declaredType = type, sourceKey = sourceId.toString()),
+            ).type,
             overview = o.s("description"), posterUrl = o.s("poster"), backdropUrl = o.s("background"),
             runtimeMs = o.s("runtime")?.let { Regex("""(\d+)\s*min""").find(it)?.groupValues?.get(1)?.toLongOrNull()?.times(60_000) },
             genres = o.strings("genres").ifEmpty { o.strings("genre") },
