@@ -57,7 +57,7 @@ as TV Shows. [TESTED: MediaFilterTest]
 - No macrobenchmark of tab switching (it would need a new dependency); no device run.
 - Live TV and EPG code paths were not changed.
 
-Gate: (pending)
+Gate: assembleDebug OK · 470 unit and Robolectric tests, 0 failures (full run), tab and D-pad tests rerun after the lint fix (14 + 6 + 7 pass) · lint clean · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Not run on a device.
 
 ## 0.33.0 (2026-11-17): themes and the 10-foot design system
 

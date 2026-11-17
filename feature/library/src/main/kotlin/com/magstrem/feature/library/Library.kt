@@ -284,7 +284,7 @@ class LibraryViewModel @Inject constructor(
 
 @Composable
 fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
-    remember(viewModel, kind) { viewModel.bind(kind) }
+    LaunchedEffect(viewModel, kind) { viewModel.bind(kind) } // the view model waits for this before loading
     val s by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = s.folders.isNotEmpty()) { viewModel.upFolder() }
     AmbientBackground {
