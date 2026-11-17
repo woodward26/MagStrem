@@ -93,3 +93,18 @@ class ThemeManagerTest {
         assertThat(AppearanceSettings.decode("theme=;rows=HUGE;font=9;osdinfo=12")).isEqualTo(AppearanceSettings.Default.copy(fontScale = 1.25f))
     }
 }
+
+class ParallaxGateTest {
+    @Test fun `parallax is on by default, only for layered art, and never on a low-memory TV`() {
+        com.google.common.truth.Truth.assertThat(com.magstrem.core.model.AppearanceSettings.Default.parallax).isTrue()
+        com.google.common.truth.Truth.assertThat(Parallax.applies(enabled = true, layers = 2, lowMemory = false)).isTrue()
+        com.google.common.truth.Truth.assertThat(Parallax.applies(enabled = true, layers = 1, lowMemory = false)).isFalse() // a single picture never shifts
+        com.google.common.truth.Truth.assertThat(Parallax.applies(enabled = true, layers = 2, lowMemory = true)).isFalse()
+        com.google.common.truth.Truth.assertThat(Parallax.applies(enabled = false, layers = 2, lowMemory = false)).isFalse()
+        com.google.common.truth.Truth.assertThat(Parallax.isLowMemory(isLowRamDevice = false, totalBytes = 1_536L * 1024 * 1024)).isTrue() // 1.5 GB
+        com.google.common.truth.Truth.assertThat(Parallax.isLowMemory(isLowRamDevice = false, totalBytes = 4L * 1024 * 1024 * 1024)).isFalse()
+        com.google.common.truth.Truth.assertThat(Parallax.isLowMemory(isLowRamDevice = true, totalBytes = 4L * 1024 * 1024 * 1024)).isTrue()
+        com.google.common.truth.Truth.assertThat(Parallax.layersOf("poster", null)).isEqualTo(1)
+        com.google.common.truth.Truth.assertThat(Parallax.layersOf("poster", "logo")).isEqualTo(2)
+    }
+}

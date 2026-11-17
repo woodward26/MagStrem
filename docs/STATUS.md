@@ -7,6 +7,34 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.35.0 (2026-11-17): first-run, refresh, health, crash recovery, voice
+
+Scope decision and v1 definition of done: [`V1_SCOPE.md`](V1_SCOPE.md).
+
+- **Setup wizard** (first launch with no playlist; Home's Add playlist): Xtream / M3U / "I'm not sure" detection from a
+  pasted address; MAC portals explained, not attempted; inline errors; real connection test (Xtream sign-in, first
+  8 KB of an M3U); optional XMLTV check; saved before import, Retry on failure. [TESTED: PlaylistProbeTest,
+  OnboardingTest, ScreenshotTest wizard walk, RemoteNavigationTest]
+- **Refresh**: per-playlist interval (Off/3/6/12/24 h, 6 h default), due-only scheduled job, conditional guide
+  downloads (ETag / Last-Modified, 304 keeps the guide; full download at least daily), "Updated … ago" / Stale, guide
+  "may be out of date". Ingestion keeps its existing write-new-generation + one-transaction swap. [TESTED:
+  RepositoryIntegrationTest]
+- **Provider Health**: counts from one query per playlist (cached 60 s, no network on open), six-step diagnostics with
+  the real error per step, sanitised zip export. [TESTED: RepositoryIntegrationTest]
+- **Crash recovery**: cleaned crash log with the last 50 events; one-time "Resume last playback?" after a playback
+  crash, never auto-tuned. [TESTED: CrashRecorderTest]
+- **Voice**: Search mic and in-player commands (hold Info, or the remote's search key) via the TV's recogniser only;
+  hidden without one; no microphone permission; transcripts never logged or stored. [TESTED: VoiceIntentResolverTest
+  (29 fixtures), PlayerKeyMapTest, ScreenshotTest voice search]
+- **Amendments**: 6a guide cell background and text colours now read at draw time (BasicText ColorProducer);
+  6c densities are explicit in Density.kt; 6e Reset writes AppearanceSettings.Default, the first-run value; 6f no
+  ViewModel holds Compose state; 6h parallax on by default, layered art only, off on low-memory TVs. [TESTED:
+  ParallaxGateTest]
+- **Not built**: trailer audio unmute (no trailer panel exists; needs a playable trailer source), per-codec zap and
+  macrobenchmark numbers (no device, no benchmark dependency), Stalker portals, local M3U files.
+
+Gate: (pending)
+
 ## 0.34.0 (2026-11-17): Movies and TV Shows as separate tabs
 
 On demand is split into two rail tabs, **Movies** and **TV Shows**. There is still one details screen and one

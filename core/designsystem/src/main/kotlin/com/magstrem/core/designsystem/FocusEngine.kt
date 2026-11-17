@@ -87,8 +87,17 @@ object Parallax {
     val Middle: Dp = 4.dp
     val Front: Dp = 7.dp
 
-    /** Whether art with [layers] separate images gets parallax, given the viewer's setting. */
-    fun applies(enabled: Boolean, layers: Int): Boolean = enabled && layers >= 2
+    /**
+     * Set once at start on TVs Android reports as low-RAM, or with under 2 GB: parallax stays off there whatever
+     * the setting, since a dropped frame is worse than no depth. (No macrobenchmark could be run to measure it.)
+     */
+    @Volatile var lowMemoryDevice: Boolean = false
+
+    /** True for a low-RAM TV, or one with less than 2 GB in total. */
+    fun isLowMemory(isLowRamDevice: Boolean, totalBytes: Long): Boolean = isLowRamDevice || totalBytes in 1 until 2L * 1024 * 1024 * 1024
+
+    /** Whether art with [layers] separate images gets parallax: on by default, layered art only, never on a low-memory TV. */
+    fun applies(enabled: Boolean, layers: Int, lowMemory: Boolean = lowMemoryDevice): Boolean = enabled && layers >= 2 && !lowMemory
 
     /** Layers available from a poster and an optional logo drawn over it. */
     fun layersOf(imageUrl: String?, logoUrl: String?): Int = listOfNotNull(imageUrl, logoUrl).size

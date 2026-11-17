@@ -890,16 +890,17 @@ private fun GuideRow(
                     // The score of the game this channel shows, on the programme airing now.
                     if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game)
                     if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (fillFocus) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
-                    if (look.startTimes && p != null && w > 70.dp) Text(
+                    // Colours are produced at draw time (ColorProducer): a theme change repaints the cell, it does not recompose it.
+                    if (look.startTimes && p != null && w > 70.dp) androidx.compose.foundation.text.BasicText(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
-                        color = if (fillFocus) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
+                        color = { if (fillFocus) MagColors.FocusMute else MagColors.Mute }, maxLines = 1, softWrap = false,
                     )
                     // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
-                    Text(
+                    androidx.compose.foundation.text.BasicText(
                         p?.title ?: if (loaded) "No information" else "…",
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = MagType.atLeast(13.sp * scale), fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
                         maxLines = look.titleLines, overflow = TextOverflow.Ellipsis, softWrap = look.titleLines > 1,
-                        color = when { fillFocus -> MagColors.FocusText; p == null -> MagColors.Dim; p.synthetic -> MagColors.TextSecondary; else -> MagColors.Text },
+                        color = { when { fillFocus -> MagColors.FocusText; p == null -> MagColors.Dim; p.synthetic -> MagColors.Mute; else -> MagColors.Text } },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 140.dp) {

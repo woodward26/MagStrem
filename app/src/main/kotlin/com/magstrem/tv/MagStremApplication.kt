@@ -33,15 +33,24 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
 
     @Inject lateinit var crashRecorder: com.magstrem.core.data.CrashRecorder
 
+    @com.magstrem.core.common.StartupCritical("crash handler and a memory check only; scheduling, guide checks and syncs run in the background")
     override fun onCreate() {
         super.onCreate()
         // First, so a crash anywhere after this is recorded (one file write; no work until something crashes).
         crashRecorder.install()
+        // Parallax stays off on low-memory TVs (one system call; see Parallax.lowMemoryDevice).
+        (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).let { am ->
+            val mem = android.app.ActivityManager.MemoryInfo().also(am::getMemoryInfo)
+            com.magstrem.core.designsystem.Parallax.lowMemoryDevice = com.magstrem.core.designsystem.Parallax.isLowMemory(am.isLowRamDevice, mem.totalMem)
+        }
         // Titles no rule could place go under Movies; logged (source kind only, no titles) so misclassifications show.
         com.magstrem.core.model.VodContentClassifier.onDefaulted = { raw -> android.util.Log.i("MagVod", "classified as movie by default (${raw.source})") }
-        scheduler.schedulePeriodic()
-        // Live games are matched to channels through the guide: make sure it is current from the start.
-        scheduler.refreshEpgIfStale(epg)
+        // Off the launch path: WorkManager starts on first use.
+        appScope.launch {
+            scheduler.schedulePeriodic()
+            // Live games are matched to channels through the guide: make sure it is current from the start.
+            scheduler.refreshEpgIfStale(epg)
+        }
         // On-device captions need Android's recogniser, which lives in the player layer.
         captionProviders.onDevice = {
             if (com.magstrem.core.player.OnDeviceSpeechTranscriber.isAvailable(this)) com.magstrem.core.player.OnDeviceSpeechTranscriber(this) else null

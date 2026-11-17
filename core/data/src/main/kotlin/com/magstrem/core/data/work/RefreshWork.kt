@@ -145,7 +145,8 @@ internal object RefreshNotice {
 /** Owns all background refresh scheduling. Work survives process death and reboots (WorkManager). */
 @Singleton
 class RefreshScheduler @Inject constructor(@ApplicationContext context: Context) {
-    private val wm = WorkManager.getInstance(context)
+    // Lazy: WorkManager starts (and opens its database) on first use, not when this is injected at app start.
+    private val wm by lazy { WorkManager.getInstance(context) }
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun schedulePeriodic() {

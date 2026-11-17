@@ -127,6 +127,9 @@ fun HomeScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
             else -> {
+                // Startup measurement: Home with its content is the "fully drawn" point (once per activity).
+                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                LaunchedEffect(Unit) { runCatching { activity?.reportFullyDrawn() } }
                 val preview by viewModel.preview.collectAsStateWithLifecycle()
                 // Full-screen playback must never compete with the billboard preview for the provider's connection.
                 HomeContent(

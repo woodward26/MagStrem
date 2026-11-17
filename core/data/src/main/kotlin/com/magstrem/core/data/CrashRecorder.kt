@@ -17,6 +17,7 @@ import javax.inject.Singleton
 class CrashRecorder @Inject constructor(@param:ApplicationContext private val context: Context) {
     private val dir: File get() = File(context.filesDir, "crash").apply { mkdirs() }
 
+    @com.magstrem.core.common.StartupCritical("must be in place before anything else can crash; one handler swap, no I/O")
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
