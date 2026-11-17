@@ -89,6 +89,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val osdTimeout = intPreferencesKey("osd_timeout_s")
         val capConsent = stringPreferencesKey("captions_consent_host")
         val frameCounter = booleanPreferencesKey("show_frame_counter")
+        val autoStop = intPreferencesKey("auto_stop_minutes")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -158,6 +159,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).coerceIn(2, 10),
             showFrameCounter = p[Keys.frameCounter] ?: d.showFrameCounter,
+            autoStopMinutes = (p[Keys.autoStop] ?: d.autoStopMinutes).coerceIn(0, 720),
             spatialPosters = com.magstrem.core.model.SpatialPostersPrefs(
                 enabled = p[Keys.spEnabled] ?: d.spatialPosters.enabled,
                 baseUrl = p[Keys.spUrl] ?: d.spatialPosters.baseUrl,
@@ -252,6 +254,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
     suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
+    suspend fun setAutoStopMinutes(minutes: Int) = store.edit { it[Keys.autoStop] = minutes.coerceIn(0, 720) }
     suspend fun setShowFrameCounter(enabled: Boolean) = store.edit { it[Keys.frameCounter] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }
     /** Saves the SpatialPosters choices. A different server address drops the consent to send it the TMDB key. */

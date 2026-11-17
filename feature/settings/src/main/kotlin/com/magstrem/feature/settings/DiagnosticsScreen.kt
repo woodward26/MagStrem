@@ -36,9 +36,28 @@ sealed interface DiagnosticsState {
 }
 
 @HiltViewModel
-class DiagnosticsViewModel @Inject constructor(diagnostics: CodecDiagnostics) : ViewModel() {
+class DiagnosticsViewModel @Inject constructor(diagnostics: CodecDiagnostics, private val support: com.magstrem.core.data.SupportReport) : ViewModel() {
     private val _state = MutableStateFlow<DiagnosticsState>(DiagnosticsState.Loading)
     val state: StateFlow<DiagnosticsState> = _state
+
+    private val _report = MutableStateFlow<String?>(null)
+    /** Where the last support report was saved, or why it could not be. */
+    val report: StateFlow<String?> = _report
+
+    fun saveReport() {
+        val caps = (_state.value as? DiagnosticsState.Ready)?.caps ?: return
+        viewModelScope.launch {
+            _report.value = "Writing the report…"
+            val lines = caps.video.map { d -> "${d.label}: " + when { d.decoders.isEmpty() -> "not supported"; d.hasHardware -> "hardware"; else -> "software only" } } +
+                listOf(
+                    "HDR ${caps.hdrTypes.joinToString().ifEmpty { "none reported" }}", "Refresh rates ${caps.refreshRates.joinToString()} Hz",
+                    "Passthrough ${caps.passthrough.joinToString().ifEmpty { "none" }}", "FFmpeg ${caps.ffmpegVersion ?: "not available"}",
+                )
+            _report.value = runCatching { support.write(lines) }
+                .fold({ f -> "Saved: ${f.absolutePath} (${f.length() / 1024} KB). Copy it with a file manager or a USB stick; MagStrem does not send it anywhere." },
+                    { e -> "Could not save the report: ${e.message ?: e.javaClass.simpleName}" })
+        }
+    }
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
@@ -52,12 +71,21 @@ class DiagnosticsViewModel @Inject constructor(diagnostics: CodecDiagnostics) : 
 @Composable
 fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val report by viewModel.report.collectAsStateWithLifecycle()
     AmbientBackground {
         when (val s = state) {
             DiagnosticsState.Loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             is DiagnosticsState.Failed -> Text("Could not read device capabilities: ${s.message}", Modifier.align(Alignment.Center))
             is DiagnosticsState.Ready -> LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Text("Device diagnostics", style = MaterialTheme.typography.displaySmall) }
+                item {
+                    SettingRow(
+                        "Save a support report", null, viewModel::saveReport,
+                        subtitle = "A text file with this TV's details, your settings, how your sources are doing and the app's recent log. " +
+                            "Addresses, logins, provider names and home-network details are removed first.",
+                    )
+                }
+                report?.let { msg -> item { Text(msg, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) } }
                 item { SectionTitle("Video decoders") }
                 items(s.caps.video) { d ->
                     SettingRow(

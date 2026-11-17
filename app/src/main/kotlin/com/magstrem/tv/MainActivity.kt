@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var playlists: com.magstrem.core.data.PlaylistRepository
     @Inject lateinit var remoteCommands: com.magstrem.core.data.RemoteCommands
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
+    @Inject lateinit var sleepTimer: com.magstrem.core.data.SleepTimerState
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -198,7 +199,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) })
                 }
             }
         }
@@ -234,6 +235,9 @@ private fun MagStremApp(
     pendingFixture: MutableStateFlow<String?>,
     firstLaunch: Boolean,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
+    sleep: com.magstrem.core.data.SleepTimerState,
+    /** Leaves the screen to the TV's launcher (everything playing stops with the app going to the background). */
+    stepAside: () -> Unit,
 ) {
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
     // In a picture-in-picture window only the video shows: no banners.
@@ -338,10 +342,33 @@ private fun MagStremApp(
     val showFrameCounter by remember { settings.settings.map { it.showFrameCounter }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val livePlayer = destination?.hasRoute<PlayerRoute>() == true
     val anyPlayer = livePlayer || destination?.hasRoute<VodPlayerRoute>() == true
+    // Sleep timer and "nobody is watching": asked once a second; they only ever act while a player is on screen.
+    val watching = anyPlayer || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
+        destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true // (mpv plays inside the on-demand player's route)
+    val autoStopMinutes by remember { settings.settings.map { it.autoStopMinutes }.distinctUntilChanged() }.collectAsStateWithLifecycle(0)
+    val watchingNow by androidx.compose.runtime.rememberUpdatedState(watching)
+    val autoStopNow by androidx.compose.runtime.rememberUpdatedState(autoStopMinutes)
+    var sleepStatus by remember { mutableStateOf(com.magstrem.core.playback.SleepStatus()) }
+    var sleepNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val s = sleep.status(watchingNow, autoStopNow)
+            if (s.fire != null) {
+                // Out of the player first (so picture-in-picture is not offered), then out of the way.
+                nav.navigateTopLevel(HomeRoute)
+                kotlinx.coroutines.delay(300)
+                stepAside()
+            }
+            sleepStatus = s
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    LaunchedEffect(sleepNote) { if (sleepNote != null) { kotlinx.coroutines.delay(3_000); sleepNote = null } }
     val remoteScope = rememberCoroutineScope()
     fun runRemote(action: com.magstrem.core.model.RemoteAction) {
         when {
             action == RemoteAction.NOTHING -> Unit
+            action == RemoteAction.SLEEP_TIMER -> sleepNote = sleep.cycle()?.let { "Sleep timer: $it minutes" } ?: "Sleep timer off"
             // In a player, its own actions (and Back to the last channel) are carried out by the player.
             anyPlayer && (action.inPlayer || action == RemoteAction.LAST_CHANNEL) -> remoteCommands.send(action)
             // The live player opens the guide itself: back to the guide it came from, never a fresh top-level guide
@@ -375,6 +402,12 @@ private fun MagStremApp(
             }
             // While a banner is shown, OK opens it and Back dismisses it; other keys pass through.
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // Any button counts as someone watching; the one that answers "about to stop" does nothing else.
+            if (e.nativeKeyEvent.repeatCount == 0 && sleep.keyPressed(watching, autoStopMinutes)) {
+                sleepStatus = com.magstrem.core.playback.SleepStatus()
+                sleepNote = "Still watching: carrying on"
+                return@onPreviewKeyEvent true
+            }
             wantContent = false
             scoreAlert?.let { sa ->
                 when (e.key.nativeKeyCode) {
@@ -567,6 +600,22 @@ private fun MagStremApp(
         }
 
         if (showFrameCounter && !inPip) com.magstrem.core.designsystem.FrameCounterOverlay(resetKey = route, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
+
+        val sleepWarning = sleepStatus.warning
+        AnimatedVisibility((sleepWarning != null || sleepNote != null) && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter).padding(32.dp)) {
+            GlassPanel(Modifier.width(620.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sleepWarning != null) {
+                        Text(
+                            if (sleepWarning == com.magstrem.core.playback.StopReason.SLEEP_TIMER) "Sleep timer" else "Still watching?",
+                            style = MaterialTheme.typography.labelLarge, color = MagColors.Warning,
+                        )
+                        Text("Stopping in ${sleepStatus.secondsLeft} s", style = MaterialTheme.typography.titleLarge)
+                        Text("Press any button to keep watching", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    } else Text(sleepNote.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
 
         AnimatedVisibility(scoreAlert != null && alert == null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val sa = scoreAlert ?: return@AnimatedVisibility

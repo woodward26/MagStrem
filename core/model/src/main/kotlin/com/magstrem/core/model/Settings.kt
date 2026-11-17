@@ -87,6 +87,8 @@ data class AppSettings(
     val spatialPosters: SpatialPostersPrefs = SpatialPostersPrefs(),
     /** A small readout of missed interface frames, for checking smoothness on this TV. */
     val showFrameCounter: Boolean = false,
+    /** Stop playback after this many minutes without a button press while something plays (0 = never). */
+    val autoStopMinutes: Int = 0,
 )
 
 /**

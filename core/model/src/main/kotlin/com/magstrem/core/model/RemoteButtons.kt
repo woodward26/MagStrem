@@ -10,6 +10,7 @@ enum class RemoteAction(val label: String, val inPlayer: Boolean = false) {
     RECORDINGS("Open Recordings"),
     SEARCH("Search"),
     SETTINGS("Open Settings"),
+    SLEEP_TIMER("Sleep timer: 15, 30, 45, 60, 90, 120 minutes, off"),
     LAST_CHANNEL("Play the last channel (or go back to it while watching)"),
     CHANNEL_UP("Channel up", inPlayer = true),
     CHANNEL_DOWN("Channel down", inPlayer = true),

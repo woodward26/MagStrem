@@ -109,6 +109,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val backup by viewModel.backup.collectAsStateWithLifecycle()
+    val sleepLeft by viewModel.sleepMinutesLeft.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(SettingsSection.SOURCES) }
     var paneFocused by remember { mutableStateOf(false) }
     val railFocus = remember { SettingsSection.entries.associateWith { FocusRequester() } }
@@ -160,7 +161,7 @@ fun SettingsScreen(
                         when (section) {
                             SettingsSection.SOURCES -> sourcesPane(state, viewModel, actions)
                             SettingsSection.GUIDE -> guidePane(state, viewModel, actions)
-                            SettingsSection.PLAYER -> playerPane(state, viewModel)
+                            SettingsSection.PLAYER -> playerPane(state, viewModel, sleepLeft)
                             SettingsSection.AUDIO_VIDEO -> audioVideoPane(state, viewModel, actions, audioLangRow)
                             SettingsSection.SUBTITLES -> subtitlesPane(state, viewModel, actions, subtitleLangRow)
                             SettingsSection.INTERFACE -> interfacePane(state, viewModel, actions)
@@ -326,7 +327,7 @@ private fun LazyListScope.guidePane(state: SettingsUiState, viewModel: SettingsV
     }
 }
 
-private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: SettingsViewModel) {
+private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: SettingsViewModel, sleepLeft: Int?) {
     val s = state.settings
     item {
         SettingRow("Buffer profile", s.bufferProfile.label(), viewModel::cycleBufferProfile,
@@ -364,6 +365,15 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
             item { SwitchRow("Debanding", s.mpv.deband, { viewModel.toggleMpvDeband() }, subtitle = "Smooths colour steps in skies and dark scenes. Costs GPU time.") }
             item { SettingRow("Scaling", s.mpv.scaling.label, viewModel::cycleMpvScaling, subtitle = "High quality sharpens lower-resolution video; Fast suits weaker TVs.") }
         }
+    }
+    item { SectionTitle("Sleep", Modifier.padding(top = 10.dp)) }
+    item {
+        SettingRow("Sleep timer", sleepLeft?.let { "$it min left" } ?: "Off", viewModel::cycleSleepTimer,
+            subtitle = "Stops what is playing after 15, 30, 45, 60, 90 or 120 minutes, with a minute's warning. A remote button can be given this job too.")
+    }
+    item {
+        SettingRow("Stop when nobody is watching", s.autoStopMinutes.let { if (it == 0) "Never" else "After ${it / 60} h" }, viewModel::cycleAutoStop,
+            subtitle = "No button pressed for this long while something plays: MagStrem asks, then stops and steps aside so the TV can go to sleep. An app cannot switch the TV off itself.")
     }
 }
 

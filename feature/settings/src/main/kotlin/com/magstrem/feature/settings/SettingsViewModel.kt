@@ -40,7 +40,16 @@ class SettingsViewModel @Inject constructor(
     private val scheduler: RefreshScheduler,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val backups: com.magstrem.core.data.BackupRepository,
+    private val sleep: com.magstrem.core.data.SleepTimerState,
 ) : ViewModel() {
+    /** Minutes left on the sleep timer; null when off. */
+    val sleepMinutesLeft: StateFlow<Int?> = sleep.minutesLeft
+    fun cycleSleepTimer() { sleep.cycle() }
+    fun cycleAutoStop() = viewModelScope.launch {
+        val choices = com.magstrem.core.playback.SleepTimer.IDLE_CHOICES
+        settingsRepo.setAutoStopMinutes(choices[(choices.indexOf(state.value.settings.autoStopMinutes).coerceAtLeast(0) + 1) % choices.size])
+    }
+
     private val _historyCleared = MutableStateFlow(false)
     val historyCleared: StateFlow<Boolean> = _historyCleared
 
