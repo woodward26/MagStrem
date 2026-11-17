@@ -108,7 +108,7 @@ fun ComposedPoster(
             cameraDistance = 12f * density
         },
     ) {
-        MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (imageUrl != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onSuccess = { fromServer = it.result.isFromPosterServer; loaded = true })
                 else Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -132,7 +132,7 @@ fun ComposedPoster(
                     }
                 }
                 if (progress != null && progress > 0f) {
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).padding(8.dp)) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.8f)))).padding(8.dp)) {
                         ProgressLine(progress)
                     }
                 }

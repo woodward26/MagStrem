@@ -1,6 +1,7 @@
 package com.magstrem.feature.home
 
 import com.magstrem.core.designsystem.visibleScoreLine
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.size
@@ -248,7 +249,7 @@ private fun HomeContent(
                 HomeRow.CATEGORIES -> if (state.categories.isNotEmpty()) item(key = row.name) {
                     Column {
                         SectionTitle("Browse ${state.playlists.first().name}", Modifier.padding(start = 35.dp))
-                        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 7.dp, bottom = 7.dp)) {
+                        TvLazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 7.dp, bottom = 7.dp)) {
                             items(state.categories, key = { "c" + it.id }) { c ->
                                 MagChip("${c.name}  ${c.channelCount}", selected = false, onClick = { onOpenCategory(c.playlistId, c.id) })
                             }
@@ -280,7 +281,7 @@ private fun LazyListScope.shelf(key: String, title: String, note: String? = null
         SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
         TvLazyRow(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
-            contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 6.dp, bottom = 10.dp),
+            contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 6.dp, bottom = 10.dp),
             content = content,
         )
     }
@@ -402,7 +403,7 @@ private fun Billboard(
         }
         if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 35.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             slides.forEachIndexed { i, _ ->
-                Box(Modifier.size(width = if (i == index) 14.dp else 4.dp, height = 4.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
+                Box(Modifier.size(width = if (i == index) 14.dp else 4.dp, height = 4.dp).clip(CircleShape).background(if (i == index) Color.White else MagColors.overlay(0.4f)))
             }
         }
         if (state.refreshing) Tag("Updating playlists and guide…", Modifier.align(Alignment.TopStart).padding(start = 35.dp, top = 18.dp))
@@ -420,9 +421,9 @@ private fun Backdrop(slide: HomeHero) {
     }
     Box(
         Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.linearGradient(listOf(MagColors.Night, Color(0xFF141A33), Color(0xFF241A2A)), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
+            drawRect(Brush.linearGradient(listOf(MagColors.Night, MagColors.AmbientA, MagColors.AmbientB), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
             drawRect(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
-            drawRect(Brush.radialGradient(listOf(Color(0x445B8CFF), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
+            drawRect(Brush.radialGradient(listOf(MagColors.Glow.copy(alpha = 0.27f), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
         },
     ) {
         if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
@@ -441,7 +442,7 @@ private fun BigTitle(title: String) {
 private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
     Row(Modifier.padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         parts.forEachIndexed { i, t ->
-            Text(t, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = if (i == 0 && boldFirst) FontWeight.Bold else FontWeight.Normal),
+            Text(t, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = if (i == 0 && boldFirst) FontWeight.Bold else FontWeight.Medium),
                 color = if (i == 0) MagColors.Text else MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -1,6 +1,7 @@
 package com.magstrem.tv
 
 import androidx.compose.animation.AnimatedVisibility
+import com.magstrem.core.designsystem.hairlineDivider
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -92,8 +93,8 @@ internal fun SideRail(
         modifier
             .width(RailCollapsed)
             .fillMaxHeight()
-            .background(Brush.horizontalGradient(0f to Color(0xFF0B0F19), 0.8f to Color(0xEE0B0F19), 1f to Color.Transparent))
-            .drawBehind { drawRect(Color(0x10FFFFFF), topLeft = Offset(size.width - 1f, 0f), size = Size(1f, size.height)) }
+            .background(Brush.horizontalGradient(0f to MagColors.Night, 0.8f to MagColors.panel(0.93f), 1f to Color.Transparent))
+            .hairlineDivider(MagColors.overlay(0.06f), vertical = true)
             .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
             .focusGroup()
@@ -102,7 +103,7 @@ internal fun SideRail(
         Box(
             Modifier.padding(start = 11.dp, top = 7.dp, bottom = 15.dp).size(18.dp)
                 .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFFBAE6FD), MagColors.Sky, Color(0xFF0369A1)), center = Offset(18f, 14f), radius = 40f)),
+                .background(Brush.radialGradient(listOf(MagColors.AccentLight, MagColors.Sky, MagColors.AccentDeep), center = Offset(18f, 14f), radius = 40f)),
         )
         Box {
             // Read in the layout phase: the marker glides without recomposing the rail on every frame.
@@ -116,8 +117,8 @@ internal fun SideRail(
                             onClick = { onSelect(item) },
                             shape = RoundedCornerShape(9.dp),
                             border = null,
-                            focusedScale = 1.06f,
-                            container = if (i == current) Color(0x0FFFFFFF) else Color.Transparent,
+                            focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE,
+                            container = if (i == current) MagColors.overlay(0.06f) else Color.Transparent,
                             interactionSource = source,
                             modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i]),
                         ) {
@@ -135,7 +136,7 @@ internal fun SideRail(
                         ) {
                             Text(
                                 item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Text,
-                                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xF2151A28)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
+                                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(MagColors.S1.copy(alpha = 0.95f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
                             )
                         }
                     }

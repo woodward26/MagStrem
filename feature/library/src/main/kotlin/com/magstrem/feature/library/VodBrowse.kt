@@ -3,6 +3,7 @@
 package com.magstrem.feature.library
 
 import androidx.compose.animation.Crossfade
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -62,6 +63,7 @@ import com.magstrem.core.data.media.MediaSourceRepository
 import com.magstrem.core.data.media.ProgressRepository
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.FocusSpec
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.MagIcons
@@ -258,7 +260,7 @@ private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarg
         TvLazyRow(
             Modifier.onFocusChanged { rowHasFocus.value = it.hasFocus },
             // Room above and below for the focused poster to grow without being cut by the row.
-            contentPadding = PaddingValues(start = 6.dp, end = 30.dp, top = 12.dp, bottom = 14.dp),
+            contentPadding = PaddingValues(start = 6.dp, end = Spacing.SafeHorizontal, top = 12.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             atScreenEdge = false,
         ) {
@@ -283,21 +285,21 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
     LaunchedEffect(isFocused.value) { if (isFocused.value) onFocused() }
     Column(modifier.width(112.dp).graphicsLayer { alpha = if (rowHasFocus.value && !isFocused.value) 0.75f else 1f }) {
         MagFocusSurface(
-            onClick = onClick, interactionSource = source, focusedScale = 1.12f, shape = RoundedCornerShape(8.dp),
+            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
         ) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (item.posterUrl != null) AsyncImage(model = com.magstrem.core.designsystem.rememberPosterModel(item.posterUrl, item.posterRef()), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Text(item.title, Modifier.align(Alignment.Center).padding(8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xCC000000), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
+                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(5.dp).background(MagColors.scrim(0.8f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
                 item.progress?.takeIf { !it.completed && it.fraction > 0f }?.let { p ->
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).drawBehind {
-                        drawRect(Color(0x55000000))
+                        drawRect(MagColors.scrim(0.33f))
                         drawRect(MagColors.Sky, size = Size(size.width * p.fraction, size.height))
                     })
                 }
             }
         }
-        Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

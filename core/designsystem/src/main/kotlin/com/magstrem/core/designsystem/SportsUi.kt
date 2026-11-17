@@ -77,7 +77,7 @@ fun ScoreCard(
     val started = fixture.homeScore != null && fixture.awayScore != null && !LocalHideScores.current
     val homeLeads = started && fixture.homeScore!! > fixture.awayScore!!
     val awayLeads = started && fixture.awayScore!! > fixture.homeScore!!
-    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, container = MagColors.S1, border = MagColors.Line, shape = RoundedCornerShape(11.dp), modifier = modifier) {
+    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, container = MagColors.S1, border = MagColors.Line, shape = RoundedCornerShape(11.dp), modifier = modifier) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tag(fixture.league.name, Modifier.weight(1f))
@@ -87,7 +87,7 @@ fun ScoreCard(
             TeamLine(fixture.home, fixture.homeScore, dim = awayLeads, started = started)
             TeamLine(fixture.away, fixture.awayScore, dim = homeLeads, started = started)
             if (footer != null || action != null) {
-                Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(1.dp).background(if (LocalMagFocused.current) Color(0x22000000) else MagColors.Line))
+                Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(1.dp).background(if (LocalMagFocused.current) MagColors.scrim(0.13f) else MagColors.Line))
                 Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(footer.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (action != null) Text(action, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1)

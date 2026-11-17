@@ -56,7 +56,7 @@ fun PosterCard(
 ) {
     val model = rememberPosterModel(imageUrl, art)
     Column(modifier.width(width)) {
-        MagFocusSurface(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (imageUrl != null) {
                     AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -65,13 +65,13 @@ fun PosterCard(
                 }
                 if (badge != null) Badge(badge, Modifier.align(Alignment.TopEnd).padding(8.dp))
                 if (progress != null && progress > 0f) {
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).padding(8.dp)) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.8f)))).padding(8.dp)) {
                         ProgressLine(progress)
                     }
                 }
             }
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
     }
 }
@@ -88,13 +88,13 @@ fun LandscapeCard(
     width: Dp = 300.dp,
 ) {
     Column(modifier.width(width)) {
-        MagFocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
             }
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
     }
 }

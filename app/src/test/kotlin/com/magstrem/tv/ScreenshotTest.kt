@@ -413,7 +413,11 @@ class ScreenshotTest {
     /** Focusable items on the same line as [n], in the screen area right of the rail, left to right. */
     private fun line(n: androidx.compose.ui.semantics.SemanticsNode) =
         compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
-            .filter { kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f }
+            // Same line, and the same kind of item (similar height): a side list beside a wall is not part of the wall's line.
+            .filter {
+                kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f &&
+                    kotlin.math.abs(it.boundsInRoot.height - n.boundsInRoot.height) < n.boundsInRoot.height * 0.3f
+            }
             .sortedBy { it.boundsInRoot.left }
 
     /** One press; returns the focused item, which must be whole on screen (never cut off by an edge). */
@@ -425,6 +429,12 @@ class ScreenshotTest {
         assertWithMessage("focused item is cut off: ${n.label()} at $b (size ${n.size})").that(b.left >= 0f && b.top >= 0f && b.right <= 1920f && b.bottom <= 1080f && b.width >= n.size.width - 2 && b.height >= n.size.height - 2).isTrue()
         System.err.println("STEP ${key.keyCode.shr(32)}: ${n.label().take(70)} @ $b")
         return n
+    }
+
+    /** Waits for a row in a scrolling pane, scrolling the pane to it (rows further down are not composed until then). */
+    private fun scrollToText(text: String, timeoutMs: Long = 5_000) = compose.waitUntil(timeoutMs) {
+        val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())
+        lists.fetchSemanticsNodes().indices.any { i -> runCatching { lists[i].performScrollToNode(androidx.compose.ui.test.hasText(text)) }.isSuccess }
     }
 
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
@@ -718,9 +728,9 @@ class ScreenshotTest {
         // Left from the pane goes back to the rail on the area being shown; Down shows the next area at once.
         assertThat(step(Key.DirectionLeft).label()).isEqualTo("Playlists & sources")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("EPG & guide")
-        waitFor("Guide time correction", 5_000)
+        scrollToText("Guide time correction")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Player & buffering")
-        waitFor("Tunnelled playback", 5_000)
+        scrollToText("Tunnelled playback")
         Thread.sleep(400); compose.waitForIdle()
         shot("12b-settings-player")
 

@@ -248,7 +248,7 @@ private fun KeyCard(title: String, purpose: String, status: KeyStatus, saved: Li
 @Composable
 private fun StatusBadge(status: KeyStatus) {
     val color = when (status) {
-        KeyStatus.CONNECTED -> Color(0xFF3DDC84)
+        KeyStatus.CONNECTED -> MagColors.Ok
         KeyStatus.INVALID -> MagColors.Live
         KeyStatus.SAVED -> MagColors.Warning
         KeyStatus.NOT_CONFIGURED -> MagColors.Mute

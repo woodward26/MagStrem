@@ -175,7 +175,7 @@ fun DetailsScreen(
                 // ---- Right: how to watch it ----
                 Box(
                     Modifier.weight(0.5f).fillMaxSize().padding(bottom = 26.dp)
-                        .clip(RoundedCornerShape(14.dp)).background(Color(0xC20B0F19))
+                        .clip(RoundedCornerShape(14.dp)).background(MagColors.panel(0.76f))
                         .padding(start = 16.dp, end = 14.dp, top = 16.dp),
                 ) {
                     if (item.type == MediaType.SERIES) EpisodesPane(s, viewModel, onPlay = { onPlay(it, false) }, onSources = viewModel::showSources)
@@ -292,7 +292,7 @@ private fun RatingBar(ratings: List<com.magstrem.core.model.Rating>, serverRatin
 @Composable
 private fun RatingTile(label: String, value: String) {
     Column(
-        Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x26FFFFFF)).padding(horizontal = 10.dp, vertical = 5.dp),
+        Modifier.clip(RoundedCornerShape(8.dp)).background(MagColors.overlay(0.15f)).padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Text)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MagColors.TextSecondary)
@@ -338,7 +338,7 @@ private fun SourcesPane(sources: List<VodSource>?, firstFocus: FocusRequester, o
 
 @Composable
 private fun SourceRow(src: VodSource, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.02f, container = Color(0x14FFFFFF), modifier = modifier.fillMaxWidth()) {
+    MagFocusSurface(onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.08f), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tag(src.provider)
@@ -417,7 +417,7 @@ private fun EpisodesPane(s: DetailsUiState, viewModel: DetailsViewModel, onPlay:
 private fun EpisodeRow(ep: MediaItem, upNext: Boolean, onClick: () -> Unit, onSources: () -> Unit) {
     MagFocusSurface(
         onClick = onClick, onLongClick = onSources, shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.02f,
-        container = if (upNext) MagColors.Sky.copy(alpha = 0.10f) else Color(0x14FFFFFF),
+        container = if (upNext) MagColors.Sky.copy(alpha = 0.10f) else MagColors.overlay(0.08f),
         modifier = Modifier.fillMaxWidth().height(92.dp)
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { onSources(); true } else false },
     ) {
@@ -451,7 +451,7 @@ private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (Vod
     androidx.activity.compose.BackHandler(onBack = onClose)
     LaunchedEffect(sources?.isNotEmpty()) { if (sources?.isNotEmpty() == true) first.requestWhenReady() }
     Box(
-        modifier.fillMaxHeight().width(470.dp).background(Brush.horizontalGradient(0f to Color(0xE60B0F19), 1f to Color(0xFA080B14)))
+        modifier.fillMaxHeight().width(470.dp).background(Brush.horizontalGradient(0f to MagColors.panel(0.9f), 1f to MagColors.panel(0.98f)))
             .padding(start = 18.dp, end = 18.dp, top = 26.dp),
     ) {
         Column {

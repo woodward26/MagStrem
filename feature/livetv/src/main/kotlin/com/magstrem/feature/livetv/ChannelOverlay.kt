@@ -217,7 +217,7 @@ internal fun ChannelOverlay(
             // ---- Groups ----
             Column(
                 Modifier.width(groupsWidth).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to Color(0xF5080B14), 1f to Color(0xEB0B0F19)))
+                    .background(Brush.horizontalGradient(0f to MagColors.panel(0.96f), 1f to MagColors.panel(0.92f)))
                     .padding(top = 26.dp, start = 22.dp, end = 10.dp),
             ) {
                 Tag("Groups", Modifier.padding(start = 8.dp, bottom = 8.dp))
@@ -260,7 +260,7 @@ internal fun ChannelOverlay(
             // ---- Channels ----
             Column(
                 Modifier.width(channelsWidth).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to Color(0xEB0B0F19), 1f to Color(0xD90B0F19)))
+                    .background(Brush.horizontalGradient(0f to MagColors.panel(0.92f), 1f to MagColors.panel(0.85f)))
                     .padding(top = 26.dp, start = 10.dp, end = 18.dp),
             ) {
                 Tag(groups.firstOrNull { it.id == page.group }?.name ?: "Channels", Modifier.padding(start = 8.dp, bottom = 8.dp))
@@ -390,7 +390,7 @@ private fun VersionsFlyout(entry: LogicalChannel, playingId: Long?, onPick: (Cha
             entry.variants.forEachIndexed { i, v ->
                 MagFocusSurface(
                     onClick = { onPick(v) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-                    container = if (v.id == playingId) MagColors.Sky.copy(alpha = 0.14f) else Color(0x0FFFFFFF),
+                    container = if (v.id == playingId) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().height(40.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Down) cancelFocusChange() } },
                 ) {
@@ -427,7 +427,7 @@ private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modi
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (shown || live) MagColors.Sky else MagColors.Mute)
             Text(
                 g.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (shown || live) FontWeight.SemiBold else FontWeight.Normal),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (shown || live) FontWeight.SemiBold else FontWeight.Medium),
             )
             if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
             g.count?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = if (live) MagColors.Live else MagColors.Mute) }
@@ -450,7 +450,7 @@ private fun ChannelLine(
 ) {
     MagFocusSurface(
         onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-        container = if (playing) MagColors.Sky.copy(alpha = 0.12f) else Color(0x0DFFFFFF),
+        container = if (playing) MagColors.Sky.copy(alpha = 0.12f) else MagColors.overlay(0.05f),
         modifier = modifier.fillMaxWidth().height(58.dp),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -476,7 +476,7 @@ private fun ChannelLine(
                     Modifier.padding(top = 4.dp).fillMaxWidth().height(2.dp).drawBehind {
                         val span = (programme.stopMillis - programme.startMillis).coerceAtLeast(1)
                         val f = ((clock.longValue - programme.startMillis).toFloat() / span).coerceIn(0f, 1f)
-                        drawRoundRect(Color(0x26FFFFFF), cornerRadius = CornerRadius(1.dp.toPx()))
+                        drawRoundRect(MagColors.overlay(0.15f), cornerRadius = CornerRadius(1.dp.toPx()))
                         drawRoundRect(MagColors.Sky, size = Size(size.width * f, size.height), cornerRadius = CornerRadius(1.dp.toPx()), topLeft = Offset.Zero)
                     },
                 )
@@ -488,8 +488,8 @@ private fun ChannelLine(
 @Composable
 private fun MicroBadge(text: String) {
     Text(
-        text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold), color = MagColors.TextSecondary,
-        modifier = Modifier.background(Color(0x1FFFFFFF), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.TextSecondary,
+        modifier = Modifier.background(MagColors.overlay(0.12f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
     )
 }
 
@@ -505,7 +505,7 @@ private fun QuickActions(ch: Channel, onPick: (QuickAction) -> Unit, onDismiss: 
             Text(ch.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
             actions.forEachIndexed { i, a ->
                 MagFocusSurface(
-                    onClick = { onPick(a) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = Color(0x0FFFFFFF),
+                    onClick = { onPick(a) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().height(40.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Down) cancelFocusChange() } },
                 ) {

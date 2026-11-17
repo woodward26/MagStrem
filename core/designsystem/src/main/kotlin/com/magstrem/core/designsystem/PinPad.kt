@@ -59,7 +59,7 @@ fun PinPad(
     LaunchedEffect(Unit) { focus.requestWhenReady() }
     LaunchedEffect(error) { if (error != null) entered = "" }
     BackHandler { if (entered.isNotEmpty()) entered = entered.dropLast(1) else onCancel() }
-    Box(modifier.fillMaxSize().background(Color(0xE60B0F19)), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().background(MagColors.panel(0.9f)), contentAlignment = Alignment.Center) {
         Column(
             Modifier.width(560.dp)
                 .semantics { contentDescription = "PIN entry, ${entered.length} presses" }

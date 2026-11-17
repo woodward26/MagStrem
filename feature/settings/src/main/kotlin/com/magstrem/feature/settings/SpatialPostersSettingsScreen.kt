@@ -213,7 +213,7 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
 private fun StatusLight(config: SpatialPostersConfig, status: SpatialStatus) {
     val (color, label) = when {
         config.base == null -> MagColors.Mute to "Not set up"
-        status.health == SpatialHealth.REACHABLE -> Color(0xFF3DDC84) to if (config.prefs.enabled) "Connected" else "Connected, switched off"
+        status.health == SpatialHealth.REACHABLE -> MagColors.Ok to if (config.prefs.enabled) "Connected" else "Connected, switched off"
         status.health == SpatialHealth.UNREACHABLE -> MagColors.Live to "Not answering"
         !config.prefs.enabled -> MagColors.Mute to "Off"
         else -> MagColors.Warning to "Not checked yet"

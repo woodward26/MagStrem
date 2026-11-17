@@ -70,7 +70,7 @@ fun GroupsPanel(
     BackLayer(enabled = open) { onClose(false) }
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(open, enter = fadeIn(MagMotion.standard()), exit = fadeOut(MagMotion.quick())) {
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xCC0B0F19), 0.45f to Color(0x880B0F19), 1f to Color(0x330B0F19))))
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.panel(0.8f), 0.45f to MagColors.panel(0.53f), 1f to MagColors.panel(0.2f))))
         }
         AnimatedVisibility(
             open,
@@ -83,8 +83,8 @@ fun GroupsPanel(
             LaunchedEffect(Unit) { start.requestWhenReady() }
             Column(
                 Modifier.width(300.dp).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to Color(0xFA0B0F19), 1f to Color(0xF20E121F)))
-                    .drawBehind { drawRect(Color(0x14FFFFFF), topLeft = Offset(size.width - 1f, 0f), size = Size(1f, size.height)) }
+                    .background(Brush.horizontalGradient(0f to MagColors.panel(0.98f), 1f to MagColors.panel(0.95f)))
+                    .hairlineDivider(MagColors.overlay(0.08f), vertical = true)
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (e.key) {
@@ -110,7 +110,7 @@ fun GroupsPanel(
                                 MagFocusSurface(
                                     onClick = { onPick(e) },
                                     shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-                                    container = if (e.selected) Color(0x14FFFFFF) else Color.Transparent,
+                                    container = if (e.selected) MagColors.overlay(0.08f) else Color.Transparent,
                                     modifier = Modifier.fillMaxWidth().height(38.dp).then(if (i == selectedIndex) Modifier.focusRequester(start) else Modifier),
                                 ) {
                                     Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

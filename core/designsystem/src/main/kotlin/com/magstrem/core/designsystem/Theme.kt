@@ -27,49 +27,73 @@ import androidx.tv.material3.darkColorScheme
 val LocalMagFocused = compositionLocalOf { false }
 
 /**
- * Palette: deep slate rather than pure black (no OLED smearing, less eye strain), slate surfaces, an off-white
- * focused fill with dark text (no glow or bloom on large screens), sky blue for focus rings and progress,
- * red for live. Text whites are softened to avoid halation. Sizes in this design system are dp for a
+ * The app-wide colour facade. Every value comes from the theme in force ([ActiveTheme]); the names are the
+ * original Lumen ones so existing screens need no change. Getters, not stored values: they can be read anywhere
+ * (in composition, or while drawing), and follow a theme change. Sizes in this design system are dp for a
  * 960×540 dp TV screen (1920×1080 px).
  */
 object MagColors {
+    private val t: ThemeTokens get() = ActiveTheme.tokens
+
     // Base surfaces
-    val Night = Color(0xFF0B0F19)          // canvas
-    val S1 = Color(0xFF151C2C)             // idle cards and guide cells
-    val S2 = Color(0xFF1E293B)             // side panels, top bar, secondary surfaces
-    val Line = Color(0xFF283548)           // guide dividers, subtle borders
+    val Night: Color get() = t.background          // canvas
+    val S1: Color get() = t.surface                // idle cards and guide cells
+    val S2: Color get() = t.surfaceElevated        // side panels, top bar, secondary surfaces
+    val Line: Color get() = t.borderSubtle         // guide dividers, subtle borders
 
     // Text
-    val Text = Color(0xFFF1F5F9)           // titles, channel names
-    val Mute = Color(0xFF94A3B8)           // times, synopses, metadata
-    val Dim = Color(0xFF64748B)            // past programmes, least important text
-    val TextOnArt = Color(0xFFCBD5E1)      // plot and metadata laid over artwork or video, where Mute would sink
+    val Text: Color get() = t.textPrimary          // titles, channel names
+    val Mute: Color get() = t.textSecondary        // times, synopses, metadata
+    val Dim: Color get() = t.textDisabled          // least important text
+    val TextOnArt: Color get() = t.textOnArt       // plot and metadata laid over artwork or video
 
     // Focus and accent
-    val Sky = Color(0xFF38BDF8)            // focus rings, progress, selection
-    val OnSky = Color(0xFF082F49)
-    val FocusFill = Color(0xFFF8FAFC)      // focused card fill
-    val FocusText = Color(0xFF0B0F19)      // text on a focused card
-    val FocusMute = Color(0xFF475569)      // secondary text on a focused card
+    val Sky: Color get() = t.primary               // progress, selection, accents
+    val OnSky: Color get() = t.onPrimary
+    val Ring: Color get() = t.focusRing            // focus rings
+    val FocusFill: Color get() = t.focusFill       // focused card fill (FILL themes)
+    val FocusText: Color get() = t.onFocusFill     // text on a focused card
+    val FocusMute: Color get() = t.onFocusFillMuted
 
     // Status
-    val Live = Color(0xFFEF4444)
-    val Ok = Color(0xFF34D399)
-    val Amber = Color(0xFFFBBF24)          // ratings, warnings, the home side of comparisons
-    val Blue = Color(0xFF60A5FA)           // the away side of comparisons
+    val Live: Color get() = t.liveBadge
+    val Recording: Color get() = t.recordingBadge
+    val Catchup: Color get() = t.catchupBadge
+    val Ok: Color get() = t.success
+    val Amber: Color get() = t.warning             // ratings, warnings, the home side of comparisons
+    val Blue: Color get() = t.secondaryAccent      // the away side of comparisons
 
-    val Veil = Color(0x14FFFFFF)           // translucent fill for idle pills and cells over artwork
-    val VeilLine = Color(0x1FFFFFFF)
+    val Veil: Color get() = t.overlay.copy(alpha = 0.08f)      // translucent fill for idle pills and cells over artwork
+    val VeilLine: Color get() = t.overlay.copy(alpha = 0.12f)
 
-    val Background = Night
-    val Surface = S1
-    val SurfaceRaised = S2
-    val Glass = Color(0xEB151C2C)
-    val GlassBorder = Line
-    val Accent = Sky
-    val AccentSecondary = Blue
-    val Success = Ok
-    val Warning = Amber
+    val Background: Color get() = Night
+    val Surface: Color get() = S1
+    val SurfaceRaised: Color get() = S2
+    val Glass: Color get() = t.surfaceGlass
+    val GlassBorder: Color get() = Line
+    val Accent: Color get() = Sky
+    val AccentSecondary: Color get() = Blue
+    val Success: Color get() = Ok
+    val Warning: Color get() = Amber
+
+    /** The background at [alpha]: panels laid over video or artwork. */
+    fun panel(alpha: Float): Color = t.background.copy(alpha = alpha)
+
+    /** A light veil at [alpha] (idle fills, track backgrounds). */
+    fun overlay(alpha: Float): Color = t.overlay.copy(alpha = alpha)
+
+    /** A dark scrim at [alpha] (over video and artwork). */
+    fun scrim(alpha: Float): Color = t.scrim.copy(alpha = alpha)
+
+    // Ambient decoration
+    val AmbientA: Color get() = t.ambientA
+    val AmbientB: Color get() = t.ambientB
+    val Glow: Color get() = t.glow
+    val GlowSoft: Color get() = t.glowSoft
+    val AccentLight: Color get() = t.accentLight
+    val AccentDeep: Color get() = t.accentDeep
+    val OsdScrimTop: Color get() = t.osdScrimTop
+    val OsdScrimBottom: Color get() = t.osdScrimBottom
 
     /** Primary text; dark on a focused surface. */
     val TextPrimary: Color @Composable @ReadOnlyComposable get() = if (LocalMagFocused.current) FocusText else Text
@@ -100,11 +124,11 @@ object MagColors {
     fun profile(index: Int): Color = Profiles[Math.floorMod(index, Profiles.size)]
 }
 
-/** Accent that can be swapped at runtime (sampled from artwork). */
+/** Accent that can be swapped at runtime (sampled from artwork). The root provides the theme's own. */
 @Immutable
-data class MagAccent(val color: Color = MagColors.Accent)
+data class MagAccent(val color: Color)
 
-val LocalMagAccent = staticCompositionLocalOf { MagAccent() }
+val LocalMagAccent = staticCompositionLocalOf { MagAccent(ActiveTheme.tokens.primary) }
 
 object MagFonts {
     /** Titles, headings, scores (bundled, SIL OFL). */
@@ -114,9 +138,8 @@ object MagFonts {
         Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
     )
 
-    /** Body text, metadata, labels (bundled, SIL OFL). */
+    /** Body text, metadata, labels (bundled, SIL OFL). Medium and up only: thinner strokes break up at TV distance. */
     val Body = FontFamily(
-        Font(R.font.inter_regular, FontWeight.Normal),
         Font(R.font.inter_medium, FontWeight.Medium),
         Font(R.font.inter_semibold, FontWeight.SemiBold),
     )
@@ -128,28 +151,35 @@ private const val TNUM = "tnum"
 /** Extra text styles the Material type scale has no slot for. */
 object MagType {
     /** Small uppercase kicker ("PREMIER LEAGUE · 74'"). */
-    val Tag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp, letterSpacing = 0.09.em, fontFeatureSettings = TNUM)
+    val Tag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.08.em, fontFeatureSettings = TNUM)
     val Hero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = (-0.01).em)
     val ScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
     val Section = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
     val Score = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 23.sp, fontFeatureSettings = TNUM)
-    val Badge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 9.sp, letterSpacing = 0.05.em, fontFeatureSettings = TNUM)
+    /** Never below 12 sp, whatever a size setting multiplies it by. */
+    fun atLeast(size: androidx.compose.ui.unit.TextUnit, min: androidx.compose.ui.unit.TextUnit = MIN_TEXT): androidx.compose.ui.unit.TextUnit =
+        if (size.value < min.value) min else size
+
+    /** The smallest text anywhere (badges, tags, metadata). */
+    val MIN_TEXT = 12.sp
+
+    val Badge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.04.em, fontFeatureSettings = TNUM)
 }
 
-private val scheme = darkColorScheme(
-    primary = MagColors.Sky,
-    onPrimary = MagColors.OnSky,
-    primaryContainer = MagColors.FocusFill,
-    onPrimaryContainer = MagColors.FocusText,
-    secondary = MagColors.Blue,
-    background = MagColors.Night,
-    onBackground = MagColors.Text,
-    surface = MagColors.S1,
-    onSurface = MagColors.Text,
-    surfaceVariant = MagColors.S2,
-    onSurfaceVariant = MagColors.Mute,
-    border = MagColors.Line,
-    error = MagColors.Live,
+private fun schemeOf(t: ThemeTokens) = darkColorScheme(
+    primary = t.primary,
+    onPrimary = t.onPrimary,
+    primaryContainer = t.focusFill,
+    onPrimaryContainer = t.onFocusFill,
+    secondary = t.secondaryAccent,
+    background = t.background,
+    onBackground = t.textPrimary,
+    surface = t.surface,
+    onSurface = t.textPrimary,
+    surfaceVariant = t.surfaceElevated,
+    onSurfaceVariant = t.textSecondary,
+    border = t.borderSubtle,
+    error = t.liveBadge,
 )
 
 /** Badges (HD, 4K, LIVE) small; guide cells and list rows medium; hero banners and dialogs large. */
@@ -160,7 +190,7 @@ private val shapes = androidx.tv.material3.Shapes(
 )
 
 // Jakarta Sans for anything that names something (titles, channels, headings); Inter for everything read.
-private val typography = Typography(
+internal val MagTypography = Typography(
     displayLarge = MagType.Hero,
     displayMedium = MagType.ScreenTitle,
     displaySmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp),
@@ -168,11 +198,12 @@ private val typography = Typography(
     headlineMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
     headlineSmall = MagType.Section,
     titleLarge = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
-    titleSmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp),
-    bodySmall = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Normal, fontSize = 11.5.sp, lineHeight = 16.sp),
+    // Card titles: two lines reserved under every poster (YouTube TV-style strong titles).
+    titleMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
+    titleSmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp),
+    bodyLarge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
     labelLarge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, fontFeatureSettings = TNUM),
     labelMedium = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, fontFeatureSettings = TNUM),
     labelSmall = MagType.Tag,
@@ -180,8 +211,18 @@ private val typography = Typography(
 
 @Composable
 fun MagStremTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, shapes = shapes, typography = typography) {
-        // One scrolling rule on every device (see TvFocus.kt): Compose would otherwise pick a different one on TV hardware.
-        CompositionLocalProvider(LocalContentColor provides MagColors.Text) { ProvideTvScroll(TvScroll.Column, content) }
+    val tokens = ActiveTheme.tokens
+    val scheme = androidx.compose.runtime.remember(tokens) { schemeOf(tokens) }
+    MaterialTheme(colorScheme = scheme, shapes = shapes, typography = MagTypography) {
+        // LocalContentColor is set here on purpose: the TV library's default is black, which would make every
+        // Text without its own colour invisible on the dark background.
+        CompositionLocalProvider(
+            LocalContentColor provides tokens.textPrimary,
+            LocalThemeTokens provides tokens,
+            LocalMagAccent provides MagAccent(tokens.primary),
+        ) {
+            // One scrolling rule on every device (see TvFocus.kt): Compose would otherwise pick a different one on TV hardware.
+            ProvideTvScroll(TvScroll.Column, content)
+        }
     }
 }

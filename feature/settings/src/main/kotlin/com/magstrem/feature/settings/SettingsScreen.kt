@@ -1,6 +1,7 @@
 package com.magstrem.feature.settings
 
 import androidx.compose.foundation.background
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,7 +132,7 @@ fun SettingsScreen(
             if (paneFocused && languagePicker == null) runCatching { railFocus.getValue(section).requestFocus() }.isSuccess else false
         },
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 30.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.fillMaxSize().padding(start = 28.dp, end = Spacing.SafeHorizontal, top = 30.dp, bottom = Spacing.SafeVertical), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             // ---- Rail (~28%) ----
             Column(Modifier.weight(0.28f).fillMaxHeight().focusRestorer().focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 6.dp, bottom = 12.dp)) {

@@ -1,6 +1,8 @@
 package com.magstrem.feature.epg
 
 import androidx.compose.foundation.lazy.items
+import com.magstrem.core.designsystem.hairlineDivider
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import com.magstrem.core.designsystem.MagFocusSurface
@@ -232,7 +234,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         when {
             s.loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             s.playlists.isEmpty() -> StateMessage("No playlists", "Add a playlist and a guide source in Sources & settings.", Modifier.align(Alignment.Center))
-            else -> Column(Modifier.fillMaxSize()) {
+            // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
+            else -> Column(Modifier.fillMaxSize().padding(end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
                 val row = s.rows.getOrNull(s.focusRow)
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
@@ -672,7 +675,7 @@ private fun CategoryColumn(
     LazyColumn(
         state = list,
         modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true).width(CATEGORY_COLUMN).fillMaxHeight()
-            .drawBehind { drawRect(MagColors.Line, topLeft = Offset(size.width - 1f, 0f), size = androidx.compose.ui.geometry.Size(1f, size.height)) }
+            .hairlineDivider(MagColors.Line, vertical = true)
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false }
             // Up at the top and Down at the bottom stay in the list.
             .focusProperties { onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange() } },
@@ -712,12 +715,12 @@ private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector, 
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
             // A long group name scrolls while focused instead of staying cut off.
             Text(name, Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600) else Modifier),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
                 color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Text }, maxLines = 1,
                 overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
             when {
                 toggle && selected -> Text("✓", style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText else MagColors.Sky)
-                count != null -> Text(count.toString(), style = MagType.Badge.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary)
+                count != null -> Text(count.toString(), style = MagType.Badge.copy(fontSize = 12.sp), color = MagColors.TextSecondary)
             }
         }
     }
@@ -811,9 +814,9 @@ private fun GuideRow(
             if (look.channelLogos) ChannelLogo(c.logoUrl, c.name, size = geometry.logoSize, alternates = remember(lc) { lc.logoAlternates })
             if (look.channelNumbers) Text(
                 c.number.toString(), Modifier.width(geometry.numberWidth), textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp * scale), color = accent, maxLines = 1,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = MagType.atLeast(14.sp * scale)), color = accent, maxLines = 1,
             )
-            if (look.channelNames) Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp * scale), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (look.channelNames) Text(c.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(fontSize = MagType.atLeast(13.5.sp * scale)), color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             else Spacer(Modifier.weight(1f))
             when {
                 locked -> Icon(MagIcons.Lock, contentDescription = "Locked", tint = MagColors.Warning, modifier = Modifier.size(13.dp))
@@ -859,13 +862,13 @@ private fun GuideRow(
                     if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game)
                     if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
                     if (look.startTimes && p != null && w > 70.dp) Text(
-                        timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp * scale),
+                        timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
                         color = if (focused) MagColors.FocusMute else MagColors.Mute, maxLines = 1, softWrap = false,
                     )
                     // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                     Text(
                         p?.title ?: if (loaded) "No information" else "…",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp * scale, fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = MagType.atLeast(13.sp * scale), fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
                         color = when { focused -> MagColors.FocusText; p == null || (ended && look.dimEnded && !replayable) -> MagColors.Dim; p.synthetic -> MagColors.TextSecondary; else -> MagColors.Text },
                         modifier = Modifier.weight(1f, fill = false),
@@ -877,8 +880,8 @@ private fun GuideRow(
                         if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", MagColors.TextSecondary)
                     }
                     if (p != null && w > 60.dp) {
-                        if (p.startMillis in reminderStarts) Text("⏰", fontSize = 9.5.sp)
-                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.5.sp), color = MagColors.Live)
+                        if (p.startMillis in reminderStarts) Text("⏰", fontSize = 12.sp)
+                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Live)
                     }
                 }
                 }
@@ -993,7 +996,7 @@ private fun ProgrammeDetails(
 private fun CellBadge(text: String, color: Color) {
     Text(
         text, maxLines = 1, softWrap = false,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold), color = color,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = color,
         modifier = Modifier.border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
     )
 }

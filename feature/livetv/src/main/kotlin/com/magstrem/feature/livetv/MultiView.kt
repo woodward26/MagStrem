@@ -262,7 +262,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                             if (w.channel == null) Text("+ Add a channel", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
                             else if (focused == i) Text(
                                 (if (i == s.audioWindow) "🔊 " else "") + w.channel.name + " · OK: sound · long-press: options",
-                                Modifier.background(Color(0xAA000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }

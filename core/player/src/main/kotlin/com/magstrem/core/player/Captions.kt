@@ -255,7 +255,7 @@ fun CaptionOverlay(controller: LivePlayerController, delayMs: Long, modifier: Mo
         lines.forEach { line ->
             androidx.tv.material3.Text(
                 line,
-                androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color(0xCC000000)).padding(horizontal = 10.dp, vertical = 2.dp),
+                androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.8f)).padding(horizontal = 10.dp, vertical = 2.dp),
                 color = androidx.compose.ui.graphics.Color.White,
                 style = androidx.tv.material3.MaterialTheme.typography.titleLarge,
             )

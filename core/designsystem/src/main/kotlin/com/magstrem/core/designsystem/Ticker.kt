@@ -84,7 +84,7 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            label.uppercase(), style = MagType.Tag.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
+            label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
             modifier = Modifier.padding(start = 12.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 5.dp),
         )
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
@@ -112,20 +112,20 @@ private fun TickerEntry(item: TickerItem) {
                 when (item.state) {
                     TickerItem.State.LIVE -> {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Live))
-                        Text("LIVE", style = MagType.Badge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
-                        Text(item.detail, style = MagType.Badge.copy(fontSize = 11.sp), color = MagColors.Mute, maxLines = 1)
+                        Text("LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
+                        Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1)
                     }
                     // "F/OT" would tell how close it was.
-                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
+                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
                     TickerItem.State.UPCOMING -> Text(
                         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.startMillis)),
-                        style = MagType.Badge.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Sky,
+                        style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Sky,
                     )
                 }
             }
             is TickerItem.Headline -> {
                 Icon(MagIcons.News, contentDescription = null, tint = MagColors.Mute, modifier = Modifier.size(14.dp))
-                Text("NEWS", style = MagType.Badge.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Bold), color = MagColors.Text)
+                Text("NEWS", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text)
                 Text(item.text, style = MagType.Badge.copy(fontSize = 12.sp, letterSpacing = 0.sp), color = MagColors.Text, maxLines = 1)
             }
         }
@@ -151,6 +151,6 @@ private fun LeagueMark(item: TickerItem) {
         AsyncImage(model = logo, contentDescription = item.feed.label, onError = { failed = true }, modifier = Modifier.size(18.dp))
     } else {
         Text(item.feed.label.split(' ').joinToString("") { it.take(1) }.takeIf { item.feed.label.contains(' ') } ?: item.feed.label,
-            style = MagType.Badge.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = MagColors.Sky)
+            style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Sky)
     }
 }

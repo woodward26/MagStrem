@@ -88,7 +88,7 @@ fun FrameCounterOverlay(resetKey: Any?, modifier: Modifier = Modifier) {
         while (true) { text = counter.summary(); delay(1_000) }
     }
     Text(
-        text, modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 8.dp, vertical = 3.dp),
+        text, modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.scrim(0.7f)).padding(horizontal = 8.dp, vertical = 3.dp),
         style = MaterialTheme.typography.labelMedium, color = Color.White,
     )
 }

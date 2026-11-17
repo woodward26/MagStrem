@@ -3,6 +3,7 @@
 package com.magstrem.feature.library
 
 import com.magstrem.core.designsystem.Tag
+import com.magstrem.core.designsystem.Spacing
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.OutlineBadge
 import com.magstrem.core.designsystem.MagMotion
@@ -343,7 +344,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: 
                             shown.isEmpty() -> StateMessage(if (s.filter == LibraryFilter.ALL) "Empty" else s.filter.label, s.filter.empty)
                             else -> LazyVerticalGrid(
                                 columns = GridCells.Adaptive(118.dp),
-                                contentPadding = PaddingValues(start = 2.dp, end = 30.dp, top = 6.dp, bottom = 30.dp),
+                                contentPadding = PaddingValues(start = 2.dp, end = Spacing.SafeHorizontal, top = 6.dp, bottom = 30.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -383,7 +384,7 @@ private fun TitleHeader(m: MediaItem) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             m.serverRating?.takeIf { it > 0 }?.let {
                 Text("%.1f".format(it), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Night,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFD9D9D9)).padding(horizontal = 6.dp, vertical = 2.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MagColors.Text).padding(horizontal = 6.dp, vertical = 2.dp))
             }
             m.contentRating?.let { OutlineBadge(it) }
             Text(
@@ -459,10 +460,10 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
 private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
     MagFocusSurface(
         onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(8.dp), border = null,
-        container = if (selected) Color(0x17FFFFFF) else Color.Transparent,
+        container = if (selected) MagColors.overlay(0.09f) else Color.Transparent,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
         }
     }

@@ -1,6 +1,7 @@
 package com.magstrem.feature.livetv
 
 import androidx.compose.runtime.setValue
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import com.magstrem.core.designsystem.GroupEntry
@@ -138,11 +139,11 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
         if (preview != null && focused != null && state.previewChannelId == focused.primary.id) {
             com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
         } else if (focused != null) {
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF1B2440), MagColors.Night), radius = 900f))) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.AmbientA, MagColors.Night), radius = 900f))) {
                 ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp, alternates = focused.logoAlternates)
             }
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC000000), 0.32f to Color(0x44000000), 0.6f to Color(0xBB0B0F19), 1f to Color(0xF50B0F19))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to MagColors.scrim(0.8f), 0.32f to MagColors.scrim(0.27f), 0.6f to MagColors.panel(0.73f), 1f to MagColors.panel(0.96f))))
 
         Column(Modifier.fillMaxSize().padding(top = 26.dp)) {
             // What is on the focused channel.
@@ -192,7 +193,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                 StateMessage("Nothing here", "This list is empty. Hold OK on a channel to add it to Favorites.")
             } else {
                 TvLazyRow(
-                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = 35.dp, end = 35.dp, top = 12.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 12.dp, bottom = Spacing.SafeVertical),
                     focusRequester = cards, onLeftEdge = { groupsOpen = true },
                 ) {
                     itemsIndexed(state.channels, key = { _, lc -> lc.primary.id }) { i, lc ->
@@ -204,9 +205,9 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
             // What comes next on the focused channel.
             Row(Modifier.padding(start = 35.dp, top = 8.dp, bottom = 22.dp).height(26.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 state.schedule.filter { it.startMillis > now }.take(4).forEach { p ->
-                    Row(Modifier.clip(PillShape).background(Color(0x1FFFFFFF)).padding(horizontal = 11.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp), color = MagColors.Text)
-                        Text(p.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+                    Row(Modifier.clip(PillShape).background(MagColors.overlay(0.12f)).padding(horizontal = 11.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp), color = MagColors.Text)
+                        Text(p.title, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
                     }
                 }
             }
@@ -243,25 +244,25 @@ private fun ChannelCard(lc: LogicalChannel, programme: EpgProgramme?, now: Long,
     val c = lc.primary
     Column(modifier.width(140.dp)) {
         MagFocusSurface(
-            onClick = onClick, onLongClick = onLongClick, container = Color(0x2EFFFFFF), border = Color(0x33FFFFFF), focusedScale = 1.07f,
+            onClick = onClick, onLongClick = onLongClick, container = MagColors.overlay(0.18f), border = MagColors.overlay(0.2f), focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE,
             modifier = Modifier.fillMaxWidth().height(78.dp).onFocusChanged { if (it.isFocused) onFocus() },
         ) {
-            Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 8.5.sp), color = MagColors.TextSecondary, modifier = Modifier.align(Alignment.TopStart).padding(7.dp))
+            Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.align(Alignment.TopStart).padding(7.dp))
             Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (lc.hasAlternatives) Text("+${lc.variants.size - 1}", style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.TextSecondary)
-                lc.variants.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { Text(it.label, style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.TextSecondary) }
-                if (c.health?.reachable == false) Text("OFFLINE", style = MagType.Tag.copy(fontSize = 8.sp), color = MagColors.Live)
+                if (lc.hasAlternatives) Text("+${lc.variants.size - 1}", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary)
+                lc.variants.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { Text(it.label, style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary) }
+                if (c.health?.reachable == false) Text("OFFLINE", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.Live)
             }
             val otherLogos = remember(lc) { lc.logoAlternates }
             if (c.logoUrl.isNullOrBlank() && otherLogos.isEmpty()) {
                 Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 13.5.sp, lineHeight = 15.sp), color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp))
             } else ChannelLogo(c.logoUrl, c.name, Modifier.align(Alignment.Center), size = 40.dp, alternates = otherLogos)
-            if (c.isFavorite) Text("★", color = MagColors.Amber, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 9.dp))
+            if (c.isFavorite) Text("★", color = MagColors.Amber, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 9.dp))
             if (programme != null) ProgressLine(programme.progressAt(now), Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 22.dp, bottom = 7.dp), color = Color.White, height = 2.5.dp)
         }
-        Text(c.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 11.5.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
-        Text(programme?.title ?: if (c.epgChannelId == null) "No guide data" else "", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(c.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+        Text(programme?.title ?: if (c.epgChannelId == null) "No guide data" else "", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

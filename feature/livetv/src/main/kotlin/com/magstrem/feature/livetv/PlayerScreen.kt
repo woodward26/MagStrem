@@ -489,7 +489,7 @@ fun PlayerScreen(
 private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
     val f = d.fixture
     Column(modifier) {
-        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(Color(0xEE0B0F19)).border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
             Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp))
             Box(Modifier.background(MagColors.Sky).padding(horizontal = 11.dp, vertical = 9.dp)) {
                 Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.OnSky)
@@ -497,7 +497,7 @@ private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifie
         }
         val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).joinToString("  ·  ")
         if (situation.isNotEmpty()) Text(situation, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text,
-            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xCC0B0F19)).padding(horizontal = 9.dp, vertical = 3.dp))
+            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.8f)).padding(horizontal = 9.dp, vertical = 3.dp))
     }
 }
 
@@ -540,7 +540,7 @@ private fun TopBar(ui: LiveUiState, player: PlayerState, game: com.magstrem.core
     val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     Row(
-        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xDD000000), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
+        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(MagColors.scrim(0.87f), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
@@ -614,7 +614,7 @@ private fun SidePanel(
     Column(
         Modifier.onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }
             .fillMaxHeight().width(460.dp)
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color(0xF70B0F19), 1f to Color(0xE60B0F19)))
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to MagColors.panel(0.97f), 1f to MagColors.panel(0.9f)))
             .padding(top = 22.dp, start = 22.dp, end = 18.dp),
     ) {
         com.magstrem.core.designsystem.TvButtonRow(
@@ -658,7 +658,7 @@ private fun ChannelList(rows: List<Pair<Triple<Long, String, String>, String?>>,
             val (id, name, detail) = r
             item(key = "c$id") {
                 MagFocusSurface(
-                    onClick = { onWatch(id) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = Color(0x0FFFFFFF),
+                    onClick = { onWatch(id) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().then(if (i == 0 && focus != null) Modifier.focusRequester(focus) else Modifier),
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -697,7 +697,7 @@ private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: Focus
                             MagFocusSurface(
                                 onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
                                 shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-                                container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else Color(0x0FFFFFFF),
+                                container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
                                 modifier = Modifier.fillMaxWidth().then(if (i == first && focus != null) Modifier.focusRequester(focus) else Modifier),
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -866,7 +866,7 @@ private fun Hud(
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     Box(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color(0xCC000000), 1f to Color(0xFF000000)))
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to MagColors.scrim(0.8f), 1f to MagColors.scrim(1.0f)))
             .padding(start = 30.dp, end = 30.dp, top = 45.dp, bottom = 22.dp),
     ) {
         Column {
@@ -888,21 +888,21 @@ private fun Hud(
                 }
                 SeekBar(position = 1f - (behind.toFloat() / buffered).coerceIn(0f, 1f), marks = marks)
                 Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 11.dp)) {
-                    Text(if (behind < 3_000) "Live" else "−${behind / 60_000}:${"%02d".format((behind / 1_000) % 60)} behind live", style = MagType.Tag.copy(fontSize = 10.5.sp), color = if (behind < 3_000) MagColors.Live else Color(0xFFCCCCCC))
+                    Text(if (behind < 3_000) "Live" else "−${behind / 60_000}:${"%02d".format((behind / 1_000) % 60)} behind live", style = MagType.Tag.copy(fontSize = 12.sp), color = if (behind < 3_000) MagColors.Live else MagColors.TextOnArt)
                     Spacer(Modifier.weight(1f))
                     Text(events.filter { it.wallclockMillis != null && it.wallclockMillis!! >= windowStart && it.kind in setOf(com.magstrem.core.model.EventKind.GOAL, com.magstrem.core.model.EventKind.PENALTY_GOAL, com.magstrem.core.model.EventKind.SCORE, com.magstrem.core.model.EventKind.RED_CARD) }
-                        .takeLast(3).joinToString("   ") { "${it.clock} ${it.player ?: ""}".trim() }, style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC), maxLines = 1)
+                        .takeLast(3).joinToString("   ") { "${it.clock} ${it.player ?: ""}".trim() }, style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1)
                     Spacer(Modifier.weight(1f))
-                    Text("${buffered / 60_000} min buffered", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
+                    Text("${buffered / 60_000} min buffered", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
                 }
             } else ui.nowNext.now?.let { p ->
                 SeekBar(position = p.progressAt(now), marks = emptyList())
                 Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 11.dp)) {
-                    Text("${fmt.format(Date(p.startMillis))}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
+                    Text("${fmt.format(Date(p.startMillis))}", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
                     Spacer(Modifier.weight(1f))
-                    ui.nowNext.next?.let { n -> Text("Next ${fmt.format(Date(n.startMillis))}  ${n.title}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    ui.nowNext.next?.let { n -> Text("Next ${fmt.format(Date(n.startMillis))}  ${n.title}", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Spacer(Modifier.weight(1f))
-                    Text("${fmt.format(Date(p.stopMillis))}", style = MagType.Tag.copy(fontSize = 10.5.sp), color = Color(0xFFCCCCCC))
+                    Text("${fmt.format(Date(p.stopMillis))}", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
                 }
             }
             if (ui.nowNext.now == null && !timeshiftActive) {
@@ -954,7 +954,7 @@ private fun SeekBar(position: Float, marks: List<Pair<Float, Color>>) {
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
         val h = 5.dp.toPx()
         val y = size.height / 2
-        drawRoundRect(Color(0x4DFFFFFF), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(MagColors.overlay(0.3f), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
         drawRoundRect(MagColors.Sky, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
         marks.forEach { (x, c) -> drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(size.width * x - 1.dp.toPx(), y - 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())) }
         drawCircle(MagColors.Sky.copy(alpha = 0.4f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))

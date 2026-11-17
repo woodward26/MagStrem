@@ -42,7 +42,7 @@ fun ProfileAvatar(profile: Profile, size: androidx.compose.ui.unit.Dp = 96.dp) {
         Modifier.size(size).clip(CircleShape).background(MagColors.profile(profile.colorIndex)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(profile.name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall, color = Color(0xFF101318))
+        Text(profile.name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall, color = MagColors.FocusText)
     }
 }
 
@@ -58,7 +58,7 @@ fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: P
             Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
             TvLazyRow(horizontalArrangement = Arrangement.spacedBy(28.dp), contentPadding = PaddingValues(16.dp)) {
                 items(s.profiles, key = { it.id }) { p ->
-                    MagFocusSurface(onClick = { viewModel.pick(p, onPicked) }, modifier = Modifier.width(170.dp)) {
+                    MagFocusSurface(focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE, onClick = { viewModel.pick(p, onPicked) }, modifier = Modifier.width(170.dp)) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             ProfileAvatar(p)
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

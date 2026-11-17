@@ -1,6 +1,7 @@
 package com.magstrem.feature.sports
 
 import androidx.compose.ui.input.key.type
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.runtime.setValue
@@ -84,7 +85,7 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
     val first = remember { FocusRequester() }
     LaunchedEffect(s.visible.isNotEmpty()) { if (s.visible.isNotEmpty()) first.requestWhenReady() }
     AmbientBackground {
-        Column(Modifier.fillMaxSize().padding(start = 35.dp, top = 19.dp, end = 35.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = Spacing.ContentStart, top = Spacing.SafeVertical, end = Spacing.SafeHorizontal)) {
             val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
             ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
             Row(Modifier.tvRowGroup().fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,7 +216,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                             Tag(cat, Modifier.padding(top = 4.dp))
                             list.sortedBy { it.side }.forEach { l ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (l.side == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 9.sp), color = if (l.side == TeamSide.HOME) MagColors.Amber else MagColors.Blue, modifier = Modifier.width(30.dp))
+                                    Text(if (l.side == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 12.sp), color = if (l.side == TeamSide.HOME) MagColors.Amber else MagColors.Blue, modifier = Modifier.width(30.dp))
                                     Text(l.player, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Text(l.value, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 1)
                                 }
@@ -242,19 +243,19 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
 /** One channel carrying the game: logo, name, why we think so, and how sure. */
 @Composable
 private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = Color(0x0FFFFFFF)) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             ChannelLogo(b.logoUrl, b.channelName, size = 24.dp)
             Column(Modifier.weight(1f)) {
                 Text(b.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(b.reason, style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(b.reason, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             when (b.evidence) {
-                com.magstrem.core.model.MatchEvidence.STRONG -> Text(if (live) "● On now" else "Listed", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = if (live) MagColors.Live else MagColors.Ok)
-                com.magstrem.core.model.MatchEvidence.LIKELY -> Text("Likely", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.Amber)
-                com.magstrem.core.model.MatchEvidence.POSSIBLE -> Text("Possible", style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp), color = MagColors.TextSecondary)
+                com.magstrem.core.model.MatchEvidence.STRONG -> Text(if (live) "● On now" else "Listed", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (live) MagColors.Live else MagColors.Ok)
+                com.magstrem.core.model.MatchEvidence.LIKELY -> Text("Likely", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Amber)
+                com.magstrem.core.model.MatchEvidence.POSSIBLE -> Text("Possible", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.TextSecondary)
             }
-            Text(b.channelNumber.toString(), style = MagType.Tag.copy(fontSize = 10.sp), color = MagColors.TextSecondary)
+            Text(b.channelNumber.toString(), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary)
         }
     }
 }
@@ -307,10 +308,10 @@ private fun EventLine(e: MatchEvent, f: Fixture) {
         else -> e.text
     }.trim()
     Row(Modifier.fillMaxWidth().padding(vertical = 2.5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(listOfNotNull(e.period?.takeIf { f.sport != com.magstrem.core.model.Sport.SOCCER }?.let { "P$it" }, e.clock).joinToString(" "), style = MagType.Tag.copy(fontSize = 9.5.sp), color = MagColors.Mute, modifier = Modifier.width(52.dp))
-        Text(glyph, fontSize = 10.sp, modifier = Modifier.width(18.dp))
+        Text(listOfNotNull(e.period?.takeIf { f.sport != com.magstrem.core.model.Sport.SOCCER }?.let { "P$it" }, e.clock).joinToString(" "), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.Mute, modifier = Modifier.width(52.dp))
+        Text(glyph, fontSize = 12.sp, modifier = Modifier.width(18.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        e.side?.let { Text(if (it == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 9.sp), color = if (it == TeamSide.HOME) MagColors.Amber else MagColors.Blue) }
+        e.side?.let { Text(if (it == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 12.sp), color = if (it == TeamSide.HOME) MagColors.Amber else MagColors.Blue) }
         if (e.homeScore != null && e.awayScore != null && e.kind == EventKind.SCORE) Text("  ${e.homeScore}–${e.awayScore}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = MagColors.Text)
     }
 }
@@ -325,7 +326,7 @@ private fun WinProbability(d: FixtureDetail) {
     Text("$leader ${(maxOf(now, 1 - now) * 100).toInt()}%", style = MagType.Score.copy(fontSize = 18.sp), color = if (now >= 0.5f) MagColors.Amber else MagColors.Blue)
     Canvas(Modifier.fillMaxWidth().height(44.dp).padding(top = 4.dp)) {
         val mid = size.height / 2
-        drawLine(Color(0x33FFFFFF), Offset(0f, mid), Offset(size.width, mid), 1f)
+        drawLine(MagColors.overlay(0.2f), Offset(0f, mid), Offset(size.width, mid), 1f)
         val path = Path()
         values.forEachIndexed { i, v ->
             val x = size.width * i / (values.size - 1)

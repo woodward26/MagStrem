@@ -160,7 +160,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
             val item = ui.item
             val duration = st.durationMs ?: item?.runtimeMs ?: 0
             Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))).padding(horizontal = 56.dp, vertical = 36.dp),
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f)))).padding(horizontal = 56.dp, vertical = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item?.let {

@@ -33,7 +33,7 @@ fun AudioSyncPanel(delayMs: Int, audioSummary: String?, focus: FocusRequester, o
     LaunchedEffect(Unit) { focus.requestWhenReady() }
     val step = com.magstrem.core.model.AudioSync.STEP_MS
     Column(
-        modifier.fillMaxHeight().width(400.dp).background(Color(0xF20B0F19)).padding(top = 30.dp, start = 22.dp, end = 22.dp),
+        modifier.fillMaxHeight().width(400.dp).background(MagColors.panel(0.95f)).padding(top = 30.dp, start = 22.dp, end = 22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Audio sync", style = MagType.Section.copy(fontSize = 20.sp), color = MagColors.Text)

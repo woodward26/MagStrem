@@ -472,7 +472,7 @@ private fun ArchiveHud(
     val t = ui.timeline
     Column(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f))))
             .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -526,8 +526,8 @@ private fun ArchiveBar(t: ArchiveTimeline, clock: StateFlow<Long>, scrubTargetMs
             val r = CornerRadius(trackH / 2)
             fun x(clockMs: Long) = ((clockMs - t.startMs).toFloat() / t.lengthMs).coerceIn(0f, 1f) * size.width
             onDrawBehind {
-                drawRoundRect(Color(0x33FFFFFF), Offset(0f, y), Size(size.width, trackH), r)
-                drawRoundRect(Color(0x55FFFFFF), Offset(0f, y), Size(x(t.availableUntilMs), trackH), r)
+                drawRoundRect(MagColors.overlay(0.2f), Offset(0f, y), Size(size.width, trackH), r)
+                drawRoundRect(MagColors.overlay(0.33f), Offset(0f, y), Size(x(t.availableUntilMs), trackH), r)
                 val pos = x(clockState.value)
                 drawRoundRect(accent, Offset(0f, y), Size(pos, trackH), r)
                 if (t.onAir) drawRect(MagColors.Live, Offset(x(t.availableUntilMs) - 1.5.dp.toPx(), y - 4.dp.toPx()), Size(3.dp.toPx(), trackH + 8.dp.toPx()))
