@@ -127,6 +127,22 @@ interface ChannelDao {
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE AND (:categoryId IS NULL OR c.categoryId = :categoryId) ORDER BY c.number, c.sortOrder")
     fun observeChannels(playlistId: Long, categoryId: Long?, profileId: Long): Flow<List<ChannelRow>>
 
+    /** Every channel of one group, hidden ones included (for managing the group from the phone). */
+    @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND c.categoryId = :categoryId ORDER BY c.number, c.sortOrder")
+    suspend fun allInCategory(playlistId: Long, categoryId: Long, profileId: Long): List<ChannelRow>
+
+    /** Groups of a playlist with how many channels each has and how many of them this profile hid. */
+    @Query(
+        """SELECT cat.id AS id, cat.name AS name,
+           (SELECT COUNT(*) FROM channel c WHERE c.categoryId = cat.id) AS total,
+           (SELECT COUNT(*) FROM channel c JOIN channel_pref p ON p.profileId = :profileId AND p.playlistId = c.playlistId AND p.remoteId = c.remoteId
+             WHERE c.categoryId = cat.id AND p.isHidden = 1) AS hidden
+           FROM category cat
+           WHERE cat.playlistId = :playlistId AND cat.generation = (SELECT activeGeneration FROM playlist WHERE id = :playlistId)
+           ORDER BY cat.sortOrder""",
+    )
+    suspend fun groupCounts(playlistId: Long, profileId: Long): List<GroupCount>
+
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE ORDER BY c.number, c.sortOrder")
     suspend fun channelsOf(playlistId: Long, profileId: Long): List<ChannelRow>
 
@@ -497,6 +513,9 @@ interface StreamHealthDao {
 
 /** A count per id (source or playlist), for guide status lines. */
 data class SourceCount(val sourceId: Long, val n: Int)
+
+/** A group with its channel count and how many the profile hid. */
+data class GroupCount(val id: Long, val name: String, val total: Int, val hidden: Int)
 
 @Dao
 interface WeTrakrDao {

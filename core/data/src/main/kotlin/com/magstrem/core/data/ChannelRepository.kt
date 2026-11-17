@@ -102,6 +102,44 @@ class ChannelRepository @Inject constructor(
         channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis())
     }
 
+    /** Groups of a playlist with channel and hidden counts (the companion's group list). */
+    suspend fun groupCounts(playlistId: Long): List<com.magstrem.core.database.GroupCount> =
+        withContext(io) { channelDao.groupCounts(playlistId, profiles.activeId()) }
+
+    /** Every channel in a group, hidden ones included. */
+    suspend fun allInGroup(playlistId: Long, categoryId: Long): List<Channel> =
+        withContext(io) { channelDao.allInCategory(playlistId, categoryId, profiles.activeId()).map { it.toModel() } }
+
+    /** Hides or shows every channel of a group for the active profile; returns how many changed. */
+    suspend fun setGroupHidden(playlistId: Long, categoryId: Long, hidden: Boolean): Int = withContext(io) {
+        val pid = profiles.activeId()
+        val changing = channelDao.allInCategory(playlistId, categoryId, pid).filter { it.isHidden != hidden }
+        changing.forEach { channelDao.setHidden(pid, it.playlistId, it.remoteId, hidden) }
+        changing.size
+    }
+
+    /** Hides or shows many channels at once; ids that no longer exist are skipped. Returns how many changed. */
+    suspend fun setHiddenMany(ids: Collection<Long>, hidden: Boolean): Int = withContext(io) {
+        val pid = profiles.activeId()
+        ids.mapNotNull { channelDao.getRow(it, pid) }.filter { it.isHidden != hidden }
+            .onEach { channelDao.setHidden(pid, it.playlistId, it.remoteId, hidden) }.size
+    }
+
+    suspend fun favorites(): List<Channel> = withContext(io) { channelDao.observeFavoritesOnce(profiles.activeId()).map { it.toModel() } }
+
+    /**
+     * Puts the favourites in the order of [ids] (the phone's drag order). Favourites not named keep their order
+     * after them, and ids that are not favourites are ignored, so a list from a stale page cannot add or drop any.
+     */
+    suspend fun reorderFavorites(ids: List<Long>) = withContext(io) {
+        val pid = profiles.activeId()
+        val favorites = channelDao.observeFavoritesOnce(pid)
+        val byId = favorites.associateBy { it.id }
+        val named = ids.distinct().mapNotNull { byId[it] }
+        val ordered = named + favorites.filter { it !in named }
+        ordered.forEachIndexed { i, row -> channelDao.setFavoriteOrder(pid, row.playlistId, row.remoteId, i.toLong()) }
+    }
+
     /** Moves a favourite one place up (delta = -1) or down (+1) in the profile's favourites order. */
     suspend fun moveFavorite(channel: Channel, delta: Int) = withContext(io) {
         val pid = profiles.activeId()

@@ -21,8 +21,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * What the paired phone may do: add/remove playlists and guide sources, manage profiles and favourites,
- * change a short list of settings. Deliberately no way to read back stored passwords, playlist URLs or
+ * What the paired phone may do: add/remove playlists and guide sources, manage profiles and favourites (and
+ * their order), hide and show channels and whole groups, link channels to guide channels, change a short list
+ * of settings. Deliberately no way to read back stored passwords, playlist URLs or
  * tokens: the dashboard can write credentials, never retrieve them.
  */
 @Singleton
@@ -69,6 +70,30 @@ class CompanionBackend @Inject constructor(
         "channels.favorite" -> {
             val ch = channels.channel(params.id()) ?: throw IllegalArgumentException("Channel not found")
             JsonPrimitive(channels.toggleFavorite(ch))
+        }
+        // Bulk channel management from the phone: groups, hiding, favourites order, guide links.
+        "groups.list" -> buildJsonArray {
+            channels.groupCounts(params.id()).forEach { g -> add(buildJsonObject { put("id", g.id); put("name", g.name); put("total", g.total); put("hidden", g.hidden) }) }
+        }
+        "groups.hide" -> JsonPrimitive(channels.setGroupHidden(params.id(), params.long("groupId"), params.bool("hidden")))
+        "channels.list" -> buildJsonArray {
+            channels.allInGroup(params.id(), params.long("groupId")).forEach { c -> add(channelJson(c)) }
+        }
+        "channels.hide" -> JsonPrimitive(channels.setHiddenMany(params.ids(), params.bool("hidden")))
+        "favorites.list" -> buildJsonArray { channels.favorites().forEach { c -> add(channelJson(c)) } }
+        "favorites.reorder" -> { channels.reorderFavorites(params.ids()); JsonPrimitive(true) }
+        "epg.channels" -> {
+            val q = params.s("query")
+            require(q.length >= 2) { "Type at least 2 letters" }
+            buildJsonArray {
+                epg.searchGuideChannels(q, 30).forEach { o -> add(buildJsonObject { put("sourceId", o.sourceId); put("xmltvId", o.xmltvId); put("name", o.name) }) }
+            }
+        }
+        "epg.assign" -> {
+            val ch = channels.channel(params.id()) ?: throw IllegalArgumentException("Channel not found")
+            val xmltvId = params.s("xmltvId").also { require(it.isNotBlank()) { "Choose a guide channel" } }
+            epg.assignManual(ch.playlistId, ch.remoteId, com.magstrem.core.model.EpgChannelOption(params.long("sourceId"), xmltvId, xmltvId, null))
+            JsonPrimitive(true)
         }
         "profile.add" -> { require(params.s("name").isNotBlank()) { "Enter a name" }; JsonPrimitive(profiles.create(params.s("name"), (0..5).random())) }
         "profile.rename" -> {
@@ -157,7 +182,27 @@ class CompanionBackend @Inject constructor(
     }
 
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+    private fun JsonObject.long(k: String): Long = (this[k] as? JsonPrimitive)?.longOrNull ?: throw IllegalArgumentException("Missing $k")
+    private fun JsonObject.bool(k: String): Boolean = (this[k] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() ?: throw IllegalArgumentException("Missing $k")
+
+    /** A list of channel ids; capped so one request cannot keep the TV busy for long. */
+    private fun JsonObject.ids(): List<Long> {
+        val list = (this["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.longOrNull } ?: throw IllegalArgumentException("Missing ids")
+        require(list.size <= MAX_IDS) { "At most $MAX_IDS channels at a time" }
+        return list
+    }
+
+    /** What the phone sees of a channel: no stream address, ever. */
+    private fun channelJson(c: com.magstrem.core.model.Channel) = buildJsonObject {
+        put("id", c.id); put("name", c.name); put("number", c.number); put("group", c.categoryName)
+        put("favorite", c.isFavorite); put("hidden", c.isHidden); put("guide", c.epgChannelId)
+        put("offline", c.health?.offline == true)
+    }
+
     private fun JsonObject.id(): Long = (this["id"] as? JsonPrimitive)?.longOrNull ?: throw IllegalArgumentException("Missing id")
 
-    private companion object { val ON_OFF = listOf("on" to "On", "off" to "Off") }
+    private companion object {
+        val ON_OFF = listOf("on" to "On", "off" to "Off")
+        const val MAX_IDS = 2_000
+    }
 }

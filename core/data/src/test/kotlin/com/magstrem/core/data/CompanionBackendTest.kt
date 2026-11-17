@@ -16,6 +16,7 @@ import com.magstrem.data.xmltv.XmltvParser
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +38,7 @@ class CompanionBackendTest {
     private lateinit var db: MagStremDatabase
     private lateinit var settings: SettingsRepository
     private lateinit var backend: CompanionBackend
+    private lateinit var playlists: PlaylistRepository
     private val xtreamServer = mockwebserver3.MockWebServer().apply {
         enqueue(mockwebserver3.MockResponse.Builder().body("""{"user_info":{"auth":1,"status":"Active"},"server_info":{}}""").build())
         start()
@@ -71,7 +73,7 @@ class CompanionBackendTest {
         val http = OkHttpClient()
         val xtream = XtreamClient(http)
         val profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
-        val playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
+        playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
         val epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
         val channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
         backend = CompanionBackend(playlists, epg, channels, profiles, settings, RefreshScheduler(context), keys)
@@ -81,6 +83,54 @@ class CompanionBackendTest {
 
     private fun call(m: String, p: JsonObject = JsonObject(emptyMap())) = runBlocking { backend.call(m, p) }
     private fun fails(m: String, p: JsonObject) = runCatching { call(m, p) }.exceptionOrNull()
+
+    @Test fun `bulk channel management covers groups, many channels, favourites order and guide links`() = runBlocking<Unit> {
+        val m3u = mockwebserver3.MockWebServer().apply {
+            enqueue(mockwebserver3.MockResponse.Builder().body(
+                """#EXTM3U
+                |#EXTINF:-1 group-title="News",News One
+                |http://s.example/live/secret-token/1.ts
+                |#EXTINF:-1 group-title="News",News Two
+                |http://s.example/live/secret-token/2.ts
+                |#EXTINF:-1 group-title="Sport",Sport One
+                |http://s.example/live/secret-token/3.ts
+                |""".trimMargin(),
+            ).build())
+            start()
+        }
+        try {
+            val pid = playlists.addM3u("Home", m3u.url("/list.m3u").toString(), null, null)
+            playlists.refresh(pid)
+            fun groups() = call("groups.list", buildJsonObject { put("id", pid) }).jsonArray.associate { g -> g.jsonObject["name"]!!.jsonPrimitive.content to g.jsonObject }
+            val news = groups().getValue("News")
+            assertThat(news["total"]!!.jsonPrimitive.content).isEqualTo("2")
+            val newsId = news["id"]!!.jsonPrimitive.content.toLong()
+
+            // A whole group hidden, then listed with its hidden channels, never with a stream address.
+            assertThat(call("groups.hide", buildJsonObject { put("id", pid); put("groupId", newsId); put("hidden", true) }).jsonPrimitive.content).isEqualTo("2")
+            assertThat(groups().getValue("News")["hidden"]!!.jsonPrimitive.content).isEqualTo("2")
+            val listed = call("channels.list", buildJsonObject { put("id", pid); put("groupId", newsId) })
+            assertThat(listed.jsonArray.map { it.jsonObject["hidden"]!!.jsonPrimitive.content }).containsExactly("true", "true")
+            assertThat(listed.toString()).doesNotContain("secret-token")
+
+            // Many at once: showing both again.
+            val newsIds = listed.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content.toLong() }
+            assertThat(call("channels.hide", buildJsonObject { put("ids", JsonArray(newsIds.map { JsonPrimitive(it) })); put("hidden", false) }).jsonPrimitive.content).isEqualTo("2")
+            assertThat(fails("channels.hide", buildJsonObject { put("ids", JsonArray((1..2001).map { JsonPrimitive(it) })); put("hidden", true) })?.message).contains("At most")
+
+            // Favourites in the phone's order; a stale id is ignored and the rest keep their place after.
+            val sportId = call("channels.search", buildJsonObject { put("query", "Sport One") }).jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content.toLong()
+            (newsIds + sportId).forEach { call("channels.favorite", buildJsonObject { put("id", it) }) }
+            call("favorites.reorder", buildJsonObject { put("ids", JsonArray(listOf(sportId, 999_999L, newsIds[1]).map { JsonPrimitive(it) })) })
+            assertThat(call("favorites.list").jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }).containsExactly("Sport One", "News Two", "News One").inOrder()
+
+            // Guide link set from the phone.
+            val source = call("epg.add", buildJsonObject { put("name", "Guide"); put("url", "https://epg.example/guide.xml") }).jsonPrimitive.content.toLong()
+            call("epg.assign", buildJsonObject { put("id", sportId); put("sourceId", source); put("xmltvId", "sport.one") })
+            val sportGroup = groups().getValue("Sport")["id"]!!.jsonPrimitive.content.toLong()
+            assertThat(call("channels.list", buildJsonObject { put("id", pid); put("groupId", sportGroup) }).jsonArray.single().jsonObject["guide"]!!.jsonPrimitive.content).isEqualTo("sport.one")
+        } finally { m3u.close() }
+    }
 
     @Test fun `dashboard actions work and stored secrets are never readable`() {
         call("playlist.addM3u", buildJsonObject { put("name", "Home"); put("url", "http://provider.example/get.php?username=u&password=hunter2") })

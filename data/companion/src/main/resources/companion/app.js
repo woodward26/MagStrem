@@ -69,7 +69,7 @@
     ]));
   }
 
-  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['keys', 'API keys'], ['settings', 'Settings']];
+  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['channels', 'Channels'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['keys', 'API keys'], ['settings', 'Settings']];
 
   async function showDashboard(tab) {
     main.textContent = '';
@@ -114,8 +114,120 @@
         el('button', { text: 'Add guide', onclick: function () { act(async function () { await rpc('epg.add', { name: val('epgName'), url: val('epgUrl') }); showDashboard('guide'); }, 'Added; the TV is loading it'); } }),
       ]));
     },
+    channels: function (body, s) {
+      body.appendChild(el('h2', { text: 'Channels and groups (current profile)' }));
+      if (!s.playlists.length) { body.appendChild(el('p', { class: 'muted', text: 'Add a playlist first.' })); return; }
+      var pick = el('select', { id: 'chPlaylist' }, s.playlists.map(function (p) { return el('option', { value: String(p.id), text: p.name }); }));
+      var groups = el('div', { class: 'panel' });
+      var list = el('div', { class: 'panel' });
+      body.appendChild(el('div', { class: 'panel' }, [el('label', { for: 'chPlaylist', text: 'Playlist' }), pick]));
+      body.appendChild(groups);
+      body.appendChild(list);
+      function pid() { return Number(pick.value); }
+
+      async function loadGroups() {
+        var gs = await rpc('groups.list', { id: pid() });
+        groups.textContent = '';
+        list.textContent = '';
+        groups.appendChild(el('h3', { text: 'Groups' }));
+        if (!gs.length) groups.appendChild(el('p', { class: 'muted', text: 'This playlist has no groups.' }));
+        gs.forEach(function (g) {
+          var allHidden = g.total > 0 && g.hidden === g.total;
+          groups.appendChild(el('div', { class: 'row' }, [
+            el('div', { text: g.name + '  (' + g.total + (g.hidden ? ', ' + g.hidden + ' hidden' : '') + ')' }),
+            el('button', { class: 'secondary', text: 'Channels', onclick: function () { act(function () { return loadChannels(g); }, ' '); } }),
+            el('button', { class: allHidden ? '' : 'danger', text: allHidden ? 'Show group' : 'Hide group', onclick: function () {
+              act(async function () { var n = await rpc('groups.hide', { id: pid(), groupId: g.id, hidden: !allHidden }); await loadGroups(); return n + ' channels ' + (allHidden ? 'shown' : 'hidden'); });
+            } }),
+          ]));
+        });
+      }
+
+      async function loadChannels(g) {
+        var cs = await rpc('channels.list', { id: pid(), groupId: g.id });
+        list.textContent = '';
+        list.appendChild(el('h3', { text: g.name }));
+        var boxes = [];
+        function selected() { return boxes.filter(function (b) { return b.box.checked; }).map(function (b) { return b.id; }); }
+        function bulk(hidden) {
+          return function () {
+            act(async function () {
+              var ids = selected();
+              if (!ids.length) return 'Tick some channels first';
+              var n = await rpc('channels.hide', { ids: ids, hidden: hidden });
+              await loadChannels(g);
+              return n + ' channels ' + (hidden ? 'hidden' : 'shown');
+            });
+          };
+        }
+        var all = el('input', { type: 'checkbox', id: 'chAll' });
+        all.addEventListener('change', function () { boxes.forEach(function (b) { b.box.checked = all.checked; }); });
+        list.appendChild(el('div', { class: 'row' }, [
+          el('label', { for: 'chAll', text: 'Select all' }), all,
+          el('button', { class: 'danger', text: 'Hide selected', onclick: bulk(true) }),
+          el('button', { class: 'secondary', text: 'Show selected', onclick: bulk(false) }),
+        ]));
+        cs.forEach(function (c) {
+          var box = el('input', { type: 'checkbox', id: 'ch_' + c.id });
+          boxes.push({ id: c.id, box: box });
+          var guideRow = el('div', {});
+          list.appendChild(el('div', { class: 'row' }, [
+            box,
+            el('label', { for: 'ch_' + c.id, text: c.number + '  ' + c.name + (c.hidden ? '  (hidden)' : '') + (c.offline ? '  (offline)' : '') }),
+            el('span', { class: 'muted', text: c.guide ? 'Guide: ' + c.guide : 'No guide' }),
+            el('button', { class: 'secondary', text: 'Change guide', onclick: function () { guideRow.textContent = ''; guideRow.appendChild(guidePicker(c, g)); } }),
+          ]));
+          list.appendChild(guideRow);
+        });
+      }
+
+      function guidePicker(c, g) {
+        var qid = 'gq_' + c.id;
+        var results = el('div', {});
+        async function search() {
+          var opts = await rpc('epg.channels', { query: val(qid) });
+          results.textContent = '';
+          if (!opts.length) results.appendChild(el('p', { class: 'muted', text: 'No guide channels match.' }));
+          opts.forEach(function (o) {
+            results.appendChild(el('div', { class: 'row' }, [
+              el('div', { text: o.name + '  (' + o.xmltvId + ')' }),
+              el('button', { text: 'Use', onclick: function () { act(async function () { await rpc('epg.assign', { id: c.id, sourceId: o.sourceId, xmltvId: o.xmltvId }); await loadChannels(g); }, 'Guide linked'); } }),
+            ]));
+          });
+        }
+        return el('div', { class: 'panel' }, [field('Guide channel for ' + c.name, qid, 'search', 'e.g. bbc one'), el('button', { text: 'Search', onclick: function () { act(search, ' '); } }), results]);
+      }
+
+      pick.addEventListener('change', function () { act(loadGroups, ' '); });
+      act(loadGroups, ' ');
+    },
     favourites: function (body) {
       body.appendChild(el('h2', { text: 'Favourite channels (current profile)' }));
+      var order = el('div', { class: 'panel' });
+      body.appendChild(order);
+      async function loadOrder() {
+        var favs = await rpc('favorites.list');
+        order.textContent = '';
+        order.appendChild(el('h3', { text: 'Order' }));
+        if (!favs.length) order.appendChild(el('p', { class: 'muted', text: 'No favourites yet.' }));
+        function move(i, d) {
+          return function () {
+            var ids = favs.map(function (f) { return f.id; });
+            var j = i + d;
+            if (j < 0 || j >= ids.length) return;
+            ids.splice(j, 0, ids.splice(i, 1)[0]);
+            act(async function () { await rpc('favorites.reorder', { ids: ids }); await loadOrder(); }, 'Order saved on the TV');
+          };
+        }
+        favs.forEach(function (f, i) {
+          order.appendChild(el('div', { class: 'row' }, [
+            el('div', { text: (i + 1) + '.  ' + f.name }),
+            el('button', { class: 'secondary', text: '↑', 'aria-label': 'Move ' + f.name + ' up', onclick: move(i, -1) }),
+            el('button', { class: 'secondary', text: '↓', 'aria-label': 'Move ' + f.name + ' down', onclick: move(i, 1) }),
+          ]));
+        });
+      }
+      act(loadOrder, ' ');
       var results = el('div', { class: 'panel' });
       async function search() {
         var list = await rpc('channels.search', { query: val('chq') });
@@ -124,7 +236,7 @@
         list.forEach(function (c) {
           results.appendChild(el('div', { class: 'row' }, [
             el('div', { text: c.number + '  ' + c.name }),
-            el('button', { class: c.favorite ? 'secondary' : '', text: c.favorite ? '★ Favourite' : '☆ Add', onclick: function () { act(async function () { await rpc('channels.favorite', { id: c.id }); await search(); }); } }),
+            el('button', { class: c.favorite ? 'secondary' : '', text: c.favorite ? '★ Favourite' : '☆ Add', onclick: function () { act(async function () { await rpc('channels.favorite', { id: c.id }); await search(); await loadOrder(); }); } }),
           ]));
         });
       }
