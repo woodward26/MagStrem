@@ -40,4 +40,14 @@ class FrameRateSettingsTest {
         settings.setFrameRateSwitchDelayMs(-500)
         assertThat(now().frameRateSwitchDelayMs).isEqualTo(0)
     }
+
+    @Test fun `low latency is kept per channel, and a backup of the settings leaves the list out without failing`() = runBlocking {
+        assertThat(settings.lowLatencyChannels.first()).isEmpty()
+        settings.setLowLatency(3, "espn.us", true)
+        settings.setLowLatency(3, "cnn.us", true)
+        settings.setLowLatency(4, "espn.us", true) // the same channel id in another playlist is another channel
+        settings.setLowLatency(3, "cnn.us", false)
+        assertThat(settings.lowLatencyChannels.first()).containsExactly("3:espn.us", "4:espn.us")
+        assertThat(settings.exportPreferences().keys).doesNotContain("low_latency_channels")
+    }
 }

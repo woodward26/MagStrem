@@ -81,6 +81,17 @@ class PlaybackLogicTest {
         assertThat(DisplayModeChooser.choose(modes, at50, 24f)?.id).isEqualTo(4)
     }
 
+    @Test fun `retries wait longer each time, capped, and never all at the same instant`() {
+        assertThat((1..5).map { RetryBackoff.delayMs(it, random = { 0.5 }) }).containsExactly(500L, 1_000L, 2_000L, 4_000L, 8_000L).inOrder()
+        assertThat(RetryBackoff.delayMs(9, random = { 0.5 })).isEqualTo(8_000) // capped
+        assertThat(RetryBackoff.delayMs(3, random = { 0.0 })).isEqualTo(1_600) // a fifth sooner
+        assertThat(RetryBackoff.delayMs(3, random = { 1.0 })).isEqualTo(2_400) // a fifth later
+        assertThat(RetryBackoff.delayMs(0, random = { 0.5 })).isEqualTo(500)
+        val spread = (1..200).map { RetryBackoff.delayMs(2) }.toSet()
+        assertThat(spread.size).isGreaterThan(20) // really spread out
+        assertThat(spread.all { it in 800..1_200 }).isTrue()
+    }
+
     @Test fun `gain boosts quiet audio and rounds off peaks without wrapping`() {
         val g = Gain.dbToLinear(6f)
         assertThat(g).isWithin(0.01f).of(1.995f)

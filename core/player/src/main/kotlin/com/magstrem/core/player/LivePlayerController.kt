@@ -156,6 +156,8 @@ class LivePlayerController internal constructor(
     private var current: PlaybackRequest? = null
     private var tuneStartedAt = 0L
     private var retryJob: Job? = null
+    /** The stream was forced to its lowest quality after repeated stalls (see [watchStalls]). */
+    private var qualityCapped = false
     private val startupSamples = ArrayDeque<Long>()
     private var hadFirstFrame = false
 
@@ -196,7 +198,7 @@ class LivePlayerController internal constructor(
             while (startupSamples.size > 25) startupSamples.removeFirst()
             val median = startupSamples.sorted()[startupSamples.size / 2]
             Log.i(TAG, "first frame after ${ms}ms (median of ${startupSamples.size}: ${median}ms)")
-            _state.update { it.copy(lastStartupMs = ms, medianStartupMs = median, retryAttempt = 0) }
+            _state.update { it.copy(lastStartupMs = ms, medianStartupMs = median, retryAttempt = 0, recoveryNote = null) }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) = refreshVideo()
@@ -230,9 +232,9 @@ class LivePlayerController internal constructor(
                         fail(error)
                         return
                     }
-                    _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = attempt, error = null) }
+                    _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = attempt, error = null, recoveryNote = "Connection lost: reconnecting (attempt $attempt of $MAX_RETRIES)") }
                     retryJob = scope.launch {
-                        delay(500L shl (attempt - 1)) // 0.5s, 1s, 2s, 4s
+                        delay(com.magstrem.core.playback.RetryBackoff.delayMs(attempt)) // about 0.5 s, 1 s, 2 s, 4 s
                         if (current?.channelId == request.channelId) prepare(request)
                     }
                 }
@@ -287,7 +289,18 @@ class LivePlayerController internal constructor(
             if (watchdog.shouldRecover(now)) {
                 val c = current ?: continue
                 Log.i(TAG, "stalled while buffering; re-opening (attempt ${watchdog.recoveries})")
-                _state.update { it.copy(stallRecoveries = it.stallRecoveries + 1) }
+                // A stream that stalls again after being re-opened, and that offers lower qualities: take the lowest.
+                val stepDown = !qualityCapped && _state.value.stallRecoveries >= 1 && hasVideoChoices()
+                if (stepDown) {
+                    qualityCapped = true
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceLowestBitrate(true).build()
+                }
+                _state.update {
+                    it.copy(
+                        stallRecoveries = it.stallRecoveries + 1, qualityLowered = it.qualityLowered || stepDown,
+                        recoveryNote = if (stepDown) "Stalled again: switching to the lowest quality to keep it playing" else "The stream stalled: opening it again",
+                    )
+                }
                 prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition))
             }
         }
@@ -453,13 +466,18 @@ class LivePlayerController internal constructor(
     fun play(request: PlaybackRequest) {
         retryJob?.cancel()
         ffmpegRetried = false
+        // A quality step-down belongs to the stream that needed it, not to the next channel.
+        if (qualityCapped && current?.channelId != request.channelId) {
+            qualityCapped = false
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceLowestBitrate(false).build()
+        }
         current = request
         sideloaded = request.subtitles.filter { !it.embeddedCopy }
         _state.update {
             PlayerState(
                 phase = PlaybackPhase.LOADING, channelId = request.channelId, medianStartupMs = it.medianStartupMs, subtitlesEnabled = it.subtitlesEnabled,
                 volumeBoostDb = it.volumeBoostDb, speed = if (request.isLive) 1f else it.speed, audioDelayMs = it.audioDelayMs, audioOutput = it.audioOutput,
-                videoDecoder = it.videoDecoder, audioDecoder = it.audioDecoder,
+                videoDecoder = it.videoDecoder, audioDecoder = it.audioDecoder, qualityLowered = qualityCapped,
             )
         }
         if (request.isLive && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
@@ -498,7 +516,8 @@ class LivePlayerController internal constructor(
                 // Hug the live edge by nudging speed at most 3% either way: catch up or fall back gently instead of
                 // rebuffering when the stream drifts.
                 if (request.isLive) setLiveConfiguration(
-                    MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(profile.liveTargetOffsetMs)
+                    // A channel marked "low latency" aims as close to the live edge as the low-latency profile does.
+                    MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(if (request.lowLatency) BufferProfile.LOW_LATENCY.liveTargetOffsetMs else profile.liveTargetOffsetMs)
                         .setMinPlaybackSpeed(LIVE_MIN_SPEED).setMaxPlaybackSpeed(LIVE_MAX_SPEED).build(),
                 )
                 // Catch-up archives are often served as live-type HLS playlists (`?utc=` shift, sliding archive
@@ -570,6 +589,32 @@ class LivePlayerController internal constructor(
         retryJob?.cancel()
         stoppedAtMs = player.currentPosition.takeIf { current?.isLive == false }
         player.stop()
+    }
+
+    /** True when the stream offers the video in more than one quality (an adaptive HLS or DASH stream). */
+    private fun hasVideoChoices(): Boolean = player.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && g.length > 1 }
+
+    /**
+     * How far behind the broadcast the picture is, in ms: only streams that carry a live timeline (HLS, DASH)
+     * can say; a plain MPEG-TS stream has no such clock, so null.
+     */
+    fun liveOffsetMs(): Long? = player.currentLiveOffset.takeIf { it != C.TIME_UNSET && current?.isLive == true }
+
+    /** The server the stream comes from (host only) and the kind of stream, as far as the player knows them. */
+    fun streamFacts(): StreamFacts {
+        val host = current?.url?.let { runCatching { it.toUri().host }.getOrNull() }
+        val container = (player.videoFormat ?: player.audioFormat)?.containerMimeType
+        val kind = when {
+            player.currentManifest is androidx.media3.exoplayer.hls.HlsManifest -> "HLS"
+            player.currentManifest is androidx.media3.exoplayer.dash.manifest.DashManifest -> "DASH"
+            container == MimeTypes.VIDEO_MP2T -> "MPEG-TS"
+            container == MimeTypes.VIDEO_MP4 || container == MimeTypes.AUDIO_MP4 -> "MP4"
+            container == MimeTypes.VIDEO_MATROSKA -> "Matroska"
+            container == MimeTypes.VIDEO_WEBM -> "WebM"
+            container == MimeTypes.VIDEO_FLV -> "FLV"
+            else -> container?.substringAfter('/')?.uppercase()
+        }
+        return StreamFacts(host, kind)
     }
 
     /**
@@ -686,7 +731,11 @@ class LivePlayerController internal constructor(
         }
         _state.update {
             val rebuffered = phase == PlaybackPhase.BUFFERING && it.phase == PlaybackPhase.PLAYING && hadFirstFrame
-            it.copy(phase = phase, error = if (phase == PlaybackPhase.ERROR) it.error else null, rebufferCount = it.rebufferCount + if (rebuffered) 1 else 0)
+            it.copy(
+                phase = phase, error = if (phase == PlaybackPhase.ERROR) it.error else null, rebufferCount = it.rebufferCount + if (rebuffered) 1 else 0,
+                // Playing again: whatever was being done to get the stream back has worked.
+                recoveryNote = if (phase == PlaybackPhase.PLAYING) null else it.recoveryNote,
+            )
         }
     }
 

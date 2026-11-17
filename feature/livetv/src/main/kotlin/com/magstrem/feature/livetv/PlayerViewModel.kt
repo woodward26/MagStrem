@@ -164,6 +164,7 @@ class PlayerViewModel @Inject constructor(
         val channelId = savedState.get<Long>("channelId") ?: -1L
         viewModelScope.launch {
             val prefs = settings.current()
+            lowLatencyChannels = settings.lowLatencyChannels.first()
             numericTimeoutMs = prefs.numericEntryTimeoutMs
             autoFailover = prefs.autoFailover
             timeshiftMinutes = prefs.timeshiftMinutes
@@ -249,6 +250,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     private var lastRequestUrl: String? = null
+    /** Channels the viewer marked "low latency" (`playlistId:remoteId`). */
+    private var lowLatencyChannels: Set<String> = emptySet()
+    private fun lowLatencyKey(c: Channel) = "${c.playlistId}:${c.remoteId}"
 
     /** Pins (or unpins) a version so this channel always opens with it. */
     fun togglePin(variant: Channel) = viewModelScope.launch {
@@ -290,11 +294,11 @@ class PlayerViewModel @Inject constructor(
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
             if (settle) delay(ZAP_SETTLE_MS) // cancelled by the next press; the banner already shows this channel
-            val request = cachedRequest(channel.id) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
+            val request = (cachedRequest(channel.id) ?: runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
                 _ui.update { it.copy(message = e.message ?: "Cannot open this channel.") }
                 if (autoFailover) failover()
                 return@launch
-            }
+            }).let { r -> if (lowLatencyKey(channel) in lowLatencyChannels) r.copy(lowLatency = true) else r }
             val running = _controller.value?.request
             if (adopted && running?.channelId == request.channelId && running.url == request.url) adopted = false
             else { adopted = false; _controller.value?.play(request) }
@@ -689,6 +693,36 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun bufferedMs(): Long = _controller.value?.bufferedMs ?: 0
+
+    /** How far behind the broadcast the picture is, when the stream can say (HLS, DASH); null otherwise. */
+    fun liveOffsetMs(): Long? = _controller.value?.liveOffsetMs()
+    fun streamFacts(): com.magstrem.core.player.StreamFacts = _controller.value?.streamFacts() ?: com.magstrem.core.player.StreamFacts(null, null)
+
+    /** Whether the channel on screen is marked "low latency". */
+    fun isLowLatency(): Boolean = _ui.value.channel?.let { lowLatencyKey(it) in lowLatencyChannels } == true
+
+    /** Marks or unmarks the channel on screen as "low latency" and opens it again that way. */
+    fun toggleLowLatency() {
+        val channel = _ui.value.channel ?: return
+        val on = !isLowLatency()
+        lowLatencyChannels = if (on) lowLatencyChannels + lowLatencyKey(channel) else lowLatencyChannels - lowLatencyKey(channel)
+        prefetched.remove(channel.id)
+        viewModelScope.launch { settings.setLowLatency(channel.playlistId, channel.remoteId, on) }
+        tune(channel, userInitiated = true, notice = if (on) "Low latency on for ${channel.name}" else "Low latency off for ${channel.name}")
+    }
+
+    /**
+     * The stream on screen as something another player app can open. This hands that app the stream's address,
+     * which for most providers includes the login: the screen asks before it is used. Null when nothing is tuned.
+     */
+    fun externalPlayerIntent(): android.content.Intent? {
+        val url = lastRequestUrl ?: return null
+        val kind = streamFacts().kind
+        val type = when (kind) { "HLS" -> "application/x-mpegURL"; "DASH" -> "application/dash+xml"; "MPEG-TS" -> "video/mp2t"; else -> "video/*" }
+        return android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(android.net.Uri.parse(url), type)
+            .putExtra("title", _ui.value.channel?.name)
+    }
 
     fun selectAudio(option: TrackOption) = _controller.value?.selectAudio(option)
     fun selectSubtitle(option: TrackOption?) = _controller.value?.selectSubtitle(option)

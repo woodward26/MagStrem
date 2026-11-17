@@ -223,6 +223,7 @@ fun PlayerScreen(
     // Back peels one layer at a time: an overlay's own popup (versions, quick actions), typed digits, the open
     // panel, the controls; only on the clean picture does it leave the player. Handled on the key path so it
     // never races navigation's own back handling (see BackKey.kt).
+    var lastInfoAt by remember { mutableLongStateOf(0L) }
     val backLayers = rememberBackLayers()
     fun onBack(): Boolean {
         when {
@@ -262,7 +263,14 @@ fun PlayerScreen(
                     PlayerKeyAction.TogglePause -> viewModel.togglePause()
                     PlayerKeyAction.OpenAudio -> { hudVisible = true; panel = Panel.AUDIO }
                     PlayerKeyAction.OpenGuide -> openGuide()
-                    PlayerKeyAction.ShowHud -> hudVisible = true
+                    PlayerKeyAction.ShowHud -> {
+                        // INFO twice in a row opens the stream statistics (the controls' own button does the same).
+                        val isInfo = event.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_INFO
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (isInfo && now - lastInfoAt < INFO_DOUBLE_PRESS_MS) panel = Panel.STATS
+                        if (isInfo) lastInfoAt = now
+                        hudVisible = true
+                    }
                     PlayerKeyAction.OpenChannelList -> openChannelList()
                     // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
                     PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; openChannelList() }
@@ -284,9 +292,9 @@ fun PlayerScreen(
             PlaybackPhase.LOADING, PlaybackPhase.BUFFERING, PlaybackPhase.RECOVERING ->
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     LoadingSpinner()
-                    if (player.phase == PlaybackPhase.RECOVERING) {
-                        Text("Reconnecting (attempt ${player.retryAttempt})…", Modifier.padding(top = 12.dp), color = MagColors.TextSecondary)
-                    }
+                    // What the player is doing about a failing stream, step by step; never a silent black screen.
+                    val note = player.recoveryNote ?: "Reconnecting (attempt ${player.retryAttempt})…".takeIf { player.phase == PlaybackPhase.RECOVERING }
+                    if (note != null) Text(note, Modifier.padding(top = 12.dp), color = MagColors.TextSecondary)
                 }
             else -> Unit
         }
@@ -445,7 +453,11 @@ fun PlayerScreen(
                     },
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
-                Panel.STATS -> StatsPanel(player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder)
+                Panel.STATS -> StatsPanel(
+                    player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder,
+                    liveOffsetMs = viewModel::liveOffsetMs, facts = viewModel::streamFacts, lowLatency = viewModel::isLowLatency, onToggleLowLatency = viewModel::toggleLowLatency,
+                    externalIntent = viewModel::externalPlayerIntent,
+                )
                 Panel.SYNC -> com.magstrem.core.designsystem.AudioSyncPanel(player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay)
                 Panel.NONE, Panel.GAMES, Panel.CHANNELS -> Unit
             }
@@ -731,11 +743,22 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
 
 /** Live statistics for the current stream; every value is measured by the player, nothing is estimated. */
 @Composable
-private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: FocusRequester, onCycleVideoDecoder: () -> Unit, onCycleAudioDecoder: () -> Unit) {
+private fun StatsPanel(
+    player: PlayerState, bufferedMs: () -> Long, focus: FocusRequester, onCycleVideoDecoder: () -> Unit, onCycleAudioDecoder: () -> Unit,
+    liveOffsetMs: () -> Long?, facts: () -> com.magstrem.core.player.StreamFacts, lowLatency: () -> Boolean, onToggleLowLatency: () -> Unit,
+    externalIntent: () -> android.content.Intent?,
+) {
     var buffered by remember { mutableLongStateOf(bufferedMs()) }
+    var behindLive by remember { mutableStateOf(liveOffsetMs()) }
+    var stream by remember { mutableStateOf(facts()) }
+    var lowLat by remember { mutableStateOf(lowLatency()) }
     LaunchedEffect(Unit) {
-        while (true) { buffered = bufferedMs(); kotlinx.coroutines.delay(1_000) }
+        while (true) { buffered = bufferedMs(); behindLive = liveOffsetMs(); stream = facts(); lowLat = lowLatency(); kotlinx.coroutines.delay(1_000) }
     }
+    // Opening the stream in another app gives that app its address, login included: asked for twice, never by accident.
+    var confirmExternal by remember { mutableStateOf(false) }
+    var externalNote by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Stream statistics", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
@@ -744,11 +767,29 @@ private fun StatsPanel(player: PlayerState, bufferedMs: () -> Long, focus: Focus
                 MagButton("Video: ${player.videoDecoder.label}", onCycleVideoDecoder, Modifier.focusRequester(focus))
                 MagButton("Audio: ${player.audioDecoder.label}", onCycleAudioDecoder)
             }
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagButton(if (lowLat) "Low latency: on" else "Low latency: off", { onToggleLowLatency(); lowLat = !lowLat })
+                MagButton(if (confirmExternal) "Yes, open it" else "Other player", {
+                    if (!confirmExternal) { confirmExternal = true; externalNote = "This gives the other app the stream's address, including your login. Press again to go ahead." }
+                    else {
+                        confirmExternal = false
+                        val intent = externalIntent()
+                        externalNote = if (intent == null) "Nothing is playing." else runCatching {
+                            context.startActivity(android.content.Intent.createChooser(intent, "Open with"))
+                            null
+                        }.getOrElse { "No other player app on this TV can open it." }
+                    }
+                })
+            }
+            externalNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Warning) }
+            StatRow("Stream", listOfNotNull(stream.kind, stream.host).joinToString(" · ").ifEmpty { "—" })
             StatRow("Video", player.video?.summary?.ifEmpty { null } ?: "—")
             StatRow("Audio", player.audioSummary ?: "—")
             StatRow("Bitrate (declared)", player.video?.bitrate?.let { "${it / 1000} kbps" } ?: "not signalled")
             StatRow("Bandwidth estimate", player.bandwidthKbps?.let { "$it kbps" } ?: "—")
             StatRow("Buffered ahead", "%.1f s".format(buffered / 1000f))
+            StatRow("Behind the broadcast", behindLive?.let { "%.1f s".format(it / 1000f) } ?: "not signalled by this kind of stream")
+            if (player.qualityLowered) StatRow("Quality", "lowest, after repeated stalls (until the next channel)")
             StatRow("Dropped frames", player.droppedFrames.toString())
             StatRow("Rebuffers", player.rebufferCount.toString())
             StatRow("First frame", player.lastStartupMs?.let { "$it ms" } ?: "—")
@@ -970,3 +1011,6 @@ private fun TrackPanel(
         }
     }
 }
+
+/** Two INFO presses within this time open the stream statistics. */
+private const val INFO_DOUBLE_PRESS_MS = 700L

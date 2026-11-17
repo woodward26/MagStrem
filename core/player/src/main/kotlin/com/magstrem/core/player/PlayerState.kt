@@ -95,4 +95,11 @@ data class PlayerState(
     val audioDecoder: DecoderChoice = DecoderChoice.AUTO,
     /** Set when playback was rescued by switching to FFmpeg after a decoder error. */
     val decoderNotice: String? = null,
+    /** What the player is doing to get a failing stream back, in the viewer's words; null when nothing is wrong. */
+    val recoveryNote: String? = null,
+    /** The stream stalled repeatedly and was dropped to its lowest quality to keep it playing (until the next channel). */
+    val qualityLowered: Boolean = false,
 )
+
+/** Where a stream comes from and what kind it is, for the statistics panel. Never includes the path or query. */
+data class StreamFacts(val host: String?, val kind: String?)

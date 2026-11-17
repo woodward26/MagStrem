@@ -89,6 +89,8 @@ data class PlaybackRequest(
      * (the archive of a programme still airing grows, so a cached copy would go stale).
      */
     val archive: Boolean = false,
+    /** The viewer marked this channel "low latency": stay closer to the live edge than the buffer profile would. */
+    val lowLatency: Boolean = false,
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys}, drm=${drm?.scheme})"
 }

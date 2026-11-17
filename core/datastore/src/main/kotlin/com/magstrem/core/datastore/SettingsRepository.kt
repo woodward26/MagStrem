@@ -90,6 +90,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val capConsent = stringPreferencesKey("captions_consent_host")
         val frameCounter = booleanPreferencesKey("show_frame_counter")
         val autoStop = intPreferencesKey("auto_stop_minutes")
+        val lowLatency = androidx.datastore.preferences.core.stringSetPreferencesKey("low_latency_channels")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -254,6 +255,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
     suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
+    /**
+     * Channels the viewer marked "low latency", as `playlistId:remoteId`. Per channel on purpose: playing close to
+     * the live edge stalls more on a shaky stream, so it is a choice for the channels that can take it.
+     */
+    val lowLatencyChannels: Flow<Set<String>> = store.data.map { it[Keys.lowLatency] ?: emptySet() }
+    suspend fun setLowLatency(playlistId: Long, remoteId: String, enabled: Boolean) = store.edit {
+        val key = "$playlistId:$remoteId"
+        it[Keys.lowLatency] = (it[Keys.lowLatency] ?: emptySet()).let { set -> if (enabled) set + key else set - key }
+    }
     suspend fun setAutoStopMinutes(minutes: Int) = store.edit { it[Keys.autoStop] = minutes.coerceIn(0, 720) }
     suspend fun setShowFrameCounter(enabled: Boolean) = store.edit { it[Keys.frameCounter] = enabled }
     suspend fun setOsdTimeoutSeconds(seconds: Int) = store.edit { it[Keys.osdTimeout] = seconds.coerceIn(2, 10) }

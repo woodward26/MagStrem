@@ -182,6 +182,43 @@ class PlaybackStressTest {
         c.release()
     }
 
+    @Test fun `the statistics know the kind of stream and its server, and say when a stream cannot tell how far behind it is`() {
+        val c = controller()
+        c.play(request(2))
+        until { c.state.value.phase == PlaybackPhase.PLAYING && c.player.currentPosition > 300 }
+        val facts = c.streamFacts()
+        assertThat(facts.kind).isEqualTo("MPEG-TS")
+        assertThat(facts.host).isEqualTo(server.hostName) // the host only: no path, no login
+        assertThat(c.liveOffsetMs()).isNull() // a plain transport stream carries no live clock
+        assertThat(c.state.value.recoveryNote).isNull()
+        assertThat(c.state.value.qualityLowered).isFalse()
+        c.release()
+    }
+
+    @Test fun `a channel marked low latency aims closer to the live edge than the buffer profile, and only that channel`() {
+        val c = controller() // Balanced: six seconds behind
+        c.play(request(3))
+        assertThat(c.player.currentMediaItem!!.liveConfiguration.targetOffsetMs).isEqualTo(BufferProfile.BALANCED.liveTargetOffsetMs)
+        c.play(request(4).copy(lowLatency = true))
+        assertThat(c.player.currentMediaItem!!.liveConfiguration.targetOffsetMs).isEqualTo(BufferProfile.LOW_LATENCY.liveTargetOffsetMs)
+        c.play(request(3))
+        assertThat(c.player.currentMediaItem!!.liveConfiguration.targetOffsetMs).isEqualTo(BufferProfile.BALANCED.liveTargetOffsetMs)
+        c.release()
+    }
+
+    @Test fun `while a dead stream is retried the viewer is told which attempt it is, and the note goes when it plays`() {
+        failuresLeft = Int.MAX_VALUE
+        val c = controller()
+        c.play(request(8))
+        until(60_000) { c.state.value.phase == PlaybackPhase.RECOVERING }
+        assertThat(c.state.value.recoveryNote).matches("Connection lost: reconnecting \\(attempt \\d of 4\\)")
+        failuresLeft = 0 // the provider is back
+        until(60_000) { c.state.value.phase == PlaybackPhase.PLAYING }
+        assertThat(c.state.value.recoveryNote).isNull()
+        assertThat(c.state.value.error).isNull()
+        c.release()
+    }
+
     @Test fun `persistent failure ends in a readable error, not a crash or a retry loop`() {
         failuresLeft = Int.MAX_VALUE
         val c = controller()

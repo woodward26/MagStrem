@@ -205,3 +205,16 @@ object RuntimeCheck {
         return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"
     }
 }
+
+/**
+ * How long to wait before opening a failed stream again: 0.5 s, 1 s, 2 s, 4 s, never more than [maxMs], each
+ * stretched or shortened by up to a fifth. The spread matters when a provider drops many viewers at once: without
+ * it every TV would come back in the same instant and knock the server over again.
+ */
+object RetryBackoff {
+    fun delayMs(attempt: Int, random: () -> Double = Math::random, baseMs: Long = 500, maxMs: Long = 8_000): Long {
+        val plain = (baseMs shl (attempt - 1).coerceIn(0, 10)).coerceAtMost(maxMs)
+        val spread = 0.8 + 0.4 * random().coerceIn(0.0, 1.0) // 0.8 … 1.2
+        return (plain * spread).toLong()
+    }
+}
