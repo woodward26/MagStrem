@@ -35,6 +35,9 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dagger.hilt.android.testing.UninstallModules
 import kotlinx.coroutines.flow.first
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockWebServer
 import com.google.common.truth.Truth.assertThat
@@ -92,7 +95,7 @@ class ScreenshotTest {
             WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         }
     }
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(OnboardingRule()).around(compose)
 
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var epg: EpgRepository
@@ -189,6 +192,72 @@ class ScreenshotTest {
         assertThat(leave()).isTrue()
         compose.activityRule.scenario.onActivity { it.onPictureInPictureModeChanged(true, it.resources.configuration) }
         compose.activityRule.scenario.onActivity { assertThat(it.pip.active).isTrue() }
+    }
+
+    /** Puts the cursor on the control showing [text] and presses OK, as the remote would. */
+    private fun activate(text: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText(text).onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+    }
+
+    @Test fun `first launch - setup wizard finds an M3U from a pasted link, tests it and imports it`() {
+        waitFor("Add my playlist", 20_000)
+        Thread.sleep(600); compose.waitForIdle()
+        shot("01a-setup-welcome")
+        press(Key.DirectionCenter) // "Add my playlist" has the cursor
+        waitFor("What did your provider give you?")
+        // A MAC portal is explained, not attempted.
+        activate("MAC portal (Stalker)")
+        waitFor("MAC portals are not supported", 5_000)
+        shot("01b-setup-type")
+        // "I'm not sure": paste the address; the wizard works out it is an M3U and moves on.
+        val fields = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())
+        fields[0].performTextReplacement(server.url("/playlist.m3u").toString())
+        activate("Work it out")
+        waitFor("Your M3U link", 10_000)
+        assertThat(compose.onAllNodesWithText("The address ends in .m3u.").fetchSemanticsNodes()).isNotEmpty()
+        shot("01c-setup-details")
+        // An empty address is caught before any request, with the reason.
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("")
+        activate("Test connection")
+        waitFor("Enter the address", 5_000)
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(server.url("/nothing-here.m3u").toString())
+        activate("Test connection")
+        waitFor("HTTP 404", 10_000) // the real failure, not "invalid input"
+        shot("01d-setup-test-failed")
+        activate("Change details")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(server.url("/playlist.m3u").toString())
+        activate("Test connection")
+        waitFor("M3U playlist found", 10_000)
+        shot("01e-setup-test-ok")
+        activate("Next")
+        waitFor("TV guide", 5_000)
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(server.url("/playlist.m3u").toString())
+        activate("Test guide")
+        waitFor("Not an XMLTV guide", 10_000) // a playlist is not a guide
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(server.url("/guide.xml").toString())
+        activate("Test guide")
+        waitFor("XMLTV guide found", 10_000)
+        shot("01f-setup-guide")
+        activate("Next")
+        waitFor("Ready to add", 5_000)
+        shot("01g-setup-review")
+        activate("Add playlist")
+        waitFor("Playlist added", 10_000)
+        // Saved before importing, so a failed import never loses what was typed; the import runs in WorkManager.
+        hilt.inject()
+        val saved = runBlocking { playlists.observe().first() }
+        assertThat(saved).hasSize(1)
+        assertThat(runBlocking { settings.onboardingDone.first() }).isTrue()
+        runBlocking { playlists.refresh(saved.single().id) } // what the worker does
+        waitFor("Imported 12 channels.", 10_000)
+        shot("01h-setup-done")
+        activate("Start watching")
+        waitFor("1 playlist", 20_000) // Home, with the new playlist
+        assertThat(compose.onAllNodesWithText("Playlist added").fetchSemanticsNodes()).isEmpty()
     }
 
     @Test fun `welcome screen`() {

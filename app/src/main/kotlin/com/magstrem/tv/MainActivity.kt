@@ -122,6 +122,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.navigation.compose.composable
 import javax.inject.Inject
 
 /** A channel to open, identified stably (database ids change when a playlist refreshes). */
@@ -277,6 +279,7 @@ private fun MagStremApp(
     }
     LaunchedEffect(onVodTab) { onVodTab?.let { settings.setVodLastTab(it) } }
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
+        destination?.hasRoute<com.magstrem.feature.settings.OnboardingRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
         destination?.hasRoute<VodPlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
         inPip // the guide's preview in a corner window: no rail or ticker around it
@@ -350,6 +353,13 @@ private fun MagStremApp(
         if (launchHandled) return@LaunchedEffect
         launchHandled = true
         if (pendingLink.value != null) return@LaunchedEffect
+        // A TV with no playlist whose owner has not finished or skipped setup starts in the setup wizard.
+        val playlistCount = runCatching { playlists.observe().first().size }.getOrDefault(1)
+        if (com.magstrem.feature.settings.OnboardingGate.shouldStart(playlistCount, settings.onboardingDone.first())) {
+            // The reads above can resume on a database thread; navigation must happen on the main thread.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { nav.navigate(com.magstrem.feature.settings.OnboardingRoute) }
+            return@LaunchedEffect
+        }
         if (profiles.needsPicker()) {
             nav.navigate(ProfilePickerRoute)
             return@LaunchedEffect
@@ -478,7 +488,7 @@ private fun MagStremApp(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     // The guide is the one place for live channels: a category from Home opens it on that group.
                     onOpenCategory = { p, c -> nav.navigate(GuideRoute(p, c)) },
-                    onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
+                    onAddPlaylist = { nav.navigate(com.magstrem.feature.settings.OnboardingRoute) },
                     onSwitchProfile = { nav.navigate(ProfilePickerRoute) },
                     onSearch = { nav.navigateTopLevel(SearchRoute()) },
                     onGuide = { nav.navigateTopLevel(GuideRoute()) },
@@ -514,7 +524,7 @@ private fun MagStremApp(
                 )
                 liveTvScreens(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
-                    onAddPlaylist = { nav.navigate(AddSourceRoute(SourceKind.M3U.name)) },
+                    onAddPlaylist = { nav.navigate(com.magstrem.feature.settings.OnboardingRoute) },
                     onExitPlayer = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onOpenGuide = { nav.navigate(GuideRoute()) { launchSingleTop = true } },
                     onAssignGuide = { nav.navigate(AssignGuideRoute(it)) },
@@ -552,6 +562,11 @@ private fun MagStremApp(
                     onPicked = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onManage = { nav.navigate(ManageProfilesRoute) },
                 )
+                composable<com.magstrem.feature.settings.OnboardingRoute> {
+                    com.magstrem.feature.settings.OnboardingScreen(onFinished = {
+                        nav.navigate(HomeRoute) { popUpTo(com.magstrem.feature.settings.OnboardingRoute) { inclusive = true }; launchSingleTop = true }
+                    })
+                }
                 settingsScreens(
                     onAddSource = { nav.navigate(AddSourceRoute(it.name)) },
                     onOpenEpgReview = { nav.navigate(EpgReviewRoute) },

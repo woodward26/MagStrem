@@ -100,6 +100,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodExcluded = androidx.datastore.preferences.core.stringSetPreferencesKey("vod_excluded_sources")
         val vodLanding = stringPreferencesKey("vod_landing_tab")
         val vodLast = stringPreferencesKey("vod_last_tab")
+        val onboardingDone = booleanPreferencesKey("onboarding_done")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -287,6 +288,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setAppearance(a: com.magstrem.core.model.AppearanceSettings) = store.edit { it[Keys.appearance] = a.encode() }
     suspend fun updateAppearance(change: (com.magstrem.core.model.AppearanceSettings) -> com.magstrem.core.model.AppearanceSettings) =
         store.edit { it[Keys.appearance] = change(com.magstrem.core.model.AppearanceSettings.decode(it[Keys.appearance])).encode() }
+    /** Set once the setup wizard finished or was skipped, so it never comes back on its own. */
+    val onboardingDone: Flow<Boolean> = store.data.map { it[Keys.onboardingDone] ?: false }
+    suspend fun setOnboardingDone(done: Boolean = true) = store.edit { it[Keys.onboardingDone] = done }
+
     /** Media sources switched off for one on-demand tab ([type] MOVIE or SERIES). */
     val vodExcluded: Flow<Set<String>> = store.data.map { it[Keys.vodExcluded] ?: emptySet() }
 

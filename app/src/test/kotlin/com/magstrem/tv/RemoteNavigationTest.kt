@@ -1,6 +1,7 @@
 package com.magstrem.tv
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
 import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -44,7 +45,7 @@ class RemoteNavigationTest {
     private val workManager = object : org.junit.rules.ExternalResource() {
         override fun before() = WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext<Context>())
     }
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(compose)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(OnboardingRule()).around(compose)
 
     @javax.inject.Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
     @javax.inject.Inject lateinit var profiles: com.magstrem.core.data.ProfileRepository
@@ -54,13 +55,22 @@ class RemoteNavigationTest {
     /** Screens load asynchronously (database, settings): wait for the text instead of racing it. */
     private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
-    @Test fun `first launch shows welcome, OK opens Add playlist, Back returns`() {
-        waitFor("Welcome to MagStrem AI")
+    @Test fun `first launch opens the setup wizard - Skip lands on Home, whose Add playlist reopens it`() {
+        waitFor("Add my playlist")
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Add my playlist").assertIsFocused(); true }.getOrDefault(false) }
+        press(Key.DirectionRight)
+        compose.waitForIdle()
+        compose.onNodeWithText("Skip for now").assertIsFocused()
+        press(Key.DirectionCenter)
+        waitFor("Add playlist") // Home's welcome
         compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
         press(Key.DirectionCenter)
-        waitFor("Add M3U playlist")
+        waitFor("Add my playlist") // the wizard again, on request
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        waitFor("Welcome to MagStrem AI")
+        waitFor("Add playlist")
+        // Skipped once: a restart does not open it on its own.
+        hilt.inject()
+        assertThat(kotlinx.coroutines.runBlocking { settings.onboardingDone.first() }).isTrue()
     }
 
     @Test fun `welcome offers TV setup - Right, OK opens it, Apply changes settings and Undo restores them`() {
