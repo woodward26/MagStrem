@@ -440,6 +440,35 @@ class ScreenshotTest {
     private fun assertFirstOfLine(n: androidx.compose.ui.semantics.SemanticsNode, what: String) =
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
 
+    /**
+     * No focus traps (Apple TV rule): on every main screen, every press leaves exactly one focused item, whole on
+     * screen, and from anywhere Left keeps going until it reaches the side menu, from where Right goes back in.
+     */
+    @Test fun `no focus traps - every press keeps focus on screen, Left always reaches the menu`() {
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        val walk = listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionRight, Key.DirectionDown, Key.DirectionRight, Key.DirectionUp,
+            Key.DirectionDown, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionDown, Key.DirectionRight)
+        val report = mutableListOf<String>()
+        for (screen in listOf("Home", "Live guide", "On demand", "Sports", "Sources & settings")) {
+            open(screen)
+            Thread.sleep(1200); compose.waitForIdle()
+            step(Key.DirectionRight)
+            walk.forEachIndexed { i, key ->
+                step(key) // asserts one focused item, whole on screen
+                if (i % 4 == 3) {
+                    var n = 0
+                    while (focusedNode().label() !in rail && n < 45) { press(Key.DirectionLeft); n++ }
+                    assertWithMessage("$screen: Left from step $i never reached the menu (stuck on '${focusedNode().label()}')").that(focusedNode().label()).isIn(rail)
+                    report += "$screen step $i: menu after $n presses"
+                    step(Key.DirectionRight)
+                }
+            }
+        }
+        System.err.println("NO-TRAP " + report.joinToString(" | "))
+    }
+
     @Test fun `API keys - masked keys, statuses, phone QR, and keys removed from the TV`() {
         seed()
         waitFor("Live now", 20_000)

@@ -140,10 +140,29 @@ fun TvLazyRow(
     atScreenEdge: Boolean = true,
     focusRequester: FocusRequester? = null,
     onLeftEdge: (() -> Unit)? = null,
+    /**
+     * When this changes (the cards' size, e.g. a density setting), the card at the leading edge is put back there:
+     * without it the row keeps its pixel offset and the focused card slides away from its place.
+     */
+    anchorKey: Any? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val lead = with(LocalDensity.current) { contentPadding.calculateStartPadding(LocalLayoutDirection.current).toPx() }
     val spec = remember(lead) { TvScroll.row(lead) }
+    // The item at the leading edge (offset 0 from the content start) as last laid out.
+    val leading = remember(state) { androidx.compose.runtime.mutableIntStateOf(-1) }
+    androidx.compose.runtime.LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.layoutInfo.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset) }?.index ?: -1 }
+            .collect { leading.intValue = it }
+    }
+    // Read while recomposing for the new key, before the new sizes are laid out: still the old leading card.
+    val anchor = remember(anchorKey) { leading.intValue }
+    val first = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.LaunchedEffect(anchorKey) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        // scrollToItem puts the item at the start of the content, after the leading padding: where it belongs.
+        if (anchor >= 0) state.scrollToItem(anchor)
+    }
     ProvideTvScroll(spec) {
         LazyRow(
             modifier = modifier.tvRow(atScreenEdge, focusRequester, onLeftEdge), state = state, contentPadding = contentPadding,

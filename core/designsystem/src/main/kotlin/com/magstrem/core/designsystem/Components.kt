@@ -121,10 +121,13 @@ fun MagFocusSurface(
     val elevation = androidx.compose.animation.core.animateDpAsState(
         FocusSpec.elevation(state), androidx.compose.animation.core.tween(FocusSpec.ANIM_MS, easing = androidx.compose.animation.core.EaseOut), label = "shadow",
     )
-    val ringWidth = androidx.compose.animation.core.animateDpAsState(
-        if (state == FocusVisualState.UNFOCUSED && border == null) 0.dp else FocusSpec.borderWidth(state, t),
-        androidx.compose.animation.core.tween(FocusSpec.ANIM_MS, easing = androidx.compose.animation.core.EaseOut), label = "ring",
+    // With an idle border the ring thickens from it; without one the ring appears at full width at once (growing it
+    // from nothing would leave the first frames without a visible ring).
+    val targetWidth = if (state == FocusVisualState.UNFOCUSED && border == null) 0.dp else FocusSpec.borderWidth(state, t)
+    val animatedWidth = androidx.compose.animation.core.animateDpAsState(
+        targetWidth, androidx.compose.animation.core.tween(FocusSpec.ANIM_MS, easing = androidx.compose.animation.core.EaseOut), label = "ring",
     )
+    val ringWidth = if (border == null) androidx.compose.runtime.rememberUpdatedState(targetWidth) else animatedWidth
     val fill = androidx.compose.animation.animateColorAsState(
         when {
             !enabled -> container.copy(alpha = container.alpha * 0.5f)

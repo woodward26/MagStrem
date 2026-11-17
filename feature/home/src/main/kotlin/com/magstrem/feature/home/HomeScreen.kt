@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import com.magstrem.core.designsystem.focusMemory
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -156,15 +157,23 @@ private fun HomeContent(
 ) {
     val heroFocus = remember { FocusRequester() }
     val slides = state.featured
-    LaunchedEffect(slides.isNotEmpty()) { if (slides.isNotEmpty()) heroFocus.requestWhenReady() }
+    // Coming back to Home (Back from a title or the player) gives focus to the row left last, not the billboard.
+    val memory = com.magstrem.core.designsystem.rememberFocusMemory()
+    LaunchedEffect(slides.isNotEmpty()) { if (slides.isNotEmpty() && !memory.pending(HERO)) heroFocus.requestWhenReady() }
+    LaunchedEffect(Unit) {
+        // The remembered row is gone (data changed): the billboard after all.
+        kotlinx.coroutines.delay(1_500)
+        if (memory.pending(HERO)) { memory.done(); if (slides.isNotEmpty()) heroFocus.requestWhenReady() }
+    }
     val now = System.currentTimeMillis()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // While the billboard has focus the list sits at its very top; rows below scroll just enough to stay clear of the edges.
     val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
     com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalFocusMemory provides memory) {
     LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item(key = "hero", contentType = "hero") {
-            Box(headerScroll.header) {
+            Box(headerScroll.header.onFocusChanged { if (it.hasFocus) memory.record(HERO) }) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
                 else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
                     Text("MagStrem", style = MagType.ScreenTitle, color = MagColors.Sky)
@@ -260,7 +269,10 @@ private fun HomeContent(
         }
     }
     }
+    }
 }
+
+private const val HERO = "hero"
 
 private fun LazyListScope.channelShelf(key: String, title: String, list: List<Channel>, state: HomeUiState, now: Long, onPlay: (Long) -> Unit) =
     shelf(key, title) {
@@ -277,9 +289,13 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
 // Every shelf is the same shape (title + row of cards): one content type lets Compose reuse a shelf that
 // scrolled away for the next one, instead of building each from nothing.
 private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key, contentType = "shelf") {
+    val memory = com.magstrem.core.designsystem.LocalFocusMemory.current
+    val rowFocus = remember { FocusRequester() }
     Column {
         SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
         TvLazyRow(
+            modifier = if (memory != null) Modifier.focusMemory(memory, key, rowFocus) else Modifier,
+            focusRequester = rowFocus,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 6.dp, bottom = 10.dp),
             content = content,

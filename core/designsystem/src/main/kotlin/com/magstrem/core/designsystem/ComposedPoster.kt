@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +100,13 @@ fun ComposedPoster(
     var fromServer by remember(imageUrl) { mutableStateOf(false) }
     val model = rememberPosterModel(imageUrl, art)
     val layout = rememberPosterLayout(imageUrl.takeUnless { fromServer }, loaded && !fromServer)
+    // Parallax only when there really are two layers (the poster and the studio logo drawn over it).
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val layered = Parallax.applies(LocalAppearance.current.parallax, Parallax.layersOf(imageUrl, studioLogoUrl.takeIf { layout != null }))
+    val depthProgress = androidx.compose.animation.core.animateFloatAsState(
+        if (focused && layered) 1f else 0f, androidx.compose.animation.core.tween(FocusSpec.ANIM_MS * 2, easing = androidx.compose.animation.core.EaseOut), label = "parallax",
+    )
     Column(
         modifier.width(width).graphicsLayer {
             // depth in [-1, 1]: tiles left/right of the focused one turn slightly away, like a deck.
@@ -108,9 +116,9 @@ fun ComposedPoster(
             cameraDistance = 12f * density
         },
     ) {
-        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, interactionSource = source, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
-                if (imageUrl != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onSuccess = { fromServer = it.result.isFromPosterServer; loaded = true })
+                if (imageUrl != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().parallaxLayer(depthProgress, Parallax.Back, cover = true), onSuccess = { fromServer = it.result.isFromPosterServer; loaded = true })
                 else Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 if (layout != null) {
                     val chips = buildList { rating?.let { add("★ $it") }; addAll(badges) }
@@ -127,7 +135,7 @@ fun ComposedPoster(
                                 .background(scrim(layout.logoScrimAlpha, layout.logoAtTop)).padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.width(width * 0.55f).height(22.dp))
+                            AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.width(width * 0.55f).height(22.dp).parallaxLayer(depthProgress, Parallax.Front))
                         }
                     }
                 }
@@ -138,7 +146,7 @@ fun ComposedPoster(
                 }
             }
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
     }
 }
