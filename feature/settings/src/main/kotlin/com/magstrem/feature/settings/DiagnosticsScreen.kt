@@ -81,7 +81,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                 item {
                     SettingRow(
                         "Save a support report", null, viewModel::saveReport,
-                        subtitle = "A text file with this TV's details, your settings, how your sources are doing and the app's recent log. " +
+                        subtitle = "A text file with this TV's details, your settings and how your sources are doing. " +
                             "Addresses, logins, provider names and home-network details are removed first.",
                     )
                 }

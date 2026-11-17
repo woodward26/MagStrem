@@ -70,7 +70,7 @@ channel's guide link; favourites can be put in order. No stream address is ever 
 merged, league feeds first. [IMPLEMENTED] [TESTED: LeagueFeedsTest against recorded real responses]
 
 **Security and storage**: secrets decrypted once per run and kept in memory; the Keystore key goes in StrongBox when
-the device has it; support report (Diagnostics) with addresses, logins and tokens removed; image links that failed
+the device has it; support report (Diagnostics: TV, settings and source health, no log) with addresses, logins and tokens removed; image links that failed
 are remembered so dead logos are not fetched again, with fallback to another version's logo. Scrobble backlog sends
 one start and one stop per viewing. [IMPLEMENTED] [TESTED]
 
@@ -78,7 +78,10 @@ Not done, with reasons: no player pool and no guide rewrite to a custom LazyLayo
 no new dependencies (Cronet, macrobenchmark); cloud sync stays blocked; no Stalker portal support. Nothing in this
 release is device verified.
 
-Gate: in progress (filled in when the full gate finishes).
+Gate: `assembleDebug` ✓ (no warnings); full unit suite rerun: 423 tests, 1 failure, fixed: SecurityGuardsTest caught the
+support report starting the system `logcat` command (the app runs no shell commands), so the report no longer
+includes a log; the guard and report tests then pass. Lint ✓ (all modules, then the two touched modules again);
+signed release ✓ (verify-release PASS, 16 KB alignment); Hilt view models present ✓.
 
 ## 0.31.0 (2026-11-16): posters from your own SpatialPosters server, with the usual artwork as the fallback
 

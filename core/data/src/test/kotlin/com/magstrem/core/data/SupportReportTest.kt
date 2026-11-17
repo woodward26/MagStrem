@@ -28,11 +28,11 @@ class SupportReportTest {
         assertThat(text).contains("Check it before you share it")
     }
 
-    @Test fun `a long log is cut to its newest lines, and a TV that gives no log says so`() {
+    @Test fun `a long log is cut to its newest lines, and a report without one says so`() {
         val long = SupportReport.compose(emptyList(), (1..1000).map { "line $it" })
         assertThat(long).doesNotContain("line 600\n")
         assertThat(long).contains("line 601\n")
         assertThat(long).contains("line 1000\n")
-        assertThat(SupportReport.compose(emptyList(), emptyList())).contains("not available on this TV")
+        assertThat(SupportReport.compose(emptyList(), emptyList())).contains("not included")
     }
 }

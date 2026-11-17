@@ -20,12 +20,15 @@ import javax.inject.Singleton
 
 /**
  * A text file the viewer can hand to someone helping them: what the app and the TV are, how the app is set up,
- * how the sources are doing, and the app's own recent log lines. Written to the app's folder on the TV's storage
+ * and how the sources are doing. Written to the app's folder on the TV's storage
  * (no permission needed); the app never sends it anywhere.
  *
  * Everything in it goes through [SupportRedaction]: no playlist or guide addresses, logins, tokens, provider host
  * names, home-network addresses, MAC or e-mail addresses. Playlists are numbered, not named. API keys appear only
  * as "set" or "not set".
+ *
+ * No log is included: reading it would mean running the system `logcat` command, and the app runs no shell
+ * commands at all (SecurityGuardsTest). [compose] still accepts lines for a future in-app log.
  */
 @Singleton
 class SupportReport @Inject constructor(
@@ -67,14 +70,8 @@ class SupportReport @Inject constructor(
             "Keys" to vault.state.value.let { k -> listOf("TMDB ${if (k.isTmdbConfigured) "set" else "not set"}", "WeTrakr ${if (k.isWeTrakrConfigured) "set" else "not set"}") },
         )
         val dir = (context.getExternalFilesDir("support") ?: File(context.filesDir, "support")).apply { mkdirs() }
-        File(dir, "magstrem-support-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))}.txt").apply { writeText(compose(sections, ownLog())) }
+        File(dir, "magstrem-support-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))}.txt").apply { writeText(compose(sections, emptyList())) }
     }
-
-    /** This app's own recent log lines (Android lets an app read only its own). Empty when the TV refuses. */
-    private fun ownLog(): List<String> = runCatching {
-        val p = ProcessBuilder("logcat", "-d", "-t", LOG_LINES.toString(), "-v", "time").redirectErrorStream(true).start()
-        p.inputStream.bufferedReader().use { it.readLines() }.also { p.destroy() }
-    }.getOrDefault(emptyList())
 
     companion object {
         const val LOG_LINES = 400
@@ -90,7 +87,7 @@ class SupportReport @Inject constructor(
             }
             appendLine()
             appendLine("== Recent log (this app only)")
-            if (log.isEmpty()) appendLine("not available on this TV") else log.takeLast(LOG_LINES).forEach { appendLine(SupportRedaction.line(it)) }
+            if (log.isEmpty()) appendLine("not included") else log.takeLast(LOG_LINES).forEach { appendLine(SupportRedaction.line(it)) }
         }
     }
 }
