@@ -199,7 +199,7 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
                             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
                         )
                         Text(
-                            "Used for films and shows MagStrem knows the TMDB or IMDb id of, in On demand, Home, Search and the title page. Channels, episodes and backdrops keep their own artwork.",
+                            "Used for films and shows MagStrem knows the TMDB or IMDb id of, in Movies, TV Shows, Home, Search and the title page. Channels, episodes and backdrops keep their own artwork.",
                             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
                         )
                     }

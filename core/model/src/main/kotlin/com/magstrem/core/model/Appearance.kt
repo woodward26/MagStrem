@@ -17,7 +17,7 @@ enum class ChannelRowDensity(val label: String, val heightDp: Int) {
     COMPACT("Compact", 44), STANDARD("Standard", 56), POSTER("Poster", 120),
 }
 
-/** Cards per row on Home and On demand shelves (Netflix-style density). */
+/** Cards per row on Home, Movies and TV Shows shelves (Netflix-style density). */
 enum class HomeRowDensity(val label: String, val perRow: Int) {
     FOUR_UP("Large: 4 per row", 4), SIX_UP("Dense: 6 per row", 6), POSTER("Posters", 7),
 }

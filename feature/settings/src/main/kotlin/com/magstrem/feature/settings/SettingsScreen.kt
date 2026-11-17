@@ -405,7 +405,7 @@ private fun LazyListScope.audioVideoPane(state: SettingsUiState, viewModel: Sett
     }
     item {
         SettingRow("Match refresh rate: films and episodes", s.frameRateModeVod.label, viewModel::cycleFrameRateModeVod,
-            subtitle = "On demand. Plays 23.976/24p films at their own rate.")
+            subtitle = "Movies and TV Shows. Plays 23.976/24p films at their own rate.")
     }
     if (s.frameRateMode == com.magstrem.core.model.FrameRateMode.ALWAYS || s.frameRateModeVod == com.magstrem.core.model.FrameRateMode.ALWAYS) {
         item {

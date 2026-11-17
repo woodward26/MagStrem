@@ -126,7 +126,7 @@ data class LibraryUiState(
     val history: List<com.magstrem.core.model.ResumeEntry>? = null,
     val showHistory: Boolean = false,
     val filter: LibraryFilter = LibraryFilter.ALL,
-    /** Films or TV series: which collections and titles the screen shows. */
+    /** Movies or TV Shows (fixed per tab): which collections and titles the screen shows. */
     val kind: LibraryKind = LibraryKind.MOVIES,
     /** The browse page (hero and shelves across every source) rather than one collection's wall. */
     val browse: Boolean = true,

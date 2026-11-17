@@ -6,7 +6,7 @@ enum class RemoteAction(val label: String, val inPlayer: Boolean = false) {
     GUIDE("Open the guide"),
     HOME("Go to Home"),
     SPORTS("Open Sports"),
-    ON_DEMAND("Open On demand"),
+    ON_DEMAND("Open Movies / TV Shows"),
     RECORDINGS("Open Recordings"),
     SEARCH("Search"),
     SETTINGS("Open Settings"),

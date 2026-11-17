@@ -73,8 +73,23 @@ data class SearchUiState(
     val searching: Boolean = false,
     val channels: List<Channel> = emptyList(),
     val programmes: List<ProgrammeHit> = emptyList(),
+    /** Every on-demand result (both types); [shownMedia] is what the chosen chip lets through. */
     val media: List<MediaItem> = emptyList(),
-)
+    val mediaFilter: MediaFilter = MediaFilter.ALL,
+) {
+    val shownMedia: List<MediaItem> get() = media.filter(mediaFilter::keeps)
+}
+
+/** The chips over on-demand results. One search feeds all three: a chip only filters what came back. */
+enum class MediaFilter(val label: String) {
+    ALL("All"), MOVIES("Movies"), SHOWS("TV Shows");
+
+    fun keeps(item: MediaItem): Boolean = when (this) {
+        ALL -> true
+        MOVIES -> item.contentType == com.magstrem.core.model.VodContentType.MOVIE
+        SHOWS -> item.contentType == com.magstrem.core.model.VodContentType.SERIES
+    }
+}
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -108,6 +123,8 @@ class SearchViewModel @Inject constructor(
         savedState.get<String>("query")?.takeIf { it.isNotBlank() }?.let(::setQuery)
     }
 
+    fun setMediaFilter(f: MediaFilter) = _state.update { it.copy(mediaFilter = f) }
+
     fun setQuery(q: String) {
         _state.update { it.copy(query = q) }
         query.value = q
@@ -140,10 +157,22 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewM
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             }
             if (s.media.isNotEmpty()) {
-                item { SectionTitle("Movies & series (${s.media.size})", Modifier.padding(top = 16.dp)) }
+                item { SectionTitle("Movies & TV shows (${s.media.size})", Modifier.padding(top = 16.dp)) }
+                item(key = "media-chips") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MediaFilter.entries.forEach { f ->
+                            com.magstrem.core.designsystem.MagChip("${f.label} (${s.media.count(f::keeps)})", s.mediaFilter == f, onClick = { viewModel.setMediaFilter(f) })
+                        }
+                    }
+                }
+                val shown = s.shownMedia
                 item {
-                    TvLazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                        items(s.media, key = { it.key.encode() }) { m ->
+                    if (shown.isEmpty()) Text(
+                        if (s.mediaFilter == MediaFilter.SHOWS) "No TV shows match \"${s.query.trim()}\"." else "No movies match \"${s.query.trim()}\".",
+                        color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge,
+                    )
+                    else TvLazyRow(horizontalArrangement = Arrangement.spacedBy(20.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(shown, key = { it.key.encode() }) { m ->
                             PosterCard(m.displayTitle, m.posterUrl, onClick = { onOpenMedia(m) }, subtitle = m.seriesTitle ?: m.year?.toString(), width = 150.dp, art = m.posterRef(),
                                 progress = m.progress?.takeIf { !it.completed }?.fraction)
                         }
