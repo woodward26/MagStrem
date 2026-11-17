@@ -55,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -156,9 +157,19 @@ fun PlayerScreen(
     LaunchedEffect(ui.tuneCount) {
         if (ui.tuneCount == 0) return@LaunchedEffect
         bannerVisible = true
-        kotlinx.coroutines.delay(viewModel.osdTimeoutMs.value)
-        bannerVisible = false
+        // 0 = the banner stays until Back or Info (Settings → Appearance & themes → Info banner).
+        val timeout = viewModel.osdTimeoutMs.value
+        if (timeout > 0) {
+            kotlinx.coroutines.delay(timeout)
+            bannerVisible = false
+        }
     }
+    val appearance = com.magstrem.core.designsystem.LocalAppearance.current
+    val osdShade = OsdLook.shade(appearance.osdBackdrop)
+    val osdAtBottom = appearance.osdPosition == com.magstrem.core.model.OsdPosition.BOTTOM
+    var hudPx by remember { mutableStateOf(0) }
+    // A banner that stays: Back puts it away (and only it, the player stays).
+    androidx.activity.compose.BackHandler(enabled = bannerVisible && !hudVisible && panel == Panel.NONE && viewModel.osdTimeoutMs.value == 0L) { bannerVisible = false }
     // The channel list over the picture, opened on the channel playing.
     val openChannelList = {
         viewModel.openChannelList()
@@ -201,7 +212,11 @@ fun PlayerScreen(
                 com.magstrem.core.model.RemoteAction.CHANNEL_DOWN -> viewModel.channelDown()
                 com.magstrem.core.model.RemoteAction.LAST_CHANNEL -> viewModel.previousChannel()
                 com.magstrem.core.model.RemoteAction.PLAY_PAUSE -> viewModel.togglePause()
-                com.magstrem.core.model.RemoteAction.INFO -> { panel = Panel.NONE; hudVisible = !hudVisible }
+                com.magstrem.core.model.RemoteAction.INFO -> {
+                    panel = Panel.NONE
+                    // Info puts away a banner that stays; otherwise it shows or hides the controls.
+                    if (bannerVisible && !hudVisible && viewModel.osdTimeoutMs.value == 0L) bannerVisible = false else hudVisible = !hudVisible
+                }
                 com.magstrem.core.model.RemoteAction.AUDIO_TRACK -> { hudVisible = true; panel = Panel.AUDIO }
                 com.magstrem.core.model.RemoteAction.SUBTITLES -> { hudVisible = true; panel = Panel.SUBTITLES }
                 com.magstrem.core.model.RemoteAction.LIVE_GAMES -> if (panel == Panel.GAMES) panel = Panel.NONE else {
@@ -349,17 +364,28 @@ fun PlayerScreen(
             scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar)) }
         }
         scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
-        AnimatedVisibility(visible = topBarShown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-            TopBar(ui, player, scoreboard?.fixture, Modifier.onSizeChanged { topBarPx = it.height })
+        // The channel and programme details sit at the top, or just above the controls at the bottom.
+        val hudDp = with(density) { hudPx.toDp() }
+        AnimatedVisibility(
+            visible = topBarShown, enter = fadeIn(), exit = fadeOut(),
+            modifier = if (osdAtBottom) Modifier.align(Alignment.BottomCenter).padding(bottom = hudDp) else Modifier.align(Alignment.TopCenter),
+        ) {
+            val clock by produceState(initialValue = clockText()) { while (true) { kotlinx.coroutines.delay(1_000); value = clockText() } }
+            TopBar(
+                ui, player, scoreboard?.fixture, Modifier.onSizeChanged { if (!osdAtBottom) topBarPx = it.height },
+                shade = osdShade, atBottom = osdAtBottom,
+                quickInfo = OsdLook.quickInfo(appearance.osdInfo, player.video, player.audioSummary, player.bandwidthKbps, (ui.channel?.catchupDays ?: 0) > 0, clock),
+            )
         }
 
         AnimatedVisibility(
             visible = (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS,
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut() + slideOutVertically { it / 3 },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { hudPx = it.height },
         ) {
             Hud(
+                shade = osdShade,
                 ui = ui,
                 player = player,
                 interactive = hudVisible,
@@ -534,13 +560,18 @@ private fun LiveStatsCard(d: com.magstrem.core.model.FixtureDetail, modifier: Mo
  * data places on this channel when it has no guide), then times, LIVE and the stream quality.
  */
 @Composable
-private fun TopBar(ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, modifier: Modifier = Modifier) {
+private fun TopBar(
+    ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, modifier: Modifier = Modifier,
+    shade: Float = 0.87f, atBottom: Boolean = false, quickInfo: List<String> = emptyList(),
+) {
     val channel = ui.channel ?: return
     val now = ui.nowNext.now
     val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     Row(
-        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(MagColors.scrim(0.87f), Color.Transparent))).padding(start = 30.dp, end = 30.dp, top = 18.dp, bottom = 40.dp),
+        modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(if (atBottom) listOf(Color.Transparent, MagColors.scrim(shade)) else listOf(MagColors.scrim(shade), Color.Transparent)))
+            .padding(start = 30.dp, end = 30.dp, top = if (atBottom) 30.dp else 18.dp, bottom = if (atBottom) 4.dp else 40.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
@@ -559,6 +590,10 @@ private fun TopBar(ui: LiveUiState, player: PlayerState, game: com.magstrem.core
             )
             Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true)
+            // Quick info as the viewer chose it; wraps onto a second line rather than running off the banner.
+            if (quickInfo.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { quickInfo.forEach { StatusPill(it) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()
@@ -832,6 +867,7 @@ private fun NumericOverlay(pending: String?, notFound: Int?, modifier: Modifier)
 
 @Composable
 private fun Hud(
+    shade: Float,
     ui: LiveUiState,
     player: PlayerState,
     interactive: Boolean,
@@ -866,7 +902,7 @@ private fun Hud(
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     Box(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to MagColors.scrim(0.8f), 1f to MagColors.scrim(1.0f)))
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to MagColors.scrim(shade * 0.92f), 1f to MagColors.scrim(shade)))
             .padding(start = 30.dp, end = 30.dp, top = 45.dp, bottom = 22.dp),
     ) {
         Column {
@@ -1026,3 +1062,5 @@ private fun TrackPanel(
 
 /** Two INFO presses within this time open the stream statistics. */
 private const val INFO_DOUBLE_PRESS_MS = 700L
+
+private fun clockText(): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
