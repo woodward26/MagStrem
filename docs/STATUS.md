@@ -7,6 +7,79 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.32.0 (2026-11-17): consolidation pass — playback recovery, catch-up for Flussonic, parental locks, dead-channel check, more sports sources
+
+Targets every Android TV / Google TV box sold in the US, not a chip family: nothing below depends on a SoC; where a
+device may lack something (StrongBox, picture-in-picture, exact alarms) it is detected and the app falls back.
+
+**Playback**
+- DNS answers cached for 5 minutes (a failed connect forgets the address; a stale answer is used up to 1 h when the
+  resolver is down). Media memory is handed back when a player stops. Frame-rate matching set separately for live
+  and on-demand, with "only 50/60 Hz" and a switch delay. [IMPLEMENTED] [TESTED: CachingDnsTest, FrameRateSettingsTest]
+- Recovery the viewer can read: retries with jittered back-off, then a step down to the lowest quality, with a note
+  on screen ("Connection lost: reconnecting (attempt 2 of …)", and a note when quality was lowered). Stats panel: stream server host and kind, live offset, frame drops,
+  a per-channel Low latency switch, and "Other player" (asks twice, then hands the stream to another app). The global
+  buffer profile stays as it was. [IMPLEMENTED] [TESTED: playback stress suite]
+- Sleep timer, and "stop when nobody is watching" after N minutes without a button press (banner first, then the
+  app steps aside). [IMPLEMENTED] [TESTED]
+
+**Catch-up**
+- Archive address forms: Xtream, `?utc=`/`lutc` (flussonic/shift styles), Flussonic HLS/DASH
+  (`<name>-<from>-<duration|now>`) and MPEG-TS (`timeshift_abs-<from>.ts`), detected from the stream address or
+  forced per playlist (`flussonic-hls`, `flussonic-ts`). Before playing, the archive window is checked: "not started
+  yet", "older than the N days this channel keeps" or "no archive" are said plainly. HTTP 403/404/410 on an archive
+  stops with "This programme is no longer in the archive" instead of retrying; the end-of-programme panel offers the
+  next programme, another version of the channel, or Jump to live. [IMPLEMENTED] [TESTED: CatchupTest,
+  archive 404/410 stress test] Not tried against a live Flussonic server.
+
+**Guide and search**
+- "Find a programme" inside the guide; programme search matches titles first, then descriptions (titles 54 ms,
+  a miss 207 ms on the 1 M-programme test database). Reminders checked end to end (notification, no full-screen
+  intent, in-app banner). [IMPLEMENTED] [TESTED: DatabaseScaleTest, ReminderRepositoryTest]
+- The groups column folds by re-measuring only; the guide no longer recomposes per animation frame. Interface frame
+  counter (Settings → UI, off by default). R8 full mode confirmed on (AGP default). [IMPLEMENTED]
+- Record button on the remote records (or stops) the programme under the cursor in the grid. [IMPLEMENTED]
+
+**Parental locks** (Settings → You → Parental locks)
+- Lock whole groups per playlist, or single channels from the guide's details panel. Locks need a PIN on the main
+  profile and open with it for the rest of the session ("Lock now" closes them). Enforced where every live stream and
+  catch-up stream is opened, so the player, previews, MultiView and catch-up all ask; the guide marks locked rows and
+  asks before opening a locked group. Locks do not hide channels or stop recordings already set. [IMPLEMENTED]
+  [TESTED: RepositoryIntegrationTest parental locks]
+
+**Dead channels** (Settings → Playback, off by default)
+- Every few hours, on Wi-Fi/Ethernet with the battery not low and nothing playing, up to 60 channels not checked for
+  a day are opened for a moment. A stream is marked offline only after failing twice; playing it clears the mark.
+  "Hide dead channels" leaves offline streams out of the guide, channel lists and zapping (a channel stays while one
+  version works; Favourites never hidden). [IMPLEMENTED] [TESTED: RepositoryIntegrationTest background check]
+
+**Picture-in-picture**: Home while the guide's preview plays shrinks it into a corner window (when PiP is on); only
+the picture is composed there, and the guide returns as it was. The preview now stops when the app goes to the
+background without PiP. [IMPLEMENTED] [TESTED: PipHostTest]
+
+**Recordings**: while recording, the wake-up alarm stays at most two minutes ahead, so if Android stops the app
+mid-recording it comes back and continues in the same file. [IMPLEMENTED] [TESTED: RecordingPlannerTest]
+
+**Companion (phone)**: new Channels tab — hide/show whole groups, tick many channels and hide/show them, change a
+channel's guide link; favourites can be put in order. No stream address is ever sent to the phone. [IMPLEMENTED]
+[TESTED: CompanionBackendTest]
+
+**Sports**: MLB (statsapi.mlb.com) and NHL (api-web.nhle.com) league feeds beside ESPN, switchable in settings
+(both undocumented league feeds; NHL terms allow personal, non-commercial use). They add TV networks per game
+(national/home/away), the pitcher at the plate, scoring plays, penalties and three stars. Games from several sources are
+merged, league feeds first. [IMPLEMENTED] [TESTED: LeagueFeedsTest against recorded real responses]
+
+**Security and storage**: secrets decrypted once per run and kept in memory; the Keystore key goes in StrongBox when
+the device has it; support report (Diagnostics) with addresses, logins and tokens removed; image links that failed
+are remembered so dead logos are not fetched again, with fallback to another version's logo. Scrobble backlog sends
+one start and one stop per viewing. [IMPLEMENTED] [TESTED]
+
+Not done, with reasons: no player pool and no guide rewrite to a custom LazyLayout (no measurement shows a need);
+no new dependencies (Cronet, macrobenchmark); cloud sync stays blocked; no Stalker portal support. Nothing in this
+release is device verified.
+
+Gate: in progress (filled in when the full gate finishes).
+
 ## 0.31.0 (2026-11-16): posters from your own SpatialPosters server, with the usual artwork as the fallback
 
 Checked first, against the project's source (github.com/TheAceOfficials/SpatialPosters, AGPL-3.0): the two image
