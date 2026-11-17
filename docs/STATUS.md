@@ -67,7 +67,10 @@ LocalContentColor still set at the root (the TV library's default is black). Com
 `./gradlew assembleDebug -PcomposeReports=true` (build/compose-reports per module). Nothing is device verified,
 and focus response time on hardware is an estimate, not a measurement.
 
-Gate: in progress.
+Gate: `assembleDebug` ✓ (no warnings); full unit suite rerun ✓ (451 tests, 0 failures); lint: one error found and
+fixed (the player read a StateFlow's value while composing), then all modules ✓; signed release ✓ (verify-release
+PASS, 16 KB alignment); Hilt view models present ✓ after regenerating stale release annotation-processing output
+(the first release build lacked five view models' Hilt modules; no code change was needed).
 
 ## 0.32.0 (2026-11-17): consolidation pass — playback recovery, catch-up for Flussonic, parental locks, dead-channel check, more sports sources
 
