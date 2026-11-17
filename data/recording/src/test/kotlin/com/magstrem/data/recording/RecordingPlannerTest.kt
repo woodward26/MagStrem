@@ -24,7 +24,10 @@ class RecordingPlannerTest {
         val b = rec(2, 60 * m, 90 * m)
         assertThat(RecordingPlanner.due(listOf(a, b), 9 * m).map { it.id }).containsExactly(1L) // pre-padding started
         assertThat(RecordingPlanner.due(listOf(a, b), 30 * m)).isEmpty()
-        assertThat(RecordingPlanner.nextWake(listOf(a, b), 9 * m)).isEqualTo(25 * m)
+        // Recording: the watchdog wakes within two minutes; between recordings, at the next start.
+        assertThat(RecordingPlanner.nextWake(listOf(a, b), 9 * m)).isEqualTo(9 * m + RecordingPlanner.WATCHDOG_MS)
+        assertThat(RecordingPlanner.nextWake(listOf(a, b), 24 * m)).isEqualTo(25 * m)
+        assertThat(RecordingPlanner.nextWake(listOf(a, b), 30 * m)).isEqualTo(58 * m) // b starts with two minutes of padding
         assertThat(RecordingPlanner.nextWake(listOf(a, b), 100 * m)).isNull()
     }
 

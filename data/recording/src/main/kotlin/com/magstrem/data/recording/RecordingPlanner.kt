@@ -38,9 +38,17 @@ object RecordingPlanner {
     /** Recordings that should be running at [now]: started and not yet past their padded end. */
     fun due(all: List<PlannedRecording>, now: Long): List<PlannedRecording> = all.filter { now >= it.recordFrom && now < it.recordUntil }
 
-    /** Next moment the service has to wake up, or null when nothing is pending. */
-    fun nextWake(all: List<PlannedRecording>, now: Long): Long? =
-        all.flatMap { listOf(it.recordFrom, it.recordUntil) }.filter { it > now }.minOrNull()
+    /**
+     * Next moment the service has to wake up, or null when nothing is pending. While something records, never
+     * more than [WATCHDOG_MS] away: if Android stops the app mid-recording, the alarm brings it back within a
+     * couple of minutes and the recording carries on in the same file, instead of the rest being lost.
+     */
+    fun nextWake(all: List<PlannedRecording>, now: Long): Long? {
+        val next = all.flatMap { listOf(it.recordFrom, it.recordUntil) }.filter { it > now }.minOrNull()
+        return if (due(all, now).isEmpty()) next else minOf(next ?: Long.MAX_VALUE, now + WATCHDOG_MS)
+    }
+
+    const val WATCHDOG_MS = 2 * 60_000L
 
     /** Safe, unique-enough file name: `2026-11-06 2000 - Channel - Title.ts`. */
     fun fileName(startMillis: Long, channel: String, title: String, zoneOffsetMs: Long = 0): String {

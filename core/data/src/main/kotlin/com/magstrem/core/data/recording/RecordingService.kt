@@ -53,9 +53,12 @@ class RecordingService : Service() {
 
     private suspend fun run() {
         var shown = -1
+        var armedAt = 0L
         while (true) {
             val next = engine.tick(scope)
             val count = engine.active.value.size
+            // Keep the watchdog alarm a couple of minutes ahead while recording, so a stopped process comes back.
+            if (count > 0 && System.currentTimeMillis() - armedAt >= 60_000) { scheduler.arm(next); armedAt = System.currentTimeMillis() }
             if (count != shown) {
                 shown = count
                 // Updating the text needs the notification permission on Android 13+; the service runs either way.

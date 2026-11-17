@@ -306,6 +306,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                                 KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
                                                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { viewModel.jumpToNow(); true }
                                                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { viewModel.showDetails(); true }
+                                                // The remote's record button records the programme under the cursor, or stops it.
+                                                KeyEvent.KEYCODE_MEDIA_RECORD -> {
+                                                    val p = viewModel.focusedSlot()?.programme
+                                                    if (row != null && p != null && p.stopMillis > System.currentTimeMillis()) viewModel.toggleRecording(row, p)
+                                                    true
+                                                }
                                                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                                                     val slot = viewModel.focusedSlot()
                                                     val now = System.currentTimeMillis()
