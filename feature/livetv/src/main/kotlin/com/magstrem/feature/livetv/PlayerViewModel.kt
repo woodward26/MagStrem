@@ -316,6 +316,9 @@ class PlayerViewModel @Inject constructor(
     fun previousChannel() { previousChannel?.let { tune(it, userInitiated = true) } }
 
     private fun tune(channel: Channel, userInitiated: Boolean, notice: String? = null, settle: Boolean = false) {
+        // For the crash log: what was playing (id only in the log; the name is shown only in the resume offer).
+        com.magstrem.core.common.Breadcrumbs.playing = channel.id to channel.name
+        com.magstrem.core.common.Breadcrumbs.add("tune channel=${channel.id}")
         _ui.value.channel?.takeIf { it.id != channel.id && userInitiated }?.let { previousChannel = it }
         tuneJob?.cancel()
         flushSession()
@@ -855,6 +858,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
+        com.magstrem.core.common.Breadcrumbs.playing = null
+        com.magstrem.core.common.Breadcrumbs.add("player closed")
         flushSession()
         timeshift.stop()
         gate.release()

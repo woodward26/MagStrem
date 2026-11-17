@@ -132,6 +132,7 @@ data class ChannelLink(val playlistId: Long, val remoteId: String)
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var crashRecorder: com.magstrem.core.data.CrashRecorder
     @Inject lateinit var profiles: ProfileRepository
     @Inject lateinit var channels: ChannelRepository
     @Inject lateinit var reminders: ReminderRepository
@@ -196,6 +197,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
         setContent {
             val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
+            // After a crash during playback: offered once on Home, never tuned by itself.
+            val resumeOffer = remember { if (savedInstanceState == null) crashRecorder.takeResumeOffer() else null }
             // Posters on screen are asked again when the poster-server choices change.
             val posterArt by remember { spatialPosters.config.map { it.hashCode() } }.collectAsState(initial = 0)
             // Appearance is collected once, here, and handed down: screens never read settings keys for how they look.
@@ -222,7 +225,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) })
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer)
                 }
             }
         }
@@ -262,7 +265,9 @@ private fun MagStremApp(
     sleep: com.magstrem.core.data.SleepTimerState,
     /** Leaves the screen to the TV's launcher (everything playing stops with the app going to the background). */
     stepAside: () -> Unit,
+    resumeOffer: Pair<Long, String>? = null,
 ) {
+    var crashResume by remember { mutableStateOf(resumeOffer) }
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
     // In a picture-in-picture window only the video shows: no banners.
     val inPip = com.magstrem.core.player.inPictureInPicture()
@@ -278,6 +283,8 @@ private fun MagStremApp(
         else -> null
     }
     LaunchedEffect(onVodTab) { onVodTab?.let { settings.setVodLastTab(it) } }
+    // Screens visited, for the crash log (route names only, never their arguments).
+    LaunchedEffect(destination) { destination?.route?.substringBefore('/')?.substringBefore('?')?.substringAfterLast('.')?.let { com.magstrem.core.common.Breadcrumbs.add("screen $it") } }
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.settings.OnboardingRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
@@ -460,6 +467,12 @@ private fun MagStremApp(
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { scoreAlert = null; nav.navigate(FixtureRoute(sa.fixtureId)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_BACK -> { scoreAlert = null; return@onPreviewKeyEvent true }
+                }
+            }
+            crashResume?.let { offer ->
+                when (e.key.nativeKeyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { crashResume = null; nav.navigate(PlayerRoute(offer.first)); return@onPreviewKeyEvent true }
+                    KeyEvent.KEYCODE_BACK -> { crashResume = null; return@onPreviewKeyEvent true }
                 }
             }
             val a = alert ?: return@onPreviewKeyEvent false
@@ -694,6 +707,17 @@ private fun MagStremApp(
             }
         }
 
+        AnimatedVisibility(crashResume != null && alert == null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
+            val offer = crashResume ?: return@AnimatedVisibility
+            GlassPanel(Modifier.width(520.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("MagStrem closed unexpectedly", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
+                    Text("Resume last playback?", style = MaterialTheme.typography.titleLarge)
+                    if (offer.second.isNotBlank()) Text(offer.second, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                    Text("Press OK to watch · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                }
+            }
+        }
         AnimatedVisibility(alert != null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val a = alert ?: return@AnimatedVisibility
             GlassPanel(Modifier.width(520.dp)) {

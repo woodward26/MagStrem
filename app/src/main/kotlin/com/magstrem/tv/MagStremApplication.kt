@@ -31,8 +31,12 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
+    @Inject lateinit var crashRecorder: com.magstrem.core.data.CrashRecorder
+
     override fun onCreate() {
         super.onCreate()
+        // First, so a crash anywhere after this is recorded (one file write; no work until something crashes).
+        crashRecorder.install()
         // Titles no rule could place go under Movies; logged (source kind only, no titles) so misclassifications show.
         com.magstrem.core.model.VodContentClassifier.onDefaulted = { raw -> android.util.Log.i("MagVod", "classified as movie by default (${raw.source})") }
         scheduler.schedulePeriodic()
