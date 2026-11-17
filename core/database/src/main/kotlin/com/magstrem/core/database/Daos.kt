@@ -484,6 +484,9 @@ interface WeTrakrDao {
     @Query("DELETE FROM wetrakr_scrobble WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("DELETE FROM wetrakr_scrobble WHERE id IN (:ids)")
+    suspend fun deleteAll(ids: List<Long>)
+
     @Query("UPDATE wetrakr_scrobble SET attempts = attempts + 1 WHERE id = :id")
     suspend fun bumpAttempts(id: Long)
 

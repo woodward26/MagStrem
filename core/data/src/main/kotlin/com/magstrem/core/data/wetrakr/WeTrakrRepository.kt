@@ -236,6 +236,7 @@ class WeTrakrRepository @Inject constructor(
             vault.awaitLoaded()
             if (!vault.state.value.isWeTrakrConfigured) return@withLock FlushResult.PAUSED
             if (!freshToken()) return@withLock FlushResult.PAUSED
+            compact()
             var result: FlushResult? = null
             while (result == null) {
                 val batch = dao.oldest(50)
@@ -247,6 +248,14 @@ class WeTrakrRepository @Inject constructor(
             }
             result ?: FlushResult.DONE
         }
+    }
+
+    /** Before a backlog is sent: drop what [ScrobbleQueue] calls redundant (in-between pauses and resumes, exact repeats). */
+    private suspend fun compact() {
+        val waiting = dao.oldest(MAX_QUEUE)
+        if (waiting.size < 2) return
+        val drop = ScrobbleQueue.redundant(waiting.map { ScrobbleQueue.Entry(it.id, it.action, it.media, it.progress) })
+        if (drop.isNotEmpty()) dao.deleteAll(drop.toList())
     }
 
     /** Sends one queued event; null to carry on with the next, or why the flush stops here. */

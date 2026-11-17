@@ -14,6 +14,8 @@ import com.magstrem.core.model.MediaType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -128,6 +130,36 @@ class WeTrakrRepositoryTest {
         assertThat(vault.state.value.hasWeTrakrAppKey).isFalse()
         assertThat(secrets.map.keys.none { it.startsWith("byok:wetrakr") }).isTrue()
         queued(0)
+    }
+
+    @Test fun `offline evening - events wait, then one start and one stop go out, and a retry sends nothing twice`() = runBlocking<Unit> {
+        repo.testAppKey("good-key")
+        repo.pollSignIn(repo.startSignIn())
+        // The network is down while the film is watched, paused twice and finished.
+        scrobbleCode = 503
+        val session = repo.session(film, null)!!
+        repeat(12) { session.tick(true, it * 1000L, 3_600_000, nowMs = it * 1000L) }                 // start
+        session.tick(false, 600_000, 3_600_000, nowMs = 600_000)                                      // pause
+        repeat(3) { session.tick(true, 600_000 + it * 1000L, 3_600_000, nowMs = 700_000 + it * 1000L) } // resume
+        session.tick(false, 1_800_000, 3_600_000, nowMs = 1_900_000)                                  // pause
+        repeat(3) { session.tick(true, 1_800_000 + it * 1000L, 3_600_000, nowMs = 2_000_000 + it * 1000L) }
+        session.stop(3_500_000, 3_600_000)
+        session.stop(3_500_000, 3_600_000) // leaving the screen after the end: no second stop
+        queued(6)
+        assertThat(repo.flush()).isEqualTo(FlushResult.RETRY_LATER)
+        val refused = received.count { it.url.encodedPath.startsWith("/scrobble") }
+        assertThat(refused).isEqualTo(1) // the first event was tried, the queue waits behind it
+        queued(2) // what was between the first and the last event is no longer worth sending
+
+        // Back online: the worker and an in-app flush may run at the same moment; each event still goes once.
+        scrobbleCode = 201
+        val results = listOf(async { repo.flush() }, async { repo.flush() }).awaitAll()
+        assertThat(results.toSet()).containsExactly(FlushResult.DONE)
+        val sent = received.filter { it.url.encodedPath.startsWith("/scrobble") }.drop(refused)
+        assertThat(sent.map { it.url.encodedPath }).containsExactly("/scrobble/start", "/scrobble/stop").inOrder()
+        queued(0)
+        assertThat(repo.flush()).isEqualTo(FlushResult.DONE)
+        assertThat(received.count { it.url.encodedPath.startsWith("/scrobble") }).isEqualTo(refused + 2)
     }
 
     @Test fun `live TV, catch-up and recordings are never scrobbled`() {
