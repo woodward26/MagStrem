@@ -36,4 +36,13 @@ class PlayerKeyMapTest {
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_RIGHT, overlayOpen = false, timeshift = false)).isEqualTo(PlayerKeyAction.ShowHud)
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_MEDIA_REWIND, overlayOpen = true)).isEqualTo(PlayerKeyAction.Seek(-30_000))
     }
+
+    @Test fun `voice starts on Info held down or the remote's search key, never on a single Info press`() {
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_INFO, repeatCount = 0)).isFalse() // still shows the controls
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_INFO, repeatCount = 1)).isTrue()   // held: once
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_INFO, repeatCount = 5)).isFalse()  // not again while held
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_SEARCH, repeatCount = 0)).isTrue()
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_VOICE_ASSIST, repeatCount = 0)).isTrue()
+        assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_DPAD_CENTER, repeatCount = 1)).isFalse()
+    }
 }

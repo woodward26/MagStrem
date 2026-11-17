@@ -260,6 +260,43 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Playlist added").fetchSemanticsNodes()).isEmpty()
     }
 
+    @Test fun `search - voice only with a recogniser, and a spoken query fills the field and searches`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Search")
+        waitFor("Search channels and programmes", 10_000)
+        assertThat(compose.onAllNodesWithText("Voice").fetchSemanticsNodes()).isEmpty() // no recogniser on this TV: no button
+        shot("13a-search-no-voice")
+        // A TV with a recogniser: the button appears.
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val recogniser = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply { packageName = "com.example.speech"; name = "Recognizer"; applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "com.example.speech" } }
+        }
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).addResolveInfoForIntent(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH), recogniser)
+        open("Home"); open("Search")
+        waitFor("Voice", 10_000)
+        activate("Voice")
+        // The recogniser was asked, with a web-search model and no partial results; it answers with a transcript.
+        var started: android.content.Intent? = null
+        compose.activityRule.scenario.onActivity { a -> started = org.robolectric.Shadows.shadowOf(a).nextStartedActivityForResult?.intent }
+        assertThat(started?.action).isEqualTo(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        assertThat(started?.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL)).isEqualTo(android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+        assertThat(started?.getBooleanExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)).isFalse()
+        val answer = android.content.Intent().putStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS, arrayListOf("HBO", "h b o"))
+        compose.activityRule.scenario.onActivity { a -> org.robolectric.Shadows.shadowOf(a).receiveResult(started!!, android.app.Activity.RESULT_OK, answer) }
+        waitFor("HBO", 10_000)
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Channels (", substring = true).fetchSemanticsNodes().isNotEmpty() } // the search ran with what was said
+        shot("13b-search-voice-result")
+        // Cancelled: the field is left alone and a short note says so.
+        activate("Voice")
+        compose.activityRule.scenario.onActivity { a ->
+            val again = org.robolectric.Shadows.shadowOf(a).nextStartedActivityForResult.intent
+            org.robolectric.Shadows.shadowOf(a).receiveResult(again, android.app.Activity.RESULT_CANCELED, null)
+        }
+        waitFor("Didn't catch that", 5_000)
+        assertThat(compose.onAllNodesWithText("Channels (", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
     @Test fun `welcome screen`() {
         waitFor("Add playlist")
         shot("00-welcome")

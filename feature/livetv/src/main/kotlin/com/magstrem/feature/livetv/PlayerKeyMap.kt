@@ -54,3 +54,16 @@ object PlayerKeyMap {
         else -> null
     }
 }
+
+/**
+ * Which keys start voice commands in the player: Info held down (the key repeats; its first press still shows the
+ * controls, and Info twice still opens the statistics), or a remote's own search / voice key when the TV passes it
+ * to the app (most Android TV remotes send SEARCH; VOICE_ASSIST usually goes to the system assistant instead).
+ */
+object VoiceKeys {
+    fun starts(keyCode: Int, repeatCount: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_INFO -> repeatCount == 1
+        KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST -> repeatCount == 0
+        else -> false
+    }
+}

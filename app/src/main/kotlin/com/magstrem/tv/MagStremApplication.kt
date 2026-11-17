@@ -44,6 +44,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
         }
         // Every player follows the viewer's choice of sound formats to decode on the TV.
         appScope.launch { settings.settings.collect { audioPolicy.passthroughOff = it.passthroughOff } }
+        // One line for field diagnostics; the voice buttons are hidden on such a TV.
+        appScope.launch { if (!com.magstrem.core.designsystem.VoiceInput.isAvailable(this@MagStremApplication)) android.util.Log.i("MagVoice", "Voice search unavailable on this device") }
         // Positions saved while a media server was unreachable are pushed on the next launch.
         appScope.launch { runCatching { progress.syncPending() } }
     }

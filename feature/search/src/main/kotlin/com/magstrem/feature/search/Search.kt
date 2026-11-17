@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import com.magstrem.core.designsystem.AmbientBackground
 import com.magstrem.core.designsystem.Badge
 import com.magstrem.core.designsystem.ChannelLogo
 import com.magstrem.core.designsystem.LoadingSpinner
+import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.SectionTitle
@@ -62,10 +64,11 @@ import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
 
-@Serializable data class SearchRoute(val query: String = "")
+/** [voice]: start listening as soon as the screen opens (the remote's search or mic button). */
+@Serializable data class SearchRoute(val query: String = "", val voice: Boolean = false)
 
 fun NavGraphBuilder.searchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit) {
-    composable<SearchRoute> { SearchScreen(onPlay, onOpenMedia) }
+    composable<SearchRoute> { entry -> SearchScreen(onPlay, onOpenMedia, listenOnOpen = entry.savedStateHandle.get<Boolean>("voice") == true) }
 }
 
 data class SearchUiState(
@@ -132,8 +135,16 @@ class SearchViewModel @Inject constructor(
 }
 
 @Composable
-fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewModel: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, listenOnOpen: Boolean = false, viewModel: SearchViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    // Voice: the transcript fills the field and the search runs at once; nothing heard leaves the field alone.
+    var voiceNote by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val listen = com.magstrem.core.designsystem.rememberVoiceLauncher("Say what to search for") { said ->
+        if (said != null) { voiceNote = null; viewModel.setQuery(said) } else voiceNote = "Didn't catch that. Try again, or type instead."
+    }
+    var listenedOnOpen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(listen) { if (listenOnOpen && !listenedOnOpen && listen != null) { listenedOnOpen = true; listen() } }
+    LaunchedEffect(voiceNote) { if (voiceNote != null) { kotlinx.coroutines.delay(4_000); voiceNote = null } }
     val fieldFocus = remember { FocusRequester() }
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val dayFmt = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
@@ -150,9 +161,12 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, viewM
                         s.query, viewModel::setQuery, "Search channels and programmes",
                         Modifier.width(720.dp).focusRequester(fieldFocus), placeholder = "e.g. news, premier league", imeAction = ImeAction.Search,
                     )
+                    // Only on a TV with a speech recogniser: never a button that cannot work.
+                    listen?.let { MagButton("Voice", it, icon = com.magstrem.core.designsystem.MagIcons.Mic) }
                     if (s.searching) LoadingSpinner(size = 28.dp)
                 }
             }
+            voiceNote?.let { note -> item { Text(note, color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) } }
             if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.media.isEmpty()) {
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             }

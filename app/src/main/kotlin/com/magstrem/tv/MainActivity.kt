@@ -438,6 +438,11 @@ private fun MagStremApp(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             val code = e.key.nativeKeyCode
             // A remapped button does its new job everywhere, its normal one nowhere (both press and release).
+            // The remote's search / mic key, outside the players (they use it for voice commands): Search, listening.
+            if (!capturing && !inPip && !anyPlayer && (code == KeyEvent.KEYCODE_SEARCH || code == KeyEvent.KEYCODE_VOICE_ASSIST) && remoteMap[code] == null) {
+                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) { nav.navigateTopLevel(SearchRoute(voice = true)); wantContent = true }
+                return@onPreviewKeyEvent true
+            }
             if (!capturing && !inPip) remoteMap[code]?.let { action ->
                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) runRemote(action)
                 return@onPreviewKeyEvent true
@@ -523,6 +528,19 @@ private fun MagStremApp(
                     onOpenSettings = { nav.navigate(SportsSettingsRoute) },
                 )
                 liveTvScreens(
+                    onVoiceNavigate = { d ->
+                        nav.navigateTopLevel(
+                            when (d) {
+                                com.magstrem.core.model.VoiceDestination.SETTINGS -> SettingsRoute
+                                com.magstrem.core.model.VoiceDestination.MOVIES -> MoviesRoute
+                                com.magstrem.core.model.VoiceDestination.TV_SHOWS -> TvShowsRoute
+                                com.magstrem.core.model.VoiceDestination.SEARCH -> SearchRoute(voice = true)
+                                com.magstrem.core.model.VoiceDestination.GUIDE -> GuideRoute()
+                                com.magstrem.core.model.VoiceDestination.HOME -> HomeRoute
+                            },
+                        )
+                    },
+                    onVoiceSearch = { q -> nav.navigateTopLevel(SearchRoute(query = q)) },
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onAddPlaylist = { nav.navigate(com.magstrem.feature.settings.OnboardingRoute) },
                     onExitPlayer = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },

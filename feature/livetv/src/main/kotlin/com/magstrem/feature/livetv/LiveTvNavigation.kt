@@ -25,9 +25,11 @@ fun NavGraphBuilder.liveTvScreens(
     onExitCatchup: () -> Unit = onExitPlayer,
     /** "Watch live" from catch-up: the channel as it airs now. */
     onWatchLive: (channelId: Long) -> Unit = onPlay,
+    onVoiceNavigate: (com.magstrem.core.model.VoiceDestination) -> Unit = {},
+    onVoiceSearch: (String) -> Unit = {},
 ) {
     composable<LiveTvRoute> { ChannelBrowserScreen(onPlay = onPlay, onAddPlaylist = onAddPlaylist, onAssignGuide = onAssignGuide) }
-    composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer, onOpenGuide = onOpenGuide, onMultiView = onMultiView, onMultiViewMany = onMultiViewMany, keepsPlayingOnExit = keepsPlayingOnExit, onPlayCatchup = onPlayCatchup) }
+    composable<PlayerRoute> { PlayerScreen(onExit = onExitPlayer, onOpenGuide = onOpenGuide, onMultiView = onMultiView, onMultiViewMany = onMultiViewMany, keepsPlayingOnExit = keepsPlayingOnExit, onPlayCatchup = onPlayCatchup, onVoiceNavigate = onVoiceNavigate, onVoiceSearch = onVoiceSearch) }
     composable<MultiViewRoute> { MultiViewScreen(onExit = onExitMultiView) }
     composable<CatchupRoute> { CatchupPlayerScreen(onExit = onExitCatchup, onWatchLive = onWatchLive) }
 }

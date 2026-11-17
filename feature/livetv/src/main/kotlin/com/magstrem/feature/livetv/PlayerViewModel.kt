@@ -289,6 +289,29 @@ class PlayerViewModel @Inject constructor(
     /** The channel watched before the current one, for "previous channel". */
     private var previousChannel: Channel? = null
 
+    /** Channels a spoken "play …" can tune to: this playlist's, by their shown name. */
+    fun voiceChannels(): List<com.magstrem.core.model.VoiceChannel> = zapList.map { com.magstrem.core.model.VoiceChannel(it.primary.id, it.primary.name) }
+
+    /** Tunes to a channel picked by voice (or from the "which one?" list). */
+    fun tuneById(id: Long) {
+        zapList.firstOrNull { lc -> lc.variants.any { it.id == id } }?.let { lc -> tune(lc.variants.firstOrNull { it.id == id } ?: lc.primary, userInitiated = true) }
+    }
+
+    /** A spoken player command. Stop is the screen's to do (it leaves the player). */
+    fun voiceAction(a: com.magstrem.core.model.PlayerActionType) {
+        val c = _controller.value
+        when (a) {
+            com.magstrem.core.model.PlayerActionType.PAUSE -> c?.pause()
+            com.magstrem.core.model.PlayerActionType.PLAY -> if (c?.player?.isPlaying == false) c.togglePause()
+            com.magstrem.core.model.PlayerActionType.NEXT_CHANNEL -> channelUp()
+            com.magstrem.core.model.PlayerActionType.PREVIOUS_CHANNEL -> channelDown()
+            com.magstrem.core.model.PlayerActionType.FORWARD_30 -> seekBy(30_000)
+            com.magstrem.core.model.PlayerActionType.BACK_30 -> seekBy(-30_000)
+            com.magstrem.core.model.PlayerActionType.GO_LIVE -> goLive()
+            com.magstrem.core.model.PlayerActionType.STOP -> Unit
+        }
+    }
+
     /** Back to the channel watched before this one (and again to return): the classic "Last" button. */
     fun previousChannel() { previousChannel?.let { tune(it, userInitiated = true) } }
 

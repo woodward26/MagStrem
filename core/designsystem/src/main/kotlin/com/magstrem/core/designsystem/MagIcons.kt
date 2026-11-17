@@ -30,6 +30,7 @@ object MagIcons {
     val OnDemand = outline("ondemand", rect(3f, 4f, 18f, 16f, 2f), "M10 9l5 3-5 3z")
     val Recordings = outline("recordings", circle(12f, 12f, 8f), filled = listOf(circle(12f, 12f, 3f)))
     val Settings = outline("settings", circle(12f, 12f, 3f), "M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2")
+    val Mic = outline("mic", rect(9f, 3f, 6f, 11f, 3f), "M5 11a7 7 0 0 0 14 0M12 18v3")
     val Search = outline("search", circle(11f, 11f, 7f), "M20 20l-4-4")
     val Channels = outline("channels", "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01")
     val Lock = outline("lock", rect(5f, 11f, 14f, 10f, 2f), "M8 11V7a4 4 0 0 1 8 0v4")

@@ -118,6 +118,10 @@ fun PlayerScreen(
     keepsPlayingOnExit: () -> Boolean = { false },
     /** Plays a catch-up item (encoded media key) in the on-demand player: "Start over". */
     onPlayCatchup: (String) -> Unit = {},
+    /** A spoken "open movies", "go to settings"… (the guide is opened here, like its key). */
+    onVoiceNavigate: (com.magstrem.core.model.VoiceDestination) -> Unit = {},
+    /** A spoken search, or anything that matched no command: search for what was said. */
+    onVoiceSearch: (String) -> Unit = {},
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
@@ -241,8 +245,24 @@ fun PlayerScreen(
     // never races navigation's own back handling (see BackKey.kt).
     var lastInfoAt by remember { mutableLongStateOf(0L) }
     val backLayers = rememberBackLayers()
+    // Voice commands (hold Info, or the remote's search / mic key). Several channels fitting "play …" are offered here.
+    var voicePick by remember { mutableStateOf<List<com.magstrem.core.model.VoiceChannel>>(emptyList()) }
+    val voice = com.magstrem.core.designsystem.rememberVoiceLauncher("Say a command, a channel or a search") { said ->
+        when (val intent = com.magstrem.core.model.VoiceIntentResolver.resolve(said, viewModel.voiceChannels())) {
+            is com.magstrem.core.model.VoiceIntent.PlayerAction ->
+                if (intent.action == com.magstrem.core.model.PlayerActionType.STOP) onExit() else viewModel.voiceAction(intent.action)
+            is com.magstrem.core.model.VoiceIntent.Navigate ->
+                if (intent.destination == com.magstrem.core.model.VoiceDestination.GUIDE) openGuide() else onVoiceNavigate(intent.destination)
+            is com.magstrem.core.model.VoiceIntent.Search -> onVoiceSearch(intent.query)
+            is com.magstrem.core.model.VoiceIntent.TuneChannel ->
+                if (intent.matches.size == 1) viewModel.tuneById(intent.matches.single().id) else voicePick = intent.matches
+            com.magstrem.core.model.VoiceIntent.Unknown -> Unit // nothing heard: nothing happens
+        }
+    }
+
     fun onBack(): Boolean {
         when {
+            voicePick.isNotEmpty() -> voicePick = emptyList()
             backLayers.dismissTop() -> Unit
             viewModel.cancelNumeric() -> Unit
             panel != Panel.NONE -> panel = Panel.NONE
@@ -268,6 +288,10 @@ fun PlayerScreen(
                 if (ui.lockedChannel != null) return@onPreviewKeyEvent false
                 swallowOkUp = false
                 lastInteraction = System.nanoTime()
+                // Voice: Info held down (its first press still shows the controls), or a search / mic key.
+                val code = event.key.nativeKeyCode
+                if (voice != null && VoiceKeys.starts(code, event.nativeKeyEvent.repeatCount)) { voice(); return@onPreviewKeyEvent true }
+                if (code == android.view.KeyEvent.KEYCODE_INFO && event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
                 val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
@@ -315,6 +339,20 @@ fun PlayerScreen(
                     if (note != null) Text(note, Modifier.padding(top = 12.dp), color = MagColors.TextSecondary)
                 }
             else -> Unit
+        }
+
+        if (voicePick.isNotEmpty()) {
+            val firstPick = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(voicePick) { firstPick.requestWhenReady() }
+            GlassPanel(Modifier.align(Alignment.Center).width(520.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Which channel?", style = MaterialTheme.typography.headlineSmall)
+                    voicePick.forEachIndexed { i, c ->
+                        com.magstrem.core.designsystem.MagButton(c.name, { voicePick = emptyList(); viewModel.tuneById(c.id) },
+                            modifier = if (i == 0) Modifier.focusRequester(firstPick) else Modifier)
+                    }
+                }
+            }
         }
 
         val error = ui.message ?: player.error
