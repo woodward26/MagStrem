@@ -57,15 +57,41 @@ enum class MediaServerKind { JELLYFIN, SMB, ADDON }
 
 // ---------- Media sources list ----------
 
-data class MediaSourcesUiState(val sources: List<MediaSourceInfo> = emptyList(), val pendingDelete: Long? = null)
+data class MediaSourcesUiState(
+    val sources: List<MediaSourceInfo> = emptyList(),
+    val pendingDelete: Long? = null,
+    /** "sourceId:MOVIE" / "sourceId:SERIES": a source switched off for that tab. */
+    val excluded: Set<String> = emptySet(),
+    /** What the remote's on-demand button opens: MOVIE, SERIES or LAST. */
+    val landing: String = "MOVIE",
+) {
+    fun shows(sourceId: Long, type: com.magstrem.core.model.VodContentType) = "$sourceId:${type.name}" !in excluded
+}
+
+/** The choices for the on-demand button, in the order the setting cycles through them. */
+internal val VOD_LANDINGS = listOf("MOVIE" to "Movies", "SERIES" to "TV Shows", "LAST" to "The tab used last")
 
 @HiltViewModel
-class MediaSourcesViewModel @Inject constructor(private val repo: MediaSourceRepository) : ViewModel() {
+class MediaSourcesViewModel @Inject constructor(
+    private val repo: MediaSourceRepository,
+    private val settings: com.magstrem.core.datastore.SettingsRepository,
+) : ViewModel() {
     private val pending = MutableStateFlow<Long?>(null)
-    val state: StateFlow<MediaSourcesUiState> = combine(repo.observe(), pending) { s, p -> MediaSourcesUiState(s, p) }
+    val state: StateFlow<MediaSourcesUiState> = combine(repo.observe(), pending, settings.vodExcluded, settings.vodLanding) { s, p, ex, landing -> MediaSourcesUiState(s, p, ex, landing) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MediaSourcesUiState())
 
     init { viewModelScope.launch { runCatching { repo.ensureXtreamSources() } } }
+
+    /** A source's titles of one type on or off in that tab (the tab gathers again on its own). */
+    fun toggleType(sourceId: Long, type: com.magstrem.core.model.VodContentType) {
+        val on = state.value.shows(sourceId, type)
+        viewModelScope.launch { settings.setVodSourceEnabled(sourceId, type, !on) }
+    }
+
+    fun cycleLanding() {
+        val i = VOD_LANDINGS.indexOfFirst { it.first == state.value.landing }
+        viewModelScope.launch { settings.setVodLanding(VOD_LANDINGS[(i + 1) % VOD_LANDINGS.size].first) }
+    }
 
     fun delete(id: Long) {
         if (pending.value != id) { pending.value = id; return }
@@ -85,6 +111,12 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                     Text("Movies and series from your own servers and shares. Logins are stored encrypted on this TV.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
                 }
             }
+            item {
+                com.magstrem.core.designsystem.SettingRow(
+                    "On-demand button opens", VOD_LANDINGS.firstOrNull { it.first == s.landing }?.second ?: "Movies", onClick = viewModel::cycleLanding,
+                    subtitle = "Which tab the remote's on-demand button opens: Movies, TV Shows, or the one you used last (kept when the TV restarts).",
+                )
+            }
             items(s.sources, key = { it.id }) { src ->
                 GlassPanel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -92,6 +124,11 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                             Text(src.name, style = MaterialTheme.typography.titleMedium)
                             Text(listOfNotNull(src.type.label, src.address).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                             src.lastError?.let { Text("Last error: $it", style = MaterialTheme.typography.labelMedium, color = MagColors.Live) }
+                        }
+                        // Which tabs this source's titles appear in.
+                        for (type in com.magstrem.core.model.VodContentType.entries) {
+                            val label = if (type == com.magstrem.core.model.VodContentType.SERIES) "TV Shows" else "Movies"
+                            MagButton("$label: " + if (s.shows(src.id, type)) "on" else "off", { viewModel.toggleType(src.id, type) })
                         }
                         if (src.type != com.magstrem.core.model.MediaSourceType.XTREAM) {
                             MagButton(if (s.pendingDelete == src.id) "Press again to remove" else "Remove", { viewModel.delete(src.id) })

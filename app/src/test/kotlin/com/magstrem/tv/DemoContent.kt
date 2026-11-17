@@ -146,6 +146,18 @@ object DemoContent {
         "resources":["catalog","meta"],"types":["movie"],"idPrefixes":["demo"],
         "catalogs":[{"type":"movie","id":"featured","name":"Featured films"}]}"""
 
+    /** A second add-on, added only by the tests that need TV shows: one made-up series, two seasons. */
+    private const val showsManifest = """{"id":"org.magstrem.demoshows","version":"1.0.0","name":"Demo Shows","description":"A series for screenshots",
+        "resources":["catalog","meta"],"types":["series"],"idPrefixes":["show"],
+        "catalogs":[{"type":"series","id":"shows","name":"Featured shows"}]}"""
+
+    private fun showJson(base: String, withVideos: Boolean): String {
+        val videos = if (!withVideos) "" else ",\"videos\":[" + (1..2).flatMap { s -> (1..3).map { e ->
+            """{"id":"show0:$s:$e","title":"Episode $e","season":$s,"episode":$e,"overview":"Night $e of the season.","thumbnail":"${base}art/back-${(s + e) % 6}.jpg"}"""
+        } }.joinToString(",") + "]"
+        return """{"id":"show0","type":"series","name":"The Lighthouse Keepers","poster":"${base}art/poster-2.jpg","background":"${base}art/back-2.jpg","releaseInfo":"2019","imdbRating":"7.7","genres":["Drama","Mystery"],"description":"Two keepers on a remote rock keep a light that nobody admits to building."$videos}"""
+    }
+
     private data class Film(val title: String, val year: Int, val rating: String, val minutes: Int, val genres: String, val plot: String)
     private val films = listOf(
         Film("Sintel", 2010, "7.4", 14, "\"Animation\",\"Fantasy\"", "A wandering warrior finds an unlikely friend in a young dragon. When the dragon is snatched away, she sets out on a relentless quest to reclaim her friend."),
@@ -184,6 +196,9 @@ object DemoContent {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
                 path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")
                 path == "/addon/manifest.json" -> ok(addonManifest)
+                path == "/shows/manifest.json" -> ok(showsManifest)
+                path == "/shows/catalog/series/shows.json" -> ok("{\"metas\":[" + showJson(baseUrl(), false) + "]}")
+                path == "/shows/meta/series/show0.json" -> ok("{\"meta\":" + showJson(baseUrl(), true) + "}")
                 path == "/addon/catalog/movie/featured.json" -> ok("{\"metas\":[" + films.indices.joinToString(",") { filmJson(it, baseUrl()) } + "]}")
                 path.startsWith("/addon/meta/movie/") -> films.indices.firstOrNull { path.endsWith("/demo$it.json") }?.let { ok("{\"meta\":" + filmJson(it, baseUrl()) + "}") }
                     ?: MockResponse.Builder().code(404).build()

@@ -36,7 +36,19 @@ sealed interface DiagnosticsState {
 }
 
 @HiltViewModel
-class DiagnosticsViewModel @Inject constructor(diagnostics: CodecDiagnostics, private val support: com.magstrem.core.data.SupportReport) : ViewModel() {
+class DiagnosticsViewModel @Inject constructor(
+    diagnostics: CodecDiagnostics,
+    private val support: com.magstrem.core.data.SupportReport,
+    private val mediaSources: com.magstrem.core.data.media.MediaSourceRepository,
+) : ViewModel() {
+    /** How the titles read this session were sorted into Movies and TV Shows, per source (name, line). */
+    val vodSorting: StateFlow<List<Pair<String, String>>> = MutableStateFlow(emptyList<Pair<String, String>>()).also { flow ->
+        viewModelScope.launch {
+            val names = runCatching { mediaSources.all() }.getOrDefault(emptyList()).associate { it.id.toString() to it.name }
+            flow.value = vodSortingLines(com.magstrem.core.model.VodContentClassifier.stats, names)
+        }
+    }
+
     private val _state = MutableStateFlow<DiagnosticsState>(DiagnosticsState.Loading)
     val state: StateFlow<DiagnosticsState> = _state
 
@@ -72,6 +84,7 @@ class DiagnosticsViewModel @Inject constructor(diagnostics: CodecDiagnostics, pr
 fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val report by viewModel.report.collectAsStateWithLifecycle()
+    val sorting by viewModel.vodSorting.collectAsStateWithLifecycle()
     AmbientBackground {
         when (val s = state) {
             DiagnosticsState.Loading -> LoadingSpinner(Modifier.align(Alignment.Center))
@@ -113,7 +126,20 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     )
                 }
                 if (s.caps.ffmpegFormats.isNotEmpty()) item { SettingRow("Formats", s.caps.ffmpegFormats.joinToString(), {}) }
+                item { SectionTitle("Movies and TV Shows (titles read this session)") }
+                if (sorting.isEmpty()) item { Text("Nothing read yet: open Movies or TV Shows first.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }
+                items(sorting.size) { i -> SettingRow(sorting[i].first, sorting[i].second, {}) }
             }
         }
     }
 }
+
+/**
+ * One line per source: how many titles went to Movies and to TV Shows, and how many were Movies only because
+ * nothing said otherwise (a high number means the source labels its series in a way the app does not read).
+ */
+internal fun vodSortingLines(stats: Map<String, com.magstrem.core.model.VodContentClassifier.Counts>, names: Map<String, String>): List<Pair<String, String>> =
+    stats.entries.sortedBy { names[it.key] ?: it.key }.map { (key, c) ->
+        val d = c.defaulted.get()
+        (names[key] ?: "Source $key") to "${c.movies.get()} movies · ${c.series.get()} shows" + if (d > 0) " · $d sorted as movies by default" else ""
+    }

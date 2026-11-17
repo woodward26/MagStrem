@@ -86,6 +86,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -124,6 +128,8 @@ object BrowseRows {
         // 4K only where a server analysed the file (verified), never from a title.
         row("uhd", "In 4K", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
         row("random", if (movies) "Random movies" else "Random shows", "Shuffled once per session", random)
+        // A small library fills no shelf of three: show what there is rather than call the tab empty.
+        if (none { it.id != "continue" }) row("all", if (movies) "All movies" else "All shows", null, pool.all, min = 1)
     }
 }
 
@@ -171,6 +177,9 @@ class VodBrowseViewModel @Inject constructor(
             publish(false)
             trending = runCatching { withTimeoutOrNull(8_000) { library.getTrending(type) } }.getOrNull().orEmpty()
             publish(true)
+            // A source switched on or off for this tab in Settings: gather again (this job is replaced).
+            // Only this tab's switches count: turning a source off for TV Shows leaves Movies alone.
+            library.vodExclusions.map { all -> all.filter { it.endsWith(":${type.name}") }.toSet() }.distinctUntilChanged().drop(1).collect { load(kind, refresh = true) }
         }
     }
 }
@@ -195,7 +204,12 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
     val shownHero = (hero ?: s.rows.firstOrNull()?.items?.firstOrNull())?.takeIf { s.kind == kind && kind.holds(it) }
     val restore = remember { FocusRequester() }
     val restoreTarget = viewModel.lastOpened
-    LaunchedEffect(restoreTarget, s.rows.isNotEmpty()) { if (restoreTarget != null && s.rows.isNotEmpty()) restore.requestWhenReady() }
+    // Once per return to the page, when its rows are there: a later reload must not pull the cursor back here.
+    LaunchedEffect(restoreTarget) {
+        if (restoreTarget == null) return@LaunchedEffect
+        snapshotFlow { viewModel.state.value.rows.isNotEmpty() }.first { it }
+        restore.requestWhenReady()
+    }
     val open: (String, MediaItem) -> Unit = { rowId, item ->
         viewModel.lastOpened = "$rowId|${item.key.encode()}"
         if (rowId == "continue") onPlay(item) else onOpen(item)

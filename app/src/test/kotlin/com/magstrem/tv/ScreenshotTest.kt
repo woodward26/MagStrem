@@ -713,6 +713,8 @@ class ScreenshotTest {
 
     /** Moves into the rail from wherever the cursor is (without Back) and opens [section]. */
     private fun railTo(section: String) {
+        // A page coming back puts the cursor on what was opened from it; let that land before moving.
+        Thread.sleep(800); compose.waitForIdle()
         var guard = 0
         fun inRail() = rail.any { r -> compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription(r)).fetchSemanticsNodes().isNotEmpty() }
         while (!inRail() && guard++ < 8) { press(Key.DirectionLeft); compose.waitForIdle() }
@@ -747,6 +749,45 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { runCatching { focusedNode().label() == opened }.getOrDefault(false) }
         assertThat(focusedNode().label()).isEqualTo(opened)
         assertThat(compose.onAllNodesWithText("No TV shows in this playlist").fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test fun `tv shows - series details list seasons and episodes, movie details none, a source switched off empties the tab`() {
+        seed()
+        val shows = runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
+        waitFor("Live now", 20_000)
+        open("TV Shows")
+        waitFor("The Lighthouse Keepers", 20_000)
+        assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty() // no film in TV Shows
+        Thread.sleep(1200); compose.waitForIdle()
+        assertThat(step(Key.DirectionRight).label()).contains("Episodes") // a series' hero offers its episodes, not Play
+        step(Key.DirectionDown) // the shelf
+        press(Key.DirectionCenter)
+        waitFor("Season 2", 20_000)
+        waitFor("Episode 3", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        shot("10b-series-details")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } // back to the TV Shows tab
+        compose.waitForIdle()
+        // The same title page for a film: no seasons, no episodes.
+        railTo("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight)
+        val film = step(Key.DirectionDown).label()
+        press(Key.DirectionCenter)
+        waitFor("More from your library", 20_000)
+        assertThat(compose.onAllNodesWithText("Season 1").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Episode 1").fetchSemanticsNodes()).isEmpty()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { focused().contains(film) } // back on the film it opened
+        // Switched off for TV Shows in Settings: the open tab gathers again and says it has nothing; Movies is untouched.
+        runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, false) }
+        railTo("TV Shows")
+        waitFor("No TV shows in this playlist", 20_000)
+        assertThat(compose.onAllNodesWithText("The Lighthouse Keepers").fetchSemanticsNodes()).isEmpty()
+        railTo("Movies")
+        waitFor("Sintel", 20_000)
+        runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, true) }
     }
 
     @Test fun `d-pad - live guide, on demand and settings`() {

@@ -47,6 +47,8 @@ class MediaRepositoriesTest {
     private lateinit var progress: ProgressRepository
     private lateinit var library: LibraryRepository
     private lateinit var metadata: MetadataRepository
+    private lateinit var typed: LibraryRepository
+    private lateinit var settings: SettingsRepository
     private val progressReports = CopyOnWriteArrayList<String>()
     @Volatile private var serverDown = false
     private var pinPolls = 0
@@ -77,6 +79,7 @@ class MediaRepositoriesTest {
                     "/addon/cfg-SECRET/manifest.json" -> ok("""{"id":"org.example.pd","version":"1.0.0","name":"Public Domain","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"pd","name":"Classics"}]}""")
                     "/addon/cfg-SECRET/catalog/movie/pd.json" -> ok("""{"metas":[{"id":"pd1","type":"movie","name":"The General"}]}""")
                     "/addon/cfg-SECRET/stream/movie/pd1.json" -> ok("""{"streams":[{"url":"https://cdn.example/general.mp4"}]}""")
+                    "/3/trending/movie/week" -> ok("""{"results":[{"id":77,"title":"Space Three","release_date":"2019-05-01"},{"id":78,"title":"Not In The Library","release_date":"2020-01-01"},{"id":79,"title":"Laughs"}]}""")
                     "/addon/rel/manifest.json" -> ok("""{"id":"org.example.rel","version":"1.0.0","name":"Shelf","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"all","name":"All"}]}""")
                     "/addon/rel/catalog/movie/all.json" -> ok("""{"metas":[
                         {"id":"a","type":"movie","name":"Space One","genres":["Sci-Fi","Drama"],"imdbRating":"7.0"},
@@ -100,6 +103,8 @@ class MediaRepositoriesTest {
         )
         library = LibraryRepository(sources, progress, db.recordingDao(), channelRepo, epgRepo, Dispatchers.IO)
         metadata = MetadataRepository(http, com.magstrem.core.data.ByokCredentialStore(secrets, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO), Dispatchers.IO), db.metadataCacheDao(), MetadataEndpoints(server.url("/3/"), "https://img/", server.url("/omdb/")), Dispatchers.IO)
+        settings = SettingsRepository(context)
+        typed = LibraryRepository(sources, progress, db.recordingDao(), channelRepo, epgRepo, Dispatchers.IO, metadata, settings)
     }
 
     @After fun tearDown() {
@@ -225,6 +230,43 @@ class MediaRepositoriesTest {
 
         sources.delete(id)
         assertThat(secrets.map.keys).doesNotContain("media:$id:addon")
+    }
+
+    @Test fun `typed accessors - movies only, trending only with a TMDB key, a source switched off for a tab gives nothing`() = runBlocking<Unit> {
+        val id = sources.addAddon(server.url("/addon/rel/").toString())
+        val movie = com.magstrem.core.model.VodContentType.MOVIE
+        val series = com.magstrem.core.model.VodContentType.SERIES
+        assertThat(typed.getTopRated(movie).map { it.title }).containsExactly("Laughs", "Space Three", "Space One", "Space Two").inOrder()
+        assertThat(typed.getTopRated(series)).isEmpty() // the add-on has no series: TV Shows gets none of its films
+        assertThat(typed.getGenres(movie)).containsExactly("Sci-Fi", "Drama", "Comedy").inOrder()
+        assertThat(typed.getByGenre(movie, "Comedy").map { it.title }).containsExactly("Laughs")
+        // No TMDB key: no Trending row, and nothing is sent to TMDB.
+        val before = server.requestCount
+        assertThat(typed.getTrending(movie)).isEmpty()
+        assertThat(server.requestCount).isEqualTo(before)
+        metadata.setKeys("tmdbkey", null)
+        assertThat(typed.getTrending(movie).map { it.title }).containsExactly("Space Three", "Laughs").inOrder()
+        // Random: the same order every time this session.
+        val r = typed.getRandomBatch(movie, 3)
+        assertThat(r).hasSize(3)
+        assertThat(typed.getRandomBatch(movie, 3)).isEqualTo(r)
+        // Switched off for Movies: the tab gathers again and gets nothing from it; back on, the titles return.
+        settings.setVodSourceEnabled(id, movie, false)
+        assertThat(typed.vodPool(movie).all).isEmpty()
+        assertThat(settings.vodExcludedSources(series)).isEmpty()
+        settings.setVodSourceEnabled(id, movie, true)
+        assertThat(typed.vodPool(movie).all).hasSize(4)
+    }
+
+    @Test fun `landing tab - Movies by default, TV Shows, or the last tab, which is kept on disk`() = runBlocking<Unit> {
+        assertThat(settings.vodLanding.first()).isEqualTo("MOVIE")
+        settings.setVodLanding("LAST")
+        settings.setVodLastTab("SERIES")
+        // A new repository over the same file, as after the app was killed: the choice and the last tab are still there.
+        val reopened = SettingsRepository(ApplicationProvider.getApplicationContext())
+        assertThat(reopened.vodLanding.first()).isEqualTo("LAST")
+        assertThat(reopened.vodLastTab.first()).isEqualTo("SERIES")
+        settings.setVodLanding("MOVIE")
     }
 
     @Test fun `related titles come from the same source, closest in genre first, never the title itself`() = runBlocking {

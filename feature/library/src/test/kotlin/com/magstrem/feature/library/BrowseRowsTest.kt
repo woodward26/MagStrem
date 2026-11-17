@@ -51,4 +51,12 @@ class BrowseRowsTest {
         assertThat(rows.single { it.id == "random" }.title).isEqualTo("Random shows")
         assertThat(rows.flatMap { it.items }.none { it.title == "film" }).isTrue()
     }
+
+    @Test fun `a library too small for any shelf still shows its titles, and an empty one shows nothing`() {
+        val one = m("only show", type = MediaType.SERIES)
+        val rows = BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, listOf(one), listOf(one)), listOf(one))
+        assertThat(rows.map { it.id }).containsExactly("all")
+        assertThat(rows.single().title).isEqualTo("All shows")
+        assertThat(BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, emptyList(), emptyList()), emptyList())).isEmpty()
+    }
 }

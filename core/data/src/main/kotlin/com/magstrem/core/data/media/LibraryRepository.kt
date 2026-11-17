@@ -37,7 +37,11 @@ class LibraryRepository @Inject constructor(
 
     // ---- Movies / TV Shows tabs: one repository, typed accessors (coroutine functions, not flows) ----
 
-    private val pools = java.util.concurrent.ConcurrentHashMap<com.magstrem.core.model.VodContentType, Pair<Long, VodPool>>()
+    private class Gathered(val at: Long, val excluded: Set<Long>, val pool: VodPool)
+    private val pools = java.util.concurrent.ConcurrentHashMap<com.magstrem.core.model.VodContentType, Gathered>()
+
+    /** Changes when the viewer switches a source on or off for a tab, so open tabs gather again. */
+    val vodExclusions: kotlinx.coroutines.flow.Flow<Set<String>> = settings?.vodExcluded ?: kotlinx.coroutines.flow.flowOf(emptySet())
     private val poolLocks = com.magstrem.core.model.VodContentType.entries.associateWith { kotlinx.coroutines.sync.Mutex() }
     private val shuffle = SessionShuffle()
 
@@ -48,8 +52,8 @@ class LibraryRepository @Inject constructor(
      */
     suspend fun vodPool(type: com.magstrem.core.model.VodContentType, refresh: Boolean = false): VodPool = poolLocks.getValue(type).withLock {
         val now = System.currentTimeMillis()
-        pools[type]?.takeIf { !refresh && now - it.first < POOL_TTL_MS }?.second?.let { return@withLock it }
         val excluded = settings?.vodExcludedSources(type).orEmpty()
+        pools[type]?.takeIf { !refresh && now - it.at < POOL_TTL_MS && it.excluded == excluded }?.pool?.let { return@withLock it }
         val mediaType = if (type == com.magstrem.core.model.VodContentType.SERIES) MediaType.SERIES else MediaType.MOVIE
         val perSource = coroutineScope {
             sources.all().filter { it.id !in excluded }.map { src ->
@@ -63,7 +67,7 @@ class LibraryRepository @Inject constructor(
                 }
             }.awaitAll()
         }
-        VodPool.of(type, perSource.flatMap { it.first }, perSource.flatMap { it.second }).also { pools[type] = now to it }
+        VodPool.of(type, perSource.flatMap { it.first }, perSource.flatMap { it.second }).also { pools[type] = Gathered(now, excluded, it) }
     }
 
     suspend fun getNewReleases(type: com.magstrem.core.model.VodContentType): List<MediaItem> = VodShelves.newReleases(vodPool(type))
