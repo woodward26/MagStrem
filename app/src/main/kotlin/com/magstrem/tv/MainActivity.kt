@@ -85,7 +85,10 @@ import com.magstrem.feature.profiles.ManageProfilesRoute
 import com.magstrem.feature.profiles.ProfilePickerRoute
 import com.magstrem.feature.profiles.profileScreens
 import com.magstrem.feature.search.SearchRoute
-import com.magstrem.feature.library.LibraryRoute
+import com.magstrem.feature.library.MoviesRoute
+import com.magstrem.feature.library.TvShowsRoute
+import com.magstrem.feature.library.route
+import com.magstrem.feature.library.vodLandingKind
 import com.magstrem.feature.sports.FixtureRoute
 import com.magstrem.feature.sports.LeagueTableRoute
 import com.magstrem.feature.sports.SportsRoute
@@ -235,7 +238,8 @@ private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
-    RailItem("On demand", MagIcons.OnDemand, LibraryRoute) { it?.hasRoute<LibraryRoute>() == true },
+    RailItem("Movies", MagIcons.Film, MoviesRoute) { it?.hasRoute<MoviesRoute>() == true },
+    RailItem("TV Shows", MagIcons.TvShows, TvShowsRoute) { it?.hasRoute<TvShowsRoute>() == true },
     RailItem("Recordings", MagIcons.Recordings, RecordingsRoute) { it?.hasRoute<RecordingsRoute>() == true },
     RailItem("Search", MagIcons.Search, SearchRoute()) { it?.hasRoute<SearchRoute>() == true },
     RailItem("Sources & settings", MagIcons.Settings, SettingsRoute) { it?.hasRoute<SettingsRoute>() == true },
@@ -263,6 +267,15 @@ private fun MagStremApp(
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
+    // Movies / TV Shows: which tab the remote's on-demand button opens, and the tab used last (kept across restarts).
+    val vodLanding by remember { settings.vodLanding }.collectAsState(initial = "MOVIE")
+    val vodLast by remember { settings.vodLastTab }.collectAsState(initial = "MOVIE")
+    val onVodTab = when {
+        destination?.hasRoute<MoviesRoute>() == true -> "MOVIE"
+        destination?.hasRoute<TvShowsRoute>() == true -> "SERIES"
+        else -> null
+    }
+    LaunchedEffect(onVodTab) { onVodTab?.let { settings.setVodLastTab(it) } }
     val fullScreen = destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<ProfilePickerRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
         destination?.hasRoute<VodPlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
@@ -400,7 +413,7 @@ private fun MagStremApp(
                     RemoteAction.GUIDE -> GuideRoute().takeUnless { liveTvOff }
                     RemoteAction.HOME -> HomeRoute
                     RemoteAction.SPORTS -> SportsRoute.takeUnless { liveTvOff }
-                    RemoteAction.ON_DEMAND -> LibraryRoute
+                    RemoteAction.ON_DEMAND -> vodLandingKind(vodLanding, vodLast).route()
                     RemoteAction.RECORDINGS -> RecordingsRoute
                     RemoteAction.SEARCH -> SearchRoute()
                     RemoteAction.SETTINGS -> SettingsRoute // still behind the main profile's PIN when that is set

@@ -175,14 +175,17 @@ class VodBrowseViewModel @Inject constructor(
     }
 }
 
+/** The empty state of a tab: says which kind is missing, never a generic "nothing here". */
+fun emptyTitle(kind: LibraryKind) = if (kind == LibraryKind.SERIES) "No TV shows in this playlist" else "No movies in this playlist"
+
 /**
- * On demand's browse page: a large hero for the title under the cursor (its artwork, tinted with a colour
+ * A tab's browse page: a large hero for the title under the cursor (its artwork, tinted with a colour
  * taken from it), then shelves. The hero follows the cursor once it rests (120 ms), so holding a direction
  * across a shelf does not decode a backdrop per poster. The focused poster grows and its neighbours dim
  * (done in the draw phase, not by recomposing). Coming back from a title lands on the poster opened.
  */
 @Composable
-fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, viewModel: VodBrowseViewModel = hiltViewModel()) {
+fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, onManageSources: () -> Unit = {}, viewModel: VodBrowseViewModel = hiltViewModel()) {
     LaunchedEffect(kind) { viewModel.load(kind) }
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Per kind: switching between films and series must not keep the other page's title in the hero.
@@ -207,7 +210,13 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (s.rows.isEmpty()) item(key = "empty") {
-                if (s.loading) LoadingSpinner(Modifier.padding(top = 30.dp)) else StateMessage("Nothing to show yet", "Your sources returned no ${kind.noun}. Pick a source or collection on the left.")
+                if (s.loading) LoadingSpinner(Modifier.padding(top = 30.dp))
+                else StateMessage(
+                    emptyTitle(kind),
+                    "None of your sources returned any ${kind.noun}, or they are switched off for this tab (Settings → Playlists & sources).",
+                    actionLabel = "Refresh", onAction = { viewModel.load(kind, refresh = true) },
+                    secondaryLabel = "Manage sources", onSecondary = onManageSources,
+                )
             }
             items(s.rows, key = { it.id }, contentType = { "shelf" }) { row ->
                 Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) })

@@ -35,6 +35,8 @@ object MagIcons {
     val Lock = outline("lock", rect(5f, 11f, 14f, 10f, 2f), "M8 11V7a4 4 0 0 1 8 0v4")
     val Play = outline("play", filled = listOf("M7 4.5v15l12.5-7.5z"))
     val News = outline("news", rect(3f, 4f, 15f, 16f, 1.5f), "M18 8h3v10a2 2 0 0 1-2 2h-1M7 8h7M7 12h7M7 16h4")
+    /** A TV set on its stand: the TV Shows tab. */
+    val TvShows = outline("tvshows", rect(3f, 4f, 18f, 13f, 2f), "M8 21h8M12 17v4")
     val Film = outline("film", rect(3f, 4f, 18f, 16f, 2f), "M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4")
     val Kids = outline("kids", circle(12f, 12f, 9f), "M8.5 14.5c1.8 2 5.2 2 7 0", filled = listOf(circle(9f, 10f, 1.1f), circle(15f, 10f, 1.1f)))
     val Music = outline("music", "M9 18V5l11-2v13", circle(6.5f, 18f, 2.5f), circle(17.5f, 16f, 2.5f))

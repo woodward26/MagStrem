@@ -83,10 +83,29 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
-@Serializable data object LibraryRoute
+/**
+ * The two on-demand tabs. Separate route classes, so each tab keeps its own back stack (and its own view models:
+ * rows, focus memory and the title opened last) when the rail switches between them.
+ */
+@Serializable data object MoviesRoute
+
+@Serializable data object TvShowsRoute
+
+/** The route of a tab. */
+fun LibraryKind.route(): Any = if (this == LibraryKind.SERIES) TvShowsRoute else MoviesRoute
+
+/**
+ * The tab the remote's on-demand button opens: [landing] is MOVIE, SERIES or LAST (the tab used last, [last],
+ * which is kept across restarts). Anything unknown opens Movies.
+ */
+fun vodLandingKind(landing: String, last: String): LibraryKind = when (if (landing == "LAST") last else landing) {
+    "SERIES" -> LibraryKind.SERIES
+    else -> LibraryKind.MOVIES
+}
 
 fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}) {
-    composable<LibraryRoute> { LibraryScreen(onOpen, onAddSource, onPlay) }
+    composable<MoviesRoute> { LibraryScreen(LibraryKind.MOVIES, onOpen, onAddSource, onPlay) }
+    composable<TvShowsRoute> { LibraryScreen(LibraryKind.SERIES, onOpen, onAddSource, onPlay) }
 }
 
 data class LibraryUiState(
@@ -131,10 +150,9 @@ data class LibraryUiState(
         }
 }
 
-/** On demand is split in two: films (and other videos) and TV series. */
 enum class LibraryKind(val label: String, val noun: String) {
     MOVIES("Movies", "movies"),
-    SERIES("TV series", "TV series");
+    SERIES("TV Shows", "TV shows");
 
     fun holds(type: MediaType): Boolean = when (this) {
         SERIES -> type == MediaType.SERIES || type == MediaType.SEASON || type == MediaType.EPISODE
@@ -165,8 +183,16 @@ class LibraryViewModel @Inject constructor(
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
     private var loadJob: Job? = null
 
+    private val boundKind = kotlinx.coroutines.CompletableDeferred<LibraryKind>()
+
+    /** Which tab this is; fixed for the life of the view model (one per tab). Nothing loads until it is known. */
+    fun bind(kind: LibraryKind) {
+        if (boundKind.complete(kind)) _state.update { it.copy(kind = kind) }
+    }
+
     init {
         viewModelScope.launch {
+            boundKind.await()
             runCatching { sources.ensureXtreamSources() }
             sources.observe().collect { list ->
                 _state.update { it.copy(sources = list) }
@@ -189,17 +215,6 @@ class LibraryViewModel @Inject constructor(
     var lastOpened: String? = null
 
     fun setBrowse(on: Boolean) = _state.update { it.copy(browse = on, showCalendar = if (on) false else it.showCalendar, showHistory = if (on) false else it.showHistory) }
-
-    /** Movies or TV series: opens the first collection of that kind in the current source. */
-    fun setKind(kind: LibraryKind) {
-        if (kind == _state.value.kind && !_state.value.special) { setBrowse(true); return }
-        _state.update { it.copy(kind = kind, showCalendar = false, showHistory = false, browse = true) }
-        val s = _state.value
-        if (s.sourceId == null) { s.sources?.firstOrNull()?.let { selectSource(it.id) }; return }
-        val first = s.kindLibraries.firstOrNull()
-        if (first != null) selectLibrary(first.id)
-        else _state.update { it.copy(libraryId = null, items = emptyList(), folders = emptyList(), nextOffset = null, loading = false, error = null) }
-    }
 
     fun showCalendar() {
         _state.update { it.copy(showCalendar = true, showHistory = false, sourceId = null, libraryId = null) }
@@ -268,7 +283,8 @@ class LibraryViewModel @Inject constructor(
 }
 
 @Composable
-fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
+fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
+    remember(viewModel, kind) { viewModel.bind(kind) }
     val s by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = s.folders.isNotEmpty()) { viewModel.upFolder() }
     AmbientBackground {
@@ -305,11 +321,11 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: 
                 Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 0.dp)) {
                     // Groups: a plain list, the open one marked; the focused one lifts into a pill.
                     Column(Modifier.width(220.dp).fillMaxHeight()) {
-                        Tag("On demand", Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
+                        Tag(kind.label, Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
                         Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
-                            // Films and series apart, as two sections; everything below follows the one chosen.
-                            items(LibraryKind.entries.toList(), key = { "k${it.name}" }) { k -> Pick(k.label, if (k == s.kind && s.browsing) "Browse" else null, k == s.kind && !s.special) { viewModel.setKind(k) } }
+                            // This tab's own home (hero and shelves); Movies and TV Shows are separate tabs on the rail.
+                            item(key = "browse") { Pick("Browse", if (kind == LibraryKind.SERIES) "Shows from every source" else "Movies from every source", s.browsing) { viewModel.setBrowse(true) } }
                             item(key = "sources") { Tag("Sources", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(sources, key = { "s${it.id}" }) { src ->
                                 Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectSource(src.id) }
@@ -327,7 +343,7 @@ fun LibraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: 
                     }
                     Spacer(Modifier.width(18.dp))
                     if (s.browsing) Box(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp, top = 18.dp)) {
-                        VodBrowse(s.kind, onOpen = onOpen, onPlay = onPlay)
+                        VodBrowse(kind, onOpen = onOpen, onPlay = onPlay, onManageSources = onAddSource)
                     } else Column(Modifier.weight(1f)) {
                         if (!s.special) {
                             Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {

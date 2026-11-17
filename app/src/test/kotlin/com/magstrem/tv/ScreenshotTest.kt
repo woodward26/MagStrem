@@ -148,7 +148,7 @@ class ScreenshotTest {
         System.err.println("SEED coil: " + probe.map { r -> (r as? coil3.request.ErrorResult)?.throwable?.stackTraceToString()?.take(1500) ?: "ok ${r.image?.width}x${r.image?.height}" })
     }
 
-    private val rail = listOf("Home", "Live guide", "Sports", "On demand", "Recordings", "Search", "Sources & settings")
+    private val rail = listOf("Home", "Live guide", "Sports", "Movies", "TV Shows", "Recordings", "Search", "Sources & settings")
 
     /** Opens a section the way a viewer does: Back to Home, Left into the rail, down to the item, OK. */
     private fun open(section: String) {
@@ -296,8 +296,7 @@ class ScreenshotTest {
         shot("05b-match-centre")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        open("On demand")
-        waitFor("DEMAND", 20_000)
+        open("Movies")
         waitFor("Sintel", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         shot("09-on-demand")
@@ -315,15 +314,14 @@ class ScreenshotTest {
         shot("10-title-page")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        // Films and series are apart: the demo source has films only, and says so under TV series.
+        // Movies and TV Shows are separate tabs: the demo source has films only, and the TV Shows tab says so.
         waitFor("Sintel", 20_000)
-        compose.onAllNodesWithText("TV series").onFirst().requestFocus()
-        press(Key.DirectionCenter)
-        waitFor("returned no TV series", 20_000)
+        open("TV Shows")
+        waitFor("No TV shows in this playlist", 20_000)
         assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty()
-        shot("09c-on-demand-series")
-        compose.onAllNodesWithText("Movies").onFirst().requestFocus()
-        press(Key.DirectionCenter)
+        assertThat(compose.onAllNodesWithText("Manage sources").fetchSemanticsNodes()).isNotEmpty()
+        shot("09c-tv-shows-empty")
+        open("Movies")
         waitFor("Sintel", 20_000)
         // Into the player from the guide: OK on what is on now plays that channel full screen.
         open("Live guide")
@@ -490,7 +488,7 @@ class ScreenshotTest {
         val walk = listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionRight, Key.DirectionDown, Key.DirectionRight, Key.DirectionUp,
             Key.DirectionDown, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionDown, Key.DirectionRight)
         val report = mutableListOf<String>()
-        for (screen in listOf("Home", "Live guide", "On demand", "Sports", "Sources & settings")) {
+        for (screen in listOf("Home", "Live guide", "Movies", "Sports", "Sources & settings")) {
             open(screen)
             Thread.sleep(1200); compose.waitForIdle()
             step(Key.DirectionRight)
@@ -601,7 +599,7 @@ class ScreenshotTest {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }
         waitFor("Live now", 20_000)
-        open("On demand")
+        open("Movies")
         waitFor("Sintel", 20_000)
         Thread.sleep(800); compose.waitForIdle()
         press(Key.DirectionRight) // the hero's buttons
@@ -713,6 +711,44 @@ class ScreenshotTest {
         assertThat(focused()).doesNotContain("News")
     }
 
+    /** Moves into the rail from wherever the cursor is (without Back) and opens [section]. */
+    private fun railTo(section: String) {
+        var guard = 0
+        fun inRail() = rail.any { r -> compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription(r)).fetchSemanticsNodes().isNotEmpty() }
+        while (!inRail() && guard++ < 8) { press(Key.DirectionLeft); compose.waitForIdle() }
+        check(inRail()) { "could not reach the rail: ${focused()}" }
+        press(Key.DirectionUp, rail.size)
+        press(Key.DirectionDown, rail.indexOf(section))
+        press(Key.DirectionCenter)
+        Thread.sleep(400); compose.waitForIdle()
+    }
+
+    @Test fun `movies and tv shows - each tab keeps its own back stack and the poster it left`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // the hero's buttons
+        step(Key.DirectionDown) // first shelf
+        val opened = step(Key.DirectionRight).label() // a poster that is not the first, so landing on it means something
+        press(Key.DirectionCenter)
+        waitFor("More from your library", 20_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // Over to TV Shows from the title page, through the rail: its own (empty) tab, not the Movies title page.
+        railTo("TV Shows")
+        waitFor("No TV shows in this playlist", 20_000)
+        assertThat(compose.onAllNodesWithText("More from your library").fetchSemanticsNodes()).isEmpty()
+        // Back to Movies: its back stack comes back as it was left, on the title page.
+        railTo("Movies")
+        waitFor("More from your library", 20_000)
+        // Back from the title returns to the Movies tab, on the poster that was opened.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { runCatching { focusedNode().label() == opened }.getOrDefault(false) }
+        assertThat(focusedNode().label()).isEqualTo(opened)
+        assertThat(compose.onAllNodesWithText("No TV shows in this playlist").fetchSemanticsNodes()).isEmpty()
+    }
+
     @Test fun `d-pad - live guide, on demand and settings`() {
         seed()
         waitFor("Live now", 20_000)
@@ -747,9 +783,9 @@ class ScreenshotTest {
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitUntil(5_000) { !shown("Hide channel") }
 
-        // On demand opens on the browse page: Right reaches the hero's buttons, Down the first shelf, whose
+        // Movies opens on its browse page: Right reaches the hero's buttons, Down the first shelf, whose
         // posters move one per press; a shelf left and come back to remembers its poster.
-        open("On demand")
+        open("Movies")
         waitFor("Sintel", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         val heroButton = step(Key.DirectionRight)
