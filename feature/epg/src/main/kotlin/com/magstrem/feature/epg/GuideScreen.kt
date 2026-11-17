@@ -276,6 +276,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
+                        else s.staleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) }
                         TimeHeader(
                             s.viewStart, s.span, timeFmt, geometry, onNow = viewModel::jumpToNow,
                             // While the groups are folded away, the group shown is named here, with the way back.

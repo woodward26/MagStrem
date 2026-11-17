@@ -260,13 +260,14 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
                 modifier = Modifier.focusProperties { down = buttons },
                 title = p.name,
                 value = "${p.channelCount} ch",
-                subtitle = p.lastError?.let { "Last refresh failed: $it" }
-                    ?: p.lastRefreshedAt?.let { "${p.type.label()} · updated ${fmt.format(Date(it))}" }
-                    ?: "${p.type.label()} · not loaded yet",
+                subtitle = com.magstrem.core.model.Freshness.of(p.lastRefreshedAt, p.autoRefreshHours, System.currentTimeMillis()).let { f ->
+                    listOfNotNull(p.type.label(), f.label, "Stale".takeIf { f.stale }, p.lastError?.let { "last refresh failed: $it" }).joinToString(" · ")
+                },
                 onClick = { viewModel.refreshPlaylist(p.id) },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusRequester(buttons).tvRowGroup().padding(start = 12.dp)) {
                 MagButton("Refresh", { viewModel.refreshPlaylist(p.id) })
+                MagButton("Auto-refresh: " + com.magstrem.core.model.Freshness.intervalLabel(p.autoRefreshHours), { viewModel.cycleRefreshInterval(p.id, p.autoRefreshHours) })
                 MagButton(if (armed) "Press again to delete" else "Delete", { viewModel.deletePlaylist(p.id) })
             }
         }

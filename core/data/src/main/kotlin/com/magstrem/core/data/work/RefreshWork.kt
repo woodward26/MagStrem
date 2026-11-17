@@ -42,7 +42,11 @@ class PlaylistRefreshWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val id = inputData.getLong(KEY_PLAYLIST_ID, -1)
-        val outcomes = if (id >= 0) listOf(playlists.refresh(id)) else playlists.refreshAll().values.toList()
+        val outcomes = when {
+            id >= 0 -> listOf(playlists.refresh(id))
+            inputData.getBoolean(KEY_DUE_ONLY, false) -> playlists.refreshDue().values.toList()
+            else -> playlists.refreshAll().values.toList()
+        }
         val retry = outcomes.any { it is RefreshOutcome.Failure && it.retryable }
         return when {
             retry && runAttemptCount < 3 -> Result.retry()
@@ -53,6 +57,8 @@ class PlaylistRefreshWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_PLAYLIST_ID = "playlistId"
+        /** Scheduled runs refresh only playlists whose own interval has passed. */
+        const val KEY_DUE_ONLY = "dueOnly"
         const val KEY_ERROR = "error"
     }
 }
@@ -144,8 +150,10 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
 
     fun schedulePeriodic() {
         wm.enqueueUniquePeriodicWork(
-            PERIODIC_PLAYLISTS, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<PlaylistRefreshWorker>(24, TimeUnit.HOURS).setConstraints(network).build(),
+            // Wakes every 3 hours (the shortest interval offered); each playlist refreshes on its own interval.
+            PERIODIC_PLAYLISTS, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<PlaylistRefreshWorker>(3, TimeUnit.HOURS).setConstraints(network)
+                .setInputData(workDataOf(PlaylistRefreshWorker.KEY_DUE_ONLY to true)).build(),
         )
         // Runs every few hours on Wi-Fi or Ethernet; the worker itself does nothing unless the check is switched on.
         wm.enqueueUniquePeriodicWork(
@@ -155,8 +163,9 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
                 .build(),
         )
         wm.enqueueUniquePeriodicWork(
-            PERIODIC_EPG, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<EpgRefreshWorker>(12, TimeUnit.HOURS).setConstraints(network)
+            // Every 6 hours: cheap now, as an unchanged guide is answered "not modified" without a download.
+            PERIODIC_EPG, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<EpgRefreshWorker>(6, TimeUnit.HOURS).setConstraints(network)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
         )
     }

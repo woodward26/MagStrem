@@ -56,7 +56,7 @@ class PlaylistRepository @Inject constructor(
             PlaylistEntity(
                 name = name.trim(), type = PlaylistSourceType.M3U_URL.name,
                 epgUrlHint = epgUrl?.trim()?.ifEmpty { null }, userAgent = userAgent?.trim()?.ifEmpty { null },
-                autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = System.currentTimeMillis(),
+                autoRefreshHours = DEFAULT_REFRESH_HOURS, lastRefreshedAt = null, lastError = null, createdAt = System.currentTimeMillis(),
             ),
         )
         // The URL frequently embeds username/password, so it is stored encrypted, not in Room.
@@ -72,7 +72,7 @@ class PlaylistRepository @Inject constructor(
         val id = playlistDao.insert(
             PlaylistEntity(
                 name = name.trim(), type = PlaylistSourceType.XTREAM.name, epgUrlHint = null, userAgent = null,
-                autoRefreshHours = 24, lastRefreshedAt = null, lastError = null,
+                autoRefreshHours = DEFAULT_REFRESH_HOURS, lastRefreshedAt = null, lastError = null,
                 allowedFormats = info.allowedOutputFormats.joinToString(","), createdAt = System.currentTimeMillis(),
             ),
         )
@@ -92,7 +92,7 @@ class PlaylistRepository @Inject constructor(
         val id = playlistDao.insert(
             PlaylistEntity(
                 name = name.trim(), type = PlaylistSourceType.XTREAM.name, epgUrlHint = null, userAgent = null,
-                autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = System.currentTimeMillis(),
+                autoRefreshHours = DEFAULT_REFRESH_HOURS, lastRefreshedAt = null, lastError = null, createdAt = System.currentTimeMillis(),
             ),
         )
         secrets.put(SecretKeys.xtreamServer(id), creds.serverUrl)
@@ -107,6 +107,15 @@ class PlaylistRepository @Inject constructor(
         playlistDao.delete(id) // channels, categories, prefs cascade
         SecretKeys.all(id).forEach { secrets.remove(it) }
     }
+
+    suspend fun setAutoRefreshHours(id: Long, hours: Int) = withContext(io) { playlistDao.setAutoRefreshHours(id, hours.coerceIn(0, 24)) }
+
+    /**
+     * The scheduled refresh: only playlists whose own interval has passed (10 minutes' slack, as WorkManager runs
+     * late); playlists with refresh off are left alone.
+     */
+    suspend fun refreshDue(now: Long = System.currentTimeMillis()): Map<Long, RefreshOutcome> =
+        playlistDao.getAll().filter { isDue(it.autoRefreshHours, it.lastRefreshedAt, now) }.associate { it.id to refresh(it.id) }
 
     suspend fun refreshAll(): Map<Long, RefreshOutcome> =
         playlistDao.getAll().associate { it.id to refresh(it.id) }
@@ -232,3 +241,10 @@ class PlaylistRepository @Inject constructor(
         const val UNCATEGORISED = "Uncategorised"
     }
 }
+
+/** New playlists refresh every 6 hours unless the viewer changes it. */
+const val DEFAULT_REFRESH_HOURS = 6
+
+/** Whether a playlist's scheduled refresh is due. */
+fun isDue(intervalHours: Int, lastRefreshedAt: Long?, now: Long): Boolean =
+    intervalHours > 0 && (lastRefreshedAt == null || now - lastRefreshedAt >= intervalHours * 3_600_000L - 10 * 60_000L)

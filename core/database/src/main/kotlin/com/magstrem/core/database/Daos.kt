@@ -32,6 +32,9 @@ private const val VISIBLE = "COALESCE(p.isHidden, 0) = 0"
 
 @Dao
 interface PlaylistDao {
+    @Query("UPDATE playlist SET autoRefreshHours = :hours WHERE id = :playlistId")
+    suspend fun setAutoRefreshHours(playlistId: Long, hours: Int)
+
     @Query(
         """SELECT pl.id, pl.name, pl.type, pl.epgUrlHint, pl.userAgent, pl.autoRefreshHours, pl.lastRefreshedAt, pl.lastError,
            (SELECT COUNT(*) FROM channel c WHERE c.playlistId = pl.id AND c.generation = pl.activeGeneration) AS channelCount
@@ -257,6 +260,10 @@ interface EpgDao {
 
     @Query("UPDATE epg_source SET lastError = :error WHERE id = :id")
     suspend fun setSourceError(id: Long, error: String?)
+
+    /** The server said the guide has not changed (HTTP 304): the stored one is current as of [at]. */
+    @Query("UPDATE epg_source SET lastRefreshedAt = :at, lastError = NULL WHERE id = :id")
+    suspend fun markSourceFresh(id: Long, at: Long)
 
     @Query("UPDATE epg_source SET enabled = :enabled WHERE id = :id")
     suspend fun setSourceEnabled(id: Long, enabled: Boolean)

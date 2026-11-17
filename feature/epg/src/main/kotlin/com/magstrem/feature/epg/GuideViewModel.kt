@@ -88,6 +88,8 @@ data class GuideUiState(
     val synthetic: Set<String> = emptySet(),
     /** Why the playlist's guide is missing, when it is (no address, failed, not downloaded yet); null when it is fine. */
     val guideProblem: String? = null,
+    /** "Guide may be out of date · updated 18 h ago" when no source of this playlist has refreshed for a while. */
+    val staleNote: String? = null,
 ) {
     /** The local fallback is on screen: some loaded rows show placeholders instead of listings. */
     val fallbackActive: Boolean get() = synthetic.isNotEmpty()
@@ -236,8 +238,9 @@ class GuideViewModel @Inject constructor(
         // What is wrong with this playlist's guide, for the fallback badge: drawn from the stored source state.
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(selection.map { it.first }.distinctUntilChanged(), epg.observeSources()) { pid, sources ->
-                guideProblem(sources.filter { it.enabled && (it.playlistId == pid || it.playlistId == null) })
-            }.distinctUntilChanged().collect { p -> _state.update { it.copy(guideProblem = p) } }
+                val mine = sources.filter { it.enabled && (it.playlistId == pid || it.playlistId == null) }
+                guideProblem(mine) to staleNote(mine, System.currentTimeMillis())
+            }.distinctUntilChanged().collect { (p, stale) -> _state.update { it.copy(guideProblem = p, staleNote = stale) } }
         }
         viewModelScope.launch { settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l -> _state.update { it.copy(look = l) } } }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
@@ -437,6 +440,12 @@ class GuideViewModel @Inject constructor(
             delay(PANEL_RETRY_MS)
             loadMutex.withLock { loaded.removeAll(unanswered.toSet()) }
         }
+    }
+
+    /** Stale when even the freshest source is older than [com.magstrem.core.model.EPG_STALE_AFTER_MS]. */
+    internal fun staleNote(sources: List<com.magstrem.core.model.EpgSource>, now: Long): String? {
+        val newest = sources.mapNotNull { it.lastRefreshedAt }.maxOrNull() ?: return null
+        return if (now - newest > com.magstrem.core.model.EPG_STALE_AFTER_MS) "Guide may be out of date · updated " + com.magstrem.core.model.Freshness.ago(now - newest) else null
     }
 
     private fun guideProblem(sources: List<com.magstrem.core.model.EpgSource>): String? = when {

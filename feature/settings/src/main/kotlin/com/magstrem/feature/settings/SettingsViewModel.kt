@@ -65,6 +65,13 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun refreshPlaylist(id: Long) = scheduler.refreshNow(id)
+
+    /** Off → 3 → 6 → 12 → 24 h → Off. */
+    fun cycleRefreshInterval(id: Long, current: Int) {
+        val list = com.magstrem.core.model.REFRESH_INTERVALS
+        val next = list[(list.indexOf(current).coerceAtLeast(0) + 1) % list.size]
+        viewModelScope.launch { playlists.setAutoRefreshHours(id, next) }
+    }
     fun refreshAll() = scheduler.refreshNow(null)
     fun refreshEpg() = scheduler.refreshEpgNow()
 

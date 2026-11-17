@@ -101,6 +101,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodLanding = stringPreferencesKey("vod_landing_tab")
         val vodLast = stringPreferencesKey("vod_last_tab")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
+        /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
+        val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -288,6 +290,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setAppearance(a: com.magstrem.core.model.AppearanceSettings) = store.edit { it[Keys.appearance] = a.encode() }
     suspend fun updateAppearance(change: (com.magstrem.core.model.AppearanceSettings) -> com.magstrem.core.model.AppearanceSettings) =
         store.edit { it[Keys.appearance] = change(com.magstrem.core.model.AppearanceSettings.decode(it[Keys.appearance])).encode() }
+    /** The validators a guide source's server sent with its last full download, and when (epoch ms). */
+    suspend fun epgValidators(sourceId: Long): Pair<Long, String>? = store.data.first()[Keys.epgValidators].orEmpty()
+        .firstOrNull { it.startsWith("$sourceId|") }?.split('|', limit = 3)?.takeIf { it.size == 3 }?.let { (it[1].toLongOrNull() ?: 0L) to it[2] }
+
+    suspend fun setEpgValidators(sourceId: Long, fetchedAt: Long, encoded: String?) = store.edit { prefs ->
+        val rest = prefs[Keys.epgValidators].orEmpty().filterNot { it.startsWith("$sourceId|") }.toSet()
+        prefs[Keys.epgValidators] = if (encoded == null) rest else rest + "$sourceId|$fetchedAt|$encoded"
+    }
+
     /** Set once the setup wizard finished or was skipped, so it never comes back on its own. */
     val onboardingDone: Flow<Boolean> = store.data.map { it[Keys.onboardingDone] ?: false }
     suspend fun setOnboardingDone(done: Boolean = true) = store.edit { it[Keys.onboardingDone] = done }

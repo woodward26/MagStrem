@@ -68,6 +68,9 @@ class RepositoryIntegrationTest {
         ).build()
     }
 
+    private val taggedFull = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var taggedDown = false
+
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java)
@@ -77,6 +80,11 @@ class RepositoryIntegrationTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                 "/list.m3u" -> MockResponse.Builder().code(playlistCode).body(playlistBody).build()
                 "/guide.xml" -> MockResponse.Builder().body(xmltvBody).build()
+                "/tagged.xml" -> when {
+                    taggedDown -> MockResponse.Builder().code(500).build()
+                    request.headers["If-None-Match"] == "\"v1\"" -> MockResponse.Builder().code(304).build()
+                    else -> { taggedFull.incrementAndGet(); MockResponse.Builder().body(xmltvBody).addHeader("ETag", "\"v1\"").build() }
+                }
                 "/player_api.php" -> if (request.url.queryParameter("action") == "get_short_epg") shortEpg(request.url.queryParameter("stream_id"))
                     else MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
                 "/xmltv.php" -> MockResponse.Builder().body(xmltvBody).build()
@@ -463,5 +471,43 @@ class RepositoryIntegrationTest {
         assertThat(job.isActive).isTrue()
         gate.release()
         kotlinx.coroutines.withTimeout(10_000) { job.join() }
+    }
+
+    @Test fun `an unchanged guide is answered 304 and kept, and a failed refresh keeps the guide and reports it`() = runBlocking<Unit> {
+        xmltvBody = guide()
+        val id = epg.addSource("Tagged", server.url("/tagged.xml").toString())
+        fun mine() = runBlocking { epg.observeSourcesWithStats().first() }.single { it.id == id }
+        val first = epg.refreshAll().single { it.sourceId == id }
+        assertThat(first.unchanged).isFalse()
+        assertThat(first.error).isNull()
+        val stored = mine().programmes
+        val firstAt = mine().lastRefreshedAt!!
+        Thread.sleep(5)
+        // Second refresh: the server says "not modified"; nothing is downloaded, the guide stays, and it counts as fresh.
+        val second = epg.refreshAll().single { it.sourceId == id }
+        assertThat(second.unchanged).isTrue()
+        assertThat(taggedFull.get()).isEqualTo(1)
+        assertThat(mine().programmes).isEqualTo(stored)
+        assertThat(mine().lastRefreshedAt!!).isGreaterThan(firstAt)
+        // The server fails: the stored guide is kept and the failure is recorded for the screens to show.
+        taggedDown = true
+        val third = epg.refreshAll().single { it.sourceId == id }
+        assertThat(third.error).contains("500")
+        assertThat(mine().programmes).isEqualTo(stored)
+        assertThat(mine().lastError).contains("500")
+    }
+
+    @Test fun `scheduled playlist refresh only runs what is due, and freshness says when it went stale`() {
+        val now = 100L * 3_600_000L
+        assertThat(isDue(6, null, now)).isTrue()                         // never loaded
+        assertThat(isDue(6, now - 5 * 3_600_000L, now)).isFalse()        // 5 h of 6
+        assertThat(isDue(6, now - 6 * 3_600_000L + 5 * 60_000L, now)).isTrue() // within the 10 min slack
+        assertThat(isDue(0, null, now)).isFalse()                        // refresh off
+        val f = com.magstrem.core.model.Freshness
+        assertThat(f.of(now - 2 * 3_600_000L, 6, now)).isEqualTo(com.magstrem.core.model.Freshness("Updated 2 h ago", stale = false))
+        assertThat(f.of(now - 13 * 3_600_000L, 6, now).stale).isTrue()  // more than twice the interval
+        assertThat(f.of(now - 30 * 3_600_000L, 0, now).stale).isFalse() // off: never "stale"
+        assertThat(f.of(null, 6, now).label).isEqualTo("Not loaded yet")
+        assertThat(f.intervalLabel(0)).isEqualTo("Off")
     }
 }

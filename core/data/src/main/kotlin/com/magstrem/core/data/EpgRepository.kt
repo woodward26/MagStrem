@@ -36,7 +36,11 @@ import kotlinx.coroutines.async
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?)
+/** [unchanged]: the server said the guide had not changed (HTTP 304), so the stored one was kept as is. */
+data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?, val unchanged: Boolean = false)
+
+/** A guide is downloaded in full at least this often, even when its server keeps answering "not modified". */
+private const val FULL_DOWNLOAD_EVERY_MS = 24 * 3_600_000L
 
 /** What a guide address delivered when tested ([EpgRepository.testGuideUrl]). */
 data class GuideTestResult(val ok: Boolean, val channels: Int, val programmes: Int, val message: String)
@@ -191,7 +195,12 @@ class EpgRepository @Inject constructor(
             onProgress("Downloading ${source.name}…")
             var read = 0
             var lastShown = 0
-            val report = fetcher.fetch(url, ua) { stream ->
+            // Ask the server whether the guide changed since the last full download (ETag / Last-Modified); a 304
+            // keeps the stored guide and costs one request. A full download still happens at least daily, so the
+            // days-ahead window moves on even when the file itself does not change.
+            val known = settings.epgValidators(source.id)?.takeIf { (at, _) -> source.lastRefreshedAt != null && now - at < FULL_DOWNLOAD_EVERY_MS }
+                ?.second?.let(com.magstrem.core.data.Validators::decode)
+            val fetched = fetcher.fetchIfChanged(url, ua, known) { stream ->
                 pipeBatched<Any, XmltvParser.Report>(
                     batchSize = 1_000,
                     produce = { emit -> parser.parse(stream, window, prefs.epgTimeShiftMinutes, null, emit, emit) },
@@ -208,11 +217,21 @@ class EpgRepository @Inject constructor(
                     },
                 )
             }
+            if (fetched is com.magstrem.core.data.Conditional.NotModified) {
+                epgDao.discardGeneration(source.id, generation)
+                epgDao.markSourceFresh(source.id, now)
+                Log.i(TAG, "EPG source ${source.id}: unchanged (HTTP 304)")
+                return EpgRefreshResult(source.id, 0, null, unchanged = true)
+            }
+            fetched as com.magstrem.core.data.Conditional.Fetched
+            val report = fetched.value
             if (report.programmes == 0 && report.channels == 0) {
                 epgDao.discardGeneration(source.id, generation)
                 throw IllegalStateException("Guide contained no channels or programmes")
             }
             epgDao.activateGeneration(source.id, generation, System.currentTimeMillis())
+            // Only a guide that was stored in full may later be answered with "not modified".
+            settings.setEpgValidators(source.id, now, fetched.validators?.encode())
             Log.i(TAG, "EPG source ${source.id}: ${report.channels} channels, ${report.programmes} programmes (${report.outsideWindow} outside window, ${report.malformed} malformed)")
             EpgRefreshResult(source.id, report.programmes, null)
         } catch (e: CancellationException) {
