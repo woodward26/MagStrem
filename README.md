@@ -8,6 +8,7 @@ account or cloud. MagStrem provides **no** channels or content.
 - What actually works, and how it was verified: [`docs/STATUS.md`](docs/STATUS.md)
 - What v1 includes, what waits, and what "done" means: [`docs/V1_SCOPE.md`](docs/V1_SCOPE.md)
 - Keys, Stremio add-ons (rows and streams) and the sources list: [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)
+- Fan View (live game stats beside the picture): [`docs/FAN_VIEW.md`](docs/FAN_VIEW.md)
 - Performance and memory baselines: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)
 - Security and privacy review: [`docs/SECURITY.md`](docs/SECURITY.md)
 - Release signing, verification and the on-device checklist: [`docs/RELEASE.md`](docs/RELEASE.md)

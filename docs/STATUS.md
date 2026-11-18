@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.38.0 (2026-11-18): Fan View
+
+Details: [`FAN_VIEW.md`](FAN_VIEW.md).
+
+- **Game matching** from the programme on now (both teams must match one live game), cached per programme; no match,
+  no Fan View. [TESTED: SportsMatcherTest]
+- **SportsDataProvider** with a live implementation (ESPN via the repository, 15 s while live, stops when over) and a
+  mock (10 s). **Baseball from ESPN's play-by-play**: count, outs, runners, matchup with box-score lines, pitches,
+  spray chart. [TESTED: SportsDataProviderTest, EspnBaseballTest on a recorded 2025 World Series game]
+- **Split player**: picture 65 % or 70 % top left (same surface, resized once), panels beside and under it; focus
+  zones, Back to the picture then out of Fan View, never out of the player. [TESTED: FanViewTest, ScreenshotTest
+  fan view walk with real ESPN data]
+- **Panels**: score, team tabs, field on one canvas (drawWithCache, draw-phase reads), chips that point at the field,
+  strike zone and matchup, win probability (draw-phase animation), players. [TESTED: FanViewTest renders, Compose
+  compiler report: all Fan View composables skippable]
+- **Activation**: offer note, controls button, green key (remappable, also a remote-button action), auto-open and split
+  settings, hidden in Spoiler-free. [TESTED: PlayerKeyMapTest, walk test]
+- **Not measured**: the brief's macrobenchmark (no TV or emulator here); no frame numbers are claimed.
+
+Gate: (pending)
+
 ## 0.37.0 (2026-11-18): the rest of the integrations list
 
 Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
