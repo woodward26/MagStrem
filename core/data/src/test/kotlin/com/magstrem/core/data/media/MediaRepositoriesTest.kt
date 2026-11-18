@@ -79,6 +79,10 @@ class MediaRepositoriesTest {
                     "/addon/cfg-SECRET/manifest.json" -> ok("""{"id":"org.example.pd","version":"1.0.0","name":"Public Domain","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"pd","name":"Classics"}]}""")
                     "/addon/cfg-SECRET/catalog/movie/pd.json" -> ok("""{"metas":[{"id":"pd1","type":"movie","name":"The General"}]}""")
                     "/addon/cfg-SECRET/stream/movie/pd1.json" -> ok("""{"streams":[{"url":"https://cdn.example/general.mp4"}]}""")
+                    "/int/cat/manifest.json" -> ok("""{"id":"org.int.cat","version":"1.0.0","name":"Cat","resources":["catalog"],"types":["movie","series"],"catalogs":[{"type":"movie","id":"a","name":"A"},{"type":"series","id":"b","name":"B"}]}""")
+                    "/int/str/manifest.json" -> ok("""{"id":"org.int.str","version":"1.0.0","name":"Str","resources":["stream"],"types":["movie"],"catalogs":[]}""")
+                    "/int/unconf/manifest.json" -> ok("""{"id":"org.int.unconf","version":"1.0.0","name":"Needs setup","resources":["stream"],"types":["movie"],"catalogs":[],"behaviorHints":{"configurable":true,"configurationRequired":true}}""")
+                    "/int/bare/manifest.json" -> ok("""{"id":"org.int.bare","version":"1.0.0","name":"Bare","resources":[],"types":[],"catalogs":[]}""")
                     "/3/trending/movie/week" -> ok("""{"results":[{"id":77,"title":"Space Three","release_date":"2019-05-01"},{"id":78,"title":"Not In The Library","release_date":"2020-01-01"},{"id":79,"title":"Laughs"}]}""")
                     "/addon/rel/manifest.json" -> ok("""{"id":"org.example.rel","version":"1.0.0","name":"Shelf","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"all","name":"All"}]}""")
                     "/addon/rel/catalog/movie/all.json" -> ok("""{"metas":[
@@ -280,5 +284,31 @@ class MediaRepositoriesTest {
         // An unreachable source gives no row rather than an error on the title page.
         sources.delete(id)
         assertThat(library.related(one)).isEmpty()
+    }
+
+    @Test fun `stremio add-on addresses are checked before saving - catalog, stream-only, unconfigured, unreachable`() = runBlocking<Unit> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        val vault = com.magstrem.core.data.ByokCredentialStore(secrets, scope, Dispatchers.IO)
+        val posters = com.magstrem.core.data.artwork.SpatialPosters(settings, OkHttpClient(), vault, scope)
+        val integrations = com.magstrem.core.data.integrations.IntegrationSecrets(metadata, vault, posters, sources, settings, Dispatchers.IO)
+        val kind = com.magstrem.core.data.integrations.SecretKind.STREMIO_MANIFEST_URL
+        fun installed() = runBlocking { sources.all().filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }.map { it.name } }
+        // Unconfigured add-on: refused with the configure-first message, nothing saved.
+        val unconf = integrations.validateAndSave(kind, server.url("/int/unconf/manifest.json").toString())
+        assertThat((unconf as com.magstrem.core.data.integrations.ValidationResult.Invalid).reason).contains("configure it")
+        assertThat((integrations.validateAndSave(kind, server.url("/int/bare/manifest.json").toString()) as com.magstrem.core.data.integrations.ValidationResult.Invalid).reason).contains("unconfigured")
+        // Not reachable: kept for Retry, nothing saved.
+        assertThat(integrations.validateAndSave(kind, "https://no-such-host.invalid/manifest.json")).isInstanceOf(com.magstrem.core.data.integrations.ValidationResult.Unreachable::class.java)
+        assertThat(installed()).isEmpty()
+        // A catalog add-on and a stream-only add-on are both accepted, and say what they bring.
+        val cat = integrations.validateAndSave(kind, server.url("/int/cat/manifest.json").toString() + "\n")
+        assertThat((cat as com.magstrem.core.data.integrations.ValidationResult.Valid).summary).isEqualTo("Cat: 2 catalog rows")
+        val str = integrations.validateAndSave(kind, server.url("/int/str/manifest.json").toString())
+        assertThat((str as com.magstrem.core.data.integrations.ValidationResult.Valid).summary).contains("stream sources")
+        assertThat(installed()).containsExactly("Cat", "Str")
+        // The same add-on twice is refused, not duplicated.
+        assertThat(integrations.validateAndSave(kind, server.url("/int/cat/manifest.json").toString())).isInstanceOf(com.magstrem.core.data.integrations.ValidationResult.Invalid::class.java)
+        assertThat(integrations.isSaved(kind)).isTrue()
     }
 }

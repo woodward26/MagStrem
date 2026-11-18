@@ -112,6 +112,9 @@ class MediaSourceRepository @Inject constructor(
         throw MediaServerException("Linked, but none of your Plex servers could be reached from this TV", MediaServerException.Kind.UNREACHABLE)
     }
 
+    /** The add-on's manifest, fetched and parsed (nothing is installed). */
+    suspend fun addonManifest(input: String): com.magstrem.data.addons.AddonManifest = withContext(io) { StremioAddonClient.fetchManifest(http, input).second }
+
     /** Fetches and validates an add-on manifest so the user can review what it provides before installing. */
     suspend fun previewAddon(input: String): AddonPreview = withContext(io) {
         val (url, m) = StremioAddonClient.fetchManifest(http, input)
