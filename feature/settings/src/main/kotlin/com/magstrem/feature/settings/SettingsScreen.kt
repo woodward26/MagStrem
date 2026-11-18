@@ -70,6 +70,9 @@ enum class SettingsSection(val title: String, val blurb: String) {
     APPEARANCE("Appearance & themes", "Theme, accent colour, how dense Home and the lists are, the info banner and text size."),
     BACKUP("Backup & keys", "Encrypted backup and restore, and your own API keys."),
     ABOUT("About", "This app and its licences."),
+
+    /** Listed in debug builds only. */
+    DEVELOPER("Developer options", "Debug builds only: ways to test the app without live data."),
 }
 
 private fun SettingsSection.icon(): ImageVector = when (this) {
@@ -82,6 +85,7 @@ private fun SettingsSection.icon(): ImageVector = when (this) {
     SettingsSection.APPEARANCE -> MagIcons.Globe
     SettingsSection.BACKUP -> MagIcons.History
     SettingsSection.ABOUT -> MagIcons.Info
+    SettingsSection.DEVELOPER -> MagIcons.Settings
 }
 
 /**
@@ -115,6 +119,9 @@ fun SettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val backup by viewModel.backup.collectAsStateWithLifecycle()
     val sleepLeft by viewModel.sleepMinutesLeft.collectAsStateWithLifecycle()
+    val simulateLiveSports by viewModel.simulateLiveSports.collectAsStateWithLifecycle()
+    // The developer area exists in debug builds only; a release build never lists it.
+    val sections = remember { SettingsSection.entries.filter { it != SettingsSection.DEVELOPER || viewModel.developerOptionsAvailable } }
     var section by rememberSaveable { mutableStateOf(SettingsSection.SOURCES) }
     var paneFocused by remember { mutableStateOf(false) }
     val railFocus = remember { SettingsSection.entries.associateWith { FocusRequester() } }
@@ -143,7 +150,7 @@ fun SettingsScreen(
                     Text("Settings", style = MaterialTheme.typography.displaySmall)
                     if (state.refreshing) LoadingSpinner(size = 20.dp)
                 }
-                SettingsSection.entries.forEach { s ->
+                sections.forEach { s ->
                     RailItem(
                         s, selected = s == section,
                         onFocus = { section = s },
@@ -178,6 +185,7 @@ fun SettingsScreen(
                             SettingsSection.APPEARANCE -> appearancePane(state, viewModel, themePreview)
                             SettingsSection.BACKUP -> backupPane(backup, viewModel, actions)
                             SettingsSection.ABOUT -> aboutPane(actions)
+                            SettingsSection.DEVELOPER -> developerPane(simulateLiveSports, viewModel::toggleSimulateLiveSports)
                         }
                     }
                     if (section == SettingsSection.APPEARANCE) AppearancePreview(themePreview, Modifier.width(300.dp))
@@ -555,6 +563,15 @@ private fun LazyListScope.aboutPane(a: SettingsActions) {
         SettingRow("MagStrem AI", version, {}, subtitle = "Free software. No account, no built-in API keys, no tracking.")
     }
     item { SettingRow("Open-source licences", "GPL-3.0", a.licences, subtitle = "MagStrem AI is free software under the GNU GPL v3; it includes FFmpeg (LGPL) and dav1d (BSD).") }
+}
+
+private fun LazyListScope.developerPane(simulateLiveSports: Boolean, toggle: () -> Unit) {
+    item {
+        SettingRow(
+            "Simulate Live Sports Data", if (simulateLiveSports) "On" else "Off", toggle,
+            subtitle = "Fan View offers a made-up baseball game on every channel, with a new pitch every 5 seconds: no network, no sports source needed. Change channel to apply.",
+        )
+    }
 }
 
 private fun com.magstrem.core.model.PlaylistSourceType.label() = when (this) {

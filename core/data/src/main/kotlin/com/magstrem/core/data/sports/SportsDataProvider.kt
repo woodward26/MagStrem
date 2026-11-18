@@ -172,6 +172,8 @@ class MockSportsDataProvider(private val fixture: Fixture, private val intervalM
             ),
             lastPlay = "Pitch ${pitchInAtBat + 1}: ${pitches.last().label}",
             updatedAt = step.toLong(),
+            homeColorHex = fixture.home.color, awayColorHex = fixture.away.color,
+            homeAltColorHex = fixture.home.alternateColor, awayAltColorHex = fixture.away.alternateColor,
         )
     }
 
@@ -184,9 +186,41 @@ class MockSportsDataProvider(private val fixture: Fixture, private val intervalM
     }
 }
 
-/** Fan View reads live games from the configured sports sources. */
+/**
+ * The game the "Simulate Live Sports Data" developer option offers on every channel: two made-up teams (with colours,
+ * so the colour handling is exercised), live, its id routed to the mock provider by [FanViewDataProvider].
+ */
+object SimulatedGame {
+    const val ID = "SIMULATED:baseball/sim:1"
+    const val INTERVAL_MS = 5_000L
+
+    val fixture = Fixture(
+        id = ID, sport = com.magstrem.core.model.Sport.BASEBALL, league = com.magstrem.core.model.League("SIMULATED:sim", "Simulated game"),
+        home = com.magstrem.core.model.Team("SIMULATED:h", "Riverside Comets", alternates = listOf("RIV"), color = "#0b4f8a", alternateColor = "#f2a900"),
+        away = com.magstrem.core.model.Team("SIMULATED:a", "Lakeside Owls", alternates = listOf("LAK"), color = "#8a1538", alternateColor = "#c9c9c9"),
+        startMillis = 0L, status = MatchStatus.LIVE,
+    )
+}
+
+/**
+ * What Fan View is bound to: the live sources, except for [SimulatedGame], which the mock plays with a new pitch every
+ * [SimulatedGame.INTERVAL_MS] (no network at all). The simulated game is only ever offered while the developer option
+ * is on, in a debug build.
+ */
+@Singleton
+class FanViewDataProvider @Inject constructor(private val live: LiveSportsDataProvider) : SportsDataProvider {
+    private val simulated by lazy { MockSportsDataProvider(SimulatedGame.fixture, SimulatedGame.INTERVAL_MS) }
+
+    override suspend fun getLiveGame(gameId: String): Flow<LiveGameFeed> =
+        if (gameId == SimulatedGame.ID) simulated.getLiveGame(gameId) else live.getLiveGame(gameId)
+
+    override suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>> =
+        if (gameId == SimulatedGame.ID) simulated.getPlayerStats(gameId) else live.getPlayerStats(gameId)
+}
+
+/** Fan View reads live games from the configured sports sources (or the simulated game, see [FanViewDataProvider]). */
 @dagger.Module
 @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
 abstract class SportsDataModule {
-    @dagger.Binds abstract fun bind(impl: LiveSportsDataProvider): SportsDataProvider
+    @dagger.Binds abstract fun bind(impl: FanViewDataProvider): SportsDataProvider
 }

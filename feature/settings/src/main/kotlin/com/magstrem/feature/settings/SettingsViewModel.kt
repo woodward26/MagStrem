@@ -43,7 +43,14 @@ class SettingsViewModel @Inject constructor(
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val backups: com.magstrem.core.data.BackupRepository,
     private val sleep: com.magstrem.core.data.SleepTimerState,
+    private val developer: com.magstrem.core.data.DeveloperOptions,
 ) : ViewModel() {
+    /** Debug builds only: the Developer options area and what it holds. */
+    val developerOptionsAvailable: Boolean get() = developer.available
+    val simulateLiveSports: StateFlow<Boolean> = developer.simulateLiveSports
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
+    fun toggleSimulateLiveSports() = viewModelScope.launch { developer.setSimulateLiveSports(!simulateLiveSports.value) }
+
     /** Minutes left on the sleep timer; null when off. */
     val sleepMinutesLeft: StateFlow<Int?> = sleep.minutesLeft
     fun cycleSleepTimer() { sleep.cycle() }

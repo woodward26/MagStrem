@@ -97,6 +97,7 @@ class PlayerViewModel @Inject constructor(
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
     private val parental: com.magstrem.core.data.ParentalLocks,
+    private val developer: com.magstrem.core.data.DeveloperOptions,
 ) : ViewModel() {
     /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
     private var session: Pair<Channel, Long>? = null
@@ -497,9 +498,11 @@ class PlayerViewModel @Inject constructor(
         fanJob?.cancel()
         fanJob = viewModelScope.launch {
             // Spoiler-free hides every score, so Fan View is not offered at all.
-            if (!runCatching { sports.isConfigured() }.getOrDefault(false) || settings.current().hideScores) { _fanViewGame.value = null; _fanViewOpen.value = false; return@launch }
+            val simulate = runCatching { developer.simulatingLiveSports() }.getOrDefault(false)
+            if (settings.current().hideScores || (!simulate && !runCatching { sports.isConfigured() }.getOrDefault(false))) { _fanViewGame.value = null; _fanViewOpen.value = false; return@launch }
             while (true) {
-                val game = runCatching { sports.fanViewGame(channel) }.getOrNull()
+                // Developer option (debug builds): the simulated game on every channel, no sports source needed.
+                val game = if (simulate) com.magstrem.core.data.sports.SimulatedGame.fixture else runCatching { sports.fanViewGame(channel) }.getOrNull()
                 _fanViewGame.value = game
                 if (game == null) _fanViewOpen.value = false
                 else if (offeredFanView.add(game.id)) {

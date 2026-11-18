@@ -101,6 +101,7 @@ class ScreenshotTest {
     @Inject lateinit var epg: EpgRepository
     @Inject lateinit var mediaSources: com.magstrem.core.data.media.MediaSourceRepository
     @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
+    @Inject lateinit var dev: com.magstrem.core.data.DeveloperOptions
     @Inject lateinit var vault: com.magstrem.core.data.ByokCredentialStore
 
     private val out = File("build/screenshots").apply { mkdirs() }
@@ -976,6 +977,41 @@ class ScreenshotTest {
         assertThat(order.any { it.startsWith("catalog:") && it.endsWith(":movie|featured") }).isTrue() // the add-on's catalog row is listed too
         scrollToText("Featured films", 15_000)
         runBlocking { settings.setRowOrder(com.magstrem.core.model.VodContentType.MOVIE, emptyList()); settings.setTmdbBannerDismissed(false) }
+    }
+
+    @Test fun `developer option - Simulate Live Sports Data feeds Fan View a moving made-up game on any channel`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val developer = dev
+        // Settings lists Developer options in a debug build only.
+        open("Sources & settings")
+        waitFor("Playlists & sources", 10_000)
+        assertThat(shown("Developer options")).isEqualTo(developer.available)
+        assertThat(developer.available).isTrue() // unit tests run the debug build
+        activate("Developer options")
+        waitFor("Simulate Live Sports Data", 10_000)
+        shot("48-developer-options")
+        compose.onAllNodesWithText("Simulate Live Sports Data").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        for (i in 1..10) { Thread.sleep(300); compose.waitForIdle() } // the write runs on the main looper
+        compose.waitUntil(5_000) { runBlocking { developer.simulatingLiveSports() } }
+        // Any channel now offers the simulated game.
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(20_000) { shown("Live stats for Lakeside Owls at Riverside Comets") }
+        compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
+        compose.waitUntil(20_000) { shown("PITCHING") && shown("RIV") }
+        // The data moves: the count chip changes within a couple of 5-second ticks.
+        fun count() = compose.onAllNodesWithText(" out", substring = true).fetchSemanticsNodes()
+            .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.firstOrNull { Regex("""\d-\d · \d out""").containsMatchIn(it) }
+        val first = count()
+        assertThat(first).isNotNull()
+        compose.waitUntil(15_000) { count().let { it != null && it != first } }
+        Thread.sleep(500); compose.waitForIdle()
+        shot("49-fan-view-simulated")
+        runBlocking { developer.setSimulateLiveSports(false) }
     }
 
     @Test fun `fan view - a matched game is offered, green opens it beside the picture, Back steps out without leaving`() {

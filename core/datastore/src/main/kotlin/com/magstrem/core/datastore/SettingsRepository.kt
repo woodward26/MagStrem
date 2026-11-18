@@ -109,6 +109,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val tmdbBannerDismissed = booleanPreferencesKey("tmdb_banner_dismissed")
         val trailerAutoUnmute = booleanPreferencesKey("trailer_auto_unmute")
         val fanViewAutoOpen = booleanPreferencesKey("fan_view_auto_open")
+        val simulateLiveSports = booleanPreferencesKey("dev_simulate_live_sports")
         val fanViewSplit = intPreferencesKey("fan_view_split")
         /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
         val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
@@ -344,6 +345,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** Fan View opens by itself when the programme on now is matched to a live game (off by default). */
     val fanViewAutoOpen: Flow<Boolean> = store.data.map { it[Keys.fanViewAutoOpen] ?: false }
     suspend fun setFanViewAutoOpen(on: Boolean) = store.edit { it[Keys.fanViewAutoOpen] = on }
+
+    /** Developer option (honoured in debug builds only, see DeveloperOptions): Fan View plays a simulated game. */
+    val simulateLiveSports: Flow<Boolean> = store.data.map { it[Keys.simulateLiveSports] ?: false }
+    suspend fun setSimulateLiveSports(on: Boolean) = store.edit { it[Keys.simulateLiveSports] = on }
 
     /** Width of the picture in Fan View, in percent of the screen: 65 (default) or 70. */
     val fanViewSplit: Flow<Int> = store.data.map { (it[Keys.fanViewSplit] ?: 65).let { v -> if (v == 70) 70 else 65 } }
