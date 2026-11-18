@@ -20,6 +20,12 @@ data class LiveGameState(
     /** Top performers per category (all sports), for the players list when no box score is published. */
     val leaders: List<GameLeader> = emptyList(),
     val updatedAt: Long = 0L,
+    /** Team colours as "#rrggbb" from the source (null when not published or not a valid colour). */
+    val homeColorHex: String? = null,
+    val awayColorHex: String? = null,
+    /** Second colours, used when the first is unreadable on the panel or too close to the other team's. */
+    val homeAltColorHex: String? = null,
+    val awayAltColorHex: String? = null,
 )
 
 /** The batting and pitching state of a baseball game, derived from the source's play-by-play. */

@@ -64,4 +64,11 @@ class SportsDataProviderTest {
         assertThat(LiveSportsDataProvider({ FixtureDetail(finished, leaders = leaders) }, 15_000, { 0L }).getPlayerStats(game.id).toList().single())
             .containsExactly(PlayerStat("Jayson Tatum", TeamSide.AWAY, null, "Points: 31"))
     }
+
+    @Test fun `team colours travel from the fixture into the live state`() = runTest {
+        val coloured = game.copy(home = game.home.copy(color = "#003087", alternateColor = "#e4002c"), away = game.away.copy(color = "#bd3039"))
+        val provider = LiveSportsDataProvider({ FixtureDetail(coloured.copy(status = MatchStatus.FINISHED)) }, 1_000, { 0L })
+        val s = provider.getLiveGame(game.id).take(1).toList().single()
+        assertThat(listOf(s.homeColorHex, s.homeAltColorHex, s.awayColorHex, s.awayAltColorHex)).containsExactly("#003087", "#e4002c", "#bd3039", null).inOrder()
+    }
 }

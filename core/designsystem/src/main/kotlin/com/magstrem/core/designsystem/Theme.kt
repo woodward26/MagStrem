@@ -265,8 +265,8 @@ fun MagStremTheme(content: @Composable () -> Unit) {
 
 /**
  * Fixed colours of the sports pictures (Fan View): the surfaces they depict (grass, hardwood, ice) and the marks drawn
- * on them, plus the team palette used when the data carries no team colours. These do not follow the theme: a rink is
- * white in every theme.
+ * on them. These do not follow the theme: a rink is white in every theme. Team colours come from the data (see
+ * Fan View's TeamColors), not from here.
  */
 object SportsPalette {
     val Backdrop = Color(0xFF0B1A12)
@@ -286,5 +286,4 @@ object SportsPalette {
     val Out = Color(0xFFE5484D)
     val Gold = Color(0xFFF5C542)
     val Ball = Color(0xFF4CAF50)
-    val Teams = listOf(Color(0xFFB3253A), Color(0xFF1F3A7A), Color(0xFF0E6B4F), Color(0xFF6A2FA0), Color(0xFFB8641A), Color(0xFF1C6FA8), Color(0xFF5A5F66), Color(0xFF8A1C1C))
 }

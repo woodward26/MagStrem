@@ -252,12 +252,13 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
         return
     }
     val f = g.fixture
+    val paints = teamPaints(g)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).border(1.dp, MagColors.overlay(0.12f), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TeamBadge(f.away, 30)
+        TeamBadge(f.away, paints.away, 30)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${f.awayScore ?: "–"}  –  ${f.homeScore ?: "–"}", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
@@ -267,15 +268,18 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        TeamBadge(f.home, 30)
+        TeamBadge(f.home, paints.home, 30)
     }
 }
 
-/** A team's short name in a disc of its colour (the source publishes no colours here, so a stable one per team). */
+/** A team's short name in a disc of its colour, outlined when the colour would vanish into the panel. */
 @Composable
-private fun TeamBadge(team: Team, sizeDp: Int) {
-    Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(teamColor(team)), contentAlignment = Alignment.Center) {
-        Text(teamAbbr(team).take(3), style = MaterialTheme.typography.labelSmall.copy(fontSize = (sizeDp / 2.8f).sp, fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+private fun TeamBadge(team: Team, paint: TeamPaint, sizeDp: Int) {
+    Box(
+        Modifier.size(sizeDp.dp).clip(CircleShape).background(paint.fill).then(if (paint.ring != null) Modifier.border(1.5.dp, paint.ring, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(teamAbbr(team).take(3), style = MaterialTheme.typography.labelSmall.copy(fontSize = (sizeDp / 2.8f).sp, fontWeight = FontWeight.Bold), color = paint.onFill, maxLines = 1)
     }
 }
 
@@ -283,8 +287,6 @@ internal fun teamAbbr(team: Team): String =
     team.alternates.firstOrNull { it.length in 2..4 && it.all { c -> c.isUpperCase() || c.isDigit() } }
         ?: team.name.split(' ').filter { it.isNotBlank() }.joinToString("") { it.take(1) }.uppercase().take(3)
 
-private val TEAM_COLORS = SportsPalette.Teams
-internal fun teamColor(team: Team): Color = TEAM_COLORS[Math.floorMod(team.name.hashCode(), TEAM_COLORS.size)]
 
 /**
  * The field, drawn on one canvas: the park (built once per size and kept), then the runners, the balls in play and
@@ -506,20 +508,23 @@ private fun WinProbability(game: State<LiveGameState?>) {
     val known by remember { derivedStateOf { game.value?.winProbabilityHome != null } }
     if (!known) return
     val pct by remember { derivedStateOf { ((game.value?.winProbabilityHome ?: 0.5f) * 100).toInt() } }
-    val awayColor = teamColor(f.away); val homeColor = teamColor(f.home)
+    // Only a change of colours recomposes these (not each new probability).
+    val paints by remember { derivedStateOf { teamPaints(game.value) } }
+    val awayColor = paints.away.fill; val homeColor = paints.home.fill
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamBadge(f.away, 22)
+            TeamBadge(f.away, paints.away, 22)
             Text("${100 - pct}%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
             Text("WIN PROBABILITY", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
             Text("$pct%", Modifier.padding(end = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
-            TeamBadge(f.home, 22)
+            TeamBadge(f.home, paints.home, 22)
         }
         Box(
-            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).drawBehind {
+            // A faint outline keeps a dark team's share of the bar visible on the panel.
+            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, MagColors.overlay(0.18f), RoundedCornerShape(4.dp)).drawBehind {
                 val awayShare = 1f - home.value
                 drawRect(awayColor, size = Size(size.width * awayShare, size.height))
                 drawRect(homeColor, topLeft = Offset(size.width * awayShare, 0f), size = Size(size.width * (1f - awayShare), size.height))
@@ -538,15 +543,19 @@ private fun PlayersList(game: State<LiveGameState?>, players: State<List<PlayerS
             MagChip("Both", filter.value == TeamFilter.BOTH, { filter.value = TeamFilter.BOTH })
             MagChip(teamAbbr(fixture.home), filter.value == TeamFilter.HOME, { filter.value = TeamFilter.HOME })
         }
+        val paints by remember { derivedStateOf { teamPaints(game.value) } }
         val shown by remember { derivedStateOf { players.value.filter { p -> filter.value == TeamFilter.BOTH || (filter.value == TeamFilter.HOME) == (p.side == TeamSide.HOME) } } }
         if (shown.isEmpty()) Text("No player lines published yet", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shown, key = { "${it.side}|${it.pitcher}|${it.name}" }) { p ->
                 MagFocusSurface(onClick = {}, shape = RoundedCornerShape(10.dp), border = null, container = MagColors.overlay(0.05f), focusedScale = 1.02f, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val team = if (p.side == TeamSide.HOME) fixture?.home else fixture?.away
-                        Box(Modifier.size(30.dp).clip(CircleShape).background(team?.let { teamColor(it) } ?: MagColors.overlay(0.2f)), contentAlignment = Alignment.Center) {
-                            Text(p.initials, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White)
+                        val paint = paints.of(p.side)
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape).background(paint.fill).then(if (paint.ring != null) Modifier.border(1.5.dp, paint.ring, CircleShape) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(p.initials, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = paint.onFill)
                         }
                         Column(Modifier.weight(1f)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

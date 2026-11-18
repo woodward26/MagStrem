@@ -144,8 +144,9 @@ internal fun FootballField(game: State<LiveGameState?>, filter: State<TeamFilter
                 val s = g.football ?: return@onDrawBehind
                 val d = s.drive
                 val offense = d?.side ?: s.possession ?: TeamSide.HOME
-                drawRect(teamColor(side(g.fixture, offense)).copy(alpha = 0.85f), size = Size(x(0f), size.height))
-                drawRect(teamColor(side(g.fixture, other(offense))).copy(alpha = 0.85f), topLeft = Offset(x(100f), 0f), size = Size(size.width - x(100f), size.height))
+                val paints = teamPaints(g, SportsPalette.Turf)
+                drawRect(paints.of(offense).fill.copy(alpha = 0.85f), size = Size(x(0f), size.height))
+                drawRect(paints.of(other(offense)).fill.copy(alpha = 0.85f), topLeft = Offset(x(100f), 0f), size = Size(size.width - x(100f), size.height))
                 val hl = highlight.value
                 val visible = shows(filter.value, offense)
                 if (visible && d != null && hl == FieldHighlight.DRIVE && d.startOn != null && s.ballOn != null) {
@@ -244,11 +245,12 @@ internal fun BasketballCourt(game: State<LiveGameState?>, filter: State<TeamFilt
                 val shots = g.basketball?.shots ?: return@onDrawBehind
                 val hl = highlight.value
                 val dot = 3.dp.toPx()
+                val paints = teamPaints(g, SportsPalette.Hardwood)
                 shots.forEachIndexed { i, s ->
                     if (!shows(filter.value, s.side)) return@forEachIndexed
                     // Half-court feet to the full court: home attacks the right basket, away the left (turned round).
                     val at = if (s.side == TeamSide.HOME) p(94f - rimFromBaseline - s.y, s.x) else p(rimFromBaseline + s.y, CourtGeometry.WIDTH - s.x)
-                    val c = teamColor(side(g.fixture, s.side))
+                    val c = paints.of(s.side).fill
                     val dim = (hl == FieldHighlight.THREES && s.points != 3)
                     val alpha = if (dim) 0.25f else 1f
                     if (s.made) { drawCircle(c.copy(alpha = alpha), dot, at); drawCircle(Color.White.copy(alpha = alpha), dot, at, style = Stroke(1.dp.toPx())) }
@@ -311,16 +313,22 @@ internal fun HockeyRink(game: State<LiveGameState?>, filter: State<TeamFilter>, 
                 val shots = g.hockey?.shots ?: return@onDrawBehind
                 val hl = highlight.value
                 val dot = 3.dp.toPx()
+                val rinkPaints = teamPaints(g, SportsPalette.Ice)
                 shots.forEachIndexed { i, s ->
                     if (!shows(filter.value, s.side)) return@forEachIndexed
                     val at = if (s.side == TeamSide.HOME) p(s.x, s.y) else p(-s.x, -s.y)
-                    val c = teamColor(side(g.fixture, s.side))
+                    val paint = rinkPaints.of(s.side)
+                    val c = paint.fill
                     val dim = (hl == FieldHighlight.ON_GOAL && s.kind != HockeyShotKind.ON_GOAL && s.kind != HockeyShotKind.GOAL) ||
                         (hl == FieldHighlight.GOALS && s.kind != HockeyShotKind.GOAL)
                     val a = if (dim) 0.2f else 1f
                     when (s.kind) {
                         HockeyShotKind.GOAL -> { drawCircle(Gold.copy(alpha = a), dot * 1.6f, at); drawCircle(Color.Black.copy(alpha = a), dot * 1.6f, at, style = Stroke(1.dp.toPx())) }
-                        HockeyShotKind.ON_GOAL -> drawCircle(c.copy(alpha = a), dot, at)
+                        HockeyShotKind.ON_GOAL -> {
+                            drawCircle(c.copy(alpha = a), dot, at)
+                            // A team colour as pale as the ice gets an outline.
+                            paint.ring?.let { drawCircle(it.copy(alpha = it.alpha * a), dot, at, style = Stroke(1.dp.toPx())) }
+                        }
                         HockeyShotKind.MISSED -> drawCircle(c.copy(alpha = a * 0.8f), dot, at, style = Stroke(1.2.dp.toPx()))
                         HockeyShotKind.BLOCKED -> cross(c.copy(alpha = a * 0.7f), at, dot * 0.8f)
                     }

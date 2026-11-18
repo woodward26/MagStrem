@@ -28,11 +28,12 @@ internal object SportsCodec {
 
     private fun team(t: Team) = buildJsonObject {
         put("id", t.id); put("name", t.name); t.shortName?.let { put("short", it) }; t.badgeUrl?.let { put("badge", it) }; t.country?.let { put("country", it) }
+        t.color?.let { put("color", it) }; t.alternateColor?.let { put("color2", it) }
         put("alt", buildJsonArray { t.alternates.forEach { add(JsonPrimitive(it)) } })
     }
 
     private fun team(o: JsonObject) = Team(
-        o.s("id")!!, o.s("name")!!, o.s("short"), (o["alt"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(), o.s("badge"), o.s("country"),
+        o.s("id")!!, o.s("name")!!, o.s("short"), (o["alt"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(), o.s("badge"), o.s("country"), o.s("color"), o.s("color2"),
     )
 
     fun encodeFixtures(list: List<Fixture>): String = buildJsonArray {

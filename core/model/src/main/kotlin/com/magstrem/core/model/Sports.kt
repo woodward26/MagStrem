@@ -47,6 +47,10 @@ data class Team(
     val alternates: List<String> = emptyList(),
     val badgeUrl: String? = null,
     val country: String? = null,
+    /** The team's colour as "#rrggbb", when the source publishes one (ESPN does). */
+    val color: String? = null,
+    /** Its second colour ("#rrggbb"), when published. */
+    val alternateColor: String? = null,
 )
 
 data class League(val id: String, val name: String, val country: String? = null, val badgeUrl: String? = null)

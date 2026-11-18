@@ -324,6 +324,8 @@ class EspnProvider(
         shortName = t.str("shortDisplayName"),
         alternates = listOfNotNull(t.str("abbreviation"), t.str("shortDisplayName"), t.str("name")?.takeIf { it.length > 3 }, t.str("location")?.takeIf { it != t.str("displayName") }).distinct(),
         badgeUrl = t.str("logo") ?: t.arr("logos").firstOrNull()?.str("href"),
+        color = hexColor(t.str("color")),
+        alternateColor = hexColor(t.str("alternateColor")),
     )
 
     companion object {

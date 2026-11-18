@@ -62,6 +62,8 @@ class LiveSportsDataProvider internal constructor(
         fixture = d.fixture, winProbabilityHome = d.winProbabilityHome.lastOrNull(), baseball = d.baseball,
         football = d.football, basketball = d.basketball, hockey = d.hockey,
         lastPlay = d.lastPlay, leaders = d.leaders, updatedAt = clock(),
+        homeColorHex = d.fixture.home.color, awayColorHex = d.fixture.away.color,
+        homeAltColorHex = d.fixture.home.alternateColor, awayAltColorHex = d.fixture.away.alternateColor,
     )
 
     companion object {

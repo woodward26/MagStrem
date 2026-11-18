@@ -87,4 +87,22 @@ class EspnDetailTest {
         // them the match page could not find the viewer's channel for the game.
         assertThat(nba.fixture.broadcasts.map { it.name }).containsAtLeast("NBA TV", "Spectrum Sports Net")
     }
+
+    @Test fun `team colours come from the summary header, as #rrggbb`() {
+        // LAL at DET: values as published in the recorded summary (competitors[].team.color / alternateColor).
+        val nba = espn.detail("ESPN:basketball/nba:401909946").fixture
+        assertThat(nba.away.name).contains("Lakers")
+        assertThat(nba.away.color).isEqualTo("#552583") // purple
+        assertThat(nba.away.alternateColor).isEqualTo("#fdb927") // gold
+        assertThat(nba.home.name).contains("Pistons")
+        assertThat(nba.home.color).isEqualTo("#1d428a") // blue
+        assertThat(nba.home.alternateColor).isEqualTo("#c8102e") // red
+    }
+
+    @Test fun `colour strings - with or without hash, short form, anything else rejected`() {
+        assertThat(hexColor("552583")).isEqualTo("#552583")
+        assertThat(hexColor(" #FDB927 ")).isEqualTo("#fdb927")
+        assertThat(hexColor("fff")).isEqualTo("#ffffff")
+        listOf(null, "", "#", "purple", "12345", "1234567", "ff00ff00", "gg0000").forEach { assertThat(hexColor(it)).isNull() }
+    }
 }

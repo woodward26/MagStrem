@@ -15,6 +15,20 @@ internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
 internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
 internal fun JsonObject.int(k: String): Int? = str(k)?.toDoubleOrNull()?.toInt()
 internal fun JsonObject.obj(k: String): JsonObject? = this[k] as? JsonObject
+/**
+ * A colour as published ("552583", "#552583", "fff") as "#rrggbb", or null when it is not a colour. Sources disagree
+ * on the "#" and on case; anything else (names, empty strings, 8-digit values) is rejected rather than guessed at.
+ */
+fun hexColor(raw: String?): String? {
+    val h = raw?.trim()?.removePrefix("#")?.lowercase() ?: return null
+    if (h.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+    return when (h.length) {
+        6 -> "#$h"
+        3 -> "#" + h.map { "$it$it" }.joinToString("")
+        else -> null
+    }
+}
+
 internal fun JsonObject.arr(k: String): List<JsonObject> = (this[k] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
 
 internal fun OkHttpClient.getJson(request: Request, limiter: RateLimiter): JsonElement {
