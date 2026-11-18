@@ -30,7 +30,7 @@ Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
 - **Not device-verified**: trailer playback and ducking on a real TV, the YouTube hand-off, the stream test against
   real servers.
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 533 unit and Robolectric tests, 5 failures: 4 stale debug KSP (Hilt view models not generated; regenerated, rerun green), 1 timing race in the TV Shows walk (the shows row can arrive after the hero under load; the test now waits for it, as a viewer would) · ScreenshotTest 18/18 and RemoteNavigationTest 6/6 on rerun · lint clean after one fix (byte-order marks written as escapes in the stream check) · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Trailer playback, ducking, the YouTube hand-off and stream tests against real servers not run on a device.
 
 ## 0.36.0 (2026-11-18): keys from your phone, add-on catalogs as rows, stream playability
 
