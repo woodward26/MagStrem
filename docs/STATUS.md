@@ -23,7 +23,7 @@ Details: [`FAN_VIEW.md`](FAN_VIEW.md).
   monogram in the team's colour otherwise. [TESTED: TheSportsDbBadgeTest, TeamLogoResolverTest; logo loading not
   checked on a device]
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 582 unit and Robolectric tests: the first run had 1 failure, the no-focus-traps walk finding a real trap (Settings now lists ten areas; the one below the screen edge was laid out with no size at the top left and Left from the rail landed on it): the rail now scrolls; the second run caught the scroll placed inside the rail's focus restorer (Left from a pane no longer returned to the area shown): moved outside; third run 582 tests, 0 failures · lint clean · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Not checked on a device: team logos loading (no network in tests, renders show the monogram), the TheSportsDB fallback against the live service, the Developer options area on a TV.
 
 ## 0.38.0 (2026-11-18): Fan View
 
