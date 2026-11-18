@@ -1013,13 +1013,10 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty() // no film in TV Shows
         Thread.sleep(1200); compose.waitForIdle()
         assertThat(step(Key.DirectionRight).label()).contains("Episodes") // a series' hero offers its episodes, not Play
-        System.err.println("DBG tv state hidden=" + runBlocking { settings.hiddenRows.first() } + " order=" + runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.SERIES).first() } +
-            " custom=" + runBlocking { settings.customRows.first() } + " excl=" + runBlocking { settings.vodExcluded.first() } + " shelf=" + compose.onAllNodesWithText("Featured shows").fetchSemanticsNodes().size +
-            " invite=" + compose.onAllNodesWithText("Add a TMDB key").fetchSemanticsNodes().size)
-        shot("dbg-tv-before")
-        System.err.println("DBG tv down -> " + step(Key.DirectionDown).label()) // the shelf
+        // The shows' row arrives after the hero under load: wait for it, as a viewer would, before going down.
+        waitFor("Featured shows", 20_000)
+        step(Key.DirectionDown) // the shelf
         press(Key.DirectionCenter)
-        Thread.sleep(3000); compose.waitForIdle(); shot("dbg-tv")
         waitFor("Season 2", 20_000)
         waitFor("Episode 3", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
