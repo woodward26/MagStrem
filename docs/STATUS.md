@@ -16,7 +16,7 @@ lint, but has not been run.
   screens (03-guide, 08-player-hud) and fan view walk; logo images not loaded in tests (no network), renders show the
   coloured monograms]
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 582 unit and Robolectric tests, 0 failures · lint clean · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Logo images loading not checked on a device.
 
 ## 0.39.0 (2026-11-18): Fan View colours, resilience, simulation, logos
 
