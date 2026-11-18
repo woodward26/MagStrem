@@ -22,6 +22,10 @@ Details: [`FAN_VIEW.md`](FAN_VIEW.md).
 - **Panels**: score, team tabs, field on one canvas (drawWithCache, draw-phase reads), chips that point at the field,
   strike zone and matchup, win probability (draw-phase animation), players. [TESTED: FanViewTest renders, Compose
   compiler report: all Fan View composables skippable]
+- **NFL, NBA, NHL**: drive chart on a football field (line of scrimmage, line to gain, snaps as hops), shot chart on a
+  full court, shot map on a rink; chips and a focusable list of snaps or shots for each, game card and box-score
+  lines per sport. [TESTED: EspnFanDataTest on three games recorded 2026-11-08, FanViewTest renders 44–46 and a
+  ten-snap isolation run]
 - **Activation**: offer note, controls button, green key (remappable, also a remote-button action), auto-open and split
   settings, hidden in Spoiler-free. [TESTED: PlayerKeyMapTest, walk test]
 - **Not measured**: the brief's macrobenchmark (no TV or emulator here); no frame numbers are claimed.
