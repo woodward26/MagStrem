@@ -60,6 +60,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.State
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -128,6 +131,16 @@ fun PlayerScreen(
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
+    // Fan View: the game's stats beside a smaller picture. Only open/close and the game change recompose this screen;
+    // the stats themselves are read inside the panels.
+    val fanGame by viewModel.fanViewGame.collectAsStateWithLifecycle()
+    val fanOpen by viewModel.fanViewOpen.collectAsStateWithLifecycle()
+    val fanSplit by viewModel.fanViewSplit.collectAsStateWithLifecycle()
+    val fanSideFocus = remember { FocusRequester() }
+    val fanPlayersFocus = remember { FocusRequester() }
+    // Written by the panels' focus callbacks, read only by the key handler and the ring around the picture.
+    val fanPanelFocused = remember { mutableStateOf(false) }
+    val videoFocused = remember { mutableStateOf(false) }
     val scoresVisible by viewModel.scoresVisible.collectAsStateWithLifecycle()
     val sportsReady by viewModel.sportsReady.collectAsStateWithLifecycle()
     val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
@@ -150,6 +163,8 @@ fun PlayerScreen(
     var lastInteraction by remember { mutableLongStateOf(0L) }
     var bannerUntil by remember { mutableLongStateOf(0L) }
     var bannerVisible by remember { mutableStateOf(false) }
+    // The channel banner would lie across the panels: opening Fan View puts it away.
+    LaunchedEffect(fanOpen) { if (fanOpen) bannerVisible = false }
     val rootFocus = remember { FocusRequester() }
     val hudFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -235,6 +250,7 @@ fun PlayerScreen(
                 com.magstrem.core.model.RemoteAction.RECORD -> viewModel.recordCurrent()
                 com.magstrem.core.model.RemoteAction.FAVOURITE -> viewModel.toggleFavorite()
                 com.magstrem.core.model.RemoteAction.MULTIVIEW -> ui.channel?.let { onMultiView(it.id) }
+                com.magstrem.core.model.RemoteAction.FAN_VIEW -> viewModel.toggleFanView()
                 else -> Unit
             }
         }
@@ -267,6 +283,9 @@ fun PlayerScreen(
             viewModel.cancelNumeric() -> Unit
             panel != Panel.NONE -> panel = Panel.NONE
             hudVisible -> hudVisible = false
+            // Fan View: Back from the panel returns to the picture; Back on the picture closes Fan View. Never leaves the player.
+            fanOpen && fanPanelFocused.value -> runCatching { rootFocus.requestFocus() }
+            fanOpen -> viewModel.closeFanView()
             else -> { if (keepsPlayingOnExit()) viewModel.handBack(); onExit() }
         }
         return true
@@ -292,9 +311,17 @@ fun PlayerScreen(
                 val code = event.key.nativeKeyCode
                 if (voice != null && VoiceKeys.starts(code, event.nativeKeyEvent.repeatCount)) { voice(); return@onPreviewKeyEvent true }
                 if (code == android.view.KeyEvent.KEYCODE_INFO && event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
+                // Fan View: from the picture, Right goes into the stats beside it and Down to the players under it.
+                if (fanOpen && !hudVisible && panel == Panel.NONE && !fanPanelFocused.value) {
+                    when (event.key) {
+                        androidx.compose.ui.input.key.Key.DirectionRight -> { runCatching { fanSideFocus.requestFocus() }; return@onPreviewKeyEvent true }
+                        androidx.compose.ui.input.key.Key.DirectionDown -> { runCatching { fanPlayersFocus.requestFocus() }; return@onPreviewKeyEvent true }
+                        else -> Unit
+                    }
+                }
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
-                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE, timeshift = viewModel.timeshiftActive)
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive)
                     ?: return@onPreviewKeyEvent false
                 // In the channel list, CH± and Page keys page through the list instead of changing channel.
                 if (panel == Panel.CHANNELS && (action == PlayerKeyAction.ChannelUp || action == PlayerKeyAction.ChannelDown)) return@onPreviewKeyEvent false
@@ -317,13 +344,22 @@ fun PlayerScreen(
                     // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
                     PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; openChannelList() }
                     is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
+                    PlayerKeyAction.ToggleFanView -> viewModel.toggleFanView()
                 }
                 true
             }
             .focusRequester(rootFocus)
+            .onFocusChanged { videoFocused.value = it.isFocused }
             .focusable(),
     ) {
-        controller?.let { PlayerVideoSurface(it.player, Modifier.fillMaxSize(), ui.subtitleStyle, pictureMode = ui.pictureMode) }
+        // Fan View narrows the picture once (16:9 in the top-left corner, letterboxed by the player, never stretched);
+        // it is the same surface, so the decoder keeps running.
+        val videoModifier = if (fanOpen && fanGame != null) Modifier.align(Alignment.TopStart).fillMaxWidth(fanSplit).aspectRatio(16f / 9f) else Modifier.fillMaxSize()
+        controller?.let { PlayerVideoSurface(it.player, videoModifier, ui.subtitleStyle, pictureMode = ui.pictureMode) }
+        if (fanOpen) fanGame?.let { g ->
+            FanViewPanels(g.id, fanSplit, fanSideFocus, fanPlayersFocus, rootFocus, onPanelFocus = { fanPanelFocused.value = it })
+            FanVideoRing(videoFocused, Modifier.align(Alignment.TopStart).fillMaxWidth(fanSplit).aspectRatio(16f / 9f))
+        }
         com.magstrem.core.player.DisplayModeEffect(player.video?.frameRate, ui.afr)
         com.magstrem.core.player.PipEligibleEffect(player.phase == PlaybackPhase.PLAYING || player.phase == PlaybackPhase.BUFFERING)
         // In a picture-in-picture window only the picture shows (no HUD, banners or score; the remote cannot reach it).
@@ -388,7 +424,7 @@ fun PlayerScreen(
             lastScore = scoreLine
             if (before != null && scoreLine != null && before != scoreLine) { scoreFlash = true; kotlinx.coroutines.delay(8_000); scoreFlash = false }
         }
-        val scoreShown = scoreboard != null && !ui.hideScores && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
+        val scoreShown = scoreboard != null && !ui.hideScores && !fanOpen && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
         // The score sits under the title bar when that is up, measured, so it never covers the channel details
         // however many lines they take.
         val topBarShown = (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS
@@ -402,7 +438,7 @@ fun PlayerScreen(
         ) {
             scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar)) }
         }
-        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
+        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores && !fanOpen }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
         // The channel and programme details sit at the top, or just above the controls at the bottom.
         val hudDp = with(density) { hudPx.toDp() }
         AnimatedVisibility(
@@ -435,6 +471,8 @@ fun PlayerScreen(
                 onStats = { panel = Panel.STATS },
                 onGuide = onOpenGuide,
                 onGames = if (sportsReady) ({ viewModel.loadLiveGames(); panel = Panel.GAMES }) else null,
+                onFanView = if (fanGame != null && !ui.hideScores) ({ hudVisible = false; viewModel.toggleFanView() }) else null,
+                fanViewOpen = fanOpen,
                 onScores = if (scoreboard != null && !ui.hideScores) viewModel::toggleScores else null,
                 scoresVisible = scoresVisible,
                 timeshift = timeshiftState,
@@ -917,6 +955,8 @@ private fun Hud(
     onStats: () -> Unit,
     onGuide: () -> Unit,
     onGames: (() -> Unit)?,
+    onFanView: (() -> Unit)? = null,
+    fanViewOpen: Boolean = false,
     onScores: (() -> Unit)?,
     scoresVisible: Boolean,
     timeshift: com.magstrem.core.data.recording.TimeshiftState,
@@ -1002,6 +1042,7 @@ private fun Hud(
                         item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true, modifier = Modifier.focusRequester(hudFocus)) }
                     }
                     if (onGames != null) item { MagButton("Live games", onGames, icon = MagIcons.Sports, compact = true) }
+                    if (onFanView != null) item { MagButton(if (fanViewOpen) "Close Fan View" else "Fan View", onFanView, icon = MagIcons.Sports, compact = true) }
                     item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
                     item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
@@ -1103,3 +1144,11 @@ private fun TrackPanel(
 private const val INFO_DOUBLE_PRESS_MS = 700L
 
 private fun clockText(): String = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())
+
+/** A ring around the picture in Fan View while the cursor is on it (read here only, so moving focus recomposes nothing else). */
+@Composable
+private fun FanVideoRing(focused: State<Boolean>, modifier: Modifier) {
+    Box(modifier.drawBehind {
+        if (focused.value) drawRect(MagColors.Sky, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+    })
+}

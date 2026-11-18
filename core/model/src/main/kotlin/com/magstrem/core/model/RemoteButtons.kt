@@ -23,6 +23,7 @@ enum class RemoteAction(val label: String, val inPlayer: Boolean = false) {
     RECORD("Record what is on", inPlayer = true),
     FAVOURITE("Add to or remove from Favourites", inPlayer = true),
     MULTIVIEW("MultiView", inPlayer = true),
+    FAN_VIEW("Fan View: live game stats beside the picture", inPlayer = true),
 }
 
 /**

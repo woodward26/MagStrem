@@ -15,6 +15,8 @@ sealed interface PlayerKeyAction {
     /** OK: commits typed digits if there are any, otherwise opens the channel list. */
     data object ConfirmOrOpenList : PlayerKeyAction
     data class Seek(val deltaMs: Long) : PlayerKeyAction
+    /** Fan View on or off (the green key unless the viewer gave it another use). */
+    data object ToggleFanView : PlayerKeyAction
 }
 
 /**
@@ -35,6 +37,7 @@ object PlayerKeyMap {
             KeyEvent.KEYCODE_MEDIA_REWIND -> return PlayerKeyAction.Seek(-30_000)
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return PlayerKeyAction.Seek(30_000)
             KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_TV_INPUT -> return PlayerKeyAction.OpenGuide
+            KeyEvent.KEYCODE_PROG_GREEN -> return PlayerKeyAction.ToggleFanView
         }
         if (overlayOpen) return null
         return when (keyCode) {

@@ -168,6 +168,14 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
             SettingRow("Live score overlay on channels", if (s.settings.overlayEnabled) "On" else "Off", viewModel::toggleOverlay,
                 subtitle = "Shows the score in a corner when the guide shows you are watching a live match. Only data your provider publishes is shown.")
             SettingRow(
+                "Auto-open Fan View on matched games", if (s.fanViewAutoOpen) "On" else "Off", viewModel::toggleFanViewAutoOpen,
+                subtitle = "Fan View puts the live game's stats beside a smaller picture when the programme you watch is a game we can match. Off: it is offered with a short note; open it with the green button or Fan View in the controls.",
+            )
+            SettingRow(
+                "Fan View split", "${s.fanViewSplit} / ${100 - s.fanViewSplit}", viewModel::cycleFanViewSplit,
+                subtitle = "How much of the width the picture keeps in Fan View; the stats get the rest.",
+            )
+            SettingRow(
                 "Spoiler-free", if (s.hideScores) "On: scores hidden" else "Off", viewModel::toggleHideScores,
                 subtitle = "Hides every score: the ticker (games only, no headlines), sports pages, Home, the player's score and live games, and goal alerts. " +
                     "The match page still lists the channels showing the game.",

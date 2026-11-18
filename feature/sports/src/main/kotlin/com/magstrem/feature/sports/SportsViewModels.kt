@@ -176,6 +176,10 @@ data class SportsSettingsUi(
     val tickerEnabled: Boolean = true,
     val tickerFeeds: Set<com.magstrem.core.model.TickerFeed> = com.magstrem.core.model.TickerFeed.DEFAULT,
     val hideScores: Boolean = false,
+    /** Fan View opens by itself on a matched game. */
+    val fanViewAutoOpen: Boolean = false,
+    /** Picture width in Fan View, percent (65 or 70). */
+    val fanViewSplit: Int = 65,
 )
 
 @HiltViewModel
@@ -186,6 +190,7 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     ) { f, s, te, tf, hide ->
         f.copy(settings = s, tickerEnabled = te, tickerFeeds = tf, hideScores = hide)
     }
+        .combine(kotlinx.coroutines.flow.combine(settings.fanViewAutoOpen, settings.fanViewSplit) { a, b -> a to b }) { st, (auto, split) -> st.copy(fanViewAutoOpen = auto, fanViewSplit = split) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsSettingsUi())
     val lastError = sports.lastError
 
@@ -217,6 +222,8 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     fun toggleLeagueFeeds() = viewModelScope.launch { sports.setLeagueFeedsEnabled(!state.value.settings.leagueFeedsEnabled) }
     fun toggleTicker() = viewModelScope.launch { settings.setTickerEnabled(!state.value.tickerEnabled) }
     fun toggleHideScores() = viewModelScope.launch { settings.setHideScores(!state.value.hideScores) }
+    fun toggleFanViewAutoOpen() = viewModelScope.launch { settings.setFanViewAutoOpen(!state.value.fanViewAutoOpen) }
+    fun cycleFanViewSplit() = viewModelScope.launch { settings.setFanViewSplit(if (state.value.fanViewSplit == 65) 70 else 65) }
     fun toggleTickerFeed(feed: com.magstrem.core.model.TickerFeed) = viewModelScope.launch {
         val now = state.value.tickerFeeds
         settings.setTickerFeeds(if (feed in now) now - feed else now + feed)

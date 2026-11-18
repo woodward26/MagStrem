@@ -353,6 +353,7 @@ class PlayerViewModel @Inject constructor(
             launch { prefetchNeighbours() }
         }
         watchScores(channel)
+        watchFanView(channel)
         guideJob?.cancel()
         guideJob = viewModelScope.launch {
             if (settle) delay(ZAP_SETTLE_MS)
@@ -466,6 +467,49 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun toggleScores() { _scoresVisible.value = !_scoresVisible.value }
+
+    // ---- Fan View: the live game's stats beside the picture ----
+
+    private var fanJob: Job? = null
+    private val offeredFanView = mutableSetOf<String>()
+    private val _fanViewGame = MutableStateFlow<com.magstrem.core.model.Fixture?>(null)
+    /** The live game the programme on now is about, or null: then Fan View is not offered at all. */
+    val fanViewGame: StateFlow<com.magstrem.core.model.Fixture?> = _fanViewGame.asStateFlow()
+    private val _fanViewOpen = MutableStateFlow(false)
+    val fanViewOpen: StateFlow<Boolean> = _fanViewOpen.asStateFlow()
+    /** Picture width in Fan View (0.65 or 0.70 of the screen). */
+    val fanViewSplit: StateFlow<Float> = settings.fanViewSplit.map { it / 100f }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.65f)
+
+    /** Opens or closes Fan View; it only opens for a matched game. */
+    fun toggleFanView() {
+        _fanViewOpen.value = !_fanViewOpen.value && _fanViewGame.value != null
+        // The offer has been taken up: it goes.
+        if (_fanViewOpen.value && _notice.value?.startsWith("Live stats for") == true) _notice.value = null
+    }
+    fun closeFanView() { _fanViewOpen.value = false }
+
+    /**
+     * Matches the programme on now to a live game (every 2 minutes, so a game that starts later is found). The first
+     * time a game is found it is offered with a short notice, or opened when the viewer asked for that in Settings;
+     * a channel without a game closes Fan View.
+     */
+    private fun watchFanView(channel: Channel) {
+        fanJob?.cancel()
+        fanJob = viewModelScope.launch {
+            // Spoiler-free hides every score, so Fan View is not offered at all.
+            if (!runCatching { sports.isConfigured() }.getOrDefault(false) || settings.current().hideScores) { _fanViewGame.value = null; _fanViewOpen.value = false; return@launch }
+            while (true) {
+                val game = runCatching { sports.fanViewGame(channel) }.getOrNull()
+                _fanViewGame.value = game
+                if (game == null) _fanViewOpen.value = false
+                else if (offeredFanView.add(game.id)) {
+                    if (settings.fanViewAutoOpen.first()) _fanViewOpen.value = true
+                    else if (!_fanViewOpen.value) _notice.value = "Live stats for ${game.away.name} at ${game.home.name}: press the green button, or Fan View in the controls."
+                }
+                delay(120_000)
+            }
+        }
+    }
 
     /** Whether a sports source is set up; the "Live games" remote button and the controls then offer the live games. */
     private val _sportsReady = MutableStateFlow(false)

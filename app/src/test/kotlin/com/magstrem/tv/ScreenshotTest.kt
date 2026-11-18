@@ -978,6 +978,46 @@ class ScreenshotTest {
         runBlocking { settings.setRowOrder(com.magstrem.core.model.VodContentType.MOVIE, emptyList()); settings.setTmdbBannerDismissed(false) }
     }
 
+    @Test fun `fan view - a matched game is offered, green opens it beside the picture, Back steps out without leaving`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        // ESPN's guide has "NBA Basketball: Los Angeles Lakers at Detroit Pistons" on now; ESPN's feed has the game live.
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty() }
+        // Matched from the programme title: offered once, with how to open it.
+        compose.waitUntil(20_000) { shown("Live stats for") }
+        assertThat(shown("Lakers")).isTrue()
+        shot("42-fan-view-offer")
+        // The green key opens it: the picture narrows, the game's panels appear.
+        compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
+        compose.waitUntil(20_000) { shown("Players") && shown("Game") }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Lakers", substring = true).fetchSemanticsNodes().size >= 1 }
+        Thread.sleep(1500); compose.waitForIdle()
+        shot("43-fan-view-nba")
+        // Right goes from the picture into the column beside it.
+        press(Key.DirectionRight)
+        Thread.sleep(300); compose.waitForIdle()
+        val inPanel = focused()
+        assertThat(inPanel).isNotEmpty()
+        assertThat(focusedNode().boundsInRoot.left).isGreaterThan(1248f * 0.9f) // the right-hand column (65 % split)
+        // Back: to the picture, not out of the player; the panels stay.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertThat(shown("Players")).isTrue()
+        // Back again: Fan View closes, still watching (the guide is not back).
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { !shown("Players") }
+        assertThat(shown("Live sport")).isFalse()
+        // And the controls offer it again.
+        press(Key.DirectionRight)
+        compose.waitUntil(5_000) { shown("Fan View") }
+    }
+
     @Test fun `movies and tv shows - each tab keeps its own back stack and the poster it left`() {
         seed()
         waitFor("Live now", 20_000)

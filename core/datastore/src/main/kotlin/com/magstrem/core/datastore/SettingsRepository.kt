@@ -108,6 +108,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val onlyPlayable = booleanPreferencesKey("only_playable")
         val tmdbBannerDismissed = booleanPreferencesKey("tmdb_banner_dismissed")
         val trailerAutoUnmute = booleanPreferencesKey("trailer_auto_unmute")
+        val fanViewAutoOpen = booleanPreferencesKey("fan_view_auto_open")
+        val fanViewSplit = intPreferencesKey("fan_view_split")
         /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
         val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
@@ -338,6 +340,14 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** Expanding a trailer turns its sound on (other playback is lowered, not paused). On by default. */
     val trailerAutoUnmute: Flow<Boolean> = store.data.map { it[Keys.trailerAutoUnmute] ?: true }
     suspend fun setTrailerAutoUnmute(on: Boolean) = store.edit { it[Keys.trailerAutoUnmute] = on }
+
+    /** Fan View opens by itself when the programme on now is matched to a live game (off by default). */
+    val fanViewAutoOpen: Flow<Boolean> = store.data.map { it[Keys.fanViewAutoOpen] ?: false }
+    suspend fun setFanViewAutoOpen(on: Boolean) = store.edit { it[Keys.fanViewAutoOpen] = on }
+
+    /** Width of the picture in Fan View, in percent of the screen: 65 (default) or 70. */
+    val fanViewSplit: Flow<Int> = store.data.map { (it[Keys.fanViewSplit] ?: 65).let { v -> if (v == 70) 70 else 65 } }
+    suspend fun setFanViewSplit(percent: Int) = store.edit { it[Keys.fanViewSplit] = if (percent == 70) 70 else 65 }
 
     /** Set once the setup wizard finished or was skipped, so it never comes back on its own. */
     val onboardingDone: Flow<Boolean> = store.data.map { it[Keys.onboardingDone] ?: false }

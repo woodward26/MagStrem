@@ -45,4 +45,9 @@ class PlayerKeyMapTest {
         assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_VOICE_ASSIST, repeatCount = 0)).isTrue()
         assertThat(VoiceKeys.starts(KeyEvent.KEYCODE_DPAD_CENTER, repeatCount = 1)).isFalse()
     }
+
+    @Test fun `the green key toggles Fan View, whatever is on screen`() {
+        assertThat(PlayerKeyMap.map(android.view.KeyEvent.KEYCODE_PROG_GREEN, overlayOpen = false)).isEqualTo(PlayerKeyAction.ToggleFanView)
+        assertThat(PlayerKeyMap.map(android.view.KeyEvent.KEYCODE_PROG_GREEN, overlayOpen = true)).isEqualTo(PlayerKeyAction.ToggleFanView)
+    }
 }
