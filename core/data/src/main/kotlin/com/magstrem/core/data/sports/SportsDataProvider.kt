@@ -52,18 +52,22 @@ class LiveSportsDataProvider internal constructor(
     private val detail: suspend (String) -> FixtureDetail?,
     private val pollMs: Long,
     private val clock: () -> Long,
+    private val logo: suspend (com.magstrem.core.model.Team, com.magstrem.core.model.League) -> String? = { t, _ -> t.badgeUrl },
 ) : SportsDataProvider {
-    @Inject constructor(repository: SportsRepository) : this({ repository.liveDetail(it) }, POLL_MS, System::currentTimeMillis)
+    @Inject constructor(repository: SportsRepository, logos: TeamLogoResolver) :
+        this({ repository.liveDetail(it) }, POLL_MS, System::currentTimeMillis, { t, l -> logos.logo(t, l) })
 
     override suspend fun getLiveGame(gameId: String): Flow<LiveGameFeed> = flow {
         var shown = false
         var misses = 0
+        var logos: Pair<String?, String?>? = null // resolved once per game: a logo lookup is never repeated per poll
         while (true) {
             val (d, error) = fetch(gameId)
             if (d != null) {
                 shown = true
                 misses = 0
-                emit(LiveGameFeed.Live(toState(d)))
+                val (home, away) = logos ?: (logoOf(d.fixture.home, d) to logoOf(d.fixture.away, d)).also { logos = it }
+                emit(LiveGameFeed.Live(toState(d).copy(homeLogoUrl = home, awayLogoUrl = away)))
                 if (!d.fixture.status.isLive) break
             } else {
                 misses++
@@ -93,6 +97,14 @@ class LiveSportsDataProvider internal constructor(
         throw e
     } catch (e: Exception) {
         null to e
+    }
+
+    private suspend fun logoOf(team: com.magstrem.core.model.Team, d: FixtureDetail): String? = try {
+        logo(team, d.fixture.league)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        team.badgeUrl // a cache or lookup failure never stops the game data
     }
 
     private fun LiveGameFeed.withoutTime(): LiveGameFeed = if (this is LiveGameFeed.Live) LiveGameFeed.Live(state.copy(updatedAt = 0)) else this

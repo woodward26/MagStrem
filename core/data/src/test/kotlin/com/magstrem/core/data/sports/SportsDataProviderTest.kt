@@ -127,4 +127,18 @@ class SportsDataProviderTest {
             server.close()
         }
     }
+
+    @Test fun `logos are resolved once per game, not on every poll, and a failing lookup leaves the monogram`() = runTest {
+        var polls = 0
+        val lookups = mutableListOf<String>()
+        val provider = LiveSportsDataProvider(
+            { polls++; FixtureDetail(if (polls < 3) game.copy(homeScore = polls) else game.copy(status = MatchStatus.FINISHED)) }, 15_000, { 0L },
+            { t, _ -> lookups += t.name; if (t.name == game.home.name) "https://img.example/home.png" else throw IllegalStateException("lookup failed") },
+        )
+        val states = provider.getLiveGame(game.id).toList().map { (it as LiveGameFeed.Live).state }
+        assertThat(states).hasSize(3)
+        assertThat(states.map { it.homeLogoUrl }.distinct()).containsExactly("https://img.example/home.png")
+        assertThat(states.map { it.awayLogoUrl }.distinct()).containsExactly(null)
+        assertThat(lookups).containsExactly(game.home.name, game.away.name)
+    }
 }

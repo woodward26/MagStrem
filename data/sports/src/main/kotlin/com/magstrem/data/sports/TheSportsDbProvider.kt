@@ -87,6 +87,24 @@ class TheSportsDbProvider(
             )
         }
 
+    /**
+     * A team's badge from TheSportsDB's documented team search (`searchteams.php?t=`): the team in [league] when the
+     * name matches several (league names compared loosely: "NBA", "English Premier League" for "Premier League"),
+     * else the only or first match. `strBadge` is the current field; `strTeamBadge` is read for older answers. Null
+     * when no team or no badge is found; a failed request throws [SportsException].
+     */
+    fun teamBadge(name: String, league: String?): String? {
+        if (name.trim().length < 2) return null
+        val teams = v1("searchteams.php", mapOf("t" to name.trim())).arr("teams")
+        fun badge(t: JsonObject) = t.str("strBadge") ?: t.str("strTeamBadge")
+        val l = league?.lowercase()?.trim().orEmpty()
+        val inLeague = if (l.isEmpty()) null else teams.firstOrNull { t ->
+            val tl = t.str("strLeague")?.lowercase().orEmpty()
+            tl.isNotEmpty() && (tl == l || tl.contains(l) || l.contains(tl))
+        }
+        return (inLeague ?: teams.firstOrNull { badge(it) != null })?.let(::badge)
+    }
+
     override fun searchTeams(query: String): List<Team> =
         if (query.trim().length < 2) emptyList()
         else v1("searchteams.php", mapOf("t" to query.trim())).arr("teams").mapNotNull { t ->

@@ -26,6 +26,9 @@ data class LiveGameState(
     /** Second colours, used when the first is unreadable on the panel or too close to the other team's. */
     val homeAltColorHex: String? = null,
     val awayAltColorHex: String? = null,
+    /** Team logos (the source's own, else TheSportsDB's badge); null draws the monogram in the team's colour. */
+    val homeLogoUrl: String? = null,
+    val awayLogoUrl: String? = null,
 )
 
 /**

@@ -231,6 +231,20 @@ class SportsRepository @Inject constructor(
         }!!
     }
 
+    /**
+     * A team's badge from TheSportsDB, for teams whose source publishes no logo. Uses the TheSportsDB key the viewer
+     * set up (none is built in): without one the answer is [TeamLogoResolver.Lookup.Unavailable].
+     */
+    suspend fun teamBadge(team: String, league: String?): TeamLogoResolver.Lookup = withContext(io) {
+        val tsdb = providers().filterIsInstance<TheSportsDbProvider>().firstOrNull() ?: return@withContext TeamLogoResolver.Lookup.Unavailable
+        try {
+            tsdb.teamBadge(team, league)?.let { TeamLogoResolver.Lookup.Found(it) } ?: TeamLogoResolver.Lookup.NotFound
+        } catch (e: SportsException) {
+            Log.w(TAG, "team badge lookup: ${e.kind}")
+            TeamLogoResolver.Lookup.Unavailable
+        }
+    }
+
     suspend fun standings(leagueId: String): List<StandingRow> = withContext(io) {
         val p = provider(leagueId) ?: return@withContext emptyList()
         val key = "table:$leagueId"

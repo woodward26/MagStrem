@@ -30,6 +30,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -309,7 +310,7 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TeamBadge(f.away, paints.away, 30)
+        TeamBadge(f.away, paints.away, 30, g.awayLogoUrl)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${f.awayScore ?: "–"}  –  ${f.homeScore ?: "–"}", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
@@ -319,18 +320,30 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        TeamBadge(f.home, paints.home, 30)
+        TeamBadge(f.home, paints.home, 30, g.homeLogoUrl)
     }
 }
 
-/** A team's short name in a disc of its colour, outlined when the colour would vanish into the panel. */
+/**
+ * A team's logo on a light disc when one loads; until then, or when there is none or it fails, the team's short name
+ * in a disc of its colour (outlined when the colour would vanish into the panel).
+ */
 @Composable
-private fun TeamBadge(team: Team, paint: TeamPaint, sizeDp: Int) {
+private fun TeamBadge(team: Team, paint: TeamPaint, sizeDp: Int, logoUrl: String? = null) {
+    var loaded by remember(logoUrl) { mutableStateOf(false) }
     Box(
-        Modifier.size(sizeDp.dp).clip(CircleShape).background(paint.fill).then(if (paint.ring != null) Modifier.border(1.5.dp, paint.ring, CircleShape) else Modifier),
+        Modifier.size(sizeDp.dp).clip(CircleShape).background(if (loaded) MagColors.overlay(0.92f) else paint.fill)
+            .then(if (!loaded && paint.ring != null) Modifier.border(1.5.dp, paint.ring, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(teamAbbr(team).take(3), style = MaterialTheme.typography.labelSmall.copy(fontSize = (sizeDp / 2.8f).sp, fontWeight = FontWeight.Bold), color = paint.onFill, maxLines = 1)
+        if (!loaded) Text(teamAbbr(team).take(3), style = MaterialTheme.typography.labelSmall.copy(fontSize = (sizeDp / 2.8f).sp, fontWeight = FontWeight.Bold), color = paint.onFill, maxLines = 1)
+        if (logoUrl != null) {
+            coil3.compose.AsyncImage(
+                model = logoUrl, contentDescription = team.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onSuccess = { loaded = true }, onError = { loaded = false },
+                modifier = Modifier.fillMaxSize().padding((sizeDp / 7).dp),
+            )
+        }
     }
 }
 
@@ -561,17 +574,18 @@ private fun WinProbability(game: State<LiveGameState?>) {
     val pct by remember { derivedStateOf { ((game.value?.winProbabilityHome ?: 0.5f) * 100).toInt() } }
     // Only a change of colours recomposes these (not each new probability).
     val paints by remember { derivedStateOf { teamPaints(game.value) } }
+    val logos by remember { derivedStateOf { game.value?.awayLogoUrl to game.value?.homeLogoUrl } }
     val awayColor = paints.away.fill; val homeColor = paints.home.fill
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamBadge(f.away, paints.away, 22)
+            TeamBadge(f.away, paints.away, 22, logos.first)
             Text("${100 - pct}%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
             Text("WIN PROBABILITY", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
             Text("$pct%", Modifier.padding(end = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
-            TeamBadge(f.home, paints.home, 22)
+            TeamBadge(f.home, paints.home, 22, logos.second)
         }
         Box(
             // A faint outline keeps a dark team's share of the bar visible on the panel.
