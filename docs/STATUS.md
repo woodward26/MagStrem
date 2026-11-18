@@ -30,7 +30,7 @@ Details: [`FAN_VIEW.md`](FAN_VIEW.md).
   settings, hidden in Spoiler-free. [TESTED: PlayerKeyMapTest, walk test]
 - **Not measured**: the brief's macrobenchmark (no TV or emulator here); no frame numbers are claimed.
 
-Gate: (pending)
+Gate: assembleDebug OK · first full run 555 unit and Robolectric tests, 3 failures: two design rules (colour literals in the Fan View pictures, now `SportsPalette` tokens in the theme file; yard numbers at 10 sp, now 12) and the player walk asserting a team name the generic panel used to show (it now checks the NBA shot chart drawn from the recorded game) · second run: the Gradle daemon was killed for memory (leftover Kotlin compile daemons), test step rerun alone on a fresh daemon: 555 tests, 0 failures · lint clean · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Not run on a TV: no macrobenchmark or frame numbers; Fan View for NFL, NBA and NHL checked on recorded games and hand-built states, not on a game followed live.
 
 ## 0.37.0 (2026-11-18): the rest of the integrations list
 
