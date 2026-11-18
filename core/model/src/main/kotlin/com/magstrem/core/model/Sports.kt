@@ -98,6 +98,10 @@ data class FixtureDetail(
     /** Recent results per team, oldest first ("W", "D", "L"). */
     val form: Map<TeamSide, List<String>> = emptyMap(),
     val attendance: Int? = null,
+    /** Baseball: count, runners, matchup, spray chart and pitches (from the play-by-play), when published. */
+    val baseball: BaseballSituation? = null,
+    /** Box-score lines for this game, both teams. */
+    val players: List<PlayerStat> = emptyList(),
 )
 
 enum class TeamSide { HOME, AWAY }

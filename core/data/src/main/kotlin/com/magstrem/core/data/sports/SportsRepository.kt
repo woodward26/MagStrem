@@ -343,6 +343,26 @@ class SportsRepository @Inject constructor(
         }.maxByOrNull { it.second }?.first
     }
 
+    private val fanViewCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Long>>()
+
+    /**
+     * The live game on [channel] for Fan View, or null (then Fan View is not offered). The programme on now is read
+     * from the guide and its title (else description) matched to a live game by its two teams ([SportsMatcher]);
+     * failing that, the broadcaster / guide evidence the score bug uses ([liveFixtureOn]). The answer is kept for the
+     * rest of the programme (a "no game" for 5 minutes, as a game may still start).
+     */
+    suspend fun fanViewGame(channel: Channel, now: Long = System.currentTimeMillis()): Fixture? = withContext(io) {
+        val programme = epgDao.programmesAround(now - 60_000, now + 60_000)
+            .firstOrNull { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId && it.startMillis <= now && it.stopMillis > now }
+        val key = "${channel.id}|${programme?.startMillis}"
+        val live = live()
+        fanViewCache[key]?.takeIf { it.second > now }?.let { (id, _) -> return@withContext id?.let { i -> live.firstOrNull { it.id == i } } }
+        val found = programme?.let { com.magstrem.core.matching.SportsMatcher.match(it.title, it.description, live, now) }
+            ?: runCatching { liveFixtureOn(channel) }.getOrNull()
+        fanViewCache[key] = found?.id to (if (found != null) (programme?.stopMillis ?: (now + 30 * 60_000)) else now + 5 * 60_000)
+        found
+    }
+
     // ---------------- internals ----------------
 
     /**

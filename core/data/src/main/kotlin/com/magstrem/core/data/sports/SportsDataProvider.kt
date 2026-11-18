@@ -1,0 +1,149 @@
+package com.magstrem.core.data.sports
+
+import com.magstrem.core.model.BaseballSituation
+import com.magstrem.core.model.BattedBall
+import com.magstrem.core.model.BattedResult
+import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.FixtureDetail
+import com.magstrem.core.model.LiveGameState
+import com.magstrem.core.model.MatchStatus
+import com.magstrem.core.model.Pitch
+import com.magstrem.core.model.PitchResult
+import com.magstrem.core.model.PlayerLine
+import com.magstrem.core.model.PlayerStat
+import com.magstrem.core.model.TeamSide
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Where Fan View gets a game's live data. The panel only knows this interface: which service answers (ESPN through
+ * [SportsRepository], a mock for development and tests) is decided in one place.
+ */
+interface SportsDataProvider {
+    /** The game's state, a new value each time it changes; ends after the game is over. */
+    suspend fun getLiveGame(gameId: String): Flow<LiveGameState>
+
+    /** Box-score lines (or the leaders, when no box score is published), refreshed with the game. */
+    suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>>
+}
+
+/**
+ * Live data from the configured sports sources (ESPN first, see [SportsRepository]): the game's detail polled every
+ * [pollMs] while it is live (the repository keeps each answer 30 s, so two flows share one request), once otherwise.
+ */
+@Singleton
+class LiveSportsDataProvider internal constructor(
+    private val detail: suspend (String) -> FixtureDetail?,
+    private val pollMs: Long,
+    private val clock: () -> Long,
+) : SportsDataProvider {
+    @Inject constructor(repository: SportsRepository) : this({ repository.detail(it) }, POLL_MS, System::currentTimeMillis)
+
+    override suspend fun getLiveGame(gameId: String): Flow<LiveGameState> = poll(gameId) { d -> toState(d) }.distinctUntilChanged { a, b -> a.copy(updatedAt = 0) == b.copy(updatedAt = 0) }
+
+    override suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>> = poll(gameId) { d ->
+        d.players.ifEmpty { d.leaders.map { PlayerStat(it.player, it.side, null, "${it.category}: ${it.value}") } }
+    }.distinctUntilChanged()
+
+    private fun <T> poll(gameId: String, map: (FixtureDetail) -> T): Flow<T> = flow {
+        while (true) {
+            val d = runCatching { detail(gameId) }.getOrNull()
+            if (d != null) emit(map(d))
+            if (d != null && !d.fixture.status.isLive) break
+            delay(pollMs)
+        }
+    }
+
+    private fun toState(d: FixtureDetail) = LiveGameState(
+        fixture = d.fixture, winProbabilityHome = d.winProbabilityHome.lastOrNull(), baseball = d.baseball,
+        lastPlay = d.lastPlay, leaders = d.leaders, updatedAt = clock(),
+    )
+
+    companion object {
+        const val POLL_MS = 15_000L
+    }
+}
+
+/**
+ * A made-up game for building and testing the panel without a live game: a new pitch every [intervalMs] (10 s by
+ * default), the count, outs, runners, spray chart and win probability moving with it. Deterministic: the same steps
+ * give the same states.
+ */
+class MockSportsDataProvider(private val fixture: Fixture, private val intervalMs: Long = 10_000L, private val steps: Int = Int.MAX_VALUE) : SportsDataProvider {
+    override suspend fun getLiveGame(gameId: String): Flow<LiveGameState> = flow {
+        var i = 0
+        while (i < steps) {
+            emit(state(i))
+            i++
+            if (i < steps) delay(intervalMs)
+        }
+    }
+
+    override suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>> = flow {
+        var i = 0
+        while (i < steps) {
+            emit(players(i))
+            i++
+            if (i < steps) delay(intervalMs)
+        }
+    }
+
+    /** The game after [step] pitches. */
+    fun state(step: Int): LiveGameState {
+        val pitchInAtBat = step % 5
+        val atBat = step / 5
+        val balls = minOf(pitchInAtBat / 2, 3)
+        val strikes = minOf(pitchInAtBat - pitchInAtBat / 2, 2)
+        val outs = atBat % 3
+        val spray = (0..minOf(atBat, 20)).map { n ->
+            val angle = ((n * 37) % 90 - 45).toFloat()
+            val dist = 60f + (n * 23) % 100
+            val rad = Math.toRadians(angle.toDouble())
+            BattedBall(
+                x = 125f + (dist * kotlin.math.sin(rad)).toFloat(), y = 200f - (dist * kotlin.math.cos(rad)).toFloat(),
+                result = when (n % 7) { 0 -> BattedResult.HOME_RUN; 1, 4 -> BattedResult.HIT; else -> BattedResult.OUT },
+                side = if (n % 2 == 0) TeamSide.AWAY else TeamSide.HOME, batter = BATTERS[n % BATTERS.size], description = "Play ${n + 1}",
+                trajectory = listOf("G", "L", "F", "P")[n % 4],
+            )
+        }
+        val pitches = (0..pitchInAtBat).map { n ->
+            Pitch(n + 1, 90f + (n * 13) % 50, 150f + (n * 17) % 60, listOf("Four-seam FB", "Slider", "Curve", "Changeup")[n % 4], 84 + (n * 5) % 15,
+                if (n % 2 == 0) PitchResult.BALL else PitchResult.STRIKE)
+        }
+        val home = 2 + atBat / 4
+        val away = 1 + atBat / 5
+        return LiveGameState(
+            fixture = fixture.copy(status = MatchStatus.LIVE, homeScore = home, awayScore = away, clock = "Bot 6th"),
+            winProbabilityHome = (0.5f + (home - away) * 0.12f + (step % 7) * 0.01f).coerceIn(0.02f, 0.98f),
+            baseball = BaseballSituation(
+                inning = 6 + atBat / 6, top = atBat % 2 == 1, balls = balls, strikes = strikes, outs = outs,
+                onFirst = BATTERS[(atBat + 1) % BATTERS.size].takeIf { atBat % 2 == 0 }, onSecond = null,
+                onThird = BATTERS[(atBat + 2) % BATTERS.size].takeIf { atBat % 3 == 0 },
+                pitcher = PlayerLine("M. Fried", TeamSide.HOME, "5.2 IP · 1 ER · 3 H · 6 K · 1 BB"),
+                batter = PlayerLine(BATTERS[atBat % BATTERS.size], TeamSide.AWAY, "H-AB 0-2 · K 1"),
+                battedBalls = spray, atBatPitches = pitches, lastPitch = pitches.last(),
+            ),
+            lastPlay = "Pitch ${pitchInAtBat + 1}: ${pitches.last().label}",
+            updatedAt = step.toLong(),
+        )
+    }
+
+    fun players(step: Int): List<PlayerStat> = BATTERS.mapIndexed { i, n ->
+        PlayerStat(n, if (i % 2 == 0) TeamSide.AWAY else TeamSide.HOME, listOf("DH", "1B", "SS", "CF", "RF")[i % 5], "H-AB ${(step + i) % 3}-${2 + (step / 5) % 3} · K ${i % 2}")
+    } + PlayerStat("M. Fried", TeamSide.HOME, "SP", "5.2 IP · 1 ER · 3 H · 6 K · 1 BB", pitcher = true)
+
+    private companion object {
+        val BATTERS = listOf("Jahmai Jones", "Ben Rice", "W. Abreu", "J. Duran", "A. Judge", "R. Devers")
+    }
+}
+
+/** Fan View reads live games from the configured sports sources. */
+@dagger.Module
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+abstract class SportsDataModule {
+    @dagger.Binds abstract fun bind(impl: LiveSportsDataProvider): SportsDataProvider
+}

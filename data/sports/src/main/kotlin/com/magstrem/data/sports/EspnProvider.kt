@@ -172,6 +172,8 @@ class EspnProvider(
                 s to t.arr("events").mapNotNull { e -> e.str("gameResult") ?: result(tid, e) }.reversed()
             }.toMap(),
             attendance = root.obj("gameInfo")?.int("attendance")?.takeIf { it > 0 },
+            baseball = if (league.sport == Sport.BASEBALL || path.startsWith("baseball/")) runCatching { EspnBaseball.situation(root, ::side) }.getOrNull() else null,
+            players = if (league.sport == Sport.BASEBALL || path.startsWith("baseball/")) runCatching { EspnBaseball.players(root, ::side) }.getOrDefault(emptyList()) else emptyList(),
         )
     }
 
