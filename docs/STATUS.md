@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.39.0 (2026-11-18): Fan View colours, resilience, simulation, logos
+
+Details: [`FAN_VIEW.md`](FAN_VIEW.md).
+
+- **Real team colours** from ESPN (`team.color` / `alternateColor`) on the scorebug, win probability, players and
+  pictures; fallbacks to theme accents, the away team's second colour when the two clash, outlines for colours too
+  dark or pale for their surface. The fixed palette is gone. [TESTED: TeamColorsTest, EspnDetailTest, render of the
+  recorded Lakers at Pistons game]
+- **Hardened ESPN parsing**: unknown fields ignored, the summary mapping wrapped, `LiveGameFeed.Unavailable` with a
+  clean "Live stats temporarily unavailable" notice. [TESTED: EspnResilienceTest, SportsDataProviderTest, FanViewTest]
+- **Simulate Live Sports Data** under Settings → Developer options, debug builds only: a made-up game on every
+  channel, a new pitch every 5 s. [TESTED: DeveloperOptionsTest, app walk]
+- **Team logos**: the source's own, else TheSportsDB's badge (viewer's key), cached in Room per league + team;
+  monogram in the team's colour otherwise. [TESTED: TheSportsDbBadgeTest, TeamLogoResolverTest; logo loading not
+  checked on a device]
+
+Gate: (pending)
+
 ## 0.38.0 (2026-11-18): Fan View
 
 Details: [`FAN_VIEW.md`](FAN_VIEW.md).

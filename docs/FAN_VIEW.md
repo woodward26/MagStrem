@@ -62,6 +62,44 @@ Live game stats beside a smaller picture, in the live player.
   goal, then drawn at its team's end. Strength (power play, shorthanded) from the latest play.
 - Other sports show score, clock, win probability, last play and the game's leaders.
 
+## Team colours and logos
+
+- **Colours from the data.** ESPN publishes each team's colour and second colour (`competitors[].team.color`,
+  `alternateColor`, e.g. Lakers `552583` purple / `fdb927` gold, Pistons `1d428a` blue / `c8102e` red). They are read
+  as `#rrggbb` (anything that is not a colour is dropped) and carried in `LiveGameState` (`homeColorHex`,
+  `awayColorHex` and the second colours). The scorebug, the win-probability bar, the player discs and the field, court
+  and rink all use them.
+- **Made safe for a TV** (`TeamColors`): a missing or invalid colour falls back to the theme's home/away accents;
+  two colours too close to tell apart (CIE76 ΔE under 15, e.g. Toronto `134a8e` hosting the Dodgers `005a9c`) put the
+  away team in its second colour; a colour too dark for the panel (or too pale for the ice) keeps its hue and gets a
+  thin outline; text on a team colour is white or black, whichever contrasts more.
+- **Logos** (`TeamLogoResolver`): the source's own logo first (ESPN publishes one per team); when there is none, a
+  lookup by team name in TheSportsDB's documented team search (`searchteams.php`, field `strBadge`, older answers
+  `strTeamBadge`), choosing the team in the game's league. Answers are kept in Room (the sports cache, keyed by
+  league + team name), so each team is looked up once: a badge for good, "no such team" for a week. A failed lookup
+  (no network, or no TheSportsDB key: none is built in, the viewer's own key is used) is not stored and is tried again
+  after 30 minutes. Until a logo loads, or when there is none, the badge is the team's monogram in its colour.
+
+## When the data cannot be shown
+
+- ESPN's feed is unofficial. Its JSON is read as a tree, so fields the app does not know are ignored by
+  construction (the decoder also has `ignoreUnknownKeys`), and each optional part is read on its own. The whole
+  summary mapping is wrapped: anything that fails while reading it is reported as malformed data, never a crash.
+- The data source emits `LiveGameFeed.Live(state)` or `LiveGameFeed.Unavailable(reason)`: at once for an answer that
+  cannot be read (malformed JSON, a changed layout); for no answer (network, HTTP 5xx, rate limit) when nothing has
+  been shown yet, or after three missed polls in a row (one miss keeps the last state on screen). The panel then shows
+  "Live stats temporarily unavailable" in place of its widgets, still reachable with the remote; polling carries on and
+  the next good answer brings the panels back. (`LiveGameState` is a data class, which Kotlin cannot give a subtype,
+  so the unavailable state is a case of the feed rather than `LiveGameState.Unavailable`.)
+
+## Developer option: Simulate Live Sports Data
+
+- Settings → **Developer options** is listed in debug builds only (the app is debuggable); in a release build the
+  option reads as off whatever is stored, so a restored backup cannot switch it on.
+- **Simulate Live Sports Data** makes the player offer a made-up game (two invented teams, with colours) on every
+  channel, with no sports source or network. Fan View then shows it moving: a new pitch every 5 seconds, with the
+  count, runners, innings, score and win probability changing. Change channel after switching it on.
+
 ## Evidence
 
 - **Video isolation:** the picture is the same `PlayerView`/`SurfaceView`; Fan View changes its modifier once on
@@ -88,6 +126,14 @@ Live game stats beside a smaller picture, in the live player.
   player walk test (green opens it, Right enters the panel, Back returns to the picture, Back closes Fan View without
   leaving the player).
 
+- **Colours, resilience, simulation, logos** (0.39.0): `TeamColorsTest` (Lakers purple and Pistons blue as
+  published, fallbacks, the two-blues clash, outlines), `EspnDetailTest` (colours read from the recorded summary),
+  `EspnResilienceTest` (the recorded NBA summary with new fields added everywhere parses the same; truncated, HTML and
+  non-object answers, unreadable teams and HTTP 500 are reported, not thrown as crashes), `SportsDataProviderTest`
+  (Unavailable rules, end to end with 500 and broken JSON, logos once per game), `FanViewTest` (the notice, picture
+  untouched), `DeveloperOptionsTest` and the app walk with the option on, `TheSportsDbBadgeTest`,
+  `TeamLogoResolverTest` (looked up once, kept in Room across resolvers, retry rules).
+
 ## Known limits
 
 - **Not run on a TV.** There is no Android TV hardware or emulator here, so the brief's macrobenchmark (dropped frames
@@ -101,4 +147,7 @@ Live game stats beside a smaller picture, in the live player.
   description are not matched (the score bug's broadcaster evidence may still find them).
 - ESPN's feed is unofficial and can change or rate-limit without notice; Fan View then shows the last data it had or
   nothing.
-- Team colours are not published in the data the app keeps; each team gets a stable colour from a palette.
+- Team logos were not loaded in tests (no network there): the renders show the monogram fallback. Loading a logo
+  from ESPN or TheSportsDB has not been checked on a device.
+- The TheSportsDB fallback needs the viewer's own TheSportsDB key (Settings → Sports); without one, teams with no
+  logo from ESPN keep their monogram.
