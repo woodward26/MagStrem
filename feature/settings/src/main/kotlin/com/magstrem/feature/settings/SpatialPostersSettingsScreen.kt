@@ -118,7 +118,7 @@ class SpatialPostersViewModel @Inject constructor(
  * Right: what it is, and a sample poster from the server once it works.
  */
 @Composable
-fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewModel()) {
+fun SpatialPostersSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.SecretKind) -> Unit = {}, viewModel: SpatialPostersViewModel = hiltViewModel()) {
     val config by viewModel.config.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -141,6 +141,12 @@ fun SpatialPostersSettingsScreen(viewModel: SpatialPostersViewModel = hiltViewMo
                 item {
                     SwitchRow("Enable dynamic SpatialPosters artwork", prefs.enabled, { viewModel.toggleEnabled() }, Modifier.testTag("spatial-enabled"),
                         subtitle = if (config.base == null) "Needs a server address below." else null)
+                }
+                item {
+                    com.magstrem.core.designsystem.SettingRow(
+                        "Set the server from your phone", null, { onEnterSecret(com.magstrem.core.data.integrations.SecretKind.SPATIALPOSTERS_KEY) },
+                        subtitle = "Scan a code and type the address on your phone, or paste it. The server is checked before it is saved.",
+                    )
                 }
                 item {
                     TvTextField(

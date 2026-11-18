@@ -160,7 +160,7 @@ class ApiKeysViewModel @Inject constructor(
  * WeTrakr activation code and its QR.
  */
 @Composable
-fun ApiKeysSettingsScreen(viewModel: ApiKeysViewModel = hiltViewModel()) {
+fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.SecretKind) -> Unit = {}, viewModel: ApiKeysViewModel = hiltViewModel()) {
     val keys by viewModel.keys.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()
     val phone by viewModel.phone.collectAsStateWithLifecycle()
@@ -174,6 +174,13 @@ fun ApiKeysSettingsScreen(viewModel: ApiKeysViewModel = hiltViewModel()) {
                         "MagStrem has no keys of its own: posters, cast and ratings come from your free TMDB/OMDb keys, scrobbling from your " +
                             "own WeTrakr app. Keys are checked before they are saved, stored encrypted on this TV, and never shown again in full.",
                         style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                    )
+                }
+                item {
+                    // The one entry screen for keys: from a phone (QR), the clipboard, or typed.
+                    com.magstrem.core.designsystem.SettingRow(
+                        "Add the TMDB key from your phone", null, { onEnterSecret(com.magstrem.core.data.integrations.SecretKind.TMDB_API_KEY) },
+                        subtitle = "Scan a code with your phone and type the key there, or paste it, or type it with the remote. It is checked with TMDB before it is saved.",
                     )
                 }
                 item {

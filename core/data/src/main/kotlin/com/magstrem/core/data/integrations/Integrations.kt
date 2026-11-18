@@ -99,9 +99,11 @@ object AddonShapes {
         }
     }
 
+    private fun rows(n: Int) = if (n == 1) "1 catalog row" else "$n catalog rows"
+
     fun summary(m: AddonManifest): String = when (of(m)) {
-        AddonShape.BOTH -> "${m.name}: ${rowCatalogs(m).size} catalog rows and stream sources"
-        AddonShape.CATALOGS -> "${m.name}: ${rowCatalogs(m).size} catalog rows"
+        AddonShape.BOTH -> "${m.name}: ${rows(rowCatalogs(m).size)} and stream sources"
+        AddonShape.CATALOGS -> "${m.name}: ${rows(rowCatalogs(m).size)}"
         AddonShape.STREAMS -> "${m.name}: stream sources for the title pages"
         AddonShape.NOTHING -> "${m.name}: nothing this app can show (no movie or series catalogs, no streams)"
     }

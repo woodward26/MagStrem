@@ -604,6 +604,8 @@ fun TvTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
     onImeAction: () -> Unit = {},
+    /** Off for keys and addresses: no autocorrect, no capitals, no suggestions learnt from what is typed. */
+    secretInput: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
@@ -616,7 +618,11 @@ fun TvTextField(
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MagColors.Text),
             cursorBrush = SolidColor(MagColors.Sky),
             visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(keyboardType = if (isPassword) KeyboardType.Password else keyboardType, imeAction = imeAction),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (isPassword) KeyboardType.Password else keyboardType, imeAction = imeAction,
+                capitalization = if (secretInput) androidx.compose.ui.text.input.KeyboardCapitalization.None else KeyboardOptions.Default.capitalization,
+                autoCorrectEnabled = if (secretInput) false else null,
+            ),
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
             modifier = Modifier
                 .fillMaxWidth()

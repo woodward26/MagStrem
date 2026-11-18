@@ -297,6 +297,64 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Channels (", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
+    @Test fun `key entry - phone, paste and typed, checked before saving`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(600); compose.waitForIdle()
+        step(Key.DirectionRight)
+        scrollToText("Media servers")
+        activate("Media servers")
+        waitFor("Add add-on", 10_000)
+        Thread.sleep(1000); compose.waitForIdle()
+        // Along the button row with the remote, as a viewer does: Jellyfin, Plex, SMB, add-on.
+        compose.onAllNodesWithText("Add Jellyfin / Emby").onFirst().requestFocus()
+        compose.waitForIdle()
+        var guard = 0
+        while (!focusedNode().label().contains("Add add-on") && guard++ < 6) step(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        waitFor("Add Stremio add-on", 10_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // The phone tab is the default; this test machine has no LAN address, so it says so and points elsewhere.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Pairing is not available", substring = true).fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Scan with your phone's camera").fetchSemanticsNodes().isNotEmpty() }
+        shot("14a-key-entry-phone")
+        // Typed: masked, revealed only on request; an unconfigured address is refused with the reason, nothing saved.
+        activate("Type it")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("https://user:pass@addon.example/manifest.json")
+        val passwordField = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Password)
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and passwordField).fetchSemanticsNodes()).hasSize(1) // masked
+        // Reveal shows the value for 10 s, then masks it again (the test clock is held to see both).
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Show for 10 s").fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithText("Show for 10 s").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(200)
+        assertThat(compose.onAllNodesWithText("Hide").fetchSemanticsNodes()).hasSize(1) // shown
+        shot("14d-key-entry-typed-revealed")
+        compose.mainClock.advanceTimeBy(10_500)
+        assertThat(compose.onAllNodesWithText("Show for 10 s").fetchSemanticsNodes()).hasSize(1) // masked again after 10 s
+        compose.mainClock.autoAdvance = true
+        activate("Save")
+        waitFor("Addresses with a user name and password in them (user:pass@) are not accepted", 10_000)
+        shot("14e-key-entry-invalid")
+        // Paste: an empty clipboard says so; a copied address is checked, then saved.
+        fun tap(text: String) {
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodesWithText(text).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        tap("Paste")
+        waitFor("The clipboard is empty.", 5_000)
+        shot("14b-key-entry-paste-empty")
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("addon", server.url("/shows/manifest.json").toString() + "\n"))
+        tap("Type it"); tap("Paste")
+        tap("Paste and check")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Saved.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("Demo Shows: stream sources", substring = true).fetchSemanticsNodes().isEmpty()).isTrue() // a catalog add-on: rows, not streams
+        assertThat(compose.onAllNodesWithText("Demo Shows: 1 catalog row", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("14c-key-entry-saved")
+    }
+
     @Test fun `welcome screen`() {
         waitFor("Add playlist")
         shot("00-welcome")

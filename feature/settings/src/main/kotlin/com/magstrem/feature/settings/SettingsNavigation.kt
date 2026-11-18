@@ -47,10 +47,13 @@ fun NavGraphBuilder.settingsScreens(
     onOpenSpatialPosters: () -> Unit = {},
     onOpenParental: () -> Unit = {},
     onOpenProviderHealth: () -> Unit = {},
+    /** The one entry screen for keys and add-on addresses (QR from a phone, paste, or typed). */
+    onEnterSecret: (com.magstrem.core.data.integrations.SecretKind) -> Unit = {},
 ) {
     composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth) }
-    composable<SpatialPostersRoute> { SpatialPostersSettingsScreen() }
+    composable<SpatialPostersRoute> { SpatialPostersSettingsScreen(onEnterSecret = onEnterSecret) }
     composable<ProviderHealthRoute> { ProviderHealthScreen(onEdit = onBack) }
+    composable<ApiKeyEntryRoute> { ApiKeyEntryScreen(onSaved = onBack, onCancelled = onBack) }
     composable<RemoteButtonsRoute> { RemoteButtonsScreen() }
     composable<GuideLookRoute> { GuideLookScreen() }
     composable<CompanionRoute> { CompanionScreen() }
@@ -60,7 +63,7 @@ fun NavGraphBuilder.settingsScreens(
     composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys) }
     composable<AddServerRoute> { AddServerScreen(onDone = onBack) }
     composable<PlexLinkRoute> { PlexLinkScreen(onDone = onBack) }
-    composable<MetadataKeysRoute> { ApiKeysSettingsScreen() }
+    composable<MetadataKeysRoute> { ApiKeysSettingsScreen(onEnterSecret = onEnterSecret) }
     composable<HomeLayoutRoute> { HomeLayoutScreen() }
     composable<HiddenChannelsRoute> { HiddenChannelsScreen() }
     composable<ParentalLocksRoute> { ParentalLocksScreen() }

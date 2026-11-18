@@ -607,7 +607,12 @@ private fun MagStremApp(
                     onOpenHomeLayout = { nav.navigate(HomeLayoutRoute) },
                     onOpenHidden = { nav.navigate(HiddenChannelsRoute) },
                     onOpenMediaSources = { nav.navigate(MediaSourcesRoute) },
-                    onAddServer = { nav.navigate(AddServerRoute(it.name)) },
+                    // Add-ons go through the one key/address entry screen (phone QR, paste or typed).
+                    onAddServer = { k ->
+                        if (k == com.magstrem.feature.settings.MediaServerKind.ADDON) nav.navigate(com.magstrem.feature.settings.ApiKeyEntryRoute(com.magstrem.core.data.integrations.SecretKind.STREMIO_MANIFEST_URL.name))
+                        else nav.navigate(AddServerRoute(k.name))
+                    },
+                    onEnterSecret = { kind -> nav.navigate(com.magstrem.feature.settings.ApiKeyEntryRoute(kind.name)) },
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onOpenSpatialPosters = { nav.navigate(com.magstrem.feature.settings.SpatialPostersRoute) },
