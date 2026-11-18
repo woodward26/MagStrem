@@ -19,6 +19,9 @@ android {
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 
+    // The native parsers (rust_core/, built by :core:native:cargoAndroid for both ABIs above).
+    sourceSets["main"].jniLibs.srcDir(project(":core:native").layout.buildDirectory.dir("jniLibs").get().asFile)
+
     // Release signing comes from the environment (CI secrets or a developer's machine), never from the repo:
     // MAGSTREM_KEYSTORE (path), MAGSTREM_KEYSTORE_PASSWORD, MAGSTREM_KEY_ALIAS, MAGSTREM_KEY_PASSWORD.
     // Without them the release APK is built unsigned.
@@ -86,3 +89,6 @@ dependencies {
     testImplementation(libs.androidx.work.testing)
     testImplementation(libs.truth)
 }
+
+// Package the native parsers: build them before the APK's native libraries are merged.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(":core:native:cargoAndroid") }
