@@ -979,6 +979,23 @@ class ScreenshotTest {
         runBlocking { settings.setRowOrder(com.magstrem.core.model.VodContentType.MOVIE, emptyList()); settings.setTmdbBannerDismissed(false) }
     }
 
+    @Test fun `performance check - About opens it, Quick runs the real readers on made-up data and shows each stage`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        open("Sources & settings")
+        waitFor("Playlists & sources", 10_000)
+        activate("About")
+        waitFor("Performance check", 10_000)
+        compose.onAllNodesWithText("Performance check").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Nothing is sent anywhere", 10_000)
+        compose.onAllNodesWithText("Quick", substring = true).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitUntil(300_000) { shown("of a guide refresh") }
+        listOf("of a playlist refresh", "playlist: read + database", "guide: read", "10,000", "Saved as", "App heap limit").forEach { assertThat(shown(it)).isTrue() }
+        Thread.sleep(300); compose.waitForIdle()
+        shot("50-performance-check")
+    }
+
     @Test fun `developer option - Simulate Live Sports Data feeds Fan View a moving made-up game on any channel`() {
         seed()
         waitFor("Live now", 20_000)

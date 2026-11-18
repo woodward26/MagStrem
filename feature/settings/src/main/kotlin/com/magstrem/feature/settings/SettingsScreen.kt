@@ -116,6 +116,7 @@ fun SettingsScreen(
     onOpenSpatialPosters: () -> Unit = {},
     onOpenParental: () -> Unit = {},
     onOpenProviderHealth: () -> Unit = {},
+    onOpenPerformanceCheck: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -137,6 +138,7 @@ fun SettingsScreen(
         onOpenMetadata, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup, onOpenGuideLook, onOpenRemoteButtons, onOpenSpatialPosters, onOpenParental,
         onAudioLanguage = { languagePicker = "audio" }, onSubtitleLanguage = { languagePicker = "subtitles" },
         providerHealth = onOpenProviderHealth,
+        performanceCheck = onOpenPerformanceCheck,
     )
 
     AmbientBackground(
@@ -242,6 +244,7 @@ private class SettingsActions(
     val onAudioLanguage: () -> Unit,
     val onSubtitleLanguage: () -> Unit,
     val providerHealth: () -> Unit = {},
+    val performanceCheck: () -> Unit = {},
 )
 
 @Composable
@@ -567,6 +570,7 @@ private fun LazyListScope.aboutPane(a: SettingsActions) {
         val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
         SettingRow("MagStrem AI", version, {}, subtitle = "Free software. No account, no built-in API keys, no tracking.")
     }
+    item { SettingRow("Performance check", null, a.performanceCheck, subtitle = "How fast this TV reads a large playlist and guide. Made-up data, nothing sent.") }
     item { SettingRow("Open-source licences", "GPL-3.0", a.licences, subtitle = "MagStrem AI is free software under the GNU GPL v3; it includes FFmpeg (LGPL) and dav1d (BSD).") }
 }
 

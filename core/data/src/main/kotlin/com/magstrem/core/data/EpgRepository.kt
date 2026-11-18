@@ -401,11 +401,6 @@ class EpgRepository @Inject constructor(
         )
     }
 
-    private fun EpgProgramme.toEntity(sourceId: Long, generation: Long) = ProgrammeEntity(
-        sourceId = sourceId, generation = generation, channelId = channelId, startMillis = startMillis, stopMillis = stopMillis,
-        title = title, subTitle = subTitle, description = description, categories = categories.joinToString("\n").ifEmpty { null },
-        episode = episodeNumber, iconUrl = iconUrl, isLive = isLive, isNew = isNew,
-    )
 
     private companion object {
         /** How much of a guide a test reads: enough for its channel list and the first programmes. */
@@ -418,3 +413,10 @@ class EpgRepository @Inject constructor(
         val KEEP = setOf(EpgMappingStatus.CONFIRMED.name, EpgMappingStatus.MANUAL.name)
     }
 }
+
+/** A guide programme as the row a refresh stores (shared with [PerformanceCheck]). */
+internal fun EpgProgramme.toEntity(sourceId: Long, generation: Long) = ProgrammeEntity(
+    sourceId = sourceId, generation = generation, channelId = channelId, startMillis = startMillis, stopMillis = stopMillis,
+    title = title, subTitle = subTitle, description = description, categories = categories.joinToString("\n").ifEmpty { null },
+    episode = episodeNumber, iconUrl = iconUrl, isLive = isLive, isNew = isNew,
+)

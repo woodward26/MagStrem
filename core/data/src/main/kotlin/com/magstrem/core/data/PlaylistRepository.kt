@@ -47,7 +47,6 @@ class PlaylistRepository @Inject constructor(
     private val xtream: XtreamClient,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
-    private val headerJson = MapSerializer(String.serializer(), String.serializer())
 
     fun observe(): Flow<List<Playlist>> = playlistDao.observeAll().map { rows -> rows.map { it.toModel() } }
 
@@ -214,21 +213,6 @@ class PlaylistRepository @Inject constructor(
         return count to 0
     }
 
-    private fun PlaylistEntry.toEntity(playlistId: Long, generation: Long, remoteId: String, categoryId: Long, index: Int): ChannelEntity {
-        val traits = StreamVariants.traits(title)
-        return ChannelEntity(
-            playlistId = playlistId, generation = generation, remoteId = remoteId,
-            number = channelNumber ?: index, name = title, categoryId = categoryId, logoUrl = logoUrl,
-            streamUrl = url, tvgId = tvgId, tvgName = tvgName,
-            variantKey = StreamVariants.variantKey(title), qualityRank = traits.quality.rank,
-            userAgent = userAgent, referrer = referrer,
-            headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(headerJson, it) },
-            catchupDays = catchup?.days, sortOrder = index,
-            catchupType = catchup?.type, catchupSource = catchup?.source,
-            drmJson = drm?.let { Json.encodeToString(headerJson, it.toMap()) },
-        )
-    }
-
     private suspend fun ensureEpgSource(playlistId: Long, name: String, url: String) {
         if (epgDao.sourcesForPlaylist(playlistId).none { it.url == url }) {
             epgDao.insertSource(EpgSourceEntity(name = name, url = url, playlistId = playlistId))
@@ -248,3 +232,21 @@ const val DEFAULT_REFRESH_HOURS = 6
 /** Whether a playlist's scheduled refresh is due. */
 fun isDue(intervalHours: Int, lastRefreshedAt: Long?, now: Long): Boolean =
     intervalHours > 0 && (lastRefreshedAt == null || now - lastRefreshedAt >= intervalHours * 3_600_000L - 10 * 60_000L)
+
+private val PLAYLIST_HEADER_JSON = MapSerializer(String.serializer(), String.serializer())
+
+/** A playlist entry as the channel row a refresh stores (shared with [PerformanceCheck], so it measures the same work). */
+internal fun PlaylistEntry.toEntity(playlistId: Long, generation: Long, remoteId: String, categoryId: Long, index: Int): ChannelEntity {
+    val traits = StreamVariants.traits(title)
+    return ChannelEntity(
+        playlistId = playlistId, generation = generation, remoteId = remoteId,
+        number = channelNumber ?: index, name = title, categoryId = categoryId, logoUrl = logoUrl,
+        streamUrl = url, tvgId = tvgId, tvgName = tvgName,
+        variantKey = StreamVariants.variantKey(title), qualityRank = traits.quality.rank,
+        userAgent = userAgent, referrer = referrer,
+        headersJson = headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(PLAYLIST_HEADER_JSON, it) },
+        catchupDays = catchup?.days, sortOrder = index,
+        catchupType = catchup?.type, catchupSource = catchup?.source,
+        drmJson = drm?.let { Json.encodeToString(PLAYLIST_HEADER_JSON, it.toMap()) },
+    )
+}

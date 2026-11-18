@@ -77,6 +77,26 @@ timeout.
 - Player release is covered by the thread-count test above. ViewModels release players, timeshift sessions,
   MultiView windows, the companion server and caption engines in `onCleared`.
 
+## On-device check (Settings → About → Performance check)
+
+Added in 0.40.0 to answer, on real TV hardware, whether reading playlists and guides is worth moving to native code
+(the proposed Rust core). It runs on the TV, with made-up data only:
+
+- generates a playlist (Quick: 10,000 channels / 20,001 lines; Full: 50,000 channels / 100,001 lines) and an XMLTV
+  guide (Quick: 30,000 programmes, about 11 MB; Full: 150,000 programmes, about 57 MB) in the app's cache;
+- **read**: the app's own `PlaylistParser` / `XmltvParser`, parser only;
+- **read + database**: the same input through the same batching (`pipeBatched`) and row mapping a refresh uses, into a
+  scratch copy of the app database (deleted afterwards; the viewer's playlists and guide are never touched);
+- per stage: time, items per second, peak heap above the start, garbage collections and blocking GC time (ART), and
+  main-thread frames while a spinner is on screen (slow = later than 1.5 refresh periods, and the worst gap);
+- an idle stage first (the screen alone, 2 s) as the frame baseline;
+- device facts: model, chip (Android 12+), Android version, cores, ABIs, RAM, low-RAM flag, refresh rate, heap limit.
+
+The report is shown on screen and saved as `Android/data/com.magstrem.tv/files/perf-check/report-<time>.txt`. Nothing is
+sent anywhere. The headline is reading's share of a refresh: if it is small, a faster parser cannot make refreshes much
+faster. **No TV results yet**; the build-host (Robolectric) run of Quick gave reading as 16–20 % of a playlist refresh and
+47–58 % of a guide refresh, which says nothing about a TV.
+
 ## Not measurable here (needs TV hardware)
 
 | Item | Why | How to measure |

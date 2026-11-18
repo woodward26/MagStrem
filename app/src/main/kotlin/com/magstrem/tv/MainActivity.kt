@@ -601,6 +601,7 @@ private fun MagStremApp(
                 }
                 settingsScreens(
                     onOpenProviderHealth = { nav.navigate(com.magstrem.feature.settings.ProviderHealthRoute) },
+                    onOpenPerformanceCheck = { nav.navigate(com.magstrem.feature.settings.PerformanceCheckRoute) },
                     onAddSource = { nav.navigate(AddSourceRoute(it.name)) },
                     onOpenEpgReview = { nav.navigate(EpgReviewRoute) },
                     onOpenDiagnostics = { nav.navigate(DiagnosticsRoute) },

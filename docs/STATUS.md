@@ -7,6 +7,19 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.40.0 (2026-11-18): on-device performance check
+
+- **Settings → About → Performance check** (all builds): reads a made-up playlist and XMLTV guide with the app's own
+  parsers, then again through a refresh's own batching into a scratch database, and reports time, items per second,
+  peak heap, GC count and blocking time, and main-thread frames (slow, worst) per stage, plus the device's facts.
+  Quick (10,000 channels, 30,000 programmes) or Full (a 100,001-line M3U, about 57 MB of XMLTV). Saved as a text file
+  in the app's files folder; nothing sent. Answers whether parsing is worth moving to native code before any is added.
+  [TESTED: PerformanceCheckTest (every entry read and stored, scratch database and inputs removed), ScreenshotTest
+  performance check walk; no TV results yet]
+- The playlist and programme row mapping are shared top-level functions now (the check measures the same work).
+
+Gate: (pending)
+
 ## 0.39.1 (2026-11-18): team logos on the score bug and in the guide
 
 - The player's score bug shows both teams' crests beside "HOME 17 – 14 AWAY"; the guide's live score pills show them

@@ -47,13 +47,15 @@ fun NavGraphBuilder.settingsScreens(
     onOpenSpatialPosters: () -> Unit = {},
     onOpenParental: () -> Unit = {},
     onOpenProviderHealth: () -> Unit = {},
+    onOpenPerformanceCheck: () -> Unit = {},
     /** The one entry screen for keys and add-on addresses (QR from a phone, paste, or typed). */
     onEnterSecret: (com.magstrem.core.data.integrations.SecretKind) -> Unit = {},
     /** Row order, visibility and merged rows of one on-demand tab. */
     onEditRows: (com.magstrem.core.model.VodContentType) -> Unit = {},
 ) {
     composable<RowEditorRoute> { RowEditorScreen() }
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth) }
+    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth, onOpenPerformanceCheck = onOpenPerformanceCheck) }
+    composable<PerformanceCheckRoute> { PerformanceCheckScreen() }
     composable<SpatialPostersRoute> { SpatialPostersSettingsScreen(onEnterSecret = onEnterSecret) }
     composable<ProviderHealthRoute> { ProviderHealthScreen(onEdit = onBack) }
     composable<ApiKeyEntryRoute> { ApiKeyEntryScreen(onSaved = onBack, onCancelled = onBack) }
