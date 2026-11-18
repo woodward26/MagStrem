@@ -27,7 +27,7 @@ Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
   Provider Health; first-run TMDB banner; a persisted "only playable" setting (it is per screen, default on);
   Room warm cache for catalogs (memory only, 1 h).
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 508 unit and Robolectric tests, 1 failure (the screenshot walk's Sports hub step: the demo ESPN data was shifted to the Eastern date while the hub lists the device's date, so between 00:00 and 05:00 UTC the 23:00Z game fell on the day before; the demo now shifts by the device's date), ScreenshotTest rerun green (17/17) · lint clean · signed release built after regenerating stale release KSP for settings and Live TV, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. QR pairing, phone paste and add-on install not run on a device or with a real phone.
 
 ## 0.35.0 (2026-11-17): first-run, refresh, health, crash recovery, voice
 

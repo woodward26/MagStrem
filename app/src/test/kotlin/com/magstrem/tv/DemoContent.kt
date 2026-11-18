@@ -181,10 +181,14 @@ object DemoContent {
     private val eastern = java.time.ZoneId.of("America/New_York")
     private val isoTime = Regex("""(20\d\d-\d\d-\d\d)T(\d\d:\d\d(?::\d\d)?(?:\.\d+)?Z)""")
 
-    /** Recorded payload with every timestamp moved by whole days so the recorded evening is "today" (US Eastern). */
+    /**
+     * Recorded payload with every timestamp moved by whole days so the recorded evening falls on the device's "today".
+     * The hub lists games by the device's own date ([java.time.ZoneId.systemDefault]); shifting by the Eastern date
+     * instead dropped the 23:00Z game from the hub whenever the two dates differed (00:00–05:00 UTC).
+     */
     private fun gz(name: String): String? = File(espnDir, "$name.json.gz").takeIf { it.exists() }?.let { f ->
         val text = GZIPInputStream(f.inputStream()).bufferedReader().use { it.readText() }
-        val shift = java.time.temporal.ChronoUnit.DAYS.between(recordedDay, java.time.LocalDate.now(eastern))
+        val shift = java.time.temporal.ChronoUnit.DAYS.between(recordedDay, java.time.LocalDate.now(java.time.ZoneId.systemDefault()))
         if (shift == 0L) text else isoTime.replace(text) { m -> java.time.LocalDate.parse(m.groupValues[1]).plusDays(shift).toString() + "T" + m.groupValues[2] }
     }
 
@@ -207,10 +211,10 @@ object DemoContent {
                 } ?: MockResponse.Builder().code(404).build()
                 path.startsWith("/espn/site/v2/sports/") && path.endsWith("/scoreboard") -> {
                     val league = path.removePrefix("/espn/site/v2/sports/").removeSuffix("/scoreboard").replace('/', '_')
-                    // Only "today" (no dates parameter, or today's Eastern date) has data.
+                    // Only "today" (no dates parameter, or today in Eastern or device time) has data.
                     val date = request.url.queryParameter("dates")
-                    val today = java.time.LocalDate.now(eastern).format(DateTimeFormatter.BASIC_ISO_DATE)
-                    ok(gz("sb_$league")?.takeIf { date == null || date == today } ?: """{"events":[]}""")
+                    val today = setOf(eastern, java.time.ZoneId.systemDefault()).map { java.time.LocalDate.now(it).format(DateTimeFormatter.BASIC_ISO_DATE) }
+                    ok(gz("sb_$league")?.takeIf { date == null || date in today } ?: """{"events":[]}""")
                 }
                 // Test-only headlines for the ticker render (made up for the demo; the app shows ESPN's own).
                 path.startsWith("/espn/site/v2/sports/") && path.endsWith("/news") -> {
