@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -178,13 +179,29 @@ object BrowseRows {
 
 data class BrowseUiState(val kind: LibraryKind? = null, val rows: List<BrowseRow> = emptyList(), val loading: Boolean = true)
 
+/**
+ * The TMDB invitation on Movies and TV Shows: only once setup is finished, only while no TMDB key is saved (checked
+ * once the key store has loaded, so it never flashes for a TV that has one), and never again after Not now.
+ */
+object TmdbInvite {
+    fun show(storeLoaded: Boolean, keySaved: Boolean, dismissed: Boolean, onboardingDone: Boolean) = storeLoaded && !keySaved && !dismissed && onboardingDone
+}
+
 @HiltViewModel
 class VodBrowseViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val settings: com.magstrem.core.datastore.SettingsRepository,
     private val progress: ProgressRepository,
     private val recommendations: RecommendationRepository,
+    private val byok: com.magstrem.core.data.ByokCredentialStore,
 ) : ViewModel() {
+    /** Show the TMDB invitation ([TmdbInvite]). */
+    val tmdbInvite: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(byok.state, settings.tmdbBannerDismissed, settings.onboardingDone) { k, dismissed, done ->
+        TmdbInvite.show(k.loaded, k.tmdbStatus != com.magstrem.core.data.KeyStatus.NOT_CONFIGURED, dismissed, done)
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), false)
+
+    fun dismissTmdbInvite() { viewModelScope.launch { settings.setTmdbBannerDismissed() } }
+
     private val _state = MutableStateFlow(BrowseUiState())
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
     private var job: Job? = null
@@ -291,9 +308,10 @@ fun emptyTitle(kind: LibraryKind) = if (kind == LibraryKind.SERIES) "No TV shows
  * (done in the draw phase, not by recomposing). Coming back from a title lands on the poster opened.
  */
 @Composable
-fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, onManageSources: () -> Unit = {}, viewModel: VodBrowseViewModel = hiltViewModel()) {
+fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, onManageSources: () -> Unit = {}, onAddTmdbKey: () -> Unit = {}, viewModel: VodBrowseViewModel = hiltViewModel()) {
     LaunchedEffect(kind) { viewModel.load(kind) }
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val invite by viewModel.tmdbInvite.collectAsStateWithLifecycle()
     // Per kind: switching between films and series must not keep the other page's title in the hero.
     val focused = remember(kind) { mutableStateOf<MediaItem?>(null) }
     var hero by remember(kind) { mutableStateOf<MediaItem?>(null) }
@@ -329,8 +347,33 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
                     secondaryLabel = "Manage sources", onSecondary = onManageSources,
                 )
             }
-            items(s.rows, key = { it.id }, contentType = { "shelf" }) { row ->
-                Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) })
+            // The TMDB invitation sits below the second shelf: seen while browsing, never in the way of the first Down.
+            val split = minOf(2, s.rows.size)
+            listOf(s.rows.take(split), s.rows.drop(split)).forEachIndexed { part, rows ->
+                if (part == 1 && invite && s.rows.isNotEmpty()) item(key = "tmdb-invite") { TmdbInviteBanner(onAdd = onAddTmdbKey, onDismiss = viewModel::dismissTmdbInvite) }
+                items(rows, key = { it.id }, contentType = { "shelf" }) { row ->
+                    Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) })
+                }
+            }
+        }
+    }
+}
+
+/** Asks once for a TMDB key: what it adds, a way to add it, and Not now (which is final). */
+@Composable
+private fun TmdbInviteBanner(onAdd: () -> Unit, onDismiss: () -> Unit) {
+    com.magstrem.core.designsystem.GlassPanel(Modifier.fillMaxWidth().padding(end = Spacing.SafeHorizontal, bottom = 6.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Add a TMDB key", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "A free key from themoviedb.org adds ratings, artwork, cast and the Trending rows. Enter it from your phone, paste it, or type it.",
+                    style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TvButtonRow(atScreenEdge = false) {
+                MagButton("Add TMDB key", onAdd, compact = true)
+                MagButton("Not now", onDismiss, compact = true)
             }
         }
     }

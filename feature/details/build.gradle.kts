@@ -5,3 +5,7 @@ plugins {
 android {
     namespace = "com.magstrem.feature.details"
 }
+
+dependencies {
+    implementation(project(":core:player"))
+}

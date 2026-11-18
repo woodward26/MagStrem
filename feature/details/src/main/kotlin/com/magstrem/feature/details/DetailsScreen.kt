@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import com.magstrem.core.designsystem.TvButtonRow
+import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.designsystem.TvLazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +51,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -100,6 +104,39 @@ fun NavGraphBuilder.detailsScreen(
     composable<DetailsRoute> { DetailsScreen(onPlay, onOpen, onSearch, onPlaySource, onPerson) }
 }
 
+/** Opens a YouTube trailer in the YouTube app, else in a browser; the words to show when neither is on this TV. */
+internal fun openYoutube(context: android.content.Context, id: String): String? {
+    val intents = listOf("vnd.youtube:$id", "https://www.youtube.com/watch?v=$id").map {
+        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    for (i in intents) if (runCatching { context.startActivity(i) }.isSuccess) return null
+    return "This trailer is on YouTube, and this TV has no YouTube app or browser to open it."
+}
+
+/** Over the expanded trailer: what it is, sound on or off, back to the title, close. */
+@Composable
+private fun TrailerControls(t: com.magstrem.core.model.Trailer, audio: com.magstrem.core.playback.TrailerAudio.State, onMute: () -> Unit, onCollapse: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(t) { first.requestWhenReady() }
+    androidx.activity.compose.BackHandler(onBack = onCollapse)
+    Column(
+        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.Night.copy(alpha = 0.85f))))
+            .padding(start = 48.dp, end = 48.dp, top = 40.dp, bottom = 30.dp)
+            // The page behind keeps its buttons: the cursor stays on these while the trailer fills the screen.
+            .focusProperties { onExit = { cancelFocusChange() } }.focusGroup(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(t.title, style = MaterialTheme.typography.titleLarge, color = MagColors.Text)
+        Text("Trailer · ${t.source}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        TvButtonRow(atScreenEdge = false) {
+            MagButton(if (audio.muted) "Sound on" else "Mute", onMute, Modifier.focusRequester(first))
+            MagButton("Back to the title", onCollapse)
+            MagButton("Close trailer", onClose)
+            if (audio.audioBusy) Text("Audio busy: another app has the sound", style = MaterialTheme.typography.bodyMedium, color = MagColors.Warning, modifier = Modifier.align(Alignment.CenterVertically))
+        }
+    }
+}
+
 private fun timeLabel(ms: Long): String {
     val m = ms / 60_000
     return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
@@ -139,6 +176,8 @@ fun DetailsScreen(
     // Only direct streams reach the player: a torrent explains what it needs, a web page opens in the browser.
     var needsDebrid by remember { mutableStateOf<VodSource?>(null) }
     var externalNote by remember { mutableStateOf<String?>(null) }
+    var trailerNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(trailerNote) { if (trailerNote != null) { kotlinx.coroutines.delay(5_000); trailerNote = null } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val playSource: (MediaItem, VodSource) -> Unit = { forItem, src ->
         when (src.playability) {
@@ -157,7 +196,14 @@ fun DetailsScreen(
                 if (s.error != null) StateMessage("Unavailable", s.error, Modifier.align(Alignment.Center)) else LoadingSpinner(Modifier.align(Alignment.Center))
                 return@Box
             }
-            Backdrop(item.backdropUrl ?: item.posterUrl, accent)
+            // The trailer plays behind the title while collapsed (silent), and over everything when expanded.
+            s.trailer?.let { t ->
+                com.magstrem.core.player.TrailerVideo(
+                    t, volume = if (s.trailerAudio.muted) 0f else 1f, onEnded = viewModel::closeTrailer,
+                    modifier = Modifier.fillMaxSize().zIndex(if (s.trailerAudio.expanded) 10f else 0f),
+                )
+            }
+            Backdrop((item.backdropUrl ?: item.posterUrl).takeIf { s.trailer == null }, accent)
             Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 26.dp, top = 30.dp)) {
                 // ---- Left: the title ----
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -174,6 +220,14 @@ fun DetailsScreen(
                                     onSources = {
                                         if (item.type == MediaType.MOVIE) sourcesFocus.requestFocusSafely()
                                         else playTarget?.let(viewModel::showSources)
+                                    },
+                                    onTrailer = {
+                                        val t = s.trailer ?: s.trailers.firstOrNull()
+                                        when {
+                                            t == null -> Unit
+                                            t.playsHere -> viewModel.openTrailer(t)
+                                            else -> trailerNote = openYoutube(context, t.youtubeId!!)
+                                        }
                                     },
                                 )
                             }
@@ -194,12 +248,23 @@ fun DetailsScreen(
                         .padding(start = 16.dp, end = 14.dp, top = 16.dp),
                 ) {
                     if (item.type == MediaType.SERIES) EpisodesPane(s, viewModel, onPlay = { onPlay(it, false) }, onSources = viewModel::showSources)
-                    else SourcesPane(s.sources, sourcesFocus, onPick = { playSource(item, it) })
+                    else SourcesPane(
+                        s.sources, sourcesFocus, onPick = { playSource(item, it) }, onlyPlayable = s.onlyPlayable, onTogglePlayable = viewModel::toggleOnlyPlayable,
+                        check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck,
+                    )
                 }
             }
             // ---- An episode's sources, over the right pane ----
             s.sourcesFor?.takeIf { it.type == MediaType.EPISODE }?.let { ep ->
-                SourcesDrawer(ep, s.drawerSources, onPick = { src -> viewModel.hideSources(); playSource(ep, src) }, onClose = viewModel::hideSources, modifier = Modifier.align(Alignment.CenterEnd))
+                SourcesDrawer(ep, s.drawerSources, onPick = { src -> viewModel.hideSources(); playSource(ep, src) }, onClose = viewModel::hideSources, modifier = Modifier.align(Alignment.CenterEnd), s = s, viewModel = viewModel)
+            }
+            // ---- The expanded trailer's controls (Back collapses it; the trailer keeps playing silently behind) ----
+            s.trailer?.takeIf { s.trailerAudio.expanded }?.let { t ->
+                TrailerControls(t, s.trailerAudio, onMute = viewModel::toggleTrailerMute, onCollapse = viewModel::collapseTrailer, onClose = viewModel::closeTrailer, modifier = Modifier.align(Alignment.BottomStart).zIndex(11f))
+            }
+            trailerNote?.let { note ->
+                com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp)) { Text(note, style = MaterialTheme.typography.bodyLarge) }
+            }
             needsDebrid?.let { src ->
                 val close = remember { FocusRequester() }
                 LaunchedEffect(src.id) { close.requestWhenReady() }
@@ -218,7 +283,6 @@ fun DetailsScreen(
             externalNote?.let { note ->
                 LaunchedEffect(note) { kotlinx.coroutines.delay(4_000); externalNote = null }
                 Text(note, color = MagColors.Amber, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
-            }
             }
         }
     }
@@ -252,6 +316,7 @@ private fun Header(
     onPlay: (MediaItem, Boolean) -> Unit,
     onToggleWatched: (MediaItem) -> Unit,
     onSources: () -> Unit,
+    onTrailer: () -> Unit = {},
 ) {
     val d = s.details
     Column(Modifier.padding(top = 14.dp)) {
@@ -281,7 +346,11 @@ private fun Header(
         item.overview?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         }
-        TvButtonRow(Modifier.padding(top = 14.dp)) {
+        // The buttons wrap onto a second line rather than squeeze one to an icon (Play, Sources, Mark watched, Trailer…).
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(top = 14.dp).tvRowGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             val p = target?.progress
             val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
             if (target != null) {
@@ -294,6 +363,13 @@ private fun Header(
                 if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
                 MagButton("Sources", onSources, icon = MagIcons.Channels)
                 if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
+            }
+            // A trailer file plays in the panel; a YouTube one opens the YouTube app.
+            s.trailers.firstOrNull()?.let { t ->
+                MagButton(
+                    when { s.trailer != null && !s.trailerAudio.expanded -> "Expand trailer"; t.playsHere -> "Trailer"; else -> "Trailer on YouTube" },
+                    onTrailer, icon = MagIcons.Play,
+                )
             }
         }
         if (d != null) {
@@ -344,20 +420,28 @@ private enum class SourceFilter(val label: String, val keep: (VodSource) -> Bool
 
 /** Every way to play the film, best first, with quick filters. OK plays; hold OK for the source's full description. */
 @Composable
-private fun SourcesPane(sources: List<VodSource>?, firstFocus: FocusRequester, onPick: (VodSource) -> Unit) {
+private fun SourcesPane(
+    sources: List<VodSource>?,
+    firstFocus: FocusRequester,
+    onPick: (VodSource) -> Unit,
+    onlyPlayable: Boolean = true,
+    onTogglePlayable: () -> Unit = {},
+    check: SourceCheck? = null,
+    onTest: (VodSource) -> Unit = {},
+    onCloseInfo: () -> Unit = {},
+) {
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var inspect by remember { mutableStateOf<VodSource?>(null) }
     Column {
-        SectionTitle("Sources", note = sources?.let { "${it.size} found" } ?: "Looking…")
+        SectionTitle("Sources", note = sources?.let { "${it.size} found · hold OK for details and a test" } ?: "Looking…")
         val present = SourceFilter.entries.filter { f -> f == SourceFilter.ALL || sources.orEmpty().any(f.keep) }
         TvButtonRow(Modifier.padding(bottom = 8.dp), atScreenEdge = false) {
             present.forEach { f -> com.magstrem.core.designsystem.MagChip(f.label, selected = f == filter, onClick = { filter = f }) }
         }
-        var onlyPlayable by rememberSaveable { mutableStateOf(true) }
         val hiddenByPlayable = SourceGroups.hiddenCount(sources.orEmpty())
         if (hiddenByPlayable > 0) com.magstrem.core.designsystem.MagChip(
             if (onlyPlayable) "Only playable · $hiddenByPlayable more need debrid or a browser" else "Showing every stream",
-            selected = onlyPlayable, onClick = { onlyPlayable = !onlyPlayable }, modifier = Modifier.padding(bottom = 8.dp),
+            selected = onlyPlayable, onClick = onTogglePlayable, modifier = Modifier.padding(bottom = 8.dp),
         )
         val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable)
         when {
@@ -380,7 +464,7 @@ private fun SourcesPane(sources: List<VodSource>?, firstFocus: FocusRequester, o
             }
         }
     }
-    inspect?.let { src -> SourceInfo(src) { inspect = null } }
+    inspect?.let { src -> SourceInfo(src, check?.takeIf { it.sourceId == src.id }, onTest = { onTest(src) }) { inspect = null; onCloseInfo() } }
 }
 
 @Composable
@@ -407,7 +491,7 @@ private fun SourceRow(src: VodSource, modifier: Modifier, onClick: () -> Unit, o
 
 /** Hold OK on a source: everything its add-on or library says about it (never its address, which can carry account details). */
 @Composable
-private fun SourceInfo(src: VodSource, onClose: () -> Unit) {
+private fun SourceInfo(src: VodSource, check: SourceCheck?, onTest: () -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestWhenReady() }
     androidx.activity.compose.BackHandler(onBack = onClose)
@@ -423,7 +507,20 @@ private fun SourceInfo(src: VodSource, onClose: () -> Unit) {
                     t.release?.let { "Release: $it" }, t.sizeBytes?.let { "Size: ${StreamTags.sizeLabel(it)}" },
                 ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 src.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary) }
-                MagButton("Close", onClose, Modifier.focusRequester(focus).padding(top = 6.dp))
+                // The test's answer: reachable or not, how fast, what kind of file (never the address).
+                check?.let { c ->
+                    val r = c.result
+                    if (r == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LoadingSpinner(size = 18.dp); Text("Testing…", color = MagColors.TextSecondary)
+                    } else Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(r.summary, style = MaterialTheme.typography.bodyLarge, color = when (r.ok) { true -> MagColors.Sky; false -> MagColors.Live; null -> MagColors.TextSecondary })
+                        r.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary) }
+                    }
+                }
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MagButton(if (check?.result != null) "Test again" else "Test stream", onTest, enabled = check?.let { it.result != null } ?: true)
+                    MagButton("Close", onClose, Modifier.focusRequester(focus))
+                }
             }
         }
     }
@@ -497,7 +594,7 @@ private fun EpisodeRow(ep: MediaItem, upNext: Boolean, onClick: () -> Unit, onSo
 
 /** An episode's sources, sliding over the right pane. Back closes it and returns to the episode. */
 @Composable
-private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (VodSource) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (VodSource) -> Unit, onClose: () -> Unit, modifier: Modifier, s: DetailsUiState, viewModel: DetailsViewModel) {
     val first = remember { FocusRequester() }
     androidx.activity.compose.BackHandler(onBack = onClose)
     LaunchedEffect(sources?.isNotEmpty()) { if (sources?.isNotEmpty() == true) first.requestWhenReady() }
@@ -508,7 +605,7 @@ private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (Vod
         Column {
             Tag(ep.seriesTitle ?: "Episode")
             Text(ep.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-            SourcesPane(sources, first, onPick)
+            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck)
         }
     }
 }

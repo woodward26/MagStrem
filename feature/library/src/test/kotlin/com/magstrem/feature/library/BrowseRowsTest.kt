@@ -113,4 +113,12 @@ class BrowseRowsTest {
         assertThat(BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), p, emptyList(), shelves, com.magstrem.core.model.RowLayout(custom = listOf(other))).map { it.id })
             .containsExactly("recent", "top", "catalog:9:a", "catalog:9:b", "catalog:9:c").inOrder()
     }
+
+    @Test fun `the TMDB invitation shows only after setup, without a key, until Not now`() {
+        assertThat(TmdbInvite.show(storeLoaded = true, keySaved = false, dismissed = false, onboardingDone = true)).isTrue()
+        assertThat(TmdbInvite.show(storeLoaded = false, keySaved = false, dismissed = false, onboardingDone = true)).isFalse() // never flashes before the key store loads
+        assertThat(TmdbInvite.show(storeLoaded = true, keySaved = true, dismissed = false, onboardingDone = true)).isFalse()
+        assertThat(TmdbInvite.show(storeLoaded = true, keySaved = false, dismissed = true, onboardingDone = true)).isFalse()
+        assertThat(TmdbInvite.show(storeLoaded = true, keySaved = false, dismissed = false, onboardingDone = false)).isFalse()
+    }
 }

@@ -38,9 +38,21 @@ data class DetailsUiState(
     /** The episode whose sources the drawer shows, and those sources (null while loading). */
     val sourcesFor: MediaItem? = null,
     val drawerSources: List<com.magstrem.core.data.media.VodSource>? = null,
+    /** Sources list: only streams that play here (remembered between visits). */
+    val onlyPlayable: Boolean = true,
+    /** "Test stream" on one source: which, and what it found (null while it runs). */
+    val check: SourceCheck? = null,
+    /** Trailers for the title: files that play here first, then YouTube ones. */
+    val trailers: List<com.magstrem.core.model.Trailer> = emptyList(),
+    /** The trailer in the panel (collapsed behind the title, or expanded); null when none is open. */
+    val trailer: com.magstrem.core.model.Trailer? = null,
+    val trailerAudio: com.magstrem.core.playback.TrailerAudio.State = com.magstrem.core.playback.TrailerAudio.State(),
 ) {
     val visibleEpisodes: List<MediaItem> get() = com.magstrem.core.playback.EpisodeNavigator.apply(episodes, episodeQuery, episodeSort, unwatchedOnly)
 }
+
+/** A source being tested, or tested: [result] null while the test runs. */
+data class SourceCheck(val sourceId: String, val result: com.magstrem.core.data.media.StreamCheck? = null)
 
 @HiltViewModel
 class DetailsViewModel @Inject constructor(
@@ -49,7 +61,13 @@ class DetailsViewModel @Inject constructor(
     private val metadata: MetadataRepository,
     private val progress: ProgressRepository,
     private val resolver: com.magstrem.core.data.media.SourceResolver,
+    private val settings: com.magstrem.core.datastore.SettingsRepository,
+    private val tester: com.magstrem.core.data.media.SourceTester,
+    @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
 ) : ViewModel() {
+    private lateinit var trailerAudio: com.magstrem.core.playback.TrailerAudio
+    private var autoUnmute = true
+
     private val key = savedState.get<String>("key")?.let(MediaKey::decode)
     private val _state = MutableStateFlow(DetailsUiState())
     val state: StateFlow<DetailsUiState> = _state.asStateFlow()
@@ -57,7 +75,49 @@ class DetailsViewModel @Inject constructor(
     private var sourcesJob: kotlinx.coroutines.Job? = null
     private var drawerJob: kotlinx.coroutines.Job? = null
 
-    init { reload() }
+    private var checkJob: kotlinx.coroutines.Job? = null
+
+    init {
+        trailerAudio = com.magstrem.core.playback.TrailerAudio(com.magstrem.core.player.AndroidTrailerFocus(context) { trailerAudio.onFocusLost() })
+        reload()
+        viewModelScope.launch { settings.onlyPlayable.collect { on -> _state.update { it.copy(onlyPlayable = on) } } }
+        viewModelScope.launch { settings.trailerAutoUnmute.collect { autoUnmute = it } }
+        viewModelScope.launch { trailerAudio.state.collect { a -> _state.update { it.copy(trailerAudio = a) } } }
+    }
+
+    /** The Trailer button: opens [trailer] expanded (its sound per the setting); pressed again, expands the open one. */
+    fun openTrailer(trailer: com.magstrem.core.model.Trailer) {
+        _state.update { it.copy(trailer = trailer) }
+        trailerAudio.expand(autoUnmute)
+    }
+
+    /** Back on the expanded trailer: it keeps playing silently behind the title; other playback is back to normal. */
+    fun collapseTrailer() = trailerAudio.collapse()
+
+    fun toggleTrailerMute() = trailerAudio.toggleMute()
+
+    /** Close, or the trailer ended or failed: the panel goes away. */
+    fun closeTrailer() {
+        trailerAudio.collapse()
+        _state.update { it.copy(trailer = null) }
+    }
+
+    override fun onCleared() { trailerAudio.collapse() }
+
+    fun toggleOnlyPlayable() { viewModelScope.launch { settings.setOnlyPlayable(!_state.value.onlyPlayable) } }
+
+    /** Tests one source (the movie's, or the open episode's); a new test replaces the one running. */
+    fun testSource(src: com.magstrem.core.data.media.VodSource) {
+        val owner = _state.value.sourcesFor ?: _state.value.item ?: return
+        checkJob?.cancel()
+        _state.update { it.copy(check = SourceCheck(src.id)) }
+        checkJob = viewModelScope.launch {
+            val result = runCatching { tester.test(src, owner) }.getOrElse { com.magstrem.core.data.media.StreamCheck(false, "The test could not run") }
+            _state.update { st -> if (st.check?.sourceId == src.id) st.copy(check = SourceCheck(src.id, result)) else st }
+        }
+    }
+
+    fun clearCheck() { checkJob?.cancel(); _state.update { it.copy(check = null) } }
 
     /** Called on (re)entry so progress from a playback session shows immediately. */
     fun reload() {
@@ -69,6 +129,11 @@ class DetailsViewModel @Inject constructor(
                 metadata.refreshKeyState()
                 val details = metadata.details(item)
                 _state.update { it.copy(details = details) }
+                // Trailers: the source's own files and the metadata provider's YouTube ones.
+                if (_state.value.trailers.isEmpty()) launch {
+                    val found = runCatching { library.trailers(item, details.trailers) }.getOrDefault(details.trailers)
+                    _state.update { it.copy(trailers = found) }
+                }
                 // Movies list their sources beside the details. Add-ons find streams by IMDb id, which the metadata
                 // provider may know when the source does not; resolving waits for it (or for its absence).
                 if (item.type == MediaType.MOVIE && sourcesJob == null) sourcesJob = launch {

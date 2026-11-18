@@ -394,4 +394,29 @@ class MediaRepositoriesTest {
         assertThat(CatalogPageCodec.decode("{not json")).isNull()
         assertThat(CatalogPageCodec.decode("""{"v":99,"items":[]}""")).isNull()
     }
+
+    @Test fun `title page and row choices are kept - only playable, add-on order, row order and merged rows`() = runBlocking<Unit> {
+        try {
+            assertThat(settings.onlyPlayable.first()).isTrue() // on by default
+            settings.setOnlyPlayable(false)
+            assertThat(settings.onlyPlayable.first()).isFalse()
+            settings.setAddonOrder(listOf(7L, 3L))
+            assertThat(settings.addonOrder.first()).containsExactly(7L, 3L).inOrder()
+            settings.setRowOrder(com.magstrem.core.model.VodContentType.SERIES, listOf("catalog:3:a", "top"))
+            assertThat(settings.rowOrder(com.magstrem.core.model.VodContentType.SERIES).first()).containsExactly("catalog:3:a", "top").inOrder()
+            assertThat(settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first()).isEmpty() // each tab has its own
+            val row = com.magstrem.core.model.CustomRow("custom:1", com.magstrem.core.model.VodContentType.MOVIE, "Mine", listOf("catalog:3:a", "catalog:7:b"))
+            settings.setCustomRows(listOf(row))
+            assertThat(settings.customRows.first()).containsExactly(row)
+            // Add-ons in the viewer's order (unordered ones after, as added).
+            val a = sources.addAddon(server.url("/two/manifest.json").toString())
+            val b = sources.addAddon(server.url("/addon/rel/").toString())
+            assertThat(typed.orderedAddons().map { it.id }).containsExactly(a, b).inOrder()
+            settings.setAddonOrder(listOf(b))
+            assertThat(typed.orderedAddons().map { it.id }).containsExactly(b, a).inOrder()
+        } finally {
+            settings.setOnlyPlayable(true); settings.setAddonOrder(emptyList()); settings.setCustomRows(emptyList())
+            settings.setRowOrder(com.magstrem.core.model.VodContentType.SERIES, emptyList())
+        }
+    }
 }

@@ -103,9 +103,9 @@ fun vodLandingKind(landing: String, last: String): LibraryKind = when (if (landi
     else -> LibraryKind.MOVIES
 }
 
-fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}) {
-    composable<MoviesRoute> { LibraryScreen(LibraryKind.MOVIES, onOpen, onAddSource, onPlay) }
-    composable<TvShowsRoute> { LibraryScreen(LibraryKind.SERIES, onOpen, onAddSource, onPlay) }
+fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, onAddTmdbKey: () -> Unit = {}) {
+    composable<MoviesRoute> { LibraryScreen(LibraryKind.MOVIES, onOpen, onAddSource, onPlay, onAddTmdbKey) }
+    composable<TvShowsRoute> { LibraryScreen(LibraryKind.SERIES, onOpen, onAddSource, onPlay, onAddTmdbKey) }
 }
 
 data class LibraryUiState(
@@ -283,7 +283,7 @@ class LibraryViewModel @Inject constructor(
 }
 
 @Composable
-fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
+fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: () -> Unit, onPlay: (MediaItem) -> Unit = {}, onAddTmdbKey: () -> Unit = {}, viewModel: LibraryViewModel = hiltViewModel()) {
     LaunchedEffect(viewModel, kind) { viewModel.bind(kind) } // the view model waits for this before loading
     val s by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(enabled = s.folders.isNotEmpty()) { viewModel.upFolder() }
@@ -343,7 +343,7 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                     }
                     Spacer(Modifier.width(18.dp))
                     if (s.browsing) Box(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp, top = 18.dp)) {
-                        VodBrowse(kind, onOpen = onOpen, onPlay = onPlay, onManageSources = onAddSource)
+                        VodBrowse(kind, onOpen = onOpen, onPlay = onPlay, onManageSources = onAddSource, onAddTmdbKey = onAddTmdbKey)
                     } else Column(Modifier.weight(1f)) {
                         if (!s.special) {
                             Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {
