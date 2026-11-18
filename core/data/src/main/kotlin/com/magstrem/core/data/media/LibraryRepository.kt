@@ -33,8 +33,17 @@ class LibraryRepository @Inject constructor(
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
     private val metadata: MetadataRepository? = null,
     private val settings: com.magstrem.core.datastore.SettingsRepository? = null,
+    /** Catalog pages kept between restarts; null in tests that do not need it. */
+    private val catalogCache: com.magstrem.core.database.CatalogPageDao? = null,
 ) {
-    private companion object { const val POOL_TTL_MS = 10 * 60_000L; const val CATALOG_TTL_MS = 60 * 60_000L }
+    internal companion object {
+        const val POOL_TTL_MS = 10 * 60_000L
+        const val CATALOG_TTL_MS = 60 * 60_000L
+        /** A stored page is used without asking the add-on for this long. */
+        const val CATALOG_DISK_TTL_MS = 6 * 60 * 60_000L
+        /** Kept this long as the fallback when the add-on does not answer; older pages are deleted. */
+        const val CATALOG_KEEP_MS = 7 * 24 * 60 * 60_000L
+    }
 
     // ---- Movies / TV Shows tabs: one repository, typed accessors (coroutine functions, not flows) ----
 
@@ -88,15 +97,41 @@ class LibraryRepository @Inject constructor(
     private val catalogPages = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MediaPage>>()
 
     /**
-     * One page of an add-on catalog, kept in memory for an hour (the same page is not fetched twice while browsing).
-     * Each request is bounded (20 s); a slow or broken add-on fails this page only.
+     * One page of an add-on catalog. Kept in memory for an hour and stored on the TV (titles only), so after a restart
+     * the rows appear at once: a stored page younger than 6 hours is used without asking the add-on; an older one is
+     * fetched again (each request bounded to 20 s), and if the add-on does not answer the stored copy (up to a week old)
+     * is shown rather than a Retry tile. Pages older than a week are deleted.
      */
     suspend fun catalogPage(sourceId: Long, libraryId: String, offset: Int, now: Long = System.currentTimeMillis()): MediaPage {
         val key = "$sourceId|$libraryId|$offset"
         catalogPages[key]?.takeIf { now - it.first < CATALOG_TTL_MS }?.let { return it.second }
-        val page = withTimeoutOrNull(20_000) { page(sourceId, libraryId, offset, 30) } ?: throw java.io.IOException("The add-on did not answer in time")
-        catalogPages[key] = now to page
-        return page
+        val stored = catalogCache?.let { d -> withContext(io) { runCatching { d.get(sourceId, libraryId, offset) }.getOrNull() } }
+        val storedPage = stored?.let { CatalogPageCodec.decode(it.json) }?.let { it.copy(items = progress.attach(it.items)) }
+        if (stored != null && storedPage != null && now - stored.fetchedAt in 0 until CATALOG_DISK_TTL_MS) {
+            catalogPages[key] = stored.fetchedAt to storedPage
+            return storedPage
+        }
+        val fresh = runCatching { withTimeoutOrNull(20_000) { page(sourceId, libraryId, offset, 30) } ?: throw java.io.IOException("The add-on did not answer in time") }
+        fresh.getOrNull()?.let { page ->
+            catalogPages[key] = now to page
+            catalogCache?.let { d ->
+                withContext(io) {
+                    runCatching {
+                        d.put(com.magstrem.core.database.CatalogPageEntity(sourceId, libraryId, offset, CatalogPageCodec.encode(page), now))
+                        if (offset == 0) d.prune(now - CATALOG_KEEP_MS)
+                    }
+                }
+            }
+            return page
+        }
+        if (stored != null && storedPage != null && now - stored.fetchedAt < CATALOG_KEEP_MS) return storedPage
+        throw fresh.exceptionOrNull() ?: java.io.IOException("The add-on did not answer")
+    }
+
+    /** Forgets an add-on's stored catalog pages (it was removed). */
+    suspend fun forgetCatalogs(sourceId: Long) {
+        catalogPages.keys.removeIf { it.startsWith("$sourceId|") }
+        catalogCache?.let { d -> withContext(io) { runCatching { d.deleteSource(sourceId) } } }
     }
 
     /**

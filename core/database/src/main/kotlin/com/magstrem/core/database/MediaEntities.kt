@@ -62,6 +62,35 @@ data class MetadataCacheEntity(
     val fetchedAt: Long,
 )
 
+/**
+ * One page of an add-on catalog as it was last read (titles only: no stream links, no watch progress, no add-on
+ * address), so Movies and TV Shows show their catalog rows at once after a restart and keep them when an add-on is
+ * down. [json] is the page as `core:data` encodes it.
+ */
+@Entity(tableName = "catalog_page", primaryKeys = ["sourceId", "libraryId", "offset"], indices = [Index("fetchedAt")])
+data class CatalogPageEntity(
+    val sourceId: Long,
+    val libraryId: String,
+    val offset: Int,
+    val json: String,
+    val fetchedAt: Long,
+)
+
+@Dao
+interface CatalogPageDao {
+    @Query("SELECT * FROM catalog_page WHERE sourceId = :sourceId AND libraryId = :libraryId AND `offset` = :offset")
+    suspend fun get(sourceId: Long, libraryId: String, offset: Int): CatalogPageEntity?
+
+    @Upsert
+    suspend fun put(entity: CatalogPageEntity)
+
+    @Query("DELETE FROM catalog_page WHERE sourceId = :sourceId")
+    suspend fun deleteSource(sourceId: Long)
+
+    @Query("DELETE FROM catalog_page WHERE fetchedAt < :before")
+    suspend fun prune(before: Long): Int
+}
+
 @Dao
 interface MediaSourceDao {
     @Query("SELECT * FROM media_source ORDER BY createdAt")

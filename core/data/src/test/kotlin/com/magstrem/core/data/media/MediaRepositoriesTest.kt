@@ -51,6 +51,7 @@ class MediaRepositoriesTest {
     private lateinit var settings: SettingsRepository
     private val progressReports = CopyOnWriteArrayList<String>()
     @Volatile private var serverDown = false
+    @Volatile private var catalogDown = false
     private var pinPolls = 0
 
     @Before fun setUp() {
@@ -61,6 +62,7 @@ class MediaRepositoriesTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val p = request.url.encodedPath
                 if (serverDown && p.startsWith("/jf/")) return MockResponse.Builder().code(503).build()
+                if (catalogDown && p.startsWith("/two/catalog/")) return MockResponse.Builder().code(503).build()
                 return when (p) {
                     "/jf/System/Info/Public" -> ok("""{"ServerName":"NAS","ProductName":"Jellyfin Server"}""")
                     "/jf/Users/AuthenticateByName" -> ok("""{"AccessToken":"jtok","User":{"Id":"u1"}}""")
@@ -333,5 +335,63 @@ class MediaRepositoriesTest {
         val before = server.requestCount
         typed.catalogPage(id, row.libraryId, 0)
         assertThat(server.requestCount).isEqualTo(before)
+    }
+
+    @Test fun `catalog pages are kept on the TV - shown at once after a restart, and kept when the add-on is down`() = runBlocking<Unit> {
+        val id = sources.addAddon(server.url("/two/manifest.json").toString())
+        val dao = db.catalogPageDao()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
+        val http = OkHttpClient()
+        val channelRepo = com.magstrem.core.data.ChannelRepository(db.channelDao(), db.playlistDao(), secrets, XtreamClient(http), profiles, Dispatchers.IO)
+        val epgRepo = com.magstrem.core.data.EpgRepository(
+            db.epgDao(), db.playlistDao(), db.channelDao(), secrets, SettingsRepository(context), com.magstrem.core.data.HttpFetcher(http),
+            com.magstrem.data.xmltv.XmltvParser { android.util.Xml.newPullParser() }, XtreamClient(http), profiles, Dispatchers.IO,
+        )
+        fun fresh() = LibraryRepository(sources, progress, db.recordingDao(), channelRepo, epgRepo, Dispatchers.IO, metadata, settings, dao)
+        val t0 = 1_800_000_000_000L
+        val first = fresh().catalogPage(id, "movie|m", 0, now = t0)
+        assertThat(first.items).hasSize(30)
+        val stored = dao.get(id, "movie|m", 0)!!
+        // Titles only: no add-on address (it can carry the viewer's configuration), no watch progress.
+        assertThat(stored.json).doesNotContain("/two/")
+        assertThat(stored.json).doesNotContain("manifest")
+        // "Restart" (a new repository, empty memory) an hour later: the stored page, without asking the add-on.
+        val before = server.requestCount
+        val again = fresh().catalogPage(id, "movie|m", 0, now = t0 + 60 * 60_000L)
+        assertThat(server.requestCount).isEqualTo(before)
+        assertThat(again.items.map { it.title }).isEqualTo(first.items.map { it.title })
+        assertThat(again.nextOffset).isEqualTo(first.nextOffset)
+        assertThat(again.items.first().contentType).isEqualTo(com.magstrem.core.model.VodContentType.MOVIE)
+        // Older than 6 hours: asked again; the add-on is down, so the stored copy is shown rather than nothing.
+        catalogDown = true
+        val stale = fresh().catalogPage(id, "movie|m", 0, now = t0 + 7 * 60 * 60_000L)
+        assertThat(server.requestCount).isGreaterThan(before)
+        assertThat(stale.items).hasSize(30)
+        // Older than a week and the add-on still down: the row fails (Retry), it does not show week-old titles.
+        val failed = runCatching { fresh().catalogPage(id, "movie|m", 0, now = t0 + 8L * 24 * 60 * 60_000L) }
+        assertThat(failed.isFailure).isTrue()
+        // Back up: the new page replaces the stored one; removing the add-on forgets its pages.
+        catalogDown = false
+        fresh().catalogPage(id, "movie|m", 0, now = t0 + 8L * 24 * 60 * 60_000L)
+        assertThat(dao.get(id, "movie|m", 0)!!.fetchedAt).isEqualTo(t0 + 8L * 24 * 60 * 60_000L)
+        fresh().forgetCatalogs(id)
+        assertThat(dao.get(id, "movie|m", 0)).isNull()
+    }
+
+    @Test fun `stored catalog pages decode to what was stored, and broken text to nothing`() {
+        val key = com.magstrem.core.model.MediaKey(3, "movie|tt1")
+        val item = com.magstrem.core.model.MediaItem(
+            key, com.magstrem.core.model.MediaType.MOVIE, "Film", year = 2024, overview = "O",
+            posterUrl = "https://p/1.jpg", genres = listOf("Drama", "Crime"), serverRating = 7.5, imdbId = "tt1", tmdbId = 9,
+            progress = com.magstrem.core.model.WatchProgress(key, 10, 100, 1, false),
+        )
+        val page = com.magstrem.data.mediaservers.MediaPage(listOf(item), 40, 30)
+        val back = CatalogPageCodec.decode(CatalogPageCodec.encode(page))!!
+        assertThat(back.items.single()).isEqualTo(item.copy(progress = null))
+        assertThat(back.total).isEqualTo(40)
+        assertThat(back.nextOffset).isEqualTo(30)
+        assertThat(CatalogPageCodec.decode("{not json")).isNull()
+        assertThat(CatalogPageCodec.decode("""{"v":99,"items":[]}""")).isNull()
     }
 }

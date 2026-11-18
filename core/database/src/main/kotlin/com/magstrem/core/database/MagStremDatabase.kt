@@ -25,8 +25,9 @@ const val DEFAULT_PROFILE_ID = 1L
         RecordingEntity::class, SeriesRuleEntity::class,
         WatchEventEntity::class,
         WeTrakrScrobbleEntity::class,
+        CatalogPageEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -43,6 +44,7 @@ abstract class MagStremDatabase : RoomDatabase() {
     abstract fun recordingDao(): RecordingDao
     abstract fun watchHistoryDao(): WatchHistoryDao
     abstract fun weTrakrDao(): WeTrakrDao
+    abstract fun catalogPageDao(): CatalogPageDao
 
     companion object {
         /** Fresh installs get the default profile; upgrades get it from [MIGRATION_1_2]. */
@@ -56,7 +58,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }
@@ -78,6 +80,7 @@ object DatabaseModule {
     @Provides fun mediaSourceDao(db: MagStremDatabase) = db.mediaSourceDao()
     @Provides fun watchProgressDao(db: MagStremDatabase) = db.watchProgressDao()
     @Provides fun metadataCacheDao(db: MagStremDatabase) = db.metadataCacheDao()
+    @Provides fun catalogPageDao(db: MagStremDatabase) = db.catalogPageDao()
     @Provides fun sportsDao(db: MagStremDatabase) = db.sportsDao()
     @Provides fun recordingDao(db: MagStremDatabase) = db.recordingDao()
     @Provides fun watchHistoryDao(db: MagStremDatabase) = db.watchHistoryDao()

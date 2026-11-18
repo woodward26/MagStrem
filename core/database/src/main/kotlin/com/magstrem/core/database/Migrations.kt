@@ -132,3 +132,14 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         )
     }
 }
+
+/** v11: add-on catalog pages kept between restarts (titles only). */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `catalog_page` (`sourceId` INTEGER NOT NULL, `libraryId` TEXT NOT NULL, `offset` INTEGER NOT NULL, " +
+                "`json` TEXT NOT NULL, `fetchedAt` INTEGER NOT NULL, PRIMARY KEY(`sourceId`, `libraryId`, `offset`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_catalog_page_fetchedAt` ON `catalog_page` (`fetchedAt`)")
+    }
+}

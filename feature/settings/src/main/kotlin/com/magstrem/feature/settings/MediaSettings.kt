@@ -147,7 +147,7 @@ class MediaSourcesViewModel @Inject constructor(
     fun delete(id: Long) {
         if (pending.value != id) { pending.value = id; return }
         pending.value = null
-        viewModelScope.launch { repo.delete(id) }
+        viewModelScope.launch { repo.delete(id); library.forgetCatalogs(id) }
     }
 }
 
