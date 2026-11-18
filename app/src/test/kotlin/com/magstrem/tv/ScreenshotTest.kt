@@ -1013,8 +1013,9 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty() // no film in TV Shows
         Thread.sleep(1200); compose.waitForIdle()
         assertThat(step(Key.DirectionRight).label()).contains("Episodes") // a series' hero offers its episodes, not Play
-        step(Key.DirectionDown) // the shelf
+        System.err.println("DBG tv down -> " + step(Key.DirectionDown).label()) // the shelf
         press(Key.DirectionCenter)
+        Thread.sleep(3000); compose.waitForIdle(); shot("dbg-tv")
         waitFor("Season 2", 20_000)
         waitFor("Episode 3", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
