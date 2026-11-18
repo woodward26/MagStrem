@@ -7,6 +7,28 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.36.0 (2026-11-18): keys from your phone, add-on catalogs as rows, stream playability
+
+Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
+
+- **One entry screen** for the TMDB key, the SpatialPosters server and Stremio add-ons: Phone (QR to a one-time
+  pairing page served on the TV's LAN address only; 128-bit token, one value, 4 KB cap, three tries, 5 min), Paste,
+  Type it (masked, 10 s reveal, no autocorrect). Checked before saving; Invalid clears, Unreachable keeps with Retry.
+  Saved into the existing stores (no second vault). [TESTED: PairingServerTest, IntegrationsTest, KeyEntryTest,
+  MediaRepositoriesTest (add-on checks), ScreenshotTest key entry]
+- **Add-on catalogs as rows**: one row per movie/series catalog on its own tab, credited, paged on scroll, Retry
+  and empty tiles, per-row switches. [TESTED: BrowseRowsTest, MediaRepositoriesTest catalog rows]
+- **Stream playability**: Direct / Debrid required / Opens externally (YouTube left out), grouped sources with your
+  provider first, "Only playable" default, debrid explanation, browser hand-off. [TESTED: AddonsTest,
+  StreamPlayabilityTest, SourceGroupsTest]
+- **Kept as is, not as the brief described**: TMDB v4 read tokens are accepted (the app already authenticates with
+  them; refusing them would break working setups). Stremio catalog pages use the protocol's own `skip=N` path.
+- **Not built**: custom merged rows and row reordering; manual add-on stream priority; "Test stream query" in
+  Provider Health; first-run TMDB banner; a persisted "only playable" setting (it is per screen, default on);
+  Room warm cache for catalogs (memory only, 1 h).
+
+Gate: (pending)
+
 ## 0.35.0 (2026-11-17): first-run, refresh, health, crash recovery, voice
 
 Scope decision and v1 definition of done: [`V1_SCOPE.md`](V1_SCOPE.md).

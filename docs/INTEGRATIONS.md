@@ -1,0 +1,72 @@
+# Integrations: keys, add-ons and where streams come from
+
+MagStrem ships with no keys and no content of its own. Everything below is something you connect yourself, and
+every entry goes through **one screen** (Settings → Media servers → Add add-on; Settings → API keys → "Add the TMDB
+key from your phone"; SpatialPosters → "Set the server from your phone").
+
+## The entry screen
+
+Three ways to enter a value; use whichever is easiest:
+
+- **Phone** (the default): a QR code. Scan it with your phone's camera (same Wi-Fi as the TV), type or paste the
+  value on the page that opens, press Send. The page is served by the TV itself, only on its own local address, only
+  while the Phone tab is on screen, for at most 5 minutes, and it accepts exactly one value (three wrong tries end
+  it). It is plain HTTP on your local network: a TV cannot hold a certificate your phone would trust, so it relies on
+  the one-time random code in the QR instead. Nothing is broadcast; the value is never shown back.
+- **Paste**: reads the TV's clipboard when you open the tab.
+- **Type it**: the remote's keyboard. The value is masked; "Show for 10 s" reveals it briefly.
+
+Every value is **checked before it is saved**. A refused value is cleared and the reason shown; if the service could
+not be reached, the value is kept and Retry offered. Saved keys show as "•••••••• saved" with Edit and Remove.
+
+## TMDB key
+
+What: ratings, artwork, cast, and the Trending rows. Where: themoviedb.org → Settings → API. Either the **v3 API key**
+or the **v4 read-access token** works (the app authenticates with both). Stored in the encrypted key vault
+(Android Keystore, AES-GCM). Without it: no Trending rows, no TMDB ratings or cast; everything else works.
+
+## SpatialPosters server
+
+What: your own SpatialPosters server, which draws rating and quality badges on posters. The check asks its status
+page, then renders one known poster. Stored in settings (it is an address, not a secret). Remove it to go back to
+plain posters.
+
+## Stremio add-ons
+
+**Configure the add-on on its own web page first**, then use the manifest address it gives you (it usually ends in
+`/manifest.json`; `stremio://` links work too). An unconfigured add-on is refused with that instruction. The address
+can carry your add-on settings, so it is kept in the encrypted secret store; only the host is shown.
+
+What an add-on brings depends on what it declares:
+
+- **Catalogs → rows.** Every *movie* catalog becomes its own row on **Movies**, every *series* catalog its own row on
+  **TV Shows**, credited "From <add-on>", after the app's own rows (Trending, New releases… stay as they are). Other
+  catalog types (channels, anime, …) are skipped. Rows page in as you scroll (up to 500 titles). A catalog that fails
+  shows a Retry tile; an empty one says so.
+- **Streams → sources.** On a title page the add-on's streams for that title (matched by IMDb id) appear beside your
+  provider's copy.
+- An add-on with both does both; a stream-only add-on adds no rows.
+
+**Showing and hiding rows:** Settings → Media servers lists each add-on's catalogs with a switch per row; changes apply
+at once. Switching a source off for Movies or TV Shows (same screen) removes its rows and titles from that tab.
+
+## The sources list on a title page
+
+- **Your library & provider** first (the default Play), then one section per add-on.
+- Chips: **Direct** plays here. **Debrid required** is a torrent: set up a debrid service on the add-on's own page and
+  it will list direct links instead; MagStrem does not play torrents. **Opens externally** opens the TV's browser.
+- **Only playable** is on by default and hides the last two kinds; switch it off to see them with their chips.
+- YouTube links are never listed (they do not play outside YouTube's own app).
+
+## Privacy
+
+Keys, add-on addresses, stream addresses and torrent hashes never appear in logs, crash logs or the diagnostics
+export. Nothing is sent anywhere except to the service the value belongs to.
+
+## Known limits
+
+- Add-ons that need extra request headers (Authorization, API keys in headers) are not supported by the protocol;
+  configure them on their page so the address carries what they need.
+- Stream requests do not send extra hints (file name, video hash), so some add-ons return fewer results.
+- Catalog rows are not yet reorderable and there is no custom merged row; hide the ones you do not want.
+- Stream "priority" between add-ons follows their best stream's quality, not a manual order.
