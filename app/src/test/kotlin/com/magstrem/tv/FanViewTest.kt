@@ -240,6 +240,41 @@ class FanViewTest {
         compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/46-fan-view-hockey.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
+    @Test fun `live stats unavailable - a clean notice replaces the panels, the picture is untouched, and data brings them back`() {
+        val unavailable = mutableStateOf(false)
+        compose.setContent {
+            MagStremTheme {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    VideoStub(Modifier.align(Alignment.TopStart).fillMaxWidth(0.65f).aspectRatio(16f / 9f))
+                    FanViewContent(state, players, 0.65f, sideFocus, playersFocus, videoFocus, unavailable = unavailable)
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertThat(shown("PITCHING")).isTrue()
+        val before = videoCompositions
+        // The source stops answering (or answers in a shape the app cannot read): no half-filled widgets.
+        unavailable.value = true
+        state.value = null
+        players.value = emptyList()
+        compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Live stats temporarily unavailable").fetchSemanticsNodes()).hasSize(2)
+        listOf("PITCHING", "Players", "WIN PROBABILITY", "Loading").forEach { assertThat(shown(it)).isFalse() }
+        // The remote can still go into the panel and back.
+        compose.runOnIdle { sideFocus.requestFocus() }
+        compose.waitForIdle()
+        assertThat(videoFocused).isFalse()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }; compose.waitForIdle()
+        assertThat(videoFocused).isTrue()
+        File("build/screenshots").mkdirs()
+        compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/47-fan-view-unavailable.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        // A good answer again: the panels return.
+        state.value = mock.state(3); players.value = mock.players(3); unavailable.value = false
+        compose.waitForIdle()
+        assertThat(shown("PITCHING")).isTrue()
+        assertThat(videoCompositions).isEqualTo(before)
+    }
+
     private fun focusedText() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
         .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.joinToString()
 }

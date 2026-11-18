@@ -5,6 +5,10 @@ import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.FixtureDetail
 import com.magstrem.core.model.GameLeader
 import com.magstrem.core.model.League
+import com.magstrem.core.model.LiveGameFeed
+import com.magstrem.core.model.UnavailableReason
+import com.magstrem.data.sports.EspnProvider
+import com.magstrem.data.sports.SportsException
 import com.magstrem.core.model.MatchStatus
 import com.magstrem.core.model.PlayerStat
 import com.magstrem.core.model.Sport
@@ -30,7 +34,7 @@ class SportsDataProviderTest {
         val mock = MockSportsDataProvider(game, intervalMs = 10_000, steps = 4)
         val times = mutableListOf<Long>()
         val states = mutableListOf<com.magstrem.core.model.LiveGameState>()
-        val job = launch { mock.getLiveGame(game.id).collect { states += it; times += currentTime } }
+        val job = launch { mock.getLiveGame(game.id).collect { states += (it as LiveGameFeed.Live).state; times += currentTime } }
         advanceTimeBy(35_000)
         job.join()
         assertThat(times).containsExactly(0L, 10_000L, 20_000L, 30_000L).inOrder()
@@ -49,7 +53,7 @@ class SportsDataProviderTest {
             FixtureDetail(game.copy(homeScore = 3, status = MatchStatus.FINISHED), winProbabilityHome = listOf(1f)),
         )
         val provider = LiveSportsDataProvider({ answers[minOf(calls++, answers.lastIndex)] }, pollMs = 15_000, clock = { 0L })
-        val states = provider.getLiveGame(game.id).toList()
+        val states = provider.getLiveGame(game.id).toList().map { (it as LiveGameFeed.Live).state }
         assertThat(states.map { it.fixture.homeScore to it.winProbabilityHome }).containsExactly(2 to 0.55f, 3 to 0.7f, 3 to 1f).inOrder()
         assertThat(states[1].lastPlay).isEqualTo("Judge homers")
         assertThat(calls).isEqualTo(4)
@@ -68,7 +72,59 @@ class SportsDataProviderTest {
     @Test fun `team colours travel from the fixture into the live state`() = runTest {
         val coloured = game.copy(home = game.home.copy(color = "#003087", alternateColor = "#e4002c"), away = game.away.copy(color = "#bd3039"))
         val provider = LiveSportsDataProvider({ FixtureDetail(coloured.copy(status = MatchStatus.FINISHED)) }, 1_000, { 0L })
-        val s = provider.getLiveGame(game.id).take(1).toList().single()
+        val s = (provider.getLiveGame(game.id).take(1).toList().single() as LiveGameFeed.Live).state
         assertThat(listOf(s.homeColorHex, s.homeAltColorHex, s.awayColorHex, s.awayAltColorHex)).containsExactly("#003087", "#e4002c", "#bd3039", null).inOrder()
+    }
+
+    @Test fun `an answer that cannot be read is Unavailable at once, and the next good one replaces it`() = runTest {
+        var calls = 0
+        val provider = LiveSportsDataProvider({
+            when (calls++) {
+                0 -> FixtureDetail(game)
+                1 -> throw SportsException("ESPN's game data changed shape", SportsException.Kind.MALFORMED)
+                2 -> throw IllegalStateException("anything unexpected") // not a SportsException: still no crash
+                else -> FixtureDetail(game.copy(homeScore = 5, status = MatchStatus.FINISHED))
+            }
+        }, 15_000, { 0L })
+        val feed = provider.getLiveGame(game.id).toList()
+        assertThat(feed.map { it::class.simpleName }).containsExactly("Live", "Unavailable", "Live").inOrder()
+        assertThat((feed[1] as LiveGameFeed.Unavailable).reason).isEqualTo(UnavailableReason.DATA_CHANGED)
+        assertThat((feed[2] as LiveGameFeed.Live).state.fixture.homeScore).isEqualTo(5)
+    }
+
+    @Test fun `no answer - Unavailable before anything is shown, else only after three misses in a row`() = runTest {
+        var calls = 0
+        val down = SportsException("Sports API HTTP 500", SportsException.Kind.HTTP)
+        val script: List<() -> FixtureDetail> = listOf(
+            { throw down }, // nothing shown yet: say so
+            { FixtureDetail(game) },
+            { throw down }, { throw down }, // two misses: the last state stays
+            { FixtureDetail(game.copy(homeScore = 4)) },
+            { throw down }, { throw down }, { throw down }, // three in a row: say so
+            { FixtureDetail(game.copy(homeScore = 4, status = MatchStatus.FINISHED)) },
+        )
+        val provider = LiveSportsDataProvider({ script[calls++]() }, 15_000, { 0L })
+        val feed = provider.getLiveGame(game.id).toList()
+        assertThat(feed.map { (it as? LiveGameFeed.Live)?.state?.fixture?.homeScore ?: (it as LiveGameFeed.Unavailable).reason })
+            .containsExactly(UnavailableReason.UNREACHABLE, 2, 4, UnavailableReason.UNREACHABLE, 4).inOrder()
+        assertThat(calls).isEqualTo(script.size)
+    }
+
+    @Test fun `end to end - ESPN answering 500 or broken JSON gives Unavailable, never an exception`() = runTest {
+        val server = mockwebserver3.MockWebServer()
+        server.start()
+        try {
+            val espn = EspnProvider(okhttp3.OkHttpClient(), base = server.url("/"))
+            val provider = LiveSportsDataProvider({ espn.detail(it) }, 15_000, { 0L })
+            server.enqueue(mockwebserver3.MockResponse.Builder().code(500).body("down").build())
+            server.enqueue(mockwebserver3.MockResponse.Builder().body("{\"header\": {\"competitions\": [").build())
+            val feed = provider.getLiveGame("ESPN:basketball/nba:1").take(2).toList()
+            assertThat(feed).containsExactly(
+                LiveGameFeed.Unavailable(UnavailableReason.UNREACHABLE),
+                LiveGameFeed.Unavailable(UnavailableReason.DATA_CHANGED),
+            ).inOrder()
+        } finally {
+            server.close()
+        }
     }
 }

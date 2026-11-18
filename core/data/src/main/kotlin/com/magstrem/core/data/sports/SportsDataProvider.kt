@@ -5,7 +5,11 @@ import com.magstrem.core.model.BattedBall
 import com.magstrem.core.model.BattedResult
 import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.FixtureDetail
+import com.magstrem.core.model.LiveGameFeed
 import com.magstrem.core.model.LiveGameState
+import com.magstrem.core.model.UnavailableReason
+import com.magstrem.data.sports.SportsException
+import kotlinx.coroutines.CancellationException
 import com.magstrem.core.model.MatchStatus
 import com.magstrem.core.model.Pitch
 import com.magstrem.core.model.PitchResult
@@ -24,8 +28,11 @@ import javax.inject.Singleton
  * [SportsRepository], a mock for development and tests) is decided in one place.
  */
 interface SportsDataProvider {
-    /** The game's state, a new value each time it changes; ends after the game is over. */
-    suspend fun getLiveGame(gameId: String): Flow<LiveGameState>
+    /**
+     * The game, a new [LiveGameFeed.Live] each time it changes, or [LiveGameFeed.Unavailable] while live stats cannot
+     * be shown; ends after the game is over.
+     */
+    suspend fun getLiveGame(gameId: String): Flow<LiveGameFeed>
 
     /** Box-score lines (or the leaders, when no box score is published), refreshed with the game. */
     suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>>
@@ -34,6 +41,11 @@ interface SportsDataProvider {
 /**
  * Live data from the configured sports sources (ESPN first, see [SportsRepository]): the game's detail polled every
  * [pollMs] while it is live (the repository keeps each answer 30 s, so two flows share one request), once otherwise.
+ *
+ * Failures never reach the panel as exceptions. An answer that cannot be read (malformed JSON, a changed layout) is
+ * [UnavailableReason.DATA_CHANGED] at once; no answer at all is [UnavailableReason.UNREACHABLE] when nothing has been
+ * shown yet, or after [MAX_MISSES] polls in a row (one missed poll keeps the last state on screen). Polling carries on
+ * either way, and the next good answer replaces the notice.
  */
 @Singleton
 class LiveSportsDataProvider internal constructor(
@@ -41,22 +53,49 @@ class LiveSportsDataProvider internal constructor(
     private val pollMs: Long,
     private val clock: () -> Long,
 ) : SportsDataProvider {
-    @Inject constructor(repository: SportsRepository) : this({ repository.detail(it) }, POLL_MS, System::currentTimeMillis)
+    @Inject constructor(repository: SportsRepository) : this({ repository.liveDetail(it) }, POLL_MS, System::currentTimeMillis)
 
-    override suspend fun getLiveGame(gameId: String): Flow<LiveGameState> = poll(gameId) { d -> toState(d) }.distinctUntilChanged { a, b -> a.copy(updatedAt = 0) == b.copy(updatedAt = 0) }
-
-    override suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>> = poll(gameId) { d ->
-        d.players.ifEmpty { d.leaders.map { PlayerStat(it.player, it.side, null, "${it.category}: ${it.value}") } }
-    }.distinctUntilChanged()
-
-    private fun <T> poll(gameId: String, map: (FixtureDetail) -> T): Flow<T> = flow {
+    override suspend fun getLiveGame(gameId: String): Flow<LiveGameFeed> = flow {
+        var shown = false
+        var misses = 0
         while (true) {
-            val d = runCatching { detail(gameId) }.getOrNull()
-            if (d != null) emit(map(d))
+            val (d, error) = fetch(gameId)
+            if (d != null) {
+                shown = true
+                misses = 0
+                emit(LiveGameFeed.Live(toState(d)))
+                if (!d.fixture.status.isLive) break
+            } else {
+                misses++
+                val unreadable = error != null && (error !is SportsException || error.kind == SportsException.Kind.MALFORMED)
+                when {
+                    unreadable -> emit(LiveGameFeed.Unavailable(UnavailableReason.DATA_CHANGED))
+                    !shown || misses >= MAX_MISSES -> emit(LiveGameFeed.Unavailable(UnavailableReason.UNREACHABLE))
+                }
+            }
+            delay(pollMs)
+        }
+    }.distinctUntilChanged { a, b -> a.withoutTime() == b.withoutTime() }
+
+    override suspend fun getPlayerStats(gameId: String): Flow<List<PlayerStat>> = flow {
+        while (true) {
+            val d = fetch(gameId).first
+            if (d != null) emit(d.players.ifEmpty { d.leaders.map { PlayerStat(it.player, it.side, null, "${it.category}: ${it.value}") } })
             if (d != null && !d.fixture.status.isLive) break
             delay(pollMs)
         }
+    }.distinctUntilChanged()
+
+    /** One poll: the detail, or why there is none (cancellation is passed on, never swallowed). */
+    private suspend fun fetch(gameId: String): Pair<FixtureDetail?, Throwable?> = try {
+        detail(gameId) to null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null to e
     }
+
+    private fun LiveGameFeed.withoutTime(): LiveGameFeed = if (this is LiveGameFeed.Live) LiveGameFeed.Live(state.copy(updatedAt = 0)) else this
 
     private fun toState(d: FixtureDetail) = LiveGameState(
         fixture = d.fixture, winProbabilityHome = d.winProbabilityHome.lastOrNull(), baseball = d.baseball,
@@ -68,6 +107,7 @@ class LiveSportsDataProvider internal constructor(
 
     companion object {
         const val POLL_MS = 15_000L
+        const val MAX_MISSES = 3
     }
 }
 
@@ -77,10 +117,10 @@ class LiveSportsDataProvider internal constructor(
  * give the same states.
  */
 class MockSportsDataProvider(private val fixture: Fixture, private val intervalMs: Long = 10_000L, private val steps: Int = Int.MAX_VALUE) : SportsDataProvider {
-    override suspend fun getLiveGame(gameId: String): Flow<LiveGameState> = flow {
+    override suspend fun getLiveGame(gameId: String): Flow<LiveGameFeed> = flow {
         var i = 0
         while (i < steps) {
-            emit(state(i))
+            emit(LiveGameFeed.Live(state(i)))
             i++
             if (i < steps) delay(intervalMs)
         }

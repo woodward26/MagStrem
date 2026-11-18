@@ -28,6 +28,23 @@ data class LiveGameState(
     val awayAltColorHex: String? = null,
 )
 
+/**
+ * What Fan View's data source says about a game: its latest [Live] state, or that live stats cannot be shown right now
+ * ([Unavailable]): the source cannot be reached, or its answer no longer has the shape the app reads.
+ */
+sealed interface LiveGameFeed {
+    data class Live(val state: LiveGameState) : LiveGameFeed
+    data class Unavailable(val reason: UnavailableReason) : LiveGameFeed
+}
+
+enum class UnavailableReason {
+    /** No answer (network, HTTP 5xx, rate limit) before anything was shown, or several in a row. */
+    UNREACHABLE,
+
+    /** An answer that could not be read: malformed JSON, or the source changed its layout. */
+    DATA_CHANGED,
+}
+
 /** The batting and pitching state of a baseball game, derived from the source's play-by-play. */
 data class BaseballSituation(
     val inning: Int,

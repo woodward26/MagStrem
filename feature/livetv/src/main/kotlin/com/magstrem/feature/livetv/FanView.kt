@@ -73,6 +73,7 @@ import com.magstrem.core.model.BaseballSituation
 import com.magstrem.core.model.BattedResult
 import com.magstrem.core.model.FieldGeometry
 import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.LiveGameFeed
 import com.magstrem.core.model.LiveGameState
 import com.magstrem.core.model.PitchResult
 import com.magstrem.core.model.PlayerStat
@@ -99,6 +100,10 @@ class FanViewViewModel @Inject constructor(private val data: SportsDataProvider)
     val game: StateFlow<LiveGameState?> = _game.asStateFlow()
     private val _players = MutableStateFlow<List<PlayerStat>>(emptyList())
     val players: StateFlow<List<PlayerStat>> = _players.asStateFlow()
+
+    /** Live stats cannot be shown right now (no answer, or one that could not be read): the panel says so. */
+    private val _unavailable = MutableStateFlow(false)
+    val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
     private var job: Job? = null
     private var bound: String? = null
 
@@ -108,10 +113,26 @@ class FanViewViewModel @Inject constructor(private val data: SportsDataProvider)
         job?.cancel()
         _game.value = null
         _players.value = emptyList()
+        _unavailable.value = false
         if (gameId == null) return
         job = viewModelScope.launch {
-            launch { runCatching { data.getLiveGame(gameId).collect { _game.value = it } } }
-            launch { runCatching { data.getPlayerStats(gameId).collect { _players.value = it } } }
+            launch {
+                try {
+                    data.getLiveGame(gameId).collect { feed ->
+                        when (feed) {
+                            is LiveGameFeed.Live -> { _game.value = feed.state; _unavailable.value = false }
+                            // No stale or half-read numbers: the panel shows the notice until a good answer arrives.
+                            is LiveGameFeed.Unavailable -> { _game.value = null; _players.value = emptyList(); _unavailable.value = true }
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _game.value = null
+                    _unavailable.value = true
+                }
+            }
+            launch { runCatching { data.getPlayerStats(gameId).collect { if (!_unavailable.value) _players.value = it } } }
         }
     }
 }
@@ -149,7 +170,8 @@ fun FanViewPanels(
     }
     val game = viewModel.game.collectAsStateWithLifecycle()
     val players = viewModel.players.collectAsStateWithLifecycle()
-    FanViewContent(game, players, split, sideFocus, playersFocus, videoFocus, onPanelFocus)
+    val unavailable = viewModel.unavailable.collectAsStateWithLifecycle()
+    FanViewContent(game, players, split, sideFocus, playersFocus, videoFocus, onPanelFocus, unavailable)
 }
 
 /** The panels for a given state (no view model: used directly by tests and renders). */
@@ -162,6 +184,7 @@ fun FanViewContent(
     playersFocus: FocusRequester,
     videoFocus: FocusRequester,
     onPanelFocus: (Boolean) -> Unit = {},
+    unavailable: State<Boolean> = remember { mutableStateOf(false) },
 ) {
     val filter = remember { mutableStateOf(TeamFilter.BOTH) }
     val highlight = remember { mutableStateOf(FieldHighlight.NONE) }
@@ -173,8 +196,25 @@ fun FanViewContent(
         // next candidate, see Modifier.tvRow).
         onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Up) runCatching { videoFocus.requestFocus() } }
     }
+    // Read here, not in each panel: it changes rarely, and then the whole panel layout changes with it.
+    val notice = unavailable.value
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val videoHeight = maxWidth * split * 9f / 16f
+        if (notice) {
+            // A clean notice instead of empty or half-filled widgets; the picture beside it is untouched.
+            Box(
+                Modifier.align(Alignment.BottomStart).width(maxWidth * split).height(maxHeight - videoHeight).background(MagColors.Night)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .focusRequester(playersFocus)
+                    .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Up) runCatching { videoFocus.requestFocus() } } }
+                    .onFocusChanged { onPanelFocus(it.hasFocus) }.focusGroup(),
+            ) { UnavailableNotice(Modifier.fillMaxWidth()) }
+            Column(
+                Modifier.align(Alignment.TopEnd).width(maxWidth * (1f - split)).fillMaxHeight().background(MagColors.Night).padding(12.dp)
+                    .focusRequester(sideFocus).then(toVideo).onFocusChanged { onPanelFocus(it.hasFocus) }.focusGroup(),
+            ) { UnavailableNotice(Modifier.fillMaxWidth()) }
+            return@BoxWithConstraints
+        }
         // Under the picture: the game and the players.
         Row(
             Modifier.align(Alignment.BottomStart).width(maxWidth * split).height(maxHeight - videoHeight)
@@ -196,6 +236,17 @@ fun FanViewContent(
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .focusRequester(sideFocus).then(toVideo).onFocusChanged { onPanelFocus(it.hasFocus) }.focusGroup(),
         )
+    }
+}
+
+/** Shown in place of the panels while live stats cannot be shown; focusable so the remote can reach it and come back. */
+@Composable
+private fun UnavailableNotice(modifier: Modifier) {
+    MagFocusSurface(onClick = {}, shape = RoundedCornerShape(12.dp), border = MagColors.overlay(0.12f), container = MagColors.overlay(0.06f), focusedScale = 1f, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Live stats temporarily unavailable", style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+            Text("The picture keeps playing. Fan View tries again every few seconds.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.75f))
+        }
     }
 }
 

@@ -115,10 +115,25 @@ class EspnProvider(
             fixture(l, e.str("id") ?: return@mapNotNull null, e.str("date") ?: comp.str("date"), e.obj("status") ?: comp.obj("status"), comp)
         }
 
+    /**
+     * A game's summary. ESPN's feed is unofficial and changes without notice: the JSON is read as a tree (fields the
+     * app does not know are ignored), each optional part is read on its own, and if the layout has changed so much
+     * that reading it fails anywhere, that is reported as [SportsException.Kind.MALFORMED], never as a crash.
+     */
     override fun detail(fixtureId: String): FixtureDetail {
         val (path, eventId) = fixtureId.unscoped().let { it.substringBeforeLast(':') to it.substringAfterLast(':') }
         val league = leaguesToFollow.firstOrNull { it.path == path } ?: EspnLeague(path, path, Sport.OTHER)
         val root = get("site/v2/sports/$path/summary", mapOf("event" to eventId))
+        return try {
+            summary(root, league, path, eventId)
+        } catch (e: SportsException) {
+            throw e
+        } catch (e: RuntimeException) {
+            throw SportsException("ESPN's game data changed shape", SportsException.Kind.MALFORMED, e)
+        }
+    }
+
+    private fun summary(root: JsonObject, league: EspnLeague, path: String, eventId: String): FixtureDetail {
         val comp = root.obj("header")?.arr("competitions")?.firstOrNull() ?: throw SportsException("Unknown event", SportsException.Kind.NOT_FOUND)
         val fixture = fixture(league, eventId, comp.str("date"), comp.obj("status"), comp)
             ?: throw SportsException("Unexpected ESPN event", SportsException.Kind.MALFORMED)

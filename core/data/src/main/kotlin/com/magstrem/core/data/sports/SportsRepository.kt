@@ -213,6 +213,24 @@ class SportsRepository @Inject constructor(
         memoize("detail:$fixtureId", LIVE_TTL) { guarded { p.detail(fixtureId) } }
     }
 
+    /**
+     * The game's detail for Fan View, with the reason when there is none: like [detail] (answers kept [LIVE_TTL]),
+     * but a failure is thrown as a [SportsException] (network, HTTP, malformed or changed data) instead of null, so
+     * the panel can tell "no answer" from "an answer it cannot read".
+     */
+    suspend fun liveDetail(fixtureId: String): FixtureDetail = withContext(io) {
+        val p = provider(fixtureId) ?: throw SportsException("No sports source for this game", SportsException.Kind.NOT_FOUND)
+        memoize("detail:$fixtureId", LIVE_TTL) {
+            try {
+                p.detail(fixtureId).also { _lastError.value = null }
+            } catch (e: SportsException) {
+                Log.w(TAG, "sports provider: ${e.kind}")
+                _lastError.value = e.message
+                throw e
+            }
+        }!!
+    }
+
     suspend fun standings(leagueId: String): List<StandingRow> = withContext(io) {
         val p = provider(leagueId) ?: return@withContext emptyList()
         val key = "table:$leagueId"
