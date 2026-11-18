@@ -7,6 +7,31 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.37.0 (2026-11-18): the rest of the integrations list
+
+Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
+
+- **Row editor** per tab: move, hide, merge add-on catalog rows into a named row (interleaved, each title once),
+  unmerge, reset. [TESTED: RowLayoutTest, BrowseRowsTest, ScreenshotTest title page extras]
+- **Add-on order of preference** (Earlier / Later): section order on title pages, tie-break between equal streams,
+  default catalog row order. [TESTED: SourceGroupsTest, MediaRepositoriesTest]
+- **Test stream** on a source: reachability, first-byte time, file kind from its bytes, seek support, speed against the
+  file's bitrate; never the address. [TESTED: StreamCheckerTest, ScreenshotTest]
+- **TMDB invitation** on Movies / TV Shows after setup, below the second shelf; Not now is final. **Only playable**
+  remembered. [TESTED: BrowseRowsTest, MediaRepositoriesTest, ScreenshotTest]
+- **Catalog pages kept on the TV** (Room v11 `catalog_page`, titles only): instant rows after a restart, stored copy
+  when the add-on is down (up to a week). [TESTED: MigrationTest 10→11 and full chain, MediaRepositoriesTest]
+- **Trailers with sound**: source trailer files in a title-page panel, YouTube ones handed to the YouTube app;
+  ducked focus on expand, other playback at 15% (not paused), restore on collapse, session mute, Audio busy, setting
+  on by default. [TESTED: TrailerAudioTest (focus, duck, collapse, session mute, refused focus, focus loss),
+  AddonsTest trailers, ScreenshotTest]
+- **Fixed**: on title pages the debrid explanation and the "no browser" note only appeared while an episode's sources
+  drawer was open (a misplaced brace in 0.36.0); the header's buttons now wrap instead of squeezing one to an icon.
+- **Not device-verified**: trailer playback and ducking on a real TV, the YouTube hand-off, the stream test against
+  real servers.
+
+Gate: (pending)
+
 ## 0.36.0 (2026-11-18): keys from your phone, add-on catalogs as rows, stream playability
 
 Details: [`INTEGRATIONS.md`](INTEGRATIONS.md).
