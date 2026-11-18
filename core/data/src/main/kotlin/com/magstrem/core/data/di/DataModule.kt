@@ -44,7 +44,12 @@ object DataModule {
         .retryOnConnectionFailure(true)
         .build()
 
-    @Provides fun playlistParser(): PlaylistParser = PlaylistParser { Xml.newPullParser() }
+    @Provides fun playlistParser(): PlaylistParser {
+        // Told once if the native parsers cannot be used (missing ABI, load error, a failure in the library): the
+        // Kotlin parsers then do the work. Logged on the TV only.
+        com.magstrem.core.nativecore.NativeBridge.listener = { android.util.Log.w("MagNative", it) }
+        return PlaylistParser { Xml.newPullParser() }
+    }
     @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }
     @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http, DEFAULT_USER_AGENT)
 }

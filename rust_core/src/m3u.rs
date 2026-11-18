@@ -28,11 +28,22 @@ pub struct Lines<R: Read> {
     eof: bool,
     skip_lf: bool,
     line: Vec<u8>,
+    lossy: String,
 }
 
 impl<R: Read> Lines<R> {
+    fn text(&mut self) -> &str {
+        match std::str::from_utf8(&self.line) {
+            Ok(_) => unsafe { std::str::from_utf8_unchecked(&self.line) },
+            Err(_) => {
+                self.lossy = String::from_utf8_lossy(&self.line).into_owned();
+                &self.lossy
+            }
+        }
+    }
+
     pub fn new(src: R) -> Self {
-        Lines { src, buf: vec![0; 64 * 1024], start: 0, end: 0, eof: false, skip_lf: false, line: Vec::with_capacity(512) }
+        Lines { src, buf: vec![0; 64 * 1024], start: 0, end: 0, eof: false, skip_lf: false, line: Vec::with_capacity(512), lossy: String::new() }
     }
 
     fn fill(&mut self) -> io::Result<bool> {
@@ -54,13 +65,14 @@ impl<R: Read> Lines<R> {
         Ok(n > 0)
     }
 
-    /// The next line (without its terminator), or None at the end. The returned text borrows an internal buffer.
-    pub fn next_line(&mut self) -> io::Result<Option<String>> {
+    /// The next line (without its terminator), or None at the end. The text borrows an internal buffer (no
+    /// allocation per line unless it is not valid UTF-8).
+    pub fn next_line(&mut self) -> io::Result<Option<&str>> {
         self.line.clear();
         let mut any = false;
         loop {
             if self.start == self.end && !self.fill()? {
-                return Ok(if any { Some(String::from_utf8_lossy(&self.line).into_owned()) } else { None });
+                return Ok(if any { Some(self.text()) } else { None });
             }
             if self.skip_lf {
                 self.skip_lf = false;
@@ -77,7 +89,7 @@ impl<R: Read> Lines<R> {
                         self.skip_lf = true;
                     }
                     self.start += i + 1;
-                    return Ok(Some(String::from_utf8_lossy(&self.line).into_owned()));
+                    return Ok(Some(self.text()));
                 }
                 None => {
                     self.line.extend_from_slice(slice);
@@ -89,20 +101,20 @@ impl<R: Read> Lines<R> {
     }
 }
 
+/// What has been read since the last URL. The #EXTINF part (title, duration, attributes) is kept already encoded, so
+/// nothing is allocated per attribute.
 #[derive(Default)]
 struct Pending {
-    title: Option<String>,
-    duration: Option<i64>,
-    attributes: Vec<(String, String)>,
+    has_title: bool,
+    extinf: Wire,
     group: Option<String>,
     directives: Vec<(u8, String)>,
 }
 
 impl Pending {
     fn reset(&mut self) {
-        self.title = None;
-        self.duration = None;
-        self.attributes.clear();
+        self.has_title = false;
+        self.extinf.clear();
         self.group = None;
         self.directives.clear();
     }
@@ -132,7 +144,7 @@ impl<R: Read> M3u<R> {
             let raw = match self.lines.next_line()? {
                 Some(l) => l,
                 None => {
-                    if self.pending.title.is_some() {
+                    if self.pending.has_title {
                         skip(out, self.extinf_line, "#EXTINF without a URL at end of file");
                     }
                     self.finished = true;
@@ -140,7 +152,7 @@ impl<R: Read> M3u<R> {
                 }
             };
             self.line_no += 1;
-            let line = kt_trim(&raw).trim_start_matches('\u{FEFF}');
+            let line = kt_trim(raw).trim_start_matches('\u{FEFF}');
             if line.is_empty() {
                 continue;
             }
@@ -149,7 +161,7 @@ impl<R: Read> M3u<R> {
                 out.tag(TAG_HEADER);
                 write_map(out, &attrs);
             } else if starts_ci(line, "#EXTINF") {
-                if self.pending.title.is_some() {
+                if self.pending.has_title {
                     skip(out, self.extinf_line, "#EXTINF without a URL");
                 }
                 match line.find(':') {
@@ -158,10 +170,10 @@ impl<R: Read> M3u<R> {
                         continue;
                     }
                     Some(colon) => {
-                        let (duration, attrs, title) = parse_extinf(&line[colon + 1..]);
-                        self.pending.title = Some(title);
-                        self.pending.duration = duration;
-                        self.pending.attributes = attrs;
+                        let e = &mut self.pending.extinf;
+                        e.clear();
+                        encode_extinf(&line[colon + 1..], e);
+                        self.pending.has_title = true;
                         self.extinf_line = self.line_no;
                     }
                 }
@@ -183,10 +195,14 @@ impl<R: Read> M3u<R> {
                         let p = &self.pending;
                         out.tag(TAG_ENTRY);
                         out.str(line);
-                        out.opt_str(p.title.as_deref());
-                        out.bool(p.duration.is_some());
-                        out.i64(p.duration.unwrap_or(0));
-                        write_map(out, &p.attributes);
+                        if p.has_title {
+                            out.buf.extend_from_slice(&p.extinf.buf); // title, duration, attributes
+                        } else {
+                            out.opt_str(None);
+                            out.bool(false);
+                            out.i64(0);
+                            out.u32(0);
+                        }
                         out.opt_str(p.group.as_deref());
                         out.u32(p.directives.len() as u32);
                         for (kind, raw) in &p.directives {
@@ -209,11 +225,11 @@ fn skip(out: &mut Wire, line: i32, reason: &str) {
     out.str(reason);
 }
 
-fn write_map(out: &mut Wire, m: &[(String, String)]) {
+fn write_map<K: AsRef<str>, V: AsRef<str>>(out: &mut Wire, m: &[(K, V)]) {
     out.u32(m.len() as u32);
     for (k, v) in m {
-        out.str(k);
-        out.str(v);
+        out.str(k.as_ref());
+        out.str(v.as_ref());
     }
 }
 
@@ -241,18 +257,22 @@ pub fn url_problem(url: &str) -> Option<String> {
     None
 }
 
-/// `-1 tvg-id="x" group-title="News, World",Title, with comma` → (duration, attributes, title).
-fn parse_extinf(body: &str) -> (Option<i64>, Vec<(String, String)>, String) {
+/// `-1 tvg-id="x" group-title="News, World",Title, with comma` → title, duration and attributes, encoded as an
+/// entry record carries them.
+fn encode_extinf(body: &str, out: &mut Wire) {
     let i = body.bytes().take_while(|b| b.is_ascii_digit() || *b == b'-' || *b == b'.' || *b == b'+').count();
     // Kotlin: toDoubleOrNull()?.toLong() (truncates toward zero, saturates).
     let duration = parse_kotlin_double(&body[..i]).map(|d| d as i64);
     let rest = &body[i..];
     let (attrs, end) = parse_attributes(rest, true);
     let title = match end {
-        Some(e) => rest[e + 1..].to_string(),
-        None => String::new(),
+        Some(e) => &rest[e + 1..],
+        None => "",
     };
-    (duration, attrs, title)
+    out.str(title);
+    out.bool(duration.is_some());
+    out.i64(duration.unwrap_or(0));
+    write_map(out, &attrs);
 }
 
 /// The subset of Kotlin's `String.toDoubleOrNull()` the duration prefix can contain (digits, sign, dot).
@@ -266,8 +286,8 @@ fn parse_kotlin_double(s: &str) -> Option<f64> {
 /// `key="value" key2='v' key3=bare` pairs (keys lower-cased; a repeated key keeps its first position and takes the
 /// last value, like a LinkedHashMap). With [stop_at_comma], stops at the first comma outside quotes and returns its
 /// byte index (the title follows it).
-pub fn parse_attributes(s: &str, stop_at_comma: bool) -> (Vec<(String, String)>, Option<usize>) {
-    let mut out: Vec<(String, String)> = Vec::new();
+pub fn parse_attributes(s: &str, stop_at_comma: bool) -> (Vec<(std::borrow::Cow<'_, str>, &str)>, Option<usize>) {
+    let mut out: Vec<(std::borrow::Cow<'_, str>, &str)> = Vec::new();
     let b = s.as_bytes();
     let n = b.len();
     let mut i = 0;
@@ -289,7 +309,8 @@ pub fn parse_attributes(s: &str, stop_at_comma: bool) -> (Vec<(String, String)>,
         while i < n && b[i] != b'=' && ws_at(i).is_none() && !(stop_at_comma && b[i] == b',') {
             i += s[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
         }
-        let key = s[key_start..i].to_lowercase();
+        let raw_key = &s[key_start..i];
+        let key: std::borrow::Cow<'_, str> = if raw_key.bytes().any(|b| b.is_ascii_uppercase() || b >= 0x80) { raw_key.to_lowercase().into() } else { raw_key.into() };
         if i < n && b[i] == b'=' {
             i += 1;
             let value: &str;
@@ -315,8 +336,8 @@ pub fn parse_attributes(s: &str, stop_at_comma: bool) -> (Vec<(String, String)>,
             }
             if !key.is_empty() {
                 match out.iter_mut().find(|(k, _)| *k == key) {
-                    Some(slot) => slot.1 = value.to_string(),
-                    None => out.push((key, value.to_string())),
+                    Some(slot) => slot.1 = value,
+                    None => out.push((key, value)),
                 }
             }
         }
@@ -417,14 +438,15 @@ mod tests {
     #[test]
     fn attribute_edge_cases() {
         // Unclosed quote takes the rest; duplicate key keeps first place, last value; bare value stops at comma.
+        let owned = |v: Vec<(std::borrow::Cow<str>, &str)>| v.into_iter().map(|(k, v)| (k.into_owned(), v.to_string())).collect::<Vec<_>>();
         let (a, end) = parse_attributes(" a=\"1\" b=x A=2 c=\"open,", true);
-        assert_eq!(a, kv(&[("a", "2"), ("b", "x"), ("c", "open,")]));
+        assert_eq!(owned(a), kv(&[("a", "2"), ("b", "x"), ("c", "open,")]));
         assert_eq!(end, None);
         let (a, end) = parse_attributes("k=v,Title", true);
-        assert_eq!((a, end), (kv(&[("k", "v")]), Some(3)));
+        assert_eq!((owned(a), end), (kv(&[("k", "v")]), Some(3)));
         // Non-breaking space separates attributes, as Kotlin's isWhitespace does.
         let (a, _) = parse_attributes("x=1\u{A0}y=2", false);
-        assert_eq!(a, kv(&[("x", "1"), ("y", "2")]));
+        assert_eq!(owned(a), kv(&[("x", "1"), ("y", "2")]));
     }
 
     #[test]

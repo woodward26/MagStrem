@@ -321,6 +321,10 @@ impl<R: BufRead> Xmltv<R> {
                 _ => {}
             }
         }
+        // XML end-of-line handling (XML 1.0 §2.11): "\r\n" and a lone "\r" are read as "\n", as an XmlPullParser does.
+        if s.contains('\r') {
+            s = s.replace("\r\n", "\n").replace('\r', "\n");
+        }
         Ok(kt_trim(&s).to_string())
     }
 
@@ -573,6 +577,14 @@ mod tests {
         let err = parse_with(r#"<tv><programme start="20261106210000" stop="20261106220000" channel="c"><title>A</ti"#, Options { window: None, shift_millis: 0, language: None });
         assert!(err.is_err());
         assert!(parse_with("<tv><channel id=\"a\">", Options { window: None, shift_millis: 0, language: None }).is_err());
+    }
+
+    #[test]
+    fn line_ends_in_text_are_normalised_as_xml_requires() {
+        let r = parse("<tv><programme start=\"20261106210000\" stop=\"20261106220000\" channel=\"c\"><title>A\r\nB\rC</title><desc><![CDATA[x\r\ny]]></desc></programme></tv>");
+        let p = programmes(&r)[0];
+        assert_eq!(p.title, "A\nB\nC");
+        assert_eq!(p.description.as_deref(), Some("x\ny"));
     }
 
     #[test]

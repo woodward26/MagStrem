@@ -4,6 +4,7 @@ import com.magstrem.core.model.ParseReport
 import com.magstrem.core.model.PlaylistEntry
 import com.magstrem.core.model.PlaylistFormat
 import com.magstrem.core.model.PlaylistHeader
+import com.magstrem.core.nativecore.NativeBridge
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -16,9 +17,13 @@ import java.nio.charset.CodingErrorAction
  * Entries are pushed to [sink] as they are parsed (no full in-memory list), so callers can persist
  * in batches while parsing a 100k-channel file.
  *
+ * UTF-8 M3U, the common case, is read by the native parser when it is available ([NativeM3uParser]); everything else,
+ * and M3U whenever native is unavailable, by the Kotlin parsers. Both give the same entries.
+ *
  * @param newXmlParser supplies an XmlPullParser (Android: `Xml.newPullParser()`; JVM tests: kxml2).
+ * @param useNative false to always use the Kotlin parsers (the performance check compares the two).
  */
-class PlaylistParser(private val newXmlParser: () -> XmlPullParser) {
+class PlaylistParser(private val useNative: Boolean = true, private val newXmlParser: () -> XmlPullParser) {
 
     fun parse(input: InputStream, nameHint: String? = null, sink: (PlaylistEntry) -> Unit): ParseReport {
         val stream = if (input.markSupported()) input else BufferedInputStream(input, BUFFER)
@@ -41,11 +46,16 @@ class PlaylistParser(private val newXmlParser: () -> XmlPullParser) {
         val decoder = detection.charset.newDecoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE)
-        val reader = BufferedReader(InputStreamReader(stream, decoder), BUFFER)
 
         var header = PlaylistHeader()
+        if (format == PlaylistFormat.M3U && detection.charset == Charsets.UTF_8 && useNative && NativeBridge.available) {
+            // The native parser reads the bytes itself (the byte-order mark is already skipped).
+            val r = NativeM3uParser.parse(stream, problems, sink)
+            return ParseReport(format, Charsets.UTF_8.name(), r.header, r.count, problems.skipped, problems.problems, engine = "native")
+        }
+        val reader = BufferedReader(InputStreamReader(stream, decoder), BUFFER)
         val count = when (format) {
-            PlaylistFormat.M3U -> M3uParser().parse(reader, problems, sink).also { header = it.header }.count
+            PlaylistFormat.M3U -> KotlinM3uParser().parse(reader, problems, sink).also { header = it.header }.count
             PlaylistFormat.PLS -> PlsParser().parse(reader, problems, sink)
             PlaylistFormat.TXT -> TxtParser().parse(reader, problems, sink)
             PlaylistFormat.XSPF -> error("handled above")

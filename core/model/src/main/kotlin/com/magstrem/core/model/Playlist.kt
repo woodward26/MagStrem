@@ -64,6 +64,8 @@ data class ParseReport(
     val entryCount: Int,
     val skippedCount: Int,
     val problems: List<ParseProblem>,
+    /** Which parser read it: "native" (rust_core) or "kotlin". */
+    val engine: String = "kotlin",
 )
 
 data class ParseProblem(val line: Int, val reason: String)

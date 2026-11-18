@@ -38,7 +38,9 @@ class PerformanceCheckTest {
         }
         val r = result.get(1, java.util.concurrent.TimeUnit.SECONDS)
         val byName = r.stages.associateBy { it.name }
+        // Robolectric runs without the native library: the Kotlin readers only (the native stages appear on a TV).
         assertThat(byName.keys).containsExactly(PerformanceCheck.M3U_PARSE, PerformanceCheck.M3U_REFRESH, PerformanceCheck.XMLTV_PARSE, PerformanceCheck.XMLTV_REFRESH).inOrder()
+        assertThat(r.device.toMap()["Native readers"]).startsWith("not in use")
         assertThat(byName.getValue(PerformanceCheck.M3U_PARSE).items).isEqualTo(2_000)
         assertThat(byName.getValue(PerformanceCheck.M3U_REFRESH).items).isEqualTo(2_000)
         assertThat(byName.getValue(PerformanceCheck.XMLTV_PARSE).items).isEqualTo(4_800) // every programme falls inside the window

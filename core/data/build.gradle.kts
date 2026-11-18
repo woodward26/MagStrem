@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":core:database"))
     api(project(":core:datastore"))
     implementation(project(":data:playlists"))
+    implementation(project(":core:native"))
     implementation(project(":data:xmltv"))
     implementation(project(":data:xtream"))
     api(project(":data:metadata"))

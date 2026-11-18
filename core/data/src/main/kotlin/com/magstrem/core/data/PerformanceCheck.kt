@@ -17,6 +17,7 @@ import com.magstrem.core.database.PlaylistEntity
 import com.magstrem.core.model.EpgChannel
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.PlaylistEntry
+import com.magstrem.core.nativecore.NativeBridge
 import com.magstrem.data.playlists.PlaylistParser
 import com.magstrem.data.xmltv.XmltvParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -52,6 +53,10 @@ class PerformanceCheck @Inject constructor(
     private val xmltvParser: XmltvParser,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
+    // The Kotlin readers, measured against the app's (native when the library loaded, see NativeBridge).
+    private val kotlinPlaylists = PlaylistParser(useNative = false) { android.util.Xml.newPullParser() }
+    private val kotlinGuides = XmltvParser(useNative = false) { android.util.Xml.newPullParser() }
+
     enum class Size(val label: String, val channels: Int, val programmes: Int) {
         /** About 20,000 M3U lines and a 10 MB guide: a minute or so on a slow TV. */
         QUICK("Quick", 10_000, 30_000),
@@ -86,8 +91,13 @@ class PerformanceCheck @Inject constructor(
         private fun stage(n: String) = stages.firstOrNull { it.name == n }
 
         /** Reading's share of a whole playlist / guide refresh (read + database), in percent. */
-        val playlistParseShare: Int? get() = share(stage(M3U_PARSE), stage(M3U_REFRESH))
-        val guideParseShare: Int? get() = share(stage(XMLTV_PARSE), stage(XMLTV_REFRESH))
+        val playlistParseShare: Int? get() = share(stage(M3U_NATIVE) ?: stage(M3U_PARSE), stage(M3U_REFRESH))
+        val guideParseShare: Int? get() = share(stage(XMLTV_NATIVE) ?: stage(XMLTV_PARSE), stage(XMLTV_REFRESH))
+
+        /** How many times faster the native reader is than the Kotlin one (null when native did not run). */
+        val playlistSpeedup: Double? get() = speedup(stage(M3U_PARSE), stage(M3U_NATIVE))
+        val guideSpeedup: Double? get() = speedup(stage(XMLTV_PARSE), stage(XMLTV_NATIVE))
+        private fun speedup(kotlin: Stage?, native: Stage?) = if (kotlin != null && native != null && native.millis > 0) kotlin.millis.toDouble() / native.millis else null
         private fun share(parse: Stage?, all: Stage?) = if (parse != null && all != null && all.millis > 0) (parse.millis * 100 / all.millis).toInt().coerceAtMost(100) else null
 
         fun text(): String = buildString {
@@ -105,6 +115,8 @@ class PerformanceCheck @Inject constructor(
             appendLine()
             playlistParseShare?.let { appendLine("Reading is $it% of a playlist refresh (the rest is writing to the database).") }
             guideParseShare?.let { appendLine("Reading is $it% of a guide refresh (the rest is writing to the database).") }
+            playlistSpeedup?.let { appendLine("The native playlist reader is ${"%.1f".format(Locale.US, it)}x the Kotlin one.") }
+            guideSpeedup?.let { appendLine("The native guide reader is ${"%.1f".format(Locale.US, it)}x the Kotlin one.") }
         }
     }
 
@@ -130,22 +142,39 @@ class PerformanceCheck @Inject constructor(
             val idle = measure("idle (screen only)", { 0 }) { delay(2_000); 0 }
 
             val stages = ArrayList<Stage>()
-            progress("Reading the playlist (parser only)…")
+            val native = NativeBridge.available
+            progress("Reading the playlist with the Kotlin reader…")
             stages += measure(M3U_PARSE, { it }) {
                 var n = 0
-                m3u.inputStream().buffered(BUFFER).use { playlistParser.parse(it, "perf.m3u") { n++ } }
+                m3u.inputStream().buffered(BUFFER).use { kotlinPlaylists.parse(it, "perf.m3u") { n++ } }
                 n
+            }
+            if (native) {
+                progress("Reading the playlist with the native reader…")
+                stages += measure(M3U_NATIVE, { it }) {
+                    var n = 0
+                    m3u.inputStream().buffered(BUFFER).use { playlistParser.parse(it, "perf.m3u") { n++ } }
+                    n
+                }
             }
             val db = Room.databaseBuilder(context, MagStremDatabase::class.java, dbName)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING).build()
             try {
                 progress("Reading the playlist and writing it to a scratch database (as a refresh does)…")
                 stages += measure(M3U_REFRESH, { it }) { ingestPlaylist(db, m3u) }
-                progress("Reading the guide (parser only)…")
+                progress("Reading the guide with the Kotlin reader…")
                 stages += measure(XMLTV_PARSE, { it }) {
                     var n = 0
-                    xml.inputStream().buffered(BUFFER).use { xmltvParser.parse(it, window, onChannel = {}, onProgramme = { n++ }) }
+                    xml.inputStream().buffered(BUFFER).use { kotlinGuides.parse(it, window, onChannel = {}, onProgramme = { n++ }) }
                     n
+                }
+                if (native) {
+                    progress("Reading the guide with the native reader…")
+                    stages += measure(XMLTV_NATIVE, { it }) {
+                        var n = 0
+                        xml.inputStream().buffered(BUFFER).use { xmltvParser.parse(it, window, onChannel = {}, onProgramme = { n++ }) }
+                        n
+                    }
                 }
                 progress("Reading the guide and writing it to a scratch database (as a refresh does)…")
                 stages += measure(XMLTV_REFRESH, { it }) { ingestGuide(db, xml, window) }
@@ -301,6 +330,7 @@ class PerformanceCheck @Inject constructor(
             "CPU cores" to Runtime.getRuntime().availableProcessors().toString(),
             "ABIs" to Build.SUPPORTED_ABIS.joinToString(", "),
             "RAM" to "${mb(mem.totalMem)} MB" + (if (am?.isLowRamDevice == true) " (low-RAM device)" else ""),
+            "Native readers" to (NativeBridge.unavailableReason?.let { "not in use: $it" } ?: "in use"),
             "Screen" to "${"%.0f".format(Locale.US, 1_000_000_000.0 / framePeriodNanos())} Hz",
             "App heap limit" to "${mb(Runtime.getRuntime().maxMemory())} MB (memory class ${am?.memoryClass ?: "?"} MB, large ${am?.largeMemoryClass ?: "?"} MB)",
         )
@@ -340,9 +370,11 @@ class PerformanceCheck @Inject constructor(
     }
 
     companion object {
-        const val M3U_PARSE = "playlist: read"
+        const val M3U_PARSE = "playlist: read (Kotlin)"
+        const val M3U_NATIVE = "playlist: read (native)"
+        const val XMLTV_NATIVE = "guide: read (native)"
         const val M3U_REFRESH = "playlist: read + database"
-        const val XMLTV_PARSE = "guide: read"
+        const val XMLTV_PARSE = "guide: read (Kotlin)"
         const val XMLTV_REFRESH = "guide: read + database"
         private const val BUFFER = 64 * 1024
         private const val DAY_MS = 86_400_000L

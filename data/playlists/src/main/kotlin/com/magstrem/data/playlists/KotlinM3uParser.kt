@@ -6,40 +6,22 @@ import com.magstrem.core.model.PlaylistHeader
 import java.io.BufferedReader
 
 /**
- * Streaming M3U / M3U8 (IPTV "extended M3U") parser. Reads line by line and emits each entry to
- * a sink, so memory use is independent of playlist size.
+ * Streaming M3U / M3U8 (IPTV "extended M3U") parser in Kotlin: the fallback when the native parser
+ * ([NativeM3uParser]) cannot be used, and the reference it is checked against. Reads line by line and emits each
+ * entry to a sink, so memory use is independent of playlist size.
  *
  * Supports: `#EXTM3U` header attributes (url-tvg / x-tvg-url), `#EXTINF` with quoted, single-quoted
  * and bare attributes and commas inside titles, `#EXTGRP`, `#EXTVLCOPT` (user agent, referrer),
  * `#EXTHTTP` JSON headers, `#KODIPROP` stream headers and DRM (see [KodiDrm]), and bare URL lines without `#EXTINF`.
+ * Building an entry from what was read, and the three directives, are [M3uRules], shared with the native parser.
  */
-internal class M3uParser {
+internal class KotlinM3uParser {
 
     data class Result(val header: PlaylistHeader, val count: Int)
 
-    private class Pending {
-        var title: String? = null
-        var duration: Long? = null
-        var attributes: Map<String, String> = emptyMap()
-        var group: String? = null
-        var userAgent: String? = null
-        var referrer: String? = null
-        val headers = LinkedHashMap<String, String>()
-        var drmType: String? = null
-        var drmKey: String? = null
-        var drmLegacy: String? = null
-        var drmJson: String? = null
-
-        fun reset() {
-            title = null; duration = null; attributes = emptyMap(); group = null
-            userAgent = null; referrer = null; headers.clear()
-            drmType = null; drmKey = null; drmLegacy = null; drmJson = null
-        }
-    }
-
     fun parse(reader: BufferedReader, problems: ProblemCollector, sink: (PlaylistEntry) -> Unit): Result {
         var header = PlaylistHeader()
-        val pending = Pending()
+        val pending = M3uPending()
         var count = 0
         var lineNo = 0
         var extinfLine = 0
@@ -63,16 +45,16 @@ internal class M3uParser {
                     extinfLine = lineNo
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> pending.group = line.substring(8).trim().ifEmpty { null }
-                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> parseOption(line.substring(11), pending)
-                line.startsWith("#KODIPROP:", ignoreCase = true) -> parseKodiProp(line.substring(10), pending)
-                line.startsWith("#EXTHTTP:", ignoreCase = true) -> parseJsonHeaders(line.substring(9), pending.headers)
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> M3uRules.option(line.substring(11), pending)
+                line.startsWith("#KODIPROP:", ignoreCase = true) -> M3uRules.kodiProp(line.substring(10), pending)
+                line.startsWith("#EXTHTTP:", ignoreCase = true) -> M3uRules.jsonHeaders(line.substring(9), pending.headers)
                 line.startsWith("#") -> Unit // other directives / comments
                 else -> {
                     val reason = StreamUrls.problem(line)
                     if (reason != null) {
                         problems.skip(lineNo, reason)
                     } else {
-                        sink(buildEntry(line, pending, header))
+                        sink(M3uRules.buildEntry(line, pending, header))
                         count++
                     }
                     pending.reset()
@@ -83,42 +65,7 @@ internal class M3uParser {
         return Result(header, count)
     }
 
-    private fun buildEntry(url: String, p: Pending, header: PlaylistHeader): PlaylistEntry {
-        val a = p.attributes
-        fun attr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> a[k]?.trim()?.takeIf { it.isNotEmpty() } }
-        val title = p.title?.trim()?.takeIf { it.isNotEmpty() } ?: attr("tvg-name") ?: StreamUrls.titleFromUrl(url)
-        // A rule in the #EXTM3U line applies to every channel that does not set its own.
-        fun headerAttr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> header.attributes[k]?.trim()?.takeIf { it.isNotEmpty() } }
-        val catchupType = attr("catchup", "catchup-type") ?: headerAttr("catchup", "catchup-type")
-        val catchupDays = (attr("catchup-days", "timeshift", "tvg-rec") ?: headerAttr("catchup-days", "timeshift", "tvg-rec"))?.toIntOrNull()
-        val catchupSource = attr("catchup-source") ?: headerAttr("catchup-source")
-        return PlaylistEntry(
-            title = title,
-            url = url,
-            group = attr("group-title") ?: p.group,
-            logoUrl = attr("tvg-logo", "logo"),
-            tvgId = attr("tvg-id", "channel-id"),
-            tvgName = attr("tvg-name"),
-            channelNumber = attr("tvg-chno", "channel-number", "tvg-num")?.toIntOrNull(),
-            durationSeconds = p.duration?.takeIf { it > 0 },
-            userAgent = p.userAgent ?: attr("user-agent", "http-user-agent") ?: header.userAgent,
-            referrer = p.referrer ?: attr("http-referrer", "referrer", "http-referer"),
-            headers = p.headers.toMap(),
-            catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays ?: catchupType?.let { 1 }, catchupSource) else null,
-            attributes = a,
-            drm = KodiDrm.parse(p.drmType, p.drmKey, p.drmLegacy, p.drmJson),
-        )
-    }
-
-    private fun parseHeader(line: String): PlaylistHeader {
-        val attrs = parseAttributes(line.substring("#EXTM3U".length), stopAtComma = false).first
-        val epg = listOfNotNull(attrs["url-tvg"], attrs["x-tvg-url"], attrs["tvg-url"])
-            .flatMap { it.split(',') }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        return PlaylistHeader(epgUrls = epg, userAgent = attrs["user-agent"] ?: attrs["http-user-agent"], attributes = attrs)
-    }
+    private fun parseHeader(line: String): PlaylistHeader = M3uRules.header(parseAttributes(line.substring("#EXTM3U".length), stopAtComma = false).first)
 
     private data class ExtInf(val duration: Long?, val attributes: Map<String, String>, val title: String)
 
@@ -168,8 +115,72 @@ internal class M3uParser {
         }
         return out to -1
     }
+}
 
-    private fun parseOption(option: String, p: Pending) {
+/** What has been read for the entry being built (since the last URL line). */
+internal class M3uPending {
+    var title: String? = null
+    var duration: Long? = null
+    var attributes: Map<String, String> = emptyMap()
+    var group: String? = null
+    var userAgent: String? = null
+    var referrer: String? = null
+    val headers = LinkedHashMap<String, String>()
+    var drmType: String? = null
+    var drmKey: String? = null
+    var drmLegacy: String? = null
+    var drmJson: String? = null
+
+    fun reset() {
+        title = null; duration = null; attributes = emptyMap(); group = null
+        userAgent = null; referrer = null; headers.clear()
+        drmType = null; drmKey = null; drmLegacy = null; drmJson = null
+    }
+}
+
+/**
+ * The M3U rules both parsers share: the playlist header from its attributes, an entry from what was read before its
+ * URL, and the `#EXTVLCOPT`, `#KODIPROP` and `#EXTHTTP` directives (the native parser passes their lines through raw,
+ * in order, and they are applied here exactly as the Kotlin parser applies them).
+ */
+internal object M3uRules {
+    fun header(attrs: Map<String, String>): PlaylistHeader {
+        val epg = listOfNotNull(attrs["url-tvg"], attrs["x-tvg-url"], attrs["tvg-url"])
+            .flatMap { it.split(',') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        return PlaylistHeader(epgUrls = epg, userAgent = attrs["user-agent"] ?: attrs["http-user-agent"], attributes = attrs)
+    }
+
+    fun buildEntry(url: String, p: M3uPending, header: PlaylistHeader): PlaylistEntry {
+        val a = p.attributes
+        fun attr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> a[k]?.trim()?.takeIf { it.isNotEmpty() } }
+        val title = p.title?.trim()?.takeIf { it.isNotEmpty() } ?: attr("tvg-name") ?: StreamUrls.titleFromUrl(url)
+        // A rule in the #EXTM3U line applies to every channel that does not set its own.
+        fun headerAttr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> header.attributes[k]?.trim()?.takeIf { it.isNotEmpty() } }
+        val catchupType = attr("catchup", "catchup-type") ?: headerAttr("catchup", "catchup-type")
+        val catchupDays = (attr("catchup-days", "timeshift", "tvg-rec") ?: headerAttr("catchup-days", "timeshift", "tvg-rec"))?.toIntOrNull()
+        val catchupSource = attr("catchup-source") ?: headerAttr("catchup-source")
+        return PlaylistEntry(
+            title = title,
+            url = url,
+            group = attr("group-title") ?: p.group,
+            logoUrl = attr("tvg-logo", "logo"),
+            tvgId = attr("tvg-id", "channel-id"),
+            tvgName = attr("tvg-name"),
+            channelNumber = attr("tvg-chno", "channel-number", "tvg-num")?.toIntOrNull(),
+            durationSeconds = p.duration?.takeIf { it > 0 },
+            userAgent = p.userAgent ?: attr("user-agent", "http-user-agent") ?: header.userAgent,
+            referrer = p.referrer ?: attr("http-referrer", "referrer", "http-referer"),
+            headers = p.headers.toMap(),
+            catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays ?: catchupType?.let { 1 }, catchupSource) else null,
+            attributes = a,
+            drm = KodiDrm.parse(p.drmType, p.drmKey, p.drmLegacy, p.drmJson),
+        )
+    }
+
+    fun option(option: String, p: M3uPending) {
         val key = option.substringBefore('=').trim().lowercase()
         val value = option.substringAfter('=', "").trim()
         when (key) {
@@ -179,7 +190,7 @@ internal class M3uParser {
         }
     }
 
-    private fun parseKodiProp(prop: String, p: Pending) {
+    fun kodiProp(prop: String, p: M3uPending) {
         val key = prop.substringBefore('=').trim().lowercase()
         val value = prop.substringAfter('=', "").trim()
         when (key) {
@@ -201,7 +212,7 @@ internal class M3uParser {
     }
 
     /** Minimal flat JSON object reader for `#EXTHTTP:{"User-Agent":"x","Referer":"y"}`. */
-    private fun parseJsonHeaders(json: String, into: MutableMap<String, String>) {
+    fun jsonHeaders(json: String, into: MutableMap<String, String>) {
         Regex(""""((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"""").findAll(json).forEach {
             val k = it.groupValues[1].replace("\\\"", "\"")
             val v = it.groupValues[2].replace("\\\"", "\"").replace("\\/", "/")
