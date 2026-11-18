@@ -124,34 +124,53 @@ object BrowseRows {
         pool: VodPool,
         random: List<MediaItem>,
         catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList(),
-    ): List<BrowseRow> = buildList {
-        fun row(id: String, title: String, note: String?, items: List<MediaItem>, min: Int = 3) {
-            val list = items.filter { kind.holds(it) }.distinctBy { it.key }.take(30)
-            if (list.size >= min) add(BrowseRow(id, title, note, list))
-        }
-        val movies = kind == LibraryKind.MOVIES
-        // Continue watching keeps episodes (they are what you resume), so it is filtered by the show's type, not the pool.
-        continuing.filter { kind.holds(it.type) }.distinctBy { it.key }.take(30)
-            .takeIf { it.isNotEmpty() }?.let { add(BrowseRow("continue", "Continue watching", null, it)) }
-        row("trending", if (movies) "Trending movies" else "Trending shows", "Trending this week on TMDB, from your sources", trending)
-        row("recent", if (movies) "New releases" else "New episodes", if (movies) "Newest on your sources" else "Shows added or updated on your sources", VodShelves.newReleases(pool))
-        row("top", "Top rated", "By your sources' ratings", VodShelves.topRated(pool))
-        row("picks", "Picks for you", "From what you watch on this TV", picks)
-        VodShelves.genres(pool).forEach { genre -> row("genre:$genre", genre, null, VodShelves.byGenre(pool, genre)) }
-        // 4K only where a server analysed the file (verified), never from a title.
-        row("uhd", "In 4K", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
-        row("random", if (movies) "Random movies" else "Random shows", "Shuffled once per session", random)
-        // A small library fills no shelf of three: show what there is rather than call the tab empty.
-        if (none { it.id != "continue" } && catalogs.isEmpty()) row("all", if (movies) "All movies" else "All shows", null, pool.all, min = 1)
-        // Add-on catalogs come after the app's own rows, one row per catalog, each named and credited.
-        catalogs.filter { it.type == kind.contentType }.forEach { c ->
-            val items = c.items.filter { kind.holds(it) }.distinctBy { it.key }.take(com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS)
-            add(
-                BrowseRow(
-                    c.id, c.title, "From ${c.addon}", items,
-                    status = when { c.failed -> RowStatus.FAILED; items.isEmpty() -> RowStatus.EMPTY; else -> RowStatus.OK },
-                    more = c.nextOffset != null && items.size < com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS,
-                ),
+        layout: com.magstrem.core.model.RowLayout = com.magstrem.core.model.RowLayout(),
+        hidden: Set<String> = emptySet(),
+    ): List<BrowseRow> {
+        val type = kind.contentType
+        val rows = buildList {
+            fun title(id: String) = com.magstrem.core.data.media.BuiltInRows.title(id, type) ?: id
+            fun row(id: String, note: String?, items: List<MediaItem>, min: Int = 3, name: String = title(id)) {
+                val list = items.filter { kind.holds(it) }.distinctBy { it.key }.take(30)
+                if (list.size >= min) add(BrowseRow(id, name, note, list))
+            }
+            val movies = kind == LibraryKind.MOVIES
+            // Continue watching keeps episodes (they are what you resume), so it is filtered by the show's type, not the pool.
+            continuing.filter { kind.holds(it.type) }.distinctBy { it.key }.take(30)
+                .takeIf { it.isNotEmpty() }?.let { add(BrowseRow("continue", title("continue"), null, it)) }
+            row("trending", "Trending this week on TMDB, from your sources", trending)
+            row("recent", if (movies) "Newest on your sources" else "Shows added or updated on your sources", VodShelves.newReleases(pool))
+            row("top", "By your sources' ratings", VodShelves.topRated(pool))
+            row("picks", "From what you watch on this TV", picks)
+            VodShelves.genres(pool).forEach { genre -> row("genre:$genre", null, VodShelves.byGenre(pool, genre)) }
+            // 4K only where a server analysed the file (verified), never from a title.
+            row("uhd", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
+            row("random", "Shuffled once per session", random)
+            // A small library fills no shelf of three: show what there is rather than call the tab empty.
+            if (none { it.id != "continue" } && catalogs.isEmpty()) row("all", null, pool.all, min = 1, name = if (movies) "All movies" else "All shows")
+            // Add-on catalogs come after the app's own rows, one row per catalog, each named and credited.
+            catalogs.filter { it.type == type }.forEach { c ->
+                val items = c.items.filter { kind.holds(it) }.distinctBy { it.key }.take(com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS)
+                add(
+                    BrowseRow(
+                        c.id, c.title, "From ${c.addon}", items,
+                        status = when { c.failed -> RowStatus.FAILED; items.isEmpty() -> RowStatus.EMPTY; else -> RowStatus.OK },
+                        more = c.nextOffset != null && items.size < com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS,
+                    ),
+                )
+            }
+        }.filter { it.id !in hidden }
+        // Merged rows take the place of their first member; then the viewer's order.
+        val byId = rows.associateBy { it.id }
+        return com.magstrem.core.data.media.RowPlan.plan(rows.map { it.id }, layout, type).mapNotNull { slot ->
+            val c = slot.custom ?: return@mapNotNull byId[slot.id]
+            if (c.id in hidden) return@mapNotNull null
+            val parts = slot.members.mapNotNull { byId[it] }
+            val items = com.magstrem.core.model.RowLayout.interleave(parts.map { it.items }) { it.key }.take(com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS)
+            BrowseRow(
+                c.id, c.title, "From " + parts.mapNotNull { it.note?.removePrefix("From ") }.distinct().joinToString(" + ").ifBlank { "your rows" }, items,
+                status = when { items.isNotEmpty() -> RowStatus.OK; parts.isNotEmpty() && parts.all { it.status == RowStatus.FAILED } -> RowStatus.FAILED; else -> RowStatus.EMPTY },
+                more = parts.any { it.more },
             )
         }
     }
@@ -174,11 +193,21 @@ class VodBrowseViewModel @Inject constructor(
     var lastOpened: String? = null
 
     private var catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList()
+    private var layout = com.magstrem.core.model.RowLayout()
+    private var hidden: Set<String> = emptySet()
+
+    /** The catalog rows a row id stands for: itself, or every member of a merged row. */
+    private fun membersOf(rowId: String): List<com.magstrem.core.data.media.CatalogShelf> =
+        layout.custom.firstOrNull { it.id == rowId }?.let { c -> catalogs.filter { it.id in c.members } } ?: catalogs.filter { it.id == rowId }
     private var publishNow: () -> Unit = {}
     private val paging = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     /** A failed catalog row's Retry: read its first page again. */
     fun retryCatalog(rowId: String) {
+        membersOf(rowId).filter { it.failed || layout.custom.none { c -> c.id == rowId } }.forEach { retryOne(it.id) }
+    }
+
+    private fun retryOne(rowId: String) {
         val c = catalogs.firstOrNull { it.id == rowId } ?: return
         viewModelScope.launch {
             val page = runCatching { library.catalogPage(c.sourceId, c.libraryId, 0) }
@@ -189,7 +218,9 @@ class VodBrowseViewModel @Inject constructor(
 
     /** The cursor is near the end of a catalog row: fetch its next page (once at a time per row). */
     fun loadMore(rowId: String) {
-        val c = catalogs.firstOrNull { it.id == rowId } ?: return
+        val members = membersOf(rowId)
+        if (members.size != 1 || members[0].id != rowId) { members.forEach { loadMore(it.id) }; return }
+        val c = members[0]
         val offset = c.nextOffset ?: return
         if (c.items.size >= com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS || !paging.add(rowId)) return
         viewModelScope.launch {
@@ -212,7 +243,7 @@ class VodBrowseViewModel @Inject constructor(
             var trending = emptyList<MediaItem>()
             var pool = VodPool(type, emptyList(), emptyList())
             var random = emptyList<MediaItem>()
-            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs), loading = !done) }
+            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs, layout, hidden), loading = !done) }
             publishNow = { publish(true) }
             launch {
                 progress.observeContinueWatching(30).collect { list ->
@@ -231,10 +262,16 @@ class VodBrowseViewModel @Inject constructor(
             trending = runCatching { withTimeoutOrNull(8_000) { library.getTrending(type) } }.getOrNull().orEmpty()
             // Add-on catalogs, one row each; rows the viewer hid stay out, and come back when switched on.
             launch {
-                settings.hiddenRows.distinctUntilChanged().collect { hidden ->
-                    catalogs = runCatching { library.catalogShelves(type, hidden) }.getOrDefault(emptyList())
+                settings.hiddenRows.distinctUntilChanged().collect { h ->
+                    hidden = h
+                    catalogs = runCatching { library.catalogShelves(type, h) }.getOrDefault(emptyList())
                     publish(true)
                 }
+            }
+            // The viewer's row order and merged rows (Settings → Rows); applied without fetching anything again.
+            launch {
+                kotlinx.coroutines.flow.combine(settings.rowOrder(type), settings.customRows) { o, c -> com.magstrem.core.model.RowLayout(o, c) }
+                    .distinctUntilChanged().collect { layout = it; publish(true) }
             }
             publish(true)
             // A source switched on or off for this tab in Settings: gather again (this job is replaced).

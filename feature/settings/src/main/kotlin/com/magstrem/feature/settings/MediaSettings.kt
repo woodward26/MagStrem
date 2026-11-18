@@ -67,7 +67,12 @@ data class MediaSourcesUiState(
     /** Each add-on's movie and series catalogs (row id, name, tab), for the row switches. */
     val catalogs: Map<Long, List<CatalogRowInfo>> = emptyMap(),
     val hiddenRows: Set<String> = emptySet(),
+    /** Add-on source ids, preferred first (the sources list shows add-ons in this order). */
+    val addonOrder: List<Long> = emptyList(),
 ) {
+    /** Add-ons only, in the viewer's order. */
+    val addons: List<MediaSourceInfo> get() = sources.filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
+
     fun shows(sourceId: Long, type: com.magstrem.core.model.VodContentType) = "$sourceId:${type.name}" !in excluded
 }
 
@@ -87,8 +92,13 @@ class MediaSourcesViewModel @Inject constructor(
     private val catalogs = MutableStateFlow<Map<Long, List<CatalogRowInfo>>>(emptyMap())
     val state: StateFlow<MediaSourcesUiState> = combine(
         combine(repo.observe(), pending, settings.vodExcluded, settings.vodLanding) { s, p, ex, landing -> MediaSourcesUiState(s, p, ex, landing) },
-        catalogs, settings.hiddenRows,
-    ) { base, cats, hidden -> base.copy(catalogs = cats, hiddenRows = hidden) }
+        catalogs, settings.hiddenRows, settings.addonOrder,
+    ) { base, cats, hidden, order ->
+        // Add-ons listed in the viewer's order of preference, after the servers and shares.
+        val (addons, others) = base.sources.partition { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
+        val sorted = com.magstrem.core.model.RowLayout.arrange(addons, order.map { it.toString() }) { it.id.toString() }
+        base.copy(sources = others + sorted, catalogs = cats, hiddenRows = hidden, addonOrder = sorted.map { it.id })
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MediaSourcesUiState())
 
     init {
@@ -105,6 +115,16 @@ class MediaSourcesViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Moves an add-on earlier (-1) or later (+1) in the order of preference: its streams win ties with other add-ons'
+     * streams of the same quality, its section comes first on title pages, and its catalog rows come first on the tabs
+     * (until rows are put in order by hand).
+     */
+    fun moveAddon(id: Long, delta: Int) {
+        val ids = state.value.addonOrder.map { it.toString() }
+        viewModelScope.launch { settings.setAddonOrder(com.magstrem.core.model.RowLayout.move(ids, id.toString(), delta).map { it.toLong() }) }
     }
 
     /** Shows or hides one catalog row on its tab; the tab updates at once. */
@@ -132,7 +152,13 @@ class MediaSourcesViewModel @Inject constructor(
 }
 
 @Composable
-fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onMetadata: () -> Unit, viewModel: MediaSourcesViewModel = hiltViewModel()) {
+fun MediaSourcesScreen(
+    onAdd: (MediaServerKind) -> Unit,
+    onPlex: () -> Unit,
+    onMetadata: () -> Unit,
+    onEditRows: (com.magstrem.core.model.VodContentType) -> Unit = {},
+    viewModel: MediaSourcesViewModel = hiltViewModel(),
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     AmbientBackground {
         LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -148,6 +174,13 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                     subtitle = "Which tab the remote's on-demand button opens: Movies, TV Shows, or the one you used last (kept when the TV restarts).",
                 )
             }
+            item {
+                Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MagButton("Rows on Movies", { onEditRows(com.magstrem.core.model.VodContentType.MOVIE) })
+                    MagButton("Rows on TV Shows", { onEditRows(com.magstrem.core.model.VodContentType.SERIES) })
+                    Text("Order, hide or merge rows", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                }
+            }
             items(s.sources, key = { it.id }) { src ->
                 val rows = s.catalogs[src.id].orEmpty()
                 GlassPanel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
@@ -161,6 +194,13 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                         for (type in com.magstrem.core.model.VodContentType.entries) {
                             val label = if (type == com.magstrem.core.model.VodContentType.SERIES) "TV Shows" else "Movies"
                             MagButton("$label: " + if (s.shows(src.id, type)) "on" else "off", { viewModel.toggleType(src.id, type) })
+                        }
+                        // Add-ons in order of preference: earlier wins ties and is listed first.
+                        val place = s.addonOrder.indexOf(src.id)
+                        if (place >= 0 && s.addonOrder.size > 1) {
+                            Text("Preference ${place + 1} of ${s.addonOrder.size}", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                            MagButton("Earlier", { viewModel.moveAddon(src.id, -1) }, enabled = place > 0, compact = true)
+                            MagButton("Later", { viewModel.moveAddon(src.id, 1) }, enabled = place < s.addonOrder.lastIndex, compact = true)
                         }
                         if (src.type != com.magstrem.core.model.MediaSourceType.XTREAM) {
                             MagButton(if (s.pendingDelete == src.id) "Press again to remove" else "Remove", { viewModel.delete(src.id) })

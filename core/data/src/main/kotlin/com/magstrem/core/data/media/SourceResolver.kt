@@ -46,6 +46,8 @@ data class VodSource(
     val externalUrl: String? = null,
     /** Size from the add-on's own text, when it gives one. */
     val sizeBytes: Long? = null,
+    /** The add-on's place in the viewer's add-on order (0 first); library copies come before any add-on anyway. */
+    val priority: Int = Int.MAX_VALUE,
 ) {
     override fun toString() = "VodSource($id, $kind, $provider)"
 }
@@ -89,6 +91,7 @@ class SourceResolver @Inject constructor(
         // Add-on streams, by IMDb id.
         launch {
             val (type, id) = stremioId(item, imdbOverride) ?: return@launch
+            val rankOf = runCatching { library.orderedAddons() }.getOrDefault(emptyList()).withIndex().associate { (i, src) -> src.id to i }
             runCatching { sources.addonClients() }.getOrDefault(emptyList()).forEach { addon ->
                 launch {
                     val streams = withTimeoutOrNull(15_000) { withContext(io) { runCatching { addon.streams(type, id) }.getOrDefault(emptyList()) } }.orEmpty()
@@ -101,6 +104,7 @@ class SourceResolver @Inject constructor(
                             StreamTags.parse(s.name, s.description), null,
                             playability = s.playability, externalUrl = s.externalUrl,
                             sizeBytes = com.magstrem.core.model.StreamPlayability.sizeBytes(s.description) ?: com.magstrem.core.model.StreamPlayability.sizeBytes(s.name),
+                            priority = rankOf[addon.sourceId] ?: Int.MAX_VALUE,
                         )
                     })
                 }
@@ -137,10 +141,12 @@ class SourceResolver @Inject constructor(
     }
 
     companion object {
-        /** Best first: resolution, HDR, remux, audio; library copies before add-on streams of equal rank. */
-        /** Best picture first; on a tie a library copy, then direct before debrid or browser, then the larger file. (The list groups by source.) */
+        /**
+         * Best picture first; on a tie a library copy, then direct before debrid or browser, then the add-on the viewer
+         * put first (Settings → Media sources), then the larger file. (The list groups by source.)
+         */
         val ORDER: Comparator<VodSource> = compareByDescending<VodSource> { it.tags.rank }.thenBy { it.kind.ordinal }
-            .thenBy { it.playability.ordinal }.thenByDescending { it.sizeBytes ?: 0L }
+            .thenBy { it.playability.ordinal }.thenBy { it.priority }.thenByDescending { it.sizeBytes ?: 0L }
 
         fun sameTitle(a: MediaItem, b: MediaItem): Boolean {
             fun norm(s: String) = s.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()

@@ -103,6 +103,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         /** Ids of rows the viewer hid (add-on catalog rows: "catalog:<source>:<catalog>"). */
         val hiddenRows = androidx.datastore.preferences.core.stringSetPreferencesKey("hidden_rows")
+        val customRows = stringPreferencesKey("custom_rows")
+        val addonOrder = stringPreferencesKey("addon_order")
+        val onlyPlayable = booleanPreferencesKey("only_playable")
+        val tmdbBannerDismissed = booleanPreferencesKey("tmdb_banner_dismissed")
+        val trailerAutoUnmute = booleanPreferencesKey("trailer_auto_unmute")
         /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
         val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
@@ -307,6 +312,32 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val cur = it[Keys.hiddenRows] ?: emptySet()
         it[Keys.hiddenRows] = if (hidden) cur + id else cur - id
     }
+
+    /** The viewer's row order on one tab (row ids, top first); empty = the app's own order. */
+    fun rowOrder(type: com.magstrem.core.model.VodContentType): Flow<List<String>> =
+        store.data.map { p -> p[stringPreferencesKey("row_order_${type.name}")].orEmpty().split('\n').filter { it.isNotBlank() } }
+    suspend fun setRowOrder(type: com.magstrem.core.model.VodContentType, ids: List<String>) =
+        store.edit { it[stringPreferencesKey("row_order_${type.name}")] = ids.joinToString("\n") }
+
+    /** Rows the viewer made by merging catalog rows (both tabs). */
+    val customRows: Flow<List<com.magstrem.core.model.CustomRow>> = store.data.map { com.magstrem.core.model.CustomRow.decode(it[Keys.customRows]) }
+    suspend fun setCustomRows(rows: List<com.magstrem.core.model.CustomRow>) = store.edit { it[Keys.customRows] = com.magstrem.core.model.CustomRow.encode(rows) }
+
+    /** Add-ons in the viewer's order of preference (source ids, first preferred); empty = the order they were added. */
+    val addonOrder: Flow<List<Long>> = store.data.map { p -> p[Keys.addonOrder].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() } }
+    suspend fun setAddonOrder(ids: List<Long>) = store.edit { it[Keys.addonOrder] = ids.joinToString(",") }
+
+    /** Title page: show only streams that play here (on by default), remembered between visits. */
+    val onlyPlayable: Flow<Boolean> = store.data.map { it[Keys.onlyPlayable] ?: true }
+    suspend fun setOnlyPlayable(on: Boolean) = store.edit { it[Keys.onlyPlayable] = on }
+
+    /** The TMDB invitation on Movies / TV Shows was answered with Not now (it does not come back). */
+    val tmdbBannerDismissed: Flow<Boolean> = store.data.map { it[Keys.tmdbBannerDismissed] ?: false }
+    suspend fun setTmdbBannerDismissed(dismissed: Boolean = true) = store.edit { it[Keys.tmdbBannerDismissed] = dismissed }
+
+    /** Expanding a trailer turns its sound on (other playback is lowered, not paused). On by default. */
+    val trailerAutoUnmute: Flow<Boolean> = store.data.map { it[Keys.trailerAutoUnmute] ?: true }
+    suspend fun setTrailerAutoUnmute(on: Boolean) = store.edit { it[Keys.trailerAutoUnmute] = on }
 
     /** Set once the setup wizard finished or was skipped, so it never comes back on its own. */
     val onboardingDone: Flow<Boolean> = store.data.map { it[Keys.onboardingDone] ?: false }

@@ -613,6 +613,7 @@ private fun MagStremApp(
                         else nav.navigate(AddServerRoute(k.name))
                     },
                     onEnterSecret = { kind -> nav.navigate(com.magstrem.feature.settings.ApiKeyEntryRoute(kind.name)) },
+                    onEditRows = { type -> nav.navigate(com.magstrem.feature.settings.RowEditorRoute(type.name)) },
                     onPlexLink = { nav.navigate(PlexLinkRoute) },
                     onMetadataKeys = { nav.navigate(MetadataKeysRoute) },
                     onOpenSpatialPosters = { nav.navigate(com.magstrem.feature.settings.SpatialPostersRoute) },

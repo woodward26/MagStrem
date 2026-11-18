@@ -29,4 +29,13 @@ class SourceGroupsTest {
         // Never hides the provider's own stream because an add-on has one too.
         assertThat(SourceGroups.arrange(sources.take(1), true).single().second.single().id).isEqualTo("lib")
     }
+
+    @Test fun `add-on sections follow the viewer's add-on order, unordered add-ons after`() {
+        fun ranked(id: String, provider: String, priority: Int) =
+            VodSource(id, SourceKind.ADDON, provider, id, null, StreamTags.parse(null, null), null, priority = priority)
+        val list = listOf(ranked("x", "Unordered", Int.MAX_VALUE), ranked("o1", "Second", 1), ranked("f1", "First", 0), ranked("o2", "Second", 1))
+        assertThat(SourceGroups.arrange(list, true).map { it.first }).containsExactly("First", "Second", "Unordered").inOrder()
+        // Inside a section nothing moves.
+        assertThat(SourceGroups.arrange(list, true).first { it.first == "Second" }.second.map { it.id }).containsExactly("o1", "o2").inOrder()
+    }
 }

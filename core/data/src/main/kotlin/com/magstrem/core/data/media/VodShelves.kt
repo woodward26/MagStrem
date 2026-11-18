@@ -104,3 +104,47 @@ data class CatalogShelf(
         }
     }
 }
+
+/** The app's own rows of a tab, by id, with their titles (genre rows are "genre:<name>", catalog rows [CatalogShelf.idOf]). */
+object BuiltInRows {
+    fun all(type: VodContentType): List<Pair<String, String>> {
+        val movies = type == VodContentType.MOVIE
+        return listOf(
+            "continue" to "Continue watching",
+            "trending" to if (movies) "Trending movies" else "Trending shows",
+            "recent" to if (movies) "New releases" else "New episodes",
+            "top" to "Top rated",
+            "picks" to "Picks for you",
+            "uhd" to "In 4K",
+            "random" to if (movies) "Random movies" else "Random shows",
+        )
+    }
+
+    fun title(id: String, type: VodContentType): String? = all(type).firstOrNull { it.first == id }?.second ?: id.removePrefix("genre:").takeIf { id.startsWith("genre:") }
+}
+
+/**
+ * How a tab's rows are laid out: catalog rows the viewer merged become one slot (where the first of them was), and
+ * the slots follow the viewer's order. Pure, shared by the browse page and the row editor so both show the same thing.
+ */
+object RowPlan {
+    /** One row on screen: [members] are the rows it is made of (itself, unless it is a merged row). */
+    data class Slot(val id: String, val members: List<String>, val custom: com.magstrem.core.model.CustomRow? = null)
+
+    fun plan(ids: List<String>, layout: com.magstrem.core.model.RowLayout, type: VodContentType): List<Slot> {
+        val present = ids.toSet()
+        val custom = layout.custom.filter { it.type == type && it.members.any { m -> m in present } }
+        val owner = HashMap<String, com.magstrem.core.model.CustomRow>()
+        custom.forEach { c -> c.members.forEach { m -> owner.putIfAbsent(m, c) } }
+        val placed = HashSet<String>()
+        val slots = ids.mapNotNull { id ->
+            val c = owner[id]
+            when {
+                c == null -> Slot(id, listOf(id))
+                placed.add(c.id) -> Slot(c.id, c.members.filter { it in present }, c)
+                else -> null
+            }
+        }
+        return com.magstrem.core.model.RowLayout.arrange(slots, layout.order) { it.id }
+    }
+}

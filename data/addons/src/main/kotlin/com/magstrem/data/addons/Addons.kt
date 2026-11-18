@@ -174,7 +174,8 @@ val ALLOWED_HEADERS = setOf("user-agent", "referer", "origin", "cookie", "accept
  */
 class StremioAddonClient(
     private val http: OkHttpClient,
-    private val sourceId: Long,
+    /** The media source this add-on is installed as (its place in the viewer's add-on order). */
+    val sourceId: Long,
     manifestUrl: String,
     val manifest: AddonManifest,
     private val peers: () -> List<StremioAddonClient> = { emptyList() },

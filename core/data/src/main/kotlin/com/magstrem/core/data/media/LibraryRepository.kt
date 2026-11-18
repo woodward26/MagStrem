@@ -13,6 +13,7 @@ import com.magstrem.data.mediaservers.MediaPage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -104,7 +105,8 @@ class LibraryRepository @Inject constructor(
      */
     suspend fun catalogShelves(type: com.magstrem.core.model.VodContentType, hidden: Set<String> = emptySet()): List<CatalogShelf> = coroutineScope {
         val excluded = settings?.vodExcludedSources(type).orEmpty()
-        val addons = runCatching { sources.all() }.getOrDefault(emptyList()).filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON && it.id !in excluded }
+        // In the viewer's add-on order, so catalog rows follow it until rows are ordered by hand.
+        val addons = runCatching { orderedAddons() }.getOrDefault(emptyList()).filter { it.id !in excluded }
         addons.flatMap { src ->
             val libs = runCatching { libraries(src.id) }.getOrDefault(emptyList())
             libs.filter { CatalogShelf.typeOf(it.kind) == type && CatalogShelf.idOf(src.id, it.id) !in hidden }.map { lib -> src to lib }
@@ -117,6 +119,35 @@ class LibraryRepository @Inject constructor(
                 )
             }
         }.awaitAll()
+    }
+
+    /** A row the editor lists: id, title, and the add-on it comes from (catalog rows only). */
+    data class RowInfo(val id: String, val title: String, val addon: String? = null) {
+        val isCatalog get() = id.startsWith("catalog:")
+    }
+
+    /**
+     * Every row a tab can show, in the app's order, for the row editor: the app's own rows, the genre rows of the
+     * gathered titles, and each add-on catalog (listed from the add-on's manifest; no catalog page is fetched).
+     */
+    suspend fun rowCatalogue(type: com.magstrem.core.model.VodContentType): List<RowInfo> = coroutineScope {
+        val genres = async { runCatching { VodShelves.genres(vodPool(type)) }.getOrDefault(emptyList()) }
+        val excluded = settings?.vodExcludedSources(type).orEmpty()
+        val catalogRows = runCatching { orderedAddons() }.getOrDefault(emptyList()).filter { it.id !in excluded }.flatMap { src ->
+            runCatching { libraries(src.id) }.getOrDefault(emptyList()).filter { CatalogShelf.typeOf(it.kind) == type }
+                .map { RowInfo(CatalogShelf.idOf(src.id, it.id), it.name, src.name) }
+        }
+        val builtIn = BuiltInRows.all(type).map { RowInfo(it.first, it.second) }
+        // Genre rows sit between "Picks for you" and "In 4K", as on the page.
+        val split = builtIn.indexOfFirst { it.id == "uhd" }
+        builtIn.take(split) + genres.await().map { RowInfo("genre:$it", it) } + builtIn.drop(split) + catalogRows
+    }
+
+    /** Installed add-ons in the viewer's order of preference (Settings → Media sources); unordered ones after, as added. */
+    suspend fun orderedAddons(): List<com.magstrem.core.model.MediaSourceInfo> {
+        val addons = sources.all().filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
+        val order = settings?.addonOrder?.first().orEmpty()
+        return com.magstrem.core.model.RowLayout.arrange(addons, order.map { it.toString() }) { it.id.toString() }
     }
 
     /** Forget the gathered titles (sources added, removed or switched off); Random keeps its seeds. */

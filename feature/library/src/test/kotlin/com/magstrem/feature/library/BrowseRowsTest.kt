@@ -83,4 +83,34 @@ class BrowseRowsTest {
         val tv = BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, emptyList(), emptyList()), emptyList(), shelves)
         assertThat(tv.map { it.id }).containsExactly("catalog:9:new")
     }
+
+    @Test fun `merged rows interleave their members in the first one's place, and the viewer's order and hidden rows apply`() {
+        fun shelf(id: String, addon: String, items: List<MediaItem>, next: Int? = null) =
+            com.magstrem.core.data.media.CatalogShelf("catalog:9:$id", "Cat $id", addon, 9, id, com.magstrem.core.model.VodContentType.MOVIE, items, next)
+        val shelves = listOf(
+            shelf("a", "One", listOf(m("a1"), m("a2"), m("shared"))),
+            shelf("b", "Two", listOf(m("b1"), m("shared"), m("b2")), next = 30),
+            shelf("c", "Three", listOf(m("c1"))),
+        )
+        val all = (1..3).map { m("p$it", 7.0) }
+        val p = pool(LibraryKind.MOVIES, all, all)
+        val merged = com.magstrem.core.model.CustomRow("custom:1", com.magstrem.core.model.VodContentType.MOVIE, "My films", listOf("catalog:9:a", "catalog:9:b"))
+        val rows = BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), p, emptyList(), shelves, com.magstrem.core.model.RowLayout(custom = listOf(merged)))
+        assertThat(rows.map { it.id }).containsExactly("recent", "top", "custom:1", "catalog:9:c").inOrder()
+        val row = rows.single { it.id == "custom:1" }
+        assertThat(row.title).isEqualTo("My films")
+        assertThat(row.note).isEqualTo("From One + Two")
+        assertThat(row.items.map { it.title }).containsExactly("a1", "b1", "a2", "shared", "b2").inOrder()
+        assertThat(row.more).isTrue()
+        // The viewer's order: named rows first in that order, the rest after in their own order; hidden rows left out.
+        val ordered = BrowseRows.build(
+            LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), p, emptyList(), shelves,
+            com.magstrem.core.model.RowLayout(order = listOf("catalog:9:c", "custom:1", "gone"), custom = listOf(merged)), hidden = setOf("top"),
+        )
+        assertThat(ordered.map { it.id }).containsExactly("catalog:9:c", "custom:1", "recent").inOrder()
+        // A merged row of the other tab, or one whose rows are all gone, changes nothing.
+        val other = merged.copy(type = com.magstrem.core.model.VodContentType.SERIES)
+        assertThat(BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), p, emptyList(), shelves, com.magstrem.core.model.RowLayout(custom = listOf(other))).map { it.id })
+            .containsExactly("recent", "top", "catalog:9:a", "catalog:9:b", "catalog:9:c").inOrder()
+    }
 }
