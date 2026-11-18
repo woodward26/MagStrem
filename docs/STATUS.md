@@ -18,7 +18,7 @@ lint, but has not been run.
   performance check walk; no TV results yet]
 - The playlist and programme row mapping are shared top-level functions now (the check measures the same work).
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 584 unit and Robolectric tests, 0 failures · lint clean · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. The check has not been run on a TV.
 
 ## 0.39.1 (2026-11-18): team logos on the score bug and in the guide
 
