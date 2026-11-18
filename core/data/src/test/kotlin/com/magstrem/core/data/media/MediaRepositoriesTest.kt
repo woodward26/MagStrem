@@ -79,6 +79,10 @@ class MediaRepositoriesTest {
                     "/addon/cfg-SECRET/manifest.json" -> ok("""{"id":"org.example.pd","version":"1.0.0","name":"Public Domain","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"pd","name":"Classics"}]}""")
                     "/addon/cfg-SECRET/catalog/movie/pd.json" -> ok("""{"metas":[{"id":"pd1","type":"movie","name":"The General"}]}""")
                     "/addon/cfg-SECRET/stream/movie/pd1.json" -> ok("""{"streams":[{"url":"https://cdn.example/general.mp4"}]}""")
+                    "/two/manifest.json" -> ok("""{"id":"org.two","version":"1.0.0","name":"Two","resources":["catalog"],"types":["movie","series","channel"],"catalogs":[{"type":"movie","id":"m","name":"Movie picks","extra":[{"name":"skip"}]},{"type":"series","id":"s","name":"Show picks"},{"type":"channel","id":"c","name":"Channels"}]}""")
+                    "/two/catalog/movie/m.json" -> ok("""{"metas":[""" + (1..30).joinToString(",") { "{\"id\":\"m$it\",\"type\":\"movie\",\"name\":\"Movie $it\"}" } + "]}")
+                    "/two/catalog/movie/m/skip=30.json" -> ok("""{"metas":[{"id":"m31","type":"movie","name":"Movie 31"}]}""")
+                    "/two/catalog/series/s.json" -> ok("""{"metas":[{"id":"s1","type":"series","name":"Show 1"}]}""")
                     "/int/cat/manifest.json" -> ok("""{"id":"org.int.cat","version":"1.0.0","name":"Cat","resources":["catalog"],"types":["movie","series"],"catalogs":[{"type":"movie","id":"a","name":"A"},{"type":"series","id":"b","name":"B"}]}""")
                     "/int/str/manifest.json" -> ok("""{"id":"org.int.str","version":"1.0.0","name":"Str","resources":["stream"],"types":["movie"],"catalogs":[]}""")
                     "/int/unconf/manifest.json" -> ok("""{"id":"org.int.unconf","version":"1.0.0","name":"Needs setup","resources":["stream"],"types":["movie"],"catalogs":[],"behaviorHints":{"configurable":true,"configurationRequired":true}}""")
@@ -310,5 +314,24 @@ class MediaRepositoriesTest {
         // The same add-on twice is refused, not duplicated.
         assertThat(integrations.validateAndSave(kind, server.url("/int/cat/manifest.json").toString())).isInstanceOf(com.magstrem.core.data.integrations.ValidationResult.Invalid::class.java)
         assertThat(integrations.isSaved(kind)).isTrue()
+    }
+
+    @Test fun `add-on catalogs become one row each in the right tab, page on, and can be hidden`() = runBlocking<Unit> {
+        val id = sources.addAddon(server.url("/two/manifest.json").toString())
+        val movie = com.magstrem.core.model.VodContentType.MOVIE
+        val shelves = typed.catalogShelves(movie)
+        assertThat(shelves.map { it.title }).containsExactly("Movie picks") // the series catalog is on TV Shows; channels are skipped
+        val row = shelves.single()
+        assertThat(row.items).hasSize(30)
+        assertThat(row.nextOffset).isNotNull()
+        val next = typed.catalogPage(id, row.libraryId, row.nextOffset!!)
+        assertThat(next.items.map { it.title }).containsExactly("Movie 31")
+        assertThat(typed.catalogShelves(com.magstrem.core.model.VodContentType.SERIES).map { it.title }).containsExactly("Show picks")
+        // Hidden rows stay out; nothing else changes.
+        assertThat(typed.catalogShelves(movie, hidden = setOf(row.id))).isEmpty()
+        // A second read within the hour comes from memory, not the add-on.
+        val before = server.requestCount
+        typed.catalogPage(id, row.libraryId, 0)
+        assertThat(server.requestCount).isEqualTo(before)
     }
 }

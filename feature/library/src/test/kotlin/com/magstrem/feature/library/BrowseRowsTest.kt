@@ -59,4 +59,28 @@ class BrowseRowsTest {
         assertThat(rows.single().title).isEqualTo("All shows")
         assertThat(BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, emptyList(), emptyList()), emptyList())).isEmpty()
     }
+
+    @Test fun `each add-on catalog is its own row in its own tab, and failed or empty catalogs say so`() {
+        fun shelf(id: String, type: com.magstrem.core.model.VodContentType, items: List<MediaItem>, failed: Boolean = false, next: Int? = null) =
+            com.magstrem.core.data.media.CatalogShelf("catalog:9:$id", "Cat $id", "Addon", 9, id, type, items, next, failed)
+        val movies = (1..4).map { m("c$it") }
+        val shelves = listOf(
+            shelf("top", com.magstrem.core.model.VodContentType.MOVIE, movies, next = 30),
+            shelf("new", com.magstrem.core.model.VodContentType.SERIES, listOf(m("s1", type = MediaType.SERIES))),
+            shelf("down", com.magstrem.core.model.VodContentType.MOVIE, emptyList(), failed = true),
+            shelf("none", com.magstrem.core.model.VodContentType.MOVIE, emptyList()),
+        )
+        val all = (1..3).map { m("p$it", 7.0) }
+        val rows = BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.MOVIES, all, all), emptyList(), shelves)
+        val catalogRows = rows.filter { it.id.startsWith("catalog:") }
+        assertThat(catalogRows.map { it.id }).containsExactly("catalog:9:top", "catalog:9:down", "catalog:9:none").inOrder() // the series one is not on Movies
+        assertThat(catalogRows[0].note).isEqualTo("From Addon")
+        assertThat(catalogRows[0].more).isTrue()
+        assertThat(catalogRows[1].status).isEqualTo(RowStatus.FAILED)
+        assertThat(catalogRows[2].status).isEqualTo(RowStatus.EMPTY)
+        // App rows come first; add-on rows after, as peers.
+        assertThat(rows.indexOfFirst { it.id == "recent" }).isLessThan(rows.indexOfFirst { it.id.startsWith("catalog:") })
+        val tv = BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, emptyList(), emptyList()), emptyList(), shelves)
+        assertThat(tv.map { it.id }).containsExactly("catalog:9:new")
+    }
 }

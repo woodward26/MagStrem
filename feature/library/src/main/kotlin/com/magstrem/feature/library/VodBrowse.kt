@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -97,7 +98,18 @@ import javax.inject.Inject
 
 /** One shelf of the browse page. [id] is stable, for keys and focus memory. */
 @Immutable
-data class BrowseRow(val id: String, val title: String, val note: String?, val items: List<MediaItem>)
+data class BrowseRow(
+    val id: String,
+    val title: String,
+    val note: String?,
+    val items: List<MediaItem>,
+    val status: RowStatus = RowStatus.OK,
+    /** More pages to load when the cursor nears the end (add-on catalogs). */
+    val more: Boolean = false,
+)
+
+/** OK rows show their titles; a failed catalog shows a Retry tile; an empty one says so (it never vanishes silently). */
+enum class RowStatus { OK, FAILED, EMPTY }
 
 /**
  * The rows of one tab, cut from that tab's [VodPool] (so no row can hold the other type); pure, so it is
@@ -111,6 +123,7 @@ object BrowseRows {
         trending: List<MediaItem>,
         pool: VodPool,
         random: List<MediaItem>,
+        catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList(),
     ): List<BrowseRow> = buildList {
         fun row(id: String, title: String, note: String?, items: List<MediaItem>, min: Int = 3) {
             val list = items.filter { kind.holds(it) }.distinctBy { it.key }.take(30)
@@ -129,7 +142,18 @@ object BrowseRows {
         row("uhd", "In 4K", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
         row("random", if (movies) "Random movies" else "Random shows", "Shuffled once per session", random)
         // A small library fills no shelf of three: show what there is rather than call the tab empty.
-        if (none { it.id != "continue" }) row("all", if (movies) "All movies" else "All shows", null, pool.all, min = 1)
+        if (none { it.id != "continue" } && catalogs.isEmpty()) row("all", if (movies) "All movies" else "All shows", null, pool.all, min = 1)
+        // Add-on catalogs come after the app's own rows, one row per catalog, each named and credited.
+        catalogs.filter { it.type == kind.contentType }.forEach { c ->
+            val items = c.items.filter { kind.holds(it) }.distinctBy { it.key }.take(com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS)
+            add(
+                BrowseRow(
+                    c.id, c.title, "From ${c.addon}", items,
+                    status = when { c.failed -> RowStatus.FAILED; items.isEmpty() -> RowStatus.EMPTY; else -> RowStatus.OK },
+                    more = c.nextOffset != null && items.size < com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS,
+                ),
+            )
+        }
     }
 }
 
@@ -138,6 +162,7 @@ data class BrowseUiState(val kind: LibraryKind? = null, val rows: List<BrowseRow
 @HiltViewModel
 class VodBrowseViewModel @Inject constructor(
     private val library: LibraryRepository,
+    private val settings: com.magstrem.core.datastore.SettingsRepository,
     private val progress: ProgressRepository,
     private val recommendations: RecommendationRepository,
 ) : ViewModel() {
@@ -147,6 +172,33 @@ class VodBrowseViewModel @Inject constructor(
 
     /** The card opened last ("row|key"), so coming back from its page lands on it. */
     var lastOpened: String? = null
+
+    private var catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList()
+    private var publishNow: () -> Unit = {}
+    private val paging = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** A failed catalog row's Retry: read its first page again. */
+    fun retryCatalog(rowId: String) {
+        val c = catalogs.firstOrNull { it.id == rowId } ?: return
+        viewModelScope.launch {
+            val page = runCatching { library.catalogPage(c.sourceId, c.libraryId, 0) }
+            catalogs = catalogs.map { if (it.id == rowId) it.copy(items = page.getOrNull()?.items.orEmpty(), nextOffset = page.getOrNull()?.nextOffset, failed = page.isFailure) else it }
+            publishNow()
+        }
+    }
+
+    /** The cursor is near the end of a catalog row: fetch its next page (once at a time per row). */
+    fun loadMore(rowId: String) {
+        val c = catalogs.firstOrNull { it.id == rowId } ?: return
+        val offset = c.nextOffset ?: return
+        if (c.items.size >= com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS || !paging.add(rowId)) return
+        viewModelScope.launch {
+            val page = runCatching { library.catalogPage(c.sourceId, c.libraryId, offset) }.getOrNull()
+            catalogs = catalogs.map { if (it.id == rowId) it.copy(items = (it.items + page?.items.orEmpty()).distinctBy { i -> i.key }, nextOffset = page?.nextOffset?.takeIf { page.items.isNotEmpty() }) else it }
+            paging.remove(rowId)
+            publishNow()
+        }
+    }
 
     /** [refresh]: gather the titles again rather than reuse this session's (Refresh on the empty page). */
     fun load(kind: LibraryKind, refresh: Boolean = false) {
@@ -160,7 +212,8 @@ class VodBrowseViewModel @Inject constructor(
             var trending = emptyList<MediaItem>()
             var pool = VodPool(type, emptyList(), emptyList())
             var random = emptyList<MediaItem>()
-            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random), loading = !done) }
+            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs), loading = !done) }
+            publishNow = { publish(true) }
             launch {
                 progress.observeContinueWatching(30).collect { list ->
                     continuing = list.filter { e -> kind.holds(e.type) }.map { e ->
@@ -176,6 +229,13 @@ class VodBrowseViewModel @Inject constructor(
             random = runCatching { library.getRandomBatch(type, 20) }.getOrDefault(emptyList())
             publish(false)
             trending = runCatching { withTimeoutOrNull(8_000) { library.getTrending(type) } }.getOrNull().orEmpty()
+            // Add-on catalogs, one row each; rows the viewer hid stay out, and come back when switched on.
+            launch {
+                settings.hiddenRows.distinctUntilChanged().collect { hidden ->
+                    catalogs = runCatching { library.catalogShelves(type, hidden) }.getOrDefault(emptyList())
+                    publish(true)
+                }
+            }
             publish(true)
             // A source switched on or off for this tab in Settings: gather again (this job is replaced).
             // Only this tab's switches count: turning a source off for TV Shows leaves Movies alone.
@@ -233,7 +293,7 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
                 )
             }
             items(s.rows, key = { it.id }, contentType = { "shelf" }) { row ->
-                Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) })
+                Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) })
             }
         }
     }
@@ -271,7 +331,7 @@ private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> U
 }
 
 @Composable
-private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit) {
+private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit, onRetry: () -> Unit = {}, onNearEnd: () -> Unit = {}) {
     val rowHasFocus = remember { mutableStateOf(false) }
     Column {
         SectionTitle(row.title, Modifier.padding(start = 2.dp), note = row.note)
@@ -282,7 +342,15 @@ private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarg
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             atScreenEdge = false,
         ) {
-            items(row.items, key = { it.key.encode() }, contentType = { "poster" }) { item ->
+            if (row.status == RowStatus.FAILED) item(key = "retry") {
+                MagButton("Couldn't load — Retry", onRetry, modifier = Modifier.padding(vertical = 40.dp))
+            }
+            if (row.status == RowStatus.EMPTY) item(key = "empty") {
+                Text("No items in this catalog", color = MagColors.TextSecondary, modifier = Modifier.padding(vertical = 48.dp, horizontal = 8.dp))
+            }
+            itemsIndexed(row.items, key = { _, it -> it.key.encode() }, contentType = { _, _ -> "poster" }) { index, item ->
+                // Within three of the end of a catalog row that has more: the next page is fetched (lazily, once).
+                if (row.more && index >= row.items.size - 3) LaunchedEffect(row.items.size) { onNearEnd() }
                 val target = restoreTarget == "${row.id}|${item.key.encode()}"
                 BrowseCard(
                     item, rowHasFocus,

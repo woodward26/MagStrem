@@ -33,7 +33,7 @@ class LibraryRepository @Inject constructor(
     private val metadata: MetadataRepository? = null,
     private val settings: com.magstrem.core.datastore.SettingsRepository? = null,
 ) {
-    private companion object { const val POOL_TTL_MS = 10 * 60_000L }
+    private companion object { const val POOL_TTL_MS = 10 * 60_000L; const val CATALOG_TTL_MS = 60 * 60_000L }
 
     // ---- Movies / TV Shows tabs: one repository, typed accessors (coroutine functions, not flows) ----
 
@@ -82,8 +82,45 @@ class LibraryRepository @Inject constructor(
     /** The same shuffle for the whole session, per type. */
     suspend fun getRandomBatch(type: com.magstrem.core.model.VodContentType, size: Int): List<MediaItem> = shuffle.row(vodPool(type), size)
 
+    // ---- Add-on catalogs: one row each ----
+
+    private val catalogPages = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MediaPage>>()
+
+    /**
+     * One page of an add-on catalog, kept in memory for an hour (the same page is not fetched twice while browsing).
+     * Each request is bounded (20 s); a slow or broken add-on fails this page only.
+     */
+    suspend fun catalogPage(sourceId: Long, libraryId: String, offset: Int, now: Long = System.currentTimeMillis()): MediaPage {
+        val key = "$sourceId|$libraryId|$offset"
+        catalogPages[key]?.takeIf { now - it.first < CATALOG_TTL_MS }?.let { return it.second }
+        val page = withTimeoutOrNull(20_000) { page(sourceId, libraryId, offset, 30) } ?: throw java.io.IOException("The add-on did not answer in time")
+        catalogPages[key] = now to page
+        return page
+    }
+
+    /**
+     * Every movie or series catalog of every add-on that is switched on for [type], each as its own shelf with its
+     * first page (fetched in parallel). Catalogs of other types are skipped; rows the viewer hid are left out.
+     */
+    suspend fun catalogShelves(type: com.magstrem.core.model.VodContentType, hidden: Set<String> = emptySet()): List<CatalogShelf> = coroutineScope {
+        val excluded = settings?.vodExcludedSources(type).orEmpty()
+        val addons = runCatching { sources.all() }.getOrDefault(emptyList()).filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON && it.id !in excluded }
+        addons.flatMap { src ->
+            val libs = runCatching { libraries(src.id) }.getOrDefault(emptyList())
+            libs.filter { CatalogShelf.typeOf(it.kind) == type && CatalogShelf.idOf(src.id, it.id) !in hidden }.map { lib -> src to lib }
+        }.map { (src, lib) ->
+            async {
+                val page = runCatching { catalogPage(src.id, lib.id, 0) }
+                CatalogShelf(
+                    CatalogShelf.idOf(src.id, lib.id), lib.name, src.name, src.id, lib.id, type,
+                    items = page.getOrNull()?.items.orEmpty().filter { it.contentType == type }, nextOffset = page.getOrNull()?.nextOffset, failed = page.isFailure,
+                )
+            }
+        }.awaitAll()
+    }
+
     /** Forget the gathered titles (sources added, removed or switched off); Random keeps its seeds. */
-    fun clearVodPools() { pools.clear(); shuffle.reset() }
+    fun clearVodPools() { pools.clear(); shuffle.reset(); catalogPages.clear() }
 
     suspend fun libraries(sourceId: Long): List<MediaLibrary> = guarded(sourceId) { sources.client(sourceId).libraries() }
 

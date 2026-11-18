@@ -64,9 +64,15 @@ data class MediaSourcesUiState(
     val excluded: Set<String> = emptySet(),
     /** What the remote's on-demand button opens: MOVIE, SERIES or LAST. */
     val landing: String = "MOVIE",
+    /** Each add-on's movie and series catalogs (row id, name, tab), for the row switches. */
+    val catalogs: Map<Long, List<CatalogRowInfo>> = emptyMap(),
+    val hiddenRows: Set<String> = emptySet(),
 ) {
     fun shows(sourceId: Long, type: com.magstrem.core.model.VodContentType) = "$sourceId:${type.name}" !in excluded
 }
+
+/** One add-on catalog as a row the viewer can show or hide. */
+data class CatalogRowInfo(val rowId: String, val name: String, val tab: String)
 
 /** The choices for the on-demand button, in the order the setting cycles through them. */
 internal val VOD_LANDINGS = listOf("MOVIE" to "Movies", "SERIES" to "TV Shows", "LAST" to "The tab used last")
@@ -75,12 +81,37 @@ internal val VOD_LANDINGS = listOf("MOVIE" to "Movies", "SERIES" to "TV Shows", 
 class MediaSourcesViewModel @Inject constructor(
     private val repo: MediaSourceRepository,
     private val settings: com.magstrem.core.datastore.SettingsRepository,
+    private val library: com.magstrem.core.data.media.LibraryRepository,
 ) : ViewModel() {
     private val pending = MutableStateFlow<Long?>(null)
-    val state: StateFlow<MediaSourcesUiState> = combine(repo.observe(), pending, settings.vodExcluded, settings.vodLanding) { s, p, ex, landing -> MediaSourcesUiState(s, p, ex, landing) }
+    private val catalogs = MutableStateFlow<Map<Long, List<CatalogRowInfo>>>(emptyMap())
+    val state: StateFlow<MediaSourcesUiState> = combine(
+        combine(repo.observe(), pending, settings.vodExcluded, settings.vodLanding) { s, p, ex, landing -> MediaSourcesUiState(s, p, ex, landing) },
+        catalogs, settings.hiddenRows,
+    ) { base, cats, hidden -> base.copy(catalogs = cats, hiddenRows = hidden) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MediaSourcesUiState())
 
-    init { viewModelScope.launch { runCatching { repo.ensureXtreamSources() } } }
+    init {
+        viewModelScope.launch { runCatching { repo.ensureXtreamSources() } }
+        // Each add-on's movie and series catalogs, for the row switches (other catalog types are not rows).
+        viewModelScope.launch {
+            repo.observe().collect { list ->
+                catalogs.value = list.filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }.associate { src ->
+                    src.id to runCatching { library.libraries(src.id) }.getOrDefault(emptyList()).mapNotNull { lib ->
+                        com.magstrem.core.data.media.CatalogShelf.typeOf(lib.kind)?.let { t ->
+                            CatalogRowInfo(com.magstrem.core.data.media.CatalogShelf.idOf(src.id, lib.id), lib.name, if (t == com.magstrem.core.model.VodContentType.SERIES) "TV Shows" else "Movies")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Shows or hides one catalog row on its tab; the tab updates at once. */
+    fun toggleRow(rowId: String) {
+        val hidden = rowId in state.value.hiddenRows
+        viewModelScope.launch { settings.setRowHidden(rowId, !hidden) }
+    }
 
     /** A source's titles of one type on or off in that tab (the tab gathers again on its own). */
     fun toggleType(sourceId: Long, type: com.magstrem.core.model.VodContentType) {
@@ -118,6 +149,7 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                 )
             }
             items(s.sources, key = { it.id }) { src ->
+                val rows = s.catalogs[src.id].orEmpty()
                 GlassPanel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column(Modifier.weight(1f)) {
@@ -133,6 +165,12 @@ fun MediaSourcesScreen(onAdd: (MediaServerKind) -> Unit, onPlex: () -> Unit, onM
                         if (src.type != com.magstrem.core.model.MediaSourceType.XTREAM) {
                             MagButton(if (s.pendingDelete == src.id) "Press again to remove" else "Remove", { viewModel.delete(src.id) })
                         } else Text("Managed with its playlist", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    }
+                }
+                // An add-on's catalogs: each is its own row on its tab, shown or hidden here.
+                if (rows.isNotEmpty()) Column(Modifier.padding(start = 24.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    rows.forEach { r ->
+                        com.magstrem.core.designsystem.SwitchRow(r.name, r.rowId !in s.hiddenRows, { viewModel.toggleRow(r.rowId) }, subtitle = "Row on ${r.tab}")
                     }
                 }
             }

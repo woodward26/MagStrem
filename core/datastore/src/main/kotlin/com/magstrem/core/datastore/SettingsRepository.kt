@@ -101,6 +101,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodLanding = stringPreferencesKey("vod_landing_tab")
         val vodLast = stringPreferencesKey("vod_last_tab")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
+        /** Ids of rows the viewer hid (add-on catalog rows: "catalog:<source>:<catalog>"). */
+        val hiddenRows = androidx.datastore.preferences.core.stringSetPreferencesKey("hidden_rows")
         /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
         val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
@@ -297,6 +299,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setEpgValidators(sourceId: Long, fetchedAt: Long, encoded: String?) = store.edit { prefs ->
         val rest = prefs[Keys.epgValidators].orEmpty().filterNot { it.startsWith("$sourceId|") }.toSet()
         prefs[Keys.epgValidators] = if (encoded == null) rest else rest + "$sourceId|$fetchedAt|$encoded"
+    }
+
+    /** Rows the viewer hid on Movies / TV Shows; shown again by switching them back on. */
+    val hiddenRows: Flow<Set<String>> = store.data.map { it[Keys.hiddenRows] ?: emptySet() }
+    suspend fun setRowHidden(id: String, hidden: Boolean) = store.edit {
+        val cur = it[Keys.hiddenRows] ?: emptySet()
+        it[Keys.hiddenRows] = if (hidden) cur + id else cur - id
     }
 
     /** Set once the setup wizard finished or was skipped, so it never comes back on its own. */

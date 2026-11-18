@@ -72,3 +72,35 @@ class SessionShuffle(private val seedFor: (VodContentType) -> Long = { kotlin.ra
     /** A new session's worth of shuffles (after the sources change). */
     fun reset() { rows.clear() }
 }
+
+/**
+ * One add-on catalog as its own row: a catalog is a row, never merged into a generic "add-ons" bucket. [failed]: the
+ * first page could not be read (the row shows a Retry tile rather than vanishing); [nextOffset]: where the next page
+ * starts, or null at the end.
+ */
+data class CatalogShelf(
+    val id: String,
+    val title: String,
+    val addon: String,
+    val sourceId: Long,
+    val libraryId: String,
+    val type: VodContentType,
+    val items: List<MediaItem>,
+    val nextOffset: Int?,
+    val failed: Boolean = false,
+) {
+    companion object {
+        /** Stable row id across sessions: the add-on's source and the catalog's own id. */
+        fun idOf(sourceId: Long, libraryId: String) = "catalog:$sourceId:$libraryId"
+
+        /** Most a catalog row loads, however many pages the add-on has. */
+        const val MAX_ITEMS = 500
+
+        /** Only movie and series catalogs are rows, each in its own tab; any other type is skipped. */
+        fun typeOf(kind: MediaType): VodContentType? = when (kind) {
+            MediaType.MOVIE -> VodContentType.MOVIE
+            MediaType.SERIES -> VodContentType.SERIES
+            else -> null
+        }
+    }
+}
