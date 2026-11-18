@@ -148,13 +148,18 @@ object AddonManifests {
 /** One playable stream an add-on offers: [name] and [description] are the add-on's own text about it. */
 data class AddonStream(
     val addon: String,
+    /** The playable address for [StreamPlayability.DIRECT] streams; empty otherwise. Never logged. */
     val url: String,
     val headers: Map<String, String>,
     val name: String?,
     val description: String?,
     val subtitles: List<ExternalSubtitle>,
+    val playability: com.magstrem.core.model.StreamPlayability = com.magstrem.core.model.StreamPlayability.DIRECT,
+    /** The web page for [StreamPlayability.EXTERNAL_ONLY] streams. */
+    val externalUrl: String? = null,
 ) {
-    override fun toString() = "AddonStream(addon=$addon, name=$name, url=<redacted>)"
+    // Stream addresses and torrent hashes are never printed.
+    override fun toString() = "AddonStream(addon=$addon, name=$name, playability=$playability)"
 }
 
 /** Request headers an add-on may ask for on its stream URLs; anything else (e.g. Host, Authorization) is dropped. */
@@ -268,14 +273,19 @@ class StremioAddonClient(
     fun streams(type: String, id: String): List<AddonStream> {
         if (!manifest.provides("stream", type, id)) return emptyList()
         return get(resourcePath("stream", type, id)).arr("streams").mapNotNull { it as? JsonObject }.mapNotNull { s ->
-            val url = s.s("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return@mapNotNull null
+            // Every kind is classified: direct links play, torrents and web pages are offered with what they need,
+            // YouTube ids and unknown kinds are left out. The hash itself is not kept: only that there is one.
+            val playability = com.magstrem.core.model.StreamPlayability.of(s.s("url"), s.s("infoHash"), s.s("externalUrl"), s.s("ytId"))
+            if (playability == com.magstrem.core.model.StreamPlayability.UNPLAYABLE) return@mapNotNull null
             val headers = (s.obj("behaviorHints")?.obj("proxyHeaders")?.obj("request")).orEmpty()
                 .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
                 .filter { (k, _) -> k.lowercase() in ALLOWED_HEADERS }.toMap()
             AddonStream(
-                addon = manifest.name, url = url, headers = headers,
+                addon = manifest.name, url = if (playability == com.magstrem.core.model.StreamPlayability.DIRECT) s.s("url").orEmpty() else "", headers = headers,
                 name = s.s("name"), description = s.s("description") ?: s.s("title"),
                 subtitles = subtitlesFrom(s.arr("subtitles")),
+                playability = playability,
+                externalUrl = s.s("externalUrl")?.takeIf { playability == com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY },
             )
         }
     }

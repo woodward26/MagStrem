@@ -136,7 +136,20 @@ fun DetailsScreen(
     var landed by remember(item?.key) { mutableStateOf(false) }
     LaunchedEffect(item?.key, playTarget?.key) { if (!landed && playTarget != null) landed = playFocus.requestWhenReady() }
     // A source chosen in a list: a library copy plays as itself, an add-on stream as the title it was found for.
-    val playSource: (MediaItem, VodSource) -> Unit = { forItem, src -> src.item?.let { onPlay(it, false) } ?: onPlaySource(forItem, src.id) }
+    // Only direct streams reach the player: a torrent explains what it needs, a web page opens in the browser.
+    var needsDebrid by remember { mutableStateOf<VodSource?>(null) }
+    var externalNote by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val playSource: (MediaItem, VodSource) -> Unit = { forItem, src ->
+        when (src.playability) {
+            com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> needsDebrid = src
+            com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY -> src.externalUrl?.let { url ->
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .onFailure { externalNote = "This TV has no web browser to open that link." }
+            }
+            else -> src.item?.let { onPlay(it, false) } ?: onPlaySource(forItem, src.id)
+        }
+    }
 
     CompositionLocalProvider(LocalMagAccent provides (accent?.let { MagAccent(it) } ?: LocalMagAccent.current)) {
         Box(Modifier.fillMaxSize().background(MagColors.Background)) {
@@ -187,6 +200,25 @@ fun DetailsScreen(
             // ---- An episode's sources, over the right pane ----
             s.sourcesFor?.takeIf { it.type == MediaType.EPISODE }?.let { ep ->
                 SourcesDrawer(ep, s.drawerSources, onPick = { src -> viewModel.hideSources(); playSource(ep, src) }, onClose = viewModel::hideSources, modifier = Modifier.align(Alignment.CenterEnd))
+            needsDebrid?.let { src ->
+                val close = remember { FocusRequester() }
+                LaunchedEffect(src.id) { close.requestWhenReady() }
+                androidx.activity.compose.BackHandler { needsDebrid = null }
+                com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.Center).width(560.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("This stream needs a debrid service", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "${src.provider} lists it as a torrent. Set up a debrid service on ${src.provider}'s own web page; it will then list direct links that play here. MagStrem does not play torrents itself.",
+                            style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                        )
+                        com.magstrem.core.designsystem.MagButton("OK", { needsDebrid = null }, modifier = Modifier.focusRequester(close))
+                    }
+                }
+            }
+            externalNote?.let { note ->
+                LaunchedEffect(note) { kotlinx.coroutines.delay(4_000); externalNote = null }
+                Text(note, color = MagColors.Amber, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+            }
             }
         }
     }
@@ -321,16 +353,29 @@ private fun SourcesPane(sources: List<VodSource>?, firstFocus: FocusRequester, o
         TvButtonRow(Modifier.padding(bottom = 8.dp), atScreenEdge = false) {
             present.forEach { f -> com.magstrem.core.designsystem.MagChip(f.label, selected = f == filter, onClick = { filter = f }) }
         }
-        val shown = sources.orEmpty().filter(filter.keep)
+        var onlyPlayable by rememberSaveable { mutableStateOf(true) }
+        val hiddenByPlayable = SourceGroups.hiddenCount(sources.orEmpty())
+        if (hiddenByPlayable > 0) com.magstrem.core.designsystem.MagChip(
+            if (onlyPlayable) "Only playable · $hiddenByPlayable more need debrid or a browser" else "Showing every stream",
+            selected = onlyPlayable, onClick = { onlyPlayable = !onlyPlayable }, modifier = Modifier.padding(bottom = 8.dp),
+        )
+        val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable)
         when {
             sources == null -> LoadingSpinner(Modifier.padding(top = 30.dp).align(Alignment.CenterHorizontally))
-            shown.isEmpty() -> Text(
-                if (sources.isEmpty()) "No way to play this was found in your sources or add-ons." else "Nothing matches this filter.",
+            groups.isEmpty() -> Text(
+                if (sources.isEmpty()) "No streams available for this title in your sources or add-ons." else "Nothing matches this filter.",
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
             )
             else -> LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
-                itemsIndexed(shown, key = { _, src -> src.id }, contentType = { _, _ -> "source" }) { i, src ->
-                    SourceRow(src, if (i == 0) Modifier.focusRequester(firstFocus) else Modifier, onClick = { onPick(src) }, onLongClick = { inspect = src })
+                var first = true
+                groups.forEach { (header, list) ->
+                    item(key = "h:$header", contentType = "header") { Tag(header, Modifier.padding(top = 6.dp)) }
+                    list.forEach { src ->
+                        val isFirst = first.also { first = false }
+                        item(key = src.id, contentType = "source") {
+                            SourceRow(src, if (isFirst) Modifier.focusRequester(firstFocus) else Modifier, onClick = { onPick(src) }, onLongClick = { inspect = src })
+                        }
+                    }
                 }
             }
         }
@@ -347,6 +392,10 @@ private fun SourceRow(src: VodSource, modifier: Modifier, onClick: () -> Unit, o
                 Spacer(Modifier.weight(1f))
                 src.tags.sizeBytes?.let { Text(StreamTags.sizeLabel(it), style = MaterialTheme.typography.labelSmall, color = MagColors.TextSecondary) }
                 src.tags.seeders?.let { Text("$it peers", style = MaterialTheme.typography.labelSmall, color = MagColors.TextSecondary) }
+                // What it takes to play: direct, debrid, or a browser.
+                src.playability.chip?.takeIf { src.kind == SourceKind.ADDON }?.let { chip ->
+                    OutlineBadge(chip, color = when (src.playability) { com.magstrem.core.model.StreamPlayability.DIRECT -> MagColors.Sky; com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> MagColors.Amber; else -> MagColors.TextSecondary })
+                }
             }
             Text(src.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val badges = src.tags.badges + listOfNotNull(src.tags.release?.takeIf { it != "REMUX" })

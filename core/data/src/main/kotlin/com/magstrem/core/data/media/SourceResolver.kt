@@ -40,6 +40,12 @@ data class VodSource(
     val tags: StreamTags,
     /** The library item to play, for library copies. */
     val item: MediaItem?,
+    /** Library copies are always direct; add-on streams may need a debrid service or a browser. */
+    val playability: com.magstrem.core.model.StreamPlayability = com.magstrem.core.model.StreamPlayability.DIRECT,
+    /** The page to open for an add-on stream that only plays in a browser. */
+    val externalUrl: String? = null,
+    /** Size from the add-on's own text, when it gives one. */
+    val sizeBytes: Long? = null,
 ) {
     override fun toString() = "VodSource($id, $kind, $provider)"
 }
@@ -90,7 +96,12 @@ class SourceResolver @Inject constructor(
                     add(streams.mapIndexed { i, s ->
                         val sourceId = "addon:${addon.manifest.id}:$type:$id:$i"
                         chosen[sourceId] = s
-                        VodSource(sourceId, SourceKind.ADDON, s.addon, s.name?.lines()?.joinToString(" ")?.trim().orEmpty().ifBlank { s.addon }, s.description, StreamTags.parse(s.name, s.description), null)
+                        VodSource(
+                            sourceId, SourceKind.ADDON, s.addon, s.name?.lines()?.joinToString(" ")?.trim().orEmpty().ifBlank { s.addon }, s.description,
+                            StreamTags.parse(s.name, s.description), null,
+                            playability = s.playability, externalUrl = s.externalUrl,
+                            sizeBytes = com.magstrem.core.model.StreamPlayability.sizeBytes(s.description) ?: com.magstrem.core.model.StreamPlayability.sizeBytes(s.name),
+                        )
                     })
                 }
             }
@@ -99,7 +110,7 @@ class SourceResolver @Inject constructor(
 
     /** The player request for an add-on stream chosen from [resolve], resuming [item] unless [fromStart]. Null if unknown. */
     suspend fun request(sourceId: String, item: MediaItem, fromStart: Boolean): PlaybackRequest? {
-        val s = chosen[sourceId] ?: return null
+        val s = chosen[sourceId]?.takeIf { it.playability == com.magstrem.core.model.StreamPlayability.DIRECT } ?: return null
         val resume = if (fromStart) null else (item.progress ?: runCatching { progress.resolve(item) }.getOrNull())
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
         return PlaybackRequest(channelId = -1, url = s.url, headers = s.headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles)
@@ -127,7 +138,9 @@ class SourceResolver @Inject constructor(
 
     companion object {
         /** Best first: resolution, HDR, remux, audio; library copies before add-on streams of equal rank. */
+        /** Best picture first; on a tie a library copy, then direct before debrid or browser, then the larger file. (The list groups by source.) */
         val ORDER: Comparator<VodSource> = compareByDescending<VodSource> { it.tags.rank }.thenBy { it.kind.ordinal }
+            .thenBy { it.playability.ordinal }.thenByDescending { it.sizeBytes ?: 0L }
 
         fun sameTitle(a: MediaItem, b: MediaItem): Boolean {
             fun norm(s: String) = s.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()

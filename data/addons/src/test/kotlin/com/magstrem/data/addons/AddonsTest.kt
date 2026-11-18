@@ -46,8 +46,9 @@ class AddonsTest {
                         {"id":"exs1:1:2","title":"Chapter 2","season":1,"episode":2,"released":"1936-01-08T00:00:00.000Z"},
                         {"id":"exs1:1:1","title":"Chapter 1","season":1,"episode":1},{"id":"exs1:2:1","title":"Return","season":2,"episode":1}]}}""")
                     "/films/stream/movie/ex1.json" -> ok("""{"streams":[
-                        {"infoHash":"abcdef0123456789abcdef0123456789abcdef01","name":"Torrent"},
+                        {"infoHash":"abcdef0123456789abcdef0123456789abcdef01","name":"Torrent","title":"Nosferatu.1080p.mkv 3.2 GB"},
                         {"ytId":"xyz","name":"YouTube"},
+                        {"externalUrl":"https://watch.example/nosferatu","name":"Web"},
                         {"url":"https://cdn.example/nosferatu.mp4","name":"HD","behaviorHints":{"notWebReady":true,"proxyHeaders":{"request":{"User-Agent":"Example","Host":"evil","Authorization":"Bearer x"}}},
                          "subtitles":[{"id":"1","url":"https://subs.example/n.vtt","lang":"eng"}]}]}""")
                     "/films/stream/movie/ex2.json" -> ok("""{"streams":[{"infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}""")
@@ -120,17 +121,21 @@ class AddonsTest {
         assertThat(paths).contains("/subs/subtitles/movie/ex1.json")
     }
 
-    @Test fun `every playable stream is listed with the add-on's own text, torrents and others left out`() {
+    @Test fun `every stream kind is classified - direct, torrent needing debrid, web page, YouTube left out`() {
         val url = server.url("/films/manifest.json").toString()
         val (_, m) = StremioAddonClient.fetchManifest(http, url)
         val films = StremioAddonClient(http, 7, url, m)
         val streams = films.streams("movie", "ex1")
-        assertThat(streams.map { it.name }).containsExactly("HD")
-        assertThat(streams.single().addon).isEqualTo("Example Films")
-        assertThat(streams.single().headers).containsExactly("User-Agent", "Example")
-        assertThat(streams.single().subtitles.map { it.language }).containsExactly("eng")
-        assertThat(streams.single().toString()).doesNotContain("cdn.example")
-        assertThat(films.streams("movie", "ex2")).isEmpty() // only a torrent
+        assertThat(streams.map { it.name to it.playability }).containsExactly("Torrent" to com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED, "Web" to com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY, "HD" to com.magstrem.core.model.StreamPlayability.DIRECT).inOrder()
+        val hd = streams.single { it.playability == com.magstrem.core.model.StreamPlayability.DIRECT }
+        assertThat(hd.addon).isEqualTo("Example Films")
+        assertThat(hd.headers).containsExactly("User-Agent", "Example")
+        assertThat(hd.subtitles.map { it.language }).containsExactly("eng")
+        // No stream address or torrent hash in anything printed.
+        streams.forEach { s -> assertThat(s.toString()).doesNotContain("cdn.example"); assertThat(s.toString()).doesNotContain("abcdef0123") }
+        assertThat(streams.single { it.playability == com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED }.url).isEmpty() // nothing to play directly
+        assertThat(streams.single { it.playability == com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY }.externalUrl).isEqualTo("https://watch.example/nosferatu")
+        assertThat(films.streams("movie", "ex2").map { it.playability }).containsExactly(com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED)
         assertThat(films.streams("tv", "ex1")).isEmpty() // not a type it serves
     }
 
