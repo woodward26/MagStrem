@@ -119,7 +119,13 @@ class FanViewViewModel @Inject constructor(private val data: SportsDataProvider)
 enum class TeamFilter { AWAY, BOTH, HOME }
 
 /** What a focused chip points out on the field. */
-enum class FieldHighlight { NONE, RUNNERS, COUNT, LAST_PITCH, LAST_BALL }
+enum class FieldHighlight {
+    NONE, RUNNERS, COUNT, LAST_PITCH, LAST_BALL,
+    /** American football: the line of scrimmage, the line to gain, the drive so far, the latest snap. */
+    BALL, LINE_TO_GAIN, DRIVE, LAST_PLAY,
+    /** Basketball and hockey: three-point attempts, the latest shot, shots on goal, goals. */
+    THREES, LAST_SHOT, ON_GOAL, GOALS,
+}
 
 /**
  * Fan View around the picture: [split] of the width is the picture (16:9, top left), the rest a column of game data on
@@ -158,6 +164,8 @@ fun FanViewContent(
 ) {
     val filter = remember { mutableStateOf(TeamFilter.BOTH) }
     val highlight = remember { mutableStateOf(FieldHighlight.NONE) }
+    // The list row in focus under a picture (its index among the picture's marks), or -1.
+    val focusedMark = remember { mutableStateOf(-1) }
     // Leaving a panel on the side of the picture puts the cursor back on the picture.
     val toVideo = Modifier.focusProperties {
         // Requesting focus here redirects the move; it must not also be cancelled (a cancelled move carries on to the
@@ -182,7 +190,7 @@ fun FanViewContent(
         }
         // Beside the picture: score, the field, the matchup.
         SideColumn(
-            game, filter, highlight,
+            game, filter, highlight, focusedMark,
             Modifier.align(Alignment.TopEnd).width(maxWidth * (1f - split)).fillMaxHeight().background(MagColors.Night)
                 .padding(horizontal = 12.dp, vertical = 12.dp)
                 .focusRequester(sideFocus).then(toVideo).onFocusChanged { onPanelFocus(it.hasFocus) }.focusGroup(),
@@ -193,7 +201,7 @@ fun FanViewContent(
 // ---------------- the right column ----------------
 
 @Composable
-private fun SideColumn(game: State<LiveGameState?>, filter: MutableState<TeamFilter>, highlight: MutableState<FieldHighlight>, modifier: Modifier) {
+private fun SideColumn(game: State<LiveGameState?>, filter: MutableState<TeamFilter>, highlight: MutableState<FieldHighlight>, focusedMark: MutableState<Int>, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ScoreHeader(game)
         val fixture = game.value?.fixture
@@ -202,13 +210,36 @@ private fun SideColumn(game: State<LiveGameState?>, filter: MutableState<TeamFil
             MagChip("Both", filter.value == TeamFilter.BOTH, { filter.value = TeamFilter.BOTH })
             MagChip(teamAbbr(fixture.home), filter.value == TeamFilter.HOME, { filter.value = TeamFilter.HOME })
         }
-        val isBaseball by remember { derivedStateOf { game.value?.baseball != null } }
-        if (isBaseball) {
-            BaseballField(game, filter, highlight, Modifier.fillMaxWidth().aspectRatio(1.8f))
-            FieldChips(game, highlight)
-            MatchupCard(game)
-        } else {
-            LastPlay(game)
+        // Only a change of sport recomposes this choice; plays within it are read by the pictures and lists below.
+        val sport by remember { derivedStateOf { fanSport(game.value) } }
+        when (sport) {
+            FanSport.BASEBALL -> {
+                BaseballField(game, filter, highlight, Modifier.fillMaxWidth().aspectRatio(1.8f))
+                FieldChips(game, highlight)
+                MatchupCard(game)
+            }
+            FanSport.FOOTBALL -> {
+                FootballField(game, filter, highlight, focusedMark, Modifier.fillMaxWidth().aspectRatio(2.25f))
+                Legend(FootballLegend)
+                FootballChips(game, highlight)
+                val rows = remember { derivedStateOf { footballRows(game.value?.football) } }
+                MarkList("THIS DRIVE", rows, focusedMark, Modifier.weight(1f))
+            }
+            FanSport.BASKETBALL -> {
+                BasketballCourt(game, filter, highlight, focusedMark, Modifier.fillMaxWidth().aspectRatio(94f / 50f))
+                Legend(ShotLegend)
+                BasketballChips(game, highlight)
+                val rows = remember { derivedStateOf { basketballRows(game.value) } }
+                MarkList("SHOTS", rows, focusedMark, Modifier.weight(1f))
+            }
+            FanSport.HOCKEY -> {
+                HockeyRink(game, filter, highlight, focusedMark, Modifier.fillMaxWidth().aspectRatio(200f / 85f))
+                Legend(RinkLegend)
+                HockeyChips(game, highlight)
+                val rows = remember { derivedStateOf { hockeyRows(game.value) } }
+                MarkList("SHOTS", rows, focusedMark, Modifier.weight(1f))
+            }
+            FanSport.OTHER -> LastPlay(game)
         }
     }
 }
@@ -230,7 +261,7 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${f.awayScore ?: "–"}  –  ${f.homeScore ?: "–"}", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
             Text(
-                listOfNotNull(f.league.name, g.baseball?.inningLabel ?: f.clock).joinToString(" · "),
+                listOfNotNull(f.league.name, g.baseball?.inningLabel ?: periodLabel(g) ?: f.clock).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = if (f.status.isLive) MagColors.Live else MagColors.Mute, maxLines = 1,
             )
         }
@@ -348,7 +379,7 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
 }
 
 @Composable
-private fun LegendRow(color: Color, label: String) {
+internal fun LegendRow(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
         Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = Color.White)
@@ -456,6 +487,7 @@ private fun GameCard(game: State<LiveGameState?>, modifier: Modifier) {
             s.pitcher?.let { Text("Pitching ${it.name} · ${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             s.batter?.let { Text("At bat ${it.name} · ${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Sky, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+        SituationSummary(game)
         WinProbability(game)
     }
 }
@@ -517,7 +549,7 @@ private fun PlayersList(game: State<LiveGameState?>, players: State<List<PlayerS
                         }
                         Column(Modifier.weight(1f)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(p.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Text(p.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 p.position?.let { Text(it, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp), color = MagColors.Mute) }
                             }
                             Text(p.line, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)

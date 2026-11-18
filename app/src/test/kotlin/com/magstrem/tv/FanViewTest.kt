@@ -28,7 +28,19 @@ import androidx.compose.ui.test.pressKey
 import com.google.common.truth.Truth.assertThat
 import com.magstrem.core.data.sports.MockSportsDataProvider
 import com.magstrem.core.designsystem.MagStremTheme
+import com.magstrem.core.model.BasketballSituation
+import com.magstrem.core.model.Drive
+import com.magstrem.core.model.DrivePlay
+import com.magstrem.core.model.DriveSummary
 import com.magstrem.core.model.Fixture
+import com.magstrem.core.model.FootballSituation
+import com.magstrem.core.model.HockeyShot
+import com.magstrem.core.model.HockeyShotKind
+import com.magstrem.core.model.HockeySituation
+import com.magstrem.core.model.LiveGameState
+import com.magstrem.core.model.PlayerStat
+import com.magstrem.core.model.Shot
+import com.magstrem.core.model.TeamSide
 import com.magstrem.core.model.League
 import com.magstrem.core.model.MatchStatus
 import com.magstrem.core.model.Sport
@@ -58,7 +70,7 @@ class FanViewTest {
         0L, MatchStatus.LIVE,
     )
     private val mock = MockSportsDataProvider(game)
-    private val state = mutableStateOf(mock.state(0))
+    private val state = mutableStateOf<LiveGameState?>(mock.state(0))
     private val players = mutableStateOf(mock.players(0))
     private val videoFocus = FocusRequester()
     private val sideFocus = FocusRequester()
@@ -135,4 +147,99 @@ class FanViewTest {
         compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }; compose.waitForIdle()
         assertThat(videoFocused).isTrue()
     }
+
+    // ---------------- American football, basketball, hockey (hand-built states in the shapes the ESPN parser makes) ----------------
+
+    private fun fixture(sport: Sport, league: String, home: Team, away: Team, hs: Int, a: Int) =
+        Fixture("ESPN:x:${sport.name}", sport, League(league, league), home, away, 0L, MatchStatus.LIVE, homeScore = hs, awayScore = a)
+    private val kc = Team("12", "Kansas City Chiefs", alternates = listOf("KC"))
+    private val nyj = Team("20", "New York Jets", alternates = listOf("NYJ"))
+
+    private fun football(snaps: Int): LiveGameState {
+        // KC from its own 25: 6 yards a snap, the last a loss of 2.
+        var on = 25
+        val plays = (1..snaps).map { i ->
+            val y = if (i == snaps && snaps > 1) -2 else 3
+            on += y
+            DrivePlay("Snap $i for $y yards", "Rush", on, y)
+        }
+        val down = 2; val dist = 4
+        return LiveGameState(
+            fixture(Sport.AMERICAN_FOOTBALL, "NFL", kc, nyj, 14, 10),
+            winProbabilityHome = 0.71f,
+            football = FootballSituation(
+                quarter = 3, clock = "8:12", possession = TeamSide.HOME, down = down, distance = dist, ballOn = on,
+                downDistanceText = "2nd & 4 at ${if (on < 50) "KC $on" else "NYJ ${100 - on}"}",
+                drive = Drive(TeamSide.HOME, "$snaps plays, ${on - 25} yards", 25, plays),
+                drives = listOf(DriveSummary(TeamSide.AWAY, "Field Goal", ""), DriveSummary(TeamSide.HOME, "Touchdown", "")),
+            ),
+        )
+    }
+
+    @Test fun `American football - the drive on the field, its chips and its snaps reachable by remote, video untouched`() {
+        state.value = football(5)
+        players.value = listOf(PlayerStat("Patrick Mahomes", TeamSide.HOME, "QB", "C/ATT 12/18 · 140 YDS · 1 TD"))
+        content()
+        compose.waitForIdle()
+        listOf("Q3 8:12", "2nd & 4 at KC 35", "To gain: KC 39", "KC drive: 5 plays, 10 yards", "Last snap", "THIS DRIVE", "Snap 5 for -2 yards", "Earlier: NYJ Field Goal, KC Touchdown", "Patrick Mahomes")
+            .forEach { assertThat(shown(it)).isTrue() }
+        val before = videoCompositions
+        for (n in 6..15) { state.value = football(n); compose.waitForIdle() }
+        assertThat(videoCompositions).isEqualTo(before)
+        assertThat(shown("Snap 15 for -2 yards")).isTrue()
+        // Into the column, down through the chips to the snaps.
+        compose.runOnIdle { sideFocus.requestFocus() }
+        compose.waitForIdle()
+        repeat(6) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }; compose.waitForIdle() }
+        assertThat(focusedText()).contains("Snap")
+        File("build/screenshots").mkdirs()
+        compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/44-fan-view-football.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }; compose.waitForIdle()
+        assertThat(videoFocused).isTrue()
+    }
+
+    @Test fun `basketball - the shot chart with made and missed, field-goal chips and the shots list`() {
+        val det = Team("8", "Detroit Pistons", alternates = listOf("DET")); val lal = Team("13", "Los Angeles Lakers", alternates = listOf("LAL"))
+        val shots = (0 until 40).map { i ->
+            val side = if (i % 2 == 0) TeamSide.HOME else TeamSide.AWAY
+            val three = i % 3 == 0
+            val r = if (three) 24f else 4f + (i % 5) * 3f
+            val a = Math.toRadians((i * 37 % 160 - 80).toDouble())
+            Shot(25f + (r * kotlin.math.sin(a)).toFloat(), (r * kotlin.math.cos(a)).toFloat(), i % 4 != 1, if (three) 3 else 2, side, "Player $i", "Player $i ${if (i % 4 != 1) "makes" else "misses"} a shot")
+        }
+        state.value = LiveGameState(fixture(Sport.BASKETBALL, "NBA", det, lal, 98, 101), basketball = BasketballSituation(4, "4:48", shots))
+        players.value = listOf(PlayerStat("Austin Reaves", TeamSide.AWAY, "G", "PTS 34 · REB 5 · AST 3 · FG 13-25"))
+        content()
+        compose.waitForIdle()
+        val made = { side: TeamSide -> shots.filter { it.side == side }.let { "${it.count { s -> s.made }}/${it.size}" } }
+        listOf("Q4 4:48", "LAL FG ${made(TeamSide.AWAY)} · DET FG ${made(TeamSide.HOME)}", "3PT", "Last: Player 39", "SHOTS", "Player 39 makes a shot", "FG LAL", "Austin Reaves")
+            .forEach { assertThat(shown(it)).isTrue() }
+        compose.runOnIdle { sideFocus.requestFocus() }
+        compose.waitForIdle()
+        repeat(2) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }; compose.waitForIdle() }
+        assertThat(focusedText()).containsMatch("FG|3PT|Last")
+        File("build/screenshots").mkdirs()
+        compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/45-fan-view-basketball.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    @Test fun `hockey - the shot map, shots on goal per team, strength and the shots list`() {
+        val wpg = Team("28", "Winnipeg Jets", alternates = listOf("WPG")); val tb = Team("20", "Tampa Bay Lightning", alternates = listOf("TB"))
+        val kinds = listOf(HockeyShotKind.ON_GOAL, HockeyShotKind.MISSED, HockeyShotKind.BLOCKED, HockeyShotKind.ON_GOAL, HockeyShotKind.GOAL)
+        val shots = (0 until 30).map { i ->
+            val side = if (i % 3 == 0) TeamSide.AWAY else TeamSide.HOME
+            HockeyShot(40f + (i * 7 % 50), (i * 13 % 70) - 35f, kinds[i % kinds.size], side, "Skater $i", "Skater $i ${kinds[i % kinds.size].name.lowercase().replace('_', ' ')}")
+        }
+        val h = HockeySituation(3, "9:11", "Power Play", shots)
+        state.value = LiveGameState(fixture(Sport.ICE_HOCKEY, "NHL", wpg, tb, 3, 0), hockey = h)
+        players.value = emptyList()
+        content()
+        compose.waitForIdle()
+        listOf("P3 9:11", "Shots TB ${h.onGoal(TeamSide.AWAY)} · WPG ${h.onGoal(TeamSide.HOME)}", "Goals (6)", "Power Play", "Last: Skater 29", "Skater 29 goal", "Shots on goal")
+            .forEach { assertThat(shown(it)).isTrue() }
+        File("build/screenshots").mkdirs()
+        compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/46-fan-view-hockey.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    private fun focusedText() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+        .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.joinToString()
 }
