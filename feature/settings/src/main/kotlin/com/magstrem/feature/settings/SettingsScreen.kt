@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -145,7 +147,9 @@ fun SettingsScreen(
     ) {
         Row(Modifier.fillMaxSize().padding(start = 28.dp, end = Spacing.SafeHorizontal, top = 30.dp, bottom = Spacing.SafeVertical), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             // ---- Rail (~28%) ----
-            Column(Modifier.weight(0.28f).fillMaxHeight().focusRestorer().focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Scrollable: with more areas than fit (Developer options in debug builds), an item below the edge would
+            // otherwise be laid out with no size at the top left corner, and Left would land on it instead of the menu.
+            Column(Modifier.weight(0.28f).fillMaxHeight().focusRestorer().focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 6.dp, bottom = 12.dp)) {
                     Text("Settings", style = MaterialTheme.typography.displaySmall)
                     if (state.refreshing) LoadingSpinner(size = 20.dp)
