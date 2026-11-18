@@ -63,6 +63,21 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
           node --version && /usr/bin/ffmpeg -version | head -1
 
+      # The native playlist/guide parsers (rust_core/, docs/NATIVE.md): a pinned Rust toolchain with the two Android
+      # targets, cargo-ndk and the NDK. The JVM tests also build the library for the runner and test both the native
+      # parsers and the Kotlin fallback.
+      - name: Rust toolchain, cargo-ndk and NDK
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi
+          rustup default 1.97.0
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+          rustc --version && cargo ndk --version
+
+      - name: Rust tests
+        working-directory: rust_core
+        run: cargo test --release --locked
+
       - name: Version
         id: version
         run: |

@@ -52,4 +52,9 @@ for so in $SOS; do
   [ -z "$bad" ] || fail "$(basename "$so") LOAD alignment $bad (< 16 KB)"
 done
 ok "arm64 native libraries ($(echo "$SOS" | wc -l)): LOAD segments 16 KB aligned"
+# The native playlist/guide parsers (rust_core) for both ABIs; without them the app silently uses the Kotlin parsers.
+for abi in arm64-v8a armeabi-v7a; do
+  [ -f "$TMP/lib/$abi/libmagstrem_core.so" ] || fail "libmagstrem_core.so missing for $abi"
+done
+ok "native parsers: libmagstrem_core.so for arm64-v8a and armeabi-v7a"
 echo "PASS"
