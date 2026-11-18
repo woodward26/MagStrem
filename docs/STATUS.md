@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.41.0 (2026-11-18): native playlist and guide parsers (Rust)
+
+Details: [`NATIVE.md`](NATIVE.md).
+
+- UTF-8 M3U playlists and UTF-8/ASCII XMLTV guides are read by a Rust library (`libmagstrem_core.so`, arm64-v8a and
+  armeabi-v7a, 16 KB pages) through JNI; it pulls the input in 64 KB chunks and returns flat batches, so memory stays
+  bounded. Any other charset, a missing or mismatched library, or a failure inside it uses the Kotlin parsers (renamed
+  `KotlinM3uParser` / `KotlinXmltvParser`), which stay in the app. Playback is unchanged (ExoPlayer). [TESTED:
+  NativeBridgeTest, 15 Rust unit tests, every playlist and guide test run on both engines (`test` and
+  `testKotlinParsers`, the latter with the library deliberately unloadable), NativeParityTest (400 random playlists,
+  300 random guides, identical results)]
+- Host timings: playlist 63 → 57 ms (1.1×), guide 556 → 255 ms (2.2×). The Performance check now times both readers on
+  the TV. [no TV results yet]
+- CI installs Rust 1.97.0, the Android targets, cargo-ndk 4.1.2 and NDK 29.0.14206865; verify-release.sh fails a release
+  without the library for both ABIs.
+
+Gate: assembleDebug OK · full run 621 test results (the 25 parser tests counted twice, once per engine), 0 failures · 15 Rust tests pass · lint clean · signed release built, verify-release PASS (16 KB alignment, libmagstrem_core.so for both ABIs), every Hilt ViewModel present in the release mapping. Native parsing has not been run on a TV.
+
 ## 0.40.0 (2026-11-18): on-device performance check
 
 - **Settings → About → Performance check** (all builds): reads a made-up playlist and XMLTV guide with the app's own

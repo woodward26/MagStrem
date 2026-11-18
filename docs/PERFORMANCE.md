@@ -17,6 +17,22 @@ buffers its input fails with OutOfMemoryError.
 | `XmltvScaleTest` | Same generator, gzip-compressed on the fly (200,000 programmes) | streams through the decompressor |
 | `PlaylistScaleTest` | Generated M3U: **300,000 entries, 54 MB** | 0.58 s (≈519,000 entries/s) |
 
+## Native vs Kotlin parsers (0.41.0, `NativeBenchmarkTest`)
+
+The parsers are native (Rust, [`NATIVE.md`](NATIVE.md)) by default since 0.41.0. Same input, same JVM, parser only
+(entries handed to a sink), best of several runs after warm-up, build host, 2026-11-18. The JNI path is included: Rust
+pulls the stream through `InputStream.read` and records come back in batches decoded in Kotlin.
+
+| Input | Kotlin | Native | Speed-up |
+|---|---|---|---|
+| M3U, 100,001 lines (50,000 entries), 9 MB | 63 ms | 57 ms | 1.1× |
+| XMLTV, 150,000 programmes, 57 MB | 556 ms | 255 ms | 2.2× |
+
+Reading alone (no JNI, no Kotlin objects; `cargo run --release --example bench`): the same M3U in about 26 ms, the same
+guide in 180–240 ms. For playlists, building the Kotlin entry objects dominates, so the native gain is small; for
+guides, XML reading dominates and native halves it. Both engines also pass the 96 MB-heap scale tests above. **Not TV
+numbers:** Settings → About → Performance check times both readers on the TV.
+
 ## Database at large-provider size (`DatabaseScaleTest`)
 
 A 20,000-channel playlist and a 5,000-channel guide with 48 programmes each (240,000 programmes), ingested
