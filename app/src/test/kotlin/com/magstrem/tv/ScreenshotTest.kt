@@ -971,6 +971,7 @@ class ScreenshotTest {
         while (!focusedNode().label().startsWith("Demo IPTV,") && guard++ < 14) assertFirstOfLine(step(Key.DirectionDown), "settings line")
         assertThat(focusedNode().label()).startsWith("Demo IPTV,")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Refresh")
+        assertThat(step(Key.DirectionRight).label()).startsWith("Auto-refresh: ") // the playlist's own refresh interval
         assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
         assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Add M3U playlist")

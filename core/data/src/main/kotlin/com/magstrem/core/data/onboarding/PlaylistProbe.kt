@@ -70,7 +70,7 @@ object PlaylistDetector {
 
     /** From the first bytes the address returned. */
     fun fromHead(head: String): PlaylistKind? {
-        val t = head.trimStart('﻿', ' ', '\n', '\r', '\t')
+        val t = head.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
         return when {
             t.startsWith("#EXTM3U") -> PlaylistKind.M3U
             t.startsWith("{") && "\"user_info\"" in t -> PlaylistKind.XTREAM
@@ -80,7 +80,7 @@ object PlaylistDetector {
     }
 
     fun isXmltv(head: String): Boolean {
-        val t = head.trimStart('﻿', ' ', '\n', '\r', '\t')
+        val t = head.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
         return t.startsWith("<?xml") || t.startsWith("<tv") || t.startsWith("<!DOCTYPE tv")
     }
 
@@ -189,11 +189,21 @@ class PlaylistProbe @Inject constructor(
                 src.request(HEAD_BYTES.toLong()); val n = minOf(src.buffer.size, HEAD_BYTES.toLong()); src.buffer.readByteArray(n)
             }
             val bytes = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
-                runCatching { GZIPInputStream(raw.inputStream()).use { g -> g.readNBytes(HEAD_BYTES) } }.getOrDefault(raw)
+                runCatching { GZIPInputStream(raw.inputStream()).use { g -> readUpTo(g, HEAD_BYTES) } }.getOrDefault(raw)
             } else raw
             return String(bytes, Charsets.UTF_8)
         }
     }
 
-    companion object { const val HEAD_BYTES = 8 * 1024 }
+    companion object {
+        const val HEAD_BYTES = 8 * 1024
+
+        /** Up to [max] bytes from [input] (InputStream.readNBytes needs API 33). */
+        private fun readUpTo(input: java.io.InputStream, max: Int): ByteArray {
+            val buf = ByteArray(max)
+            var n = 0
+            while (n < max) { val r = input.read(buf, n, max - n); if (r < 0) break; n += r }
+            return buf.copyOf(n)
+        }
+    }
 }

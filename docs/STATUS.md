@@ -33,7 +33,7 @@ Scope decision and v1 definition of done: [`V1_SCOPE.md`](V1_SCOPE.md).
 - **Not built**: trailer audio unmute (no trailer panel exists; needs a playable trailer source), per-codec zap and
   macrobenchmark numbers (no device, no benchmark dependency), Stalker portals, local M3U files.
 
-Gate: (pending)
+Gate: assembleDebug OK · full run 496 unit and Robolectric tests, 1 failure (a settings D-pad walk that expected Delete right after Refresh; the playlist row now has Auto-refresh between them), test updated and rerun green, plus the pairing-server tests (4) · lint clean after two fixes (API-33 readNBytes, a literal byte-order mark; LocalActivity for reportFullyDrawn) · signed release built, verify-release PASS (16 KB alignment), every Hilt ViewModel present in the release mapping. Not run on a device.
 
 ## 0.34.0 (2026-11-17): Movies and TV Shows as separate tabs
 
