@@ -262,3 +262,29 @@ fun MagStremTheme(content: @Composable () -> Unit) {
         }
     }
 }
+
+/**
+ * Fixed colours of the sports pictures (Fan View): the surfaces they depict (grass, hardwood, ice) and the marks drawn
+ * on them, plus the team palette used when the data carries no team colours. These do not follow the theme: a rink is
+ * white in every theme.
+ */
+object SportsPalette {
+    val Backdrop = Color(0xFF0B1A12)
+    val Outfield = Color(0xFF2E7D32)
+    val Infield = Color(0xFF8D5A34)
+    val InfieldGrass = Color(0xFF3E8E41)
+    val Turf = Color(0xFF1E5B2A)
+    val Scrimmage = Color(0xFF3D8BFF)
+    val Football = Color(0xFF8B4A1C)
+    val Hardwood = Color(0xFF6B4A2B)
+    val Rim = Color(0xFFFF7A1A)
+    val Ice = Color(0xFFE8EEF4)
+    val Boards = Color(0xFF52606D)
+    val BlueLine = Color(0xFF2F6FDB)
+    val Crease = Color(0xFF8FB8F0)
+    val Miss = Color(0xFF9AA4B2)
+    val Out = Color(0xFFE5484D)
+    val Gold = Color(0xFFF5C542)
+    val Ball = Color(0xFF4CAF50)
+    val Teams = listOf(Color(0xFFB3253A), Color(0xFF1F3A7A), Color(0xFF0E6B4F), Color(0xFF6A2FA0), Color(0xFFB8641A), Color(0xFF1C6FA8), Color(0xFF5A5F66), Color(0xFF8A1C1C))
+}

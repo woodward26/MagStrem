@@ -995,7 +995,8 @@ class ScreenshotTest {
         // The green key opens it: the picture narrows, the game's panels appear.
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
         compose.waitUntil(20_000) { shown("Players") && shown("Game") }
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Lakers", substring = true).fetchSemanticsNodes().size >= 1 }
+        // The real NBA play-by-play draws the shot chart: its list and chips name the teams by abbreviation.
+        compose.waitUntil(20_000) { shown("SHOTS") && shown("LAL FG") }
         Thread.sleep(1500); compose.waitForIdle()
         shot("43-fan-view-nba")
         // Right goes from the picture into the column beside it.

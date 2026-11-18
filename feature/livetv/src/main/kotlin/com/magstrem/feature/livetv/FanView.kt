@@ -66,6 +66,7 @@ import androidx.tv.material3.Text
 import com.magstrem.core.data.sports.SportsDataProvider
 import com.magstrem.core.designsystem.MagChip
 import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.SportsPalette
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.model.BaseballSituation
@@ -282,7 +283,7 @@ internal fun teamAbbr(team: Team): String =
     team.alternates.firstOrNull { it.length in 2..4 && it.all { c -> c.isUpperCase() || c.isDigit() } }
         ?: team.name.split(' ').filter { it.isNotBlank() }.joinToString("") { it.take(1) }.uppercase().take(3)
 
-private val TEAM_COLORS = listOf(Color(0xFFB3253A), Color(0xFF1F3A7A), Color(0xFF0E6B4F), Color(0xFF6A2FA0), Color(0xFFB8641A), Color(0xFF1C6FA8), Color(0xFF5A5F66), Color(0xFF8A1C1C))
+private val TEAM_COLORS = SportsPalette.Teams
 internal fun teamColor(team: Team): Color = TEAM_COLORS[Math.floorMod(team.name.hashCode(), TEAM_COLORS.size)]
 
 /**
@@ -318,11 +319,11 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
                 val bases = listOf(first, second, third)
                 val baseSize = 7.dp.toPx()
                 onDrawBehind {
-                    drawRect(Color(0xFF0B1A12))
-                    drawPath(wall, Color(0xFF2E7D32))
+                    drawRect(SportsPalette.Backdrop)
+                    drawPath(wall, SportsPalette.Outfield)
                     drawPath(wall, Color.White.copy(alpha = 0.55f), style = Stroke(1.5.dp.toPx()))
-                    drawPath(dirt, Color(0xFF8D5A34))
-                    drawPath(diamond, Color(0xFF3E8E41))
+                    drawPath(dirt, SportsPalette.Infield)
+                    drawPath(diamond, SportsPalette.InfieldGrass)
                     drawPath(diamond, Color.White.copy(alpha = 0.8f), style = Stroke(1.dp.toPx()))
                     // Read while drawing: a new pitch or runner only redraws this canvas.
                     val s = game.value?.baseball
@@ -345,8 +346,8 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
                         val color = when (b.result) {
                             BattedResult.HOME_RUN -> MagColors.Amber
                             BattedResult.HIT -> Color.White
-                            BattedResult.OUT -> Color(0xFFE5484D)
-                            BattedResult.OTHER -> Color(0xFF9AA4B2)
+                            BattedResult.OUT -> SportsPalette.Out
+                            BattedResult.OTHER -> SportsPalette.Miss
                         }
                         val latest = i == balls.lastIndex
                         drawLine(color.copy(alpha = if (latest) 0.9f else 0.28f), home, p, strokeWidth = if (latest) 2.dp.toPx() else 1.dp.toPx())
@@ -358,7 +359,7 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
                     if (s != null) {
                         val r = 3.5.dp.toPx(); val gap = 10.dp.toPx(); val x0 = 24.dp.toPx(); var y = 14.dp.toPx()
                         if (hl == FieldHighlight.COUNT) drawRoundRect(MagColors.Sky.copy(alpha = 0.25f), Offset(4.dp.toPx(), y - 9.dp.toPx()), Size(x0 + gap * 3, gap * 3 + 8.dp.toPx() + 4.dp.toPx() * 2), CornerRadius(6.dp.toPx()))
-                        listOf(s.balls to 4 to Color(0xFF4CAF50), s.strikes to 3 to MagColors.Amber, s.outs to 3 to Color(0xFFE5484D)).forEach { (pair, c) ->
+                        listOf(s.balls to 4 to SportsPalette.Ball, s.strikes to 3 to MagColors.Amber, s.outs to 3 to SportsPalette.Out).forEach { (pair, c) ->
                             val (n, max) = pair
                             for (k in 0 until max - 1) drawCircle(if (k < n) c else Color.White.copy(alpha = 0.25f), r, Offset(x0 + gap * k, y))
                             y += gap + 4.dp.toPx()
@@ -373,7 +374,7 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
         }
         // Legend (static text, drawn once).
         Column(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-            LegendRow(Color.White, "Hit"); LegendRow(Color(0xFFE5484D), "Out"); LegendRow(MagColors.Amber, "Home run")
+            LegendRow(Color.White, "Hit"); LegendRow(SportsPalette.Out, "Out"); LegendRow(MagColors.Amber, "Home run")
         }
     }
 }
@@ -455,7 +456,7 @@ private fun StrikeZone(game: State<LiveGameState?>, modifier: Modifier) {
             pitches.forEachIndexed { i, p ->
                 val x = p.x ?: return@forEachIndexed; val y = p.y ?: return@forEachIndexed
                 val c = map(x, y)
-                val color = when (p.result) { PitchResult.BALL -> Color(0xFF4CAF50); PitchResult.STRIKE -> Color(0xFFE5484D); PitchResult.FOUL -> MagColors.Amber; PitchResult.IN_PLAY -> MagColors.Sky }
+                val color = when (p.result) { PitchResult.BALL -> SportsPalette.Ball; PitchResult.STRIKE -> SportsPalette.Out; PitchResult.FOUL -> MagColors.Amber; PitchResult.IN_PLAY -> MagColors.Sky }
                 drawCircle(color, radius = 4.dp.toPx(), center = c)
                 if (i == pitches.lastIndex) drawCircle(Color.White, radius = 6.5.dp.toPx(), center = c, style = Stroke(1.5.dp.toPx()))
             }

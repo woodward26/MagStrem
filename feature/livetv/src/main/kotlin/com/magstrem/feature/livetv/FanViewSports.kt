@@ -42,6 +42,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.magstrem.core.designsystem.MagChip
 import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.SportsPalette
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.model.CourtGeometry
@@ -61,9 +62,9 @@ import kotlin.math.cos
  * new play redraws the canvas and recomposes nothing; every mark on it can also be reached as a chip or a list row.
  */
 
-private val Miss = Color(0xFF9AA4B2)
-private val Red = Color(0xFFE5484D)
-private val Gold = Color(0xFFF5C542)
+private val Miss = SportsPalette.Miss
+private val Red = SportsPalette.Out
+private val Gold = SportsPalette.Gold
 
 private fun shows(filter: TeamFilter, side: TeamSide) = filter == TeamFilter.BOTH || (filter == TeamFilter.HOME) == (side == TeamSide.HOME)
 
@@ -130,10 +131,10 @@ internal fun FootballField(game: State<LiveGameState?>, filter: State<TeamFilter
         modifier.clip(RoundedCornerShape(10.dp)).semantics { contentDescription = description }.drawWithCache {
             val yd = size.width / 120f
             fun x(on: Float) = (10f + on) * yd
-            val numbers = listOf(10, 20, 30, 40, 50, 40, 30, 20, 10).map { measurer.measure(it.toString(), TextStyle(color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Bold)) }
+            val numbers = listOf(10, 20, 30, 40, 50, 40, 30, 20, 10).map { measurer.measure(it.toString(), TextStyle(color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Bold)) }
             val lineW = 1.dp.toPx()
             onDrawBehind {
-                drawRect(Color(0xFF1E5B2A))
+                drawRect(SportsPalette.Turf)
                 for (k in 0..20) {
                     val px = x(k * 5f)
                     drawLine(Color.White.copy(alpha = if (k % 2 == 0) 0.45f else 0.18f), Offset(px, 0f), Offset(px, size.height), lineW)
@@ -151,7 +152,7 @@ internal fun FootballField(game: State<LiveGameState?>, filter: State<TeamFilter
                     drawRect(MagColors.Sky.copy(alpha = 0.22f), Offset(x(d.startOn!!.toFloat()), 0f), Size(x(s.ballOn!!.toFloat()) - x(d.startOn!!.toFloat()), size.height))
                 }
                 s.ballOn?.let { on ->
-                    drawLine(Color(0xFF3D8BFF), Offset(x(on.toFloat()), 0f), Offset(x(on.toFloat()), size.height), if (hl == FieldHighlight.BALL) 4.dp.toPx() else 2.dp.toPx())
+                    drawLine(SportsPalette.Scrimmage, Offset(x(on.toFloat()), 0f), Offset(x(on.toFloat()), size.height), if (hl == FieldHighlight.BALL) 4.dp.toPx() else 2.dp.toPx())
                 }
                 s.lineToGain?.takeIf { s.down != null }?.let { lg ->
                     drawLine(Gold, Offset(x(lg.toFloat()), 0f), Offset(x(lg.toFloat()), size.height), if (hl == FieldHighlight.LINE_TO_GAIN) 4.dp.toPx() else 2.dp.toPx())
@@ -178,7 +179,7 @@ internal fun FootballField(game: State<LiveGameState?>, filter: State<TeamFilter
                     from = to
                 }
                 // The ball where it is now.
-                s.ballOn?.let { on -> drawOval(Color(0xFF8B4A1C), Offset(x(on.toFloat()) - 6.dp.toPx(), size.height / 2 - 3.5.dp.toPx()), Size(12.dp.toPx(), 7.dp.toPx())) }
+                s.ballOn?.let { on -> drawOval(SportsPalette.Football, Offset(x(on.toFloat()) - 6.dp.toPx(), size.height / 2 - 3.5.dp.toPx()), Size(12.dp.toPx(), 7.dp.toPx())) }
             }
         },
     )
@@ -221,7 +222,7 @@ internal fun BasketballCourt(game: State<LiveGameState?>, filter: State<TeamFilt
             val cornerAngle = Math.toDegrees(asin(22.0 / 23.75)).toFloat()
             val arcEnd = rimFromBaseline + 23.75f * cos(Math.toRadians(cornerAngle.toDouble())).toFloat()
             onDrawBehind {
-                drawRect(Color(0xFF6B4A2B), p(0f, 0f), Size(94f * ft, 50f * ft))
+                drawRect(SportsPalette.Hardwood, p(0f, 0f), Size(94f * ft, 50f * ft))
                 drawRect(line, p(0f, 0f), Size(94f * ft, 50f * ft), style = stroke)
                 drawLine(line, p(47f, 0f), p(47f, 50f), 1.dp.toPx())
                 drawCircle(line, 6f * ft, p(47f, 25f), style = stroke)
@@ -232,7 +233,7 @@ internal fun BasketballCourt(game: State<LiveGameState?>, filter: State<TeamFilt
                     drawRect(Color.White.copy(alpha = 0.08f), key, Size(19f * ft, 16f * ft))
                     drawRect(line, key, Size(19f * ft, 16f * ft), style = stroke)
                     drawCircle(line, 6f * ft, p(l(19f), 25f), style = stroke)
-                    drawCircle(Color(0xFFFF7A1A), 0.75f * ft, p(l(rimFromBaseline), 25f), style = Stroke(1.5.dp.toPx()))
+                    drawCircle(SportsPalette.Rim, 0.75f * ft, p(l(rimFromBaseline), 25f), style = Stroke(1.5.dp.toPx()))
                     drawLine(line, p(l(0f), 3f), p(l(arcEnd), 3f), 1.dp.toPx())
                     drawLine(line, p(l(0f), 47f), p(l(arcEnd), 47f), 1.dp.toPx())
                     val rim = p(l(rimFromBaseline), 25f)
@@ -293,18 +294,18 @@ internal fun HockeyRink(game: State<LiveGameState?>, filter: State<TeamFilter>, 
             }
             val stroke = Stroke(1.dp.toPx())
             onDrawBehind {
-                drawPath(boards, Color(0xFFE8EEF4))
-                drawPath(boards, Color(0xFF52606D), style = Stroke(1.5.dp.toPx()))
+                drawPath(boards, SportsPalette.Ice)
+                drawPath(boards, SportsPalette.Boards, style = Stroke(1.5.dp.toPx()))
                 drawLine(Red.copy(alpha = 0.8f), p(0f, 42.5f), p(0f, -42.5f), 2.dp.toPx())
-                for (b in listOf(-RinkGeometry.BLUE_LINE, RinkGeometry.BLUE_LINE)) drawLine(Color(0xFF2F6FDB), p(b, 42.5f), p(b, -42.5f), 2.dp.toPx())
+                for (b in listOf(-RinkGeometry.BLUE_LINE, RinkGeometry.BLUE_LINE)) drawLine(SportsPalette.BlueLine, p(b, 42.5f), p(b, -42.5f), 2.dp.toPx())
                 for (gl in listOf(-RinkGeometry.GOAL_LINE, RinkGeometry.GOAL_LINE)) {
                     val inset = 8f // the goal line meets the rounded corner a little in from the side
                     drawLine(Red.copy(alpha = 0.7f), p(gl, 42.5f - inset), p(gl, -42.5f + inset), 1.dp.toPx())
                     val crease = 6f * ft
                     val g = p(gl, 0f)
-                    drawArc(Color(0xFF8FB8F0), if (gl > 0) 90f else -90f, 180f, true, Offset(g.x - crease, g.y - crease), Size(2 * crease, 2 * crease))
+                    drawArc(SportsPalette.Crease, if (gl > 0) 90f else -90f, 180f, true, Offset(g.x - crease, g.y - crease), Size(2 * crease, 2 * crease))
                 }
-                drawCircle(Color(0xFF2F6FDB), 15f * ft, p(0f, 0f), style = stroke)
+                drawCircle(SportsPalette.BlueLine, 15f * ft, p(0f, 0f), style = stroke)
                 for (fx in listOf(-69f, 69f)) for (fy in listOf(-22f, 22f)) drawCircle(Red.copy(alpha = 0.6f), 15f * ft, p(fx, fy), style = stroke)
                 val g = game.value ?: return@onDrawBehind
                 val shots = g.hockey?.shots ?: return@onDrawBehind
@@ -421,6 +422,6 @@ internal fun Legend(items: List<Pair<Color, String>>) {
     }
 }
 
-internal val FootballLegend = listOf(Color(0xFF3D8BFF) to "Scrimmage", Gold to "To gain", Red to "Loss")
+internal val FootballLegend = listOf(SportsPalette.Scrimmage to "Scrimmage", Gold to "To gain", Red to "Loss")
 internal val ShotLegend = listOf(Color.White to "Made", Miss to "Missed")
 internal val RinkLegend = listOf(Gold to "Goal", Color.White to "On goal", Miss to "Missed")
