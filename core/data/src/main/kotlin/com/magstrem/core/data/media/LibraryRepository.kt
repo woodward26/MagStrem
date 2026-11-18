@@ -233,6 +233,17 @@ class LibraryRepository @Inject constructor(
             .take(limit).toList()
     }
 
+    /**
+     * Trailers for [item]: its source's own (trailer files, played here) and [known] (from the metadata provider),
+     * files first, each once. A source that does not answer within 8 s gives none.
+     */
+    suspend fun trailers(item: MediaItem, known: List<com.magstrem.core.model.Trailer> = emptyList()): List<com.magstrem.core.model.Trailer> {
+        val own = if (item.key.sourceId < 0) emptyList() else withTimeoutOrNull(8_000) {
+            runCatching { guarded(item.key.sourceId) { sources.client(item.key.sourceId).trailers(item) } }.getOrDefault(emptyList())
+        }.orEmpty()
+        return com.magstrem.core.model.Trailer.ordered(own + known)
+    }
+
     /** Calendar: upcoming episodes from every source that offers them, soonest first (slow sources skipped after 8 s). */
     suspend fun upcoming(now: Long = System.currentTimeMillis()): List<MediaItem> = withContext(io) {
         val all = sources.all()

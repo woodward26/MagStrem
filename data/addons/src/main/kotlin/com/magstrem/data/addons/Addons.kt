@@ -242,6 +242,17 @@ class StremioAddonClient(
         return toItem(meta) ?: throw MediaServerException("Item not found", MediaServerException.Kind.NOT_FOUND)
     }
 
+    /**
+     * The trailers the add-on's meta lists: `trailerStreams` (a direct `url` plays here, a `ytId` goes to YouTube) and the
+     * older `trailers` list (YouTube ids). Nothing when the add-on has no meta resource.
+     */
+    override fun trailers(item: MediaItem): List<com.magstrem.core.model.Trailer> {
+        val (type, id) = split(item.key.itemId)
+        if (!manifest.provides("meta", type, id)) return emptyList()
+        val meta = runCatching { get(resourcePath("meta", type, id)).obj("meta") }.getOrNull() ?: return emptyList()
+        return trailersOf(meta, manifest.name)
+    }
+
     override fun search(query: String, limit: Int): List<MediaItem> = manifest.catalogs.filter { it.supportsSearch }.flatMap { c ->
         runCatching { get(resourcePath("catalog", c.type, c.id, mapOf("search" to query))).arr("metas").mapNotNull { (it as? JsonObject)?.let(::toItem) } }.getOrDefault(emptyList())
     }.take(limit)
@@ -363,6 +374,24 @@ class StremioAddonClient(
     private fun JsonObject.strings(k: String) = (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
     companion object {
+        /** Trailers from a meta object (see [trailers]); only http(s) links count as files. */
+        fun trailersOf(meta: JsonObject, addon: String): List<com.magstrem.core.model.Trailer> {
+            fun o(e: kotlinx.serialization.json.JsonElement) = e as? JsonObject
+            fun JsonObject.txt(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val streams = (meta["trailerStreams"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull(::o).mapNotNull { t ->
+                val title = t.txt("title") ?: t.txt("name") ?: "Trailer"
+                val url = t.txt("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                when {
+                    url != null -> com.magstrem.core.model.Trailer(title, addon, url = url)
+                    else -> com.magstrem.core.model.Trailer.youtubeIdOf(t.txt("ytId"))?.let { com.magstrem.core.model.Trailer(title, addon, youtubeId = it) }
+                }
+            }
+            val legacy = (meta["trailers"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull(::o).mapNotNull { t ->
+                com.magstrem.core.model.Trailer.youtubeIdOf(t.txt("source"))?.let { com.magstrem.core.model.Trailer(t.txt("type") ?: "Trailer", addon, youtubeId = it) }
+            }
+            return streams + legacy
+        }
+
         private const val MAX_BODY = 8L * 1024 * 1024
 
         /** Body as text, or null when it exceeds [MAX_BODY] (checked while reading, not after). */

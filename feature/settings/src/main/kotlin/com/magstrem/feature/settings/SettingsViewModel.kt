@@ -30,6 +30,8 @@ data class SettingsUiState(
     val pendingDelete: String? = null,
     /** What the guide refresh is doing now ("Reading … 40,000 programmes"), null when idle. */
     val epgStatus: String? = null,
+    /** Expanding a trailer turns its sound on (other playback is lowered, not paused). */
+    val trailerAutoUnmute: Boolean = true,
 )
 
 @HiltViewModel
@@ -62,7 +64,10 @@ class SettingsViewModel @Inject constructor(
     ) { pl, src, s, refreshing, suggestions -> SettingsUiState(pl, src, s, refreshing, suggestions) }
         .combine(pendingDelete) { s, pending -> s.copy(pendingDelete = pending) }
         .combine(scheduler.epgStatus) { s, status -> s.copy(epgStatus = status) }
+        .combine(settingsRepo.trailerAutoUnmute) { s, on -> s.copy(trailerAutoUnmute = on) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+
+    fun toggleTrailerAutoUnmute() = viewModelScope.launch { settingsRepo.setTrailerAutoUnmute(!state.value.trailerAutoUnmute) }
 
     fun refreshPlaylist(id: Long) = scheduler.refreshNow(id)
 

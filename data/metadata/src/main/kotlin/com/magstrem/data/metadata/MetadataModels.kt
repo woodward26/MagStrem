@@ -30,7 +30,13 @@ data class TmdbDetails(
     /** First production company (movies) or network (TV) and its logo, when TMDB has a raster logo. */
     val studioName: String? = null,
     val studioLogoUrl: String? = null,
+    /** YouTube trailers and teasers TMDB lists, official ones first. */
+    val videos: List<VideoDto> = emptyList(),
 )
+
+/** A TMDB video: only YouTube ones are kept ([key] is the YouTube id). */
+@Serializable
+data class VideoDto(val name: String, val key: String, val type: String, val official: Boolean)
 
 @Serializable
 data class CreditDto(val name: String, val role: String?, val imageUrl: String?, val personId: Long?) {

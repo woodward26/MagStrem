@@ -55,6 +55,9 @@ interface MediaServerClient {
 
     /** Episodes of followed series that have not aired yet (with [MediaItem.premiereAt]); empty when unsupported. */
     fun upcoming(limit: Int = 40): List<MediaItem> = emptyList()
+
+    /** Trailers the source itself has for [item] (its own trailer files, or the YouTube links it keeps). */
+    fun trailers(item: MediaItem): List<com.magstrem.core.model.Trailer> = emptyList()
     /** Reports progress to the server. Sources without server-side state ignore it. */
     fun report(item: MediaItem, state: PlaybackState, positionMs: Long, durationMs: Long?) = Unit
 }

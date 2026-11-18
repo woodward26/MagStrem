@@ -169,7 +169,13 @@ object DemoContent {
     )
 
     private fun filmJson(i: Int, base: String): String = films[i].let { f ->
-        """{"id":"demo$i","type":"movie","name":"${f.title}","poster":"${base}art/poster-$i.jpg","background":"${base}art/back-$i.jpg","releaseInfo":"${f.year}","imdbRating":"${f.rating}","runtime":"${f.minutes} min","genres":[${f.genres}],"description":"${f.plot}"}"""
+        // Sintel has a trailer file (it plays in the title page's panel); Tears of Steel only a YouTube one.
+        val trailers = when (i) {
+            0 -> ""","trailerStreams":[{"title":"Sintel - trailer","url":"${base}trailer/sintel.mp4"}]"""
+            1 -> ""","trailers":[{"source":"R6MlUcmOul8","type":"Trailer"}]"""
+            else -> ""
+        }
+        """{"id":"demo$i","type":"movie","name":"${f.title}","poster":"${base}art/poster-$i.jpg","background":"${base}art/back-$i.jpg","releaseInfo":"${f.year}","imdbRating":"${f.rating}","runtime":"${f.minutes} min","genres":[${f.genres}],"description":"${f.plot}"$trailers}"""
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
@@ -206,6 +212,9 @@ object DemoContent {
                 path == "/addon/catalog/movie/featured.json" -> ok("{\"metas\":[" + films.indices.joinToString(",") { filmJson(it, baseUrl()) } + "]}")
                 path.startsWith("/addon/meta/movie/") -> films.indices.firstOrNull { path.endsWith("/demo$it.json") }?.let { ok("{\"meta\":" + filmJson(it, baseUrl()) + "}") }
                     ?: MockResponse.Builder().code(404).build()
+                // The trailer file answers slowly (it stays loading), so the expanded panel can be looked at.
+                path == "/trailer/sintel.mp4" -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")
+                    .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path.startsWith("/art/") -> javaClass.getResourceAsStream("/demo/" + path.removePrefix("/art/"))?.use { input ->
                     MockResponse.Builder().body(Buffer().readFrom(input)).addHeader("Content-Type", "image/jpeg").build()
                 } ?: MockResponse.Builder().code(404).build()

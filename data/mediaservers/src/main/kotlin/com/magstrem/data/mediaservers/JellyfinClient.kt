@@ -128,6 +128,27 @@ class JellyfinClient(
         return (el as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it.objOrNull()?.let(::toItem) }
     }
 
+    /**
+     * The server's own trailer files (LocalTrailers, played here like any file of the server) and the YouTube trailers
+     * it lists (RemoteTrailers, handed to the YouTube app).
+     */
+    override fun trailers(item: MediaItem): List<com.magstrem.core.model.Trailer> {
+        val t = token ?: return emptyList()
+        val local = runCatching {
+            (http.call(request(url("Users/$uid/Items/${item.key.itemId}/LocalTrailers")).build()) as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { it.objOrNull() }.mapNotNull { o ->
+                    val id = o.str("Id") ?: return@mapNotNull null
+                    com.magstrem.core.model.Trailer(o.str("Name") ?: "Trailer", "Jellyfin", url = url("Videos/$id/stream", mapOf("static" to "true", "api_key" to t, "DeviceId" to deviceId)).toString())
+                }
+        }.getOrDefault(emptyList())
+        val remote = runCatching {
+            get("Users/$uid/Items/${item.key.itemId}", mapOf("Fields" to "RemoteTrailers")).arr("RemoteTrailers").mapNotNull { it.objOrNull() }.mapNotNull { o ->
+                com.magstrem.core.model.Trailer.youtubeIdOf(o.str("Url"))?.let { com.magstrem.core.model.Trailer(o.str("Name") ?: "Trailer", "Jellyfin", youtubeId = it) }
+            }
+        }.getOrDefault(emptyList())
+        return local + remote
+    }
+
     override fun stream(item: MediaItem): StreamInfo {
         val t = token ?: throw MediaServerException("Not signed in", MediaServerException.Kind.AUTH)
         val u = url("Videos/${item.key.itemId}/stream", mapOf("static" to "true", "api_key" to t, "DeviceId" to deviceId))

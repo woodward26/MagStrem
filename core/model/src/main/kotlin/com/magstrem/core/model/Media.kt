@@ -201,6 +201,8 @@ data class MediaDetails(
     val metadataSource: String? = null,
     val studioName: String? = null,
     val studioLogoUrl: String? = null,
+    /** Trailers the metadata provider knows (YouTube); the sources' own are added on the title page. */
+    val trailers: List<Trailer> = emptyList(),
 )
 
 /** A title known from the metadata provider (may or may not exist in the user's libraries). */

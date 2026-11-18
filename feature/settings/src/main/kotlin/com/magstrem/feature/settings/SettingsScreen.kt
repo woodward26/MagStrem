@@ -480,6 +480,10 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     item { SettingRow("Left on the player's group list", s.groupsLeft.label, viewModel::cycleGroupsLeft, subtitle = "While watching, OK or Left opens the channel list; Left again reaches the groups, and once more does this.") }
     item { SwitchRow("Resume last channel on launch", s.autoPlayLastChannel, { viewModel.toggleAutoPlay() }) }
     item { SwitchRow("Live previews", s.livePreviews, { viewModel.toggleLivePreviews() }, subtitle = "Plays the featured channel, muted, behind the Home billboard.") }
+    item {
+        SwitchRow("Trailer sound when expanded", state.trailerAutoUnmute, { viewModel.toggleTrailerAutoUnmute() },
+            subtitle = "A trailer opened on a title page plays with sound; anything else playing is turned down, not paused. Off: trailers start muted.")
+    }
     item { SwitchRow("Poster depth effect", s.posterDepth, { viewModel.togglePosterDepth() }, subtitle = "Tilts posters beside the focused one. Off keeps scrolling smoothest on slower TVs.") }
     item {
         val supported = androidx.compose.ui.platform.LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)

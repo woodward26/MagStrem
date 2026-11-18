@@ -889,6 +889,95 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
     }
 
+    @Test fun `title page extras - TMDB invitation, trailer sound and ducking, YouTube hand-off, stream test, row editor`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        fun tap(t: String) { compose.waitUntil(10_000) { shown(t) }; compose.onAllNodesWithText(t).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); compose.waitForIdle() }
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        // No TMDB key: the invitation, below the shelves' start. Not now is final.
+        scrollToText("Add a TMDB key", 15_000)
+        Thread.sleep(400); compose.waitForIdle()
+        shot("09c-tmdb-invite")
+        tap("Not now")
+        compose.waitUntil(5_000) { !shown("Add a TMDB key") }
+        assertThat(runBlocking { settings.tmdbBannerDismissed.first() }).isTrue()
+
+        // Sintel's title page: its trailer file plays in the panel.
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sintel") and androidx.compose.ui.test.hasClickAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("More from your library", 20_000)
+        waitFor("Trailer", 20_000)
+        tap("Trailer")
+        waitFor("Back to the title", 10_000)
+        // Expanded: ducked focus taken, sound on, everything else lowered to 15% (not paused).
+        assertThat(shown("Mute")).isTrue()
+        assertThat(com.magstrem.core.common.PlaybackDuck.scale.value).isEqualTo(0.15f)
+        assertThat(compose.onAllNodesWithText("Trailer · Demo Films").fetchSemanticsNodes()).isNotEmpty()
+        shot("10d-trailer-expanded")
+        // Mute by hand, then Back: collapsed behind the title, silent, the rest back to full volume.
+        tap("Mute")
+        waitFor("Sound on", 5_000)
+        assertThat(com.magstrem.core.common.PlaybackDuck.scale.value).isEqualTo(1f)
+        tap("Sound on")
+        assertThat(com.magstrem.core.common.PlaybackDuck.scale.value).isEqualTo(0.15f)
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { !shown("Back to the title") }
+        assertThat(com.magstrem.core.common.PlaybackDuck.scale.value).isEqualTo(1f)
+        assertThat(shown("Expand trailer")).isTrue()
+        assertThat(shown("More from your library")).isTrue() // still on the title page
+
+        // Stream test from a source's details (hold OK): an answer in words, never the address.
+        val provider = androidx.compose.ui.test.hasText("Demo Films", substring = true, ignoreCase = true)
+        val longPress = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) and
+            (provider or androidx.compose.ui.test.hasAnyDescendant(provider))
+        compose.waitUntil(15_000) { compose.onAllNodes(longPress).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(longPress).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        tap("Test stream")
+        compose.waitUntil(20_000) { shown("Test again") }
+        assertThat(compose.onAllNodesWithText(server.hostName, substring = true).fetchSemanticsNodes()).isEmpty()
+        shot("10e-stream-test")
+        tap("Close")
+
+        // Tears of Steel has only a YouTube trailer: the button says so and hands it to the YouTube app.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle(); Thread.sleep(600); compose.waitForIdle()
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Tears of Steel") and androidx.compose.ui.test.hasClickAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Trailer on YouTube", 20_000)
+        tap("Trailer on YouTube")
+        var started: android.content.Intent? = null
+        compose.activityRule.scenario.onActivity { a -> started = org.robolectric.Shadows.shadowOf(a.application).nextStartedActivity }
+        assertThat(started?.data?.toString()).isEqualTo("vnd.youtube:R6MlUcmOul8")
+
+        // Row editor: Movies' rows in order; moving one is kept as the order.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        railTo("Sources & settings")
+        Thread.sleep(600); compose.waitForIdle()
+        step(Key.DirectionRight)
+        scrollToText("Media servers")
+        activate("Media servers")
+        waitFor("Rows on Movies", 10_000)
+        tap("Rows on Movies")
+        waitFor("Continue watching", 15_000) // the app's own rows first
+        Thread.sleep(600); compose.waitForIdle()
+        shot("15-row-editor")
+        val before = runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first() }
+        assertThat(before).isEmpty()
+        compose.onAllNodesWithText("Up").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) // no-op on the first row
+        compose.onAllNodesWithText("Down").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        for (i in 1..10) { Thread.sleep(300); compose.waitForIdle() } // the write runs on the main looper
+        compose.waitUntil(5_000) { runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first() }.isNotEmpty() }
+        val order = runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first() }
+        assertThat(order.take(2)).containsExactly("trending", "continue").inOrder()
+        assertThat(order.any { it.startsWith("catalog:") && it.endsWith(":movie|featured") }).isTrue() // the add-on's catalog row is listed too
+        scrollToText("Featured films", 15_000)
+        runBlocking { settings.setRowOrder(com.magstrem.core.model.VodContentType.MOVIE, emptyList()); settings.setTmdbBannerDismissed(false) }
+    }
+
     @Test fun `movies and tv shows - each tab keeps its own back stack and the poster it left`() {
         seed()
         waitFor("Live now", 20_000)

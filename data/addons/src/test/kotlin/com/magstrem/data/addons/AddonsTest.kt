@@ -51,6 +51,9 @@ class AddonsTest {
                         {"externalUrl":"https://watch.example/nosferatu","name":"Web"},
                         {"url":"https://cdn.example/nosferatu.mp4","name":"HD","behaviorHints":{"notWebReady":true,"proxyHeaders":{"request":{"User-Agent":"Example","Host":"evil","Authorization":"Bearer x"}}},
                          "subtitles":[{"id":"1","url":"https://subs.example/n.vtt","lang":"eng"}]}]}""")
+                    "/films/meta/movie/ex1.json" -> ok("""{"meta":{"id":"ex1","type":"movie","name":"Nosferatu",
+                        "trailerStreams":[{"title":"Restored trailer","url":"https://cdn.example/t.mp4?token=SECRET"},{"title":"Teaser","ytId":"dQw4w9WgXcQ"},{"title":"Bad","url":"ftp://x/t.mp4"}],
+                        "trailers":[{"source":"R6MlUcmOul8","type":"Trailer"}]}}""")
                     "/films/stream/movie/ex2.json" -> ok("""{"streams":[{"infoHash":"abcdef0123456789abcdef0123456789abcdef01"}]}""")
                     "/subs/subtitles/movie/ex1.json" -> ok("""{"subtitles":[{"id":"s1","url":"https://subs.example/download/123","lang":"fre"},{"id":"bad","url":"ftp://x/y.srt","lang":"ger"}]}""")
                     else -> MockResponse.Builder().code(404).build()
@@ -145,5 +148,18 @@ class AddonsTest {
         val e = assertThrows(AddonException::class.java) { StremioAddonClient.fetchManifest(http, big.url("/manifest.json").toString()) }
         assertThat(e.message).contains("too large")
         big.close()
+    }
+
+    @Test fun `trailers from the meta - direct files play here, YouTube ids go to YouTube, other links are dropped`() {
+        val url = server.url("/films/manifest.json").toString()
+        val (_, m) = StremioAddonClient.fetchManifest(http, url)
+        val films = StremioAddonClient(http, 7, url, m)
+        val item = com.magstrem.core.model.MediaItem(com.magstrem.core.model.MediaKey(7, "movie|ex1"), com.magstrem.core.model.MediaType.MOVIE, "Nosferatu")
+        val t = films.trailers(item)
+        assertThat(t.map { Triple(it.title, it.playsHere, it.youtubeId) }).containsExactly(
+            Triple("Restored trailer", true, null), Triple("Teaser", false, "dQw4w9WgXcQ"), Triple("Trailer", false, "R6MlUcmOul8"),
+        ).inOrder()
+        assertThat(t.first().source).isEqualTo("Example Films")
+        assertThat(t.joinToString()).doesNotContain("SECRET")
     }
 }

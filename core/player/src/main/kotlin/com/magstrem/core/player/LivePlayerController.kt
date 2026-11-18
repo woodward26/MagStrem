@@ -256,6 +256,9 @@ class LivePlayerController internal constructor(
         }
     }
 
+    private var duckJob: Job? = null
+    private var mutedByApp = false
+
     init {
         // Media buffers live on the Java heap: cap them by the heap this TV gives the app, shared between the
         // players running together, so a 2 GB TV does not collect garbage (or run out) while playing.
@@ -284,6 +287,12 @@ class LivePlayerController internal constructor(
         player.addAnalyticsListener(analytics)
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
         watchdogJob = scope.launch { watchStalls() }
+        // A trailer with sound lowers this player (it keeps playing); restored when the trailer collapses.
+        duckJob = scope.launch { com.magstrem.core.common.PlaybackDuck.scale.collect { applyVolume() } }
+    }
+
+    private fun applyVolume() {
+        player.volume = if (mutedByApp) 0f else com.magstrem.core.common.PlaybackDuck.playerVolume(com.magstrem.core.common.PlaybackDuck.scale.value, options.audioFocus)
     }
 
     /**
@@ -405,7 +414,7 @@ class LivePlayerController internal constructor(
     }
 
     /** MultiView: only the focused window is audible. */
-    fun setMuted(muted: Boolean) { player.volume = if (muted) 0f else 1f }
+    fun setMuted(muted: Boolean) { mutedByApp = muted; applyVolume() }
 
     /** Cumulative (rendered, dropped) video frames of the current decoder, for MultiView's smoothness check. */
     fun videoFrameCounters(): Pair<Int, Int> {
@@ -719,6 +728,7 @@ class LivePlayerController internal constructor(
         captions.stop()
         retryJob?.cancel()
         watchdogJob?.cancel()
+        duckJob?.cancel()
         runCatching { decoders.detach() }
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)

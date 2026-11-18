@@ -112,6 +112,16 @@ class PlexServerClient(
     override fun recentlyAdded(limit: Int): List<MediaItem> =
         get("library/recentlyAdded", mapOf("X-Plex-Container-Start" to "0", "X-Plex-Container-Size" to "$limit")).arr("Metadata").mapNotNull { it.objOrNull()?.let(::toItem) }
 
+    /** Plex's trailer extras for the title (extraType 1), played here like any file of the server. */
+    override fun trailers(item: MediaItem): List<com.magstrem.core.model.Trailer> = runCatching {
+        get("library/metadata/${item.key.itemId}/extras").arr("Metadata").mapNotNull { it.objOrNull() }
+            .filter { it.int("extraType") == 1 || it.str("subtype") == "trailer" }
+            .mapNotNull { m ->
+                val part = m.arr("Media").firstOrNull()?.objOrNull()?.arr("Part")?.firstOrNull()?.objOrNull()?.str("key") ?: return@mapNotNull null
+                com.magstrem.core.model.Trailer(m.str("title") ?: "Trailer", "Plex", url = url(part, mapOf("X-Plex-Token" to token)).toString())
+            }
+    }.getOrDefault(emptyList())
+
     override fun stream(item: MediaItem): StreamInfo {
         val meta = get("library/metadata/${item.key.itemId}").arr("Metadata").firstOrNull()?.objOrNull()
         val partObj = meta?.arr("Media")?.firstOrNull()?.objOrNull()?.arr("Part")?.firstOrNull()?.objOrNull()

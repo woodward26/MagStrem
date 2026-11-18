@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -69,8 +70,12 @@ class TmdbClient(
     }
 
     fun details(tmdbId: Long, isTv: Boolean): TmdbDetails {
-        val append = if (isTv) "credits,similar,external_ids,content_ratings" else "credits,similar,external_ids,release_dates"
-        val o = get("${if (isTv) "tv" else "movie"}/$tmdbId") { addQueryParameter("append_to_response", append) }.jsonObject
+        val append = if (isTv) "credits,similar,external_ids,content_ratings,videos" else "credits,similar,external_ids,release_dates,videos"
+        val o = get("${if (isTv) "tv" else "movie"}/$tmdbId") {
+            addQueryParameter("append_to_response", append)
+            // Trailers in the viewer's language, else the untagged and English ones.
+            addQueryParameter("include_video_language", "${language.substringBefore('-')},null,en")
+        }.jsonObject
         val credits = o["credits"]?.jsonObject
         val crew = credits?.get("crew")?.jsonArray.orEmpty().map { it.jsonObject }
         val date = o.str(if (isTv) "first_air_date" else "release_date")
@@ -101,8 +106,17 @@ class TmdbClient(
             studioName = studio(o, isTv)?.str("name"),
             // SVG logos would need an SVG decoder; TMDB's PNG logos are used, SVG-only ones are skipped.
             studioLogoUrl = studio(o, isTv)?.str("logo_path")?.takeIf { it.endsWith(".png", ignoreCase = true) }?.let { image("w300", it) },
+            videos = videos(o),
         )
     }
+
+    /** YouTube trailers and teasers, official trailers first, at most five. */
+    internal fun videos(o: JsonObject): List<VideoDto> =
+        o["videos"]?.jsonObject?.get("results")?.jsonArray.orEmpty().map { it.jsonObject }
+            .filter { it.str("site") == "YouTube" && it.str("type") in setOf("Trailer", "Teaser") && it.str("key") != null }
+            .map { VideoDto(it.str("name") ?: "Trailer", it.str("key")!!, it.str("type")!!, (it["official"] as? JsonPrimitive)?.booleanOrNull == true) }
+            .sortedWith(compareBy<VideoDto> { if (it.type == "Trailer") 0 else 1 }.thenBy { if (it.official) 0 else 1 })
+            .take(5)
 
     private fun movieCertification(o: JsonObject): String? {
         val countries = o["release_dates"]?.jsonObject?.get("results")?.jsonArray.orEmpty().map { it.jsonObject }

@@ -117,7 +117,7 @@ class MetadataRepository @Inject constructor(
         try {
             val isTv = item.type == MediaType.SERIES || item.type == MediaType.SEASON || item.type == MediaType.EPISODE
             val tmdbId = resolveTmdbId(tmdb, item, isTv) ?: return@withContext base
-            val d = cached("tmdb:${if (isTv) "tv" else "movie"}:$tmdbId:${language()}", DETAILS_TTL, TmdbDetails.serializer().nullable) {
+            val d = cached("tmdb2:${if (isTv) "tv" else "movie"}:$tmdbId:${language()}", DETAILS_TTL, TmdbDetails.serializer().nullable) {
                 tmdb.details(tmdbId, isTv)
             } ?: return@withContext base
             val imdb = item.imdbId ?: d.imdbId
@@ -150,6 +150,7 @@ class MetadataRepository @Inject constructor(
                 metadataSource = "TMDB",
                 studioName = d.studioName,
                 studioLogoUrl = d.studioLogoUrl,
+                trailers = d.videos.map { com.magstrem.core.model.Trailer(it.name, "TMDB", youtubeId = it.key) },
             )
         } catch (e: MetadataException) {
             Log.w(TAG, "metadata unavailable: ${e.kind}")
