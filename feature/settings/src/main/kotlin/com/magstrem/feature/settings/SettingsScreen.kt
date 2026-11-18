@@ -149,7 +149,8 @@ fun SettingsScreen(
             // ---- Rail (~28%) ----
             // Scrollable: with more areas than fit (Developer options in debug builds), an item below the edge would
             // otherwise be laid out with no size at the top left corner, and Left would land on it instead of the menu.
-            Column(Modifier.weight(0.28f).fillMaxHeight().focusRestorer().focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The scroll goes outside the focus restorer, so coming back from the pane still restores the area shown.
+            Column(Modifier.weight(0.28f).fillMaxHeight().verticalScroll(rememberScrollState()).focusRestorer().focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 6.dp, bottom = 12.dp)) {
                     Text("Settings", style = MaterialTheme.typography.displaySmall)
                     if (state.refreshing) LoadingSpinner(size = 20.dp)
