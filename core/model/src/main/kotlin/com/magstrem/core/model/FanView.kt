@@ -10,6 +10,12 @@ data class LiveGameState(
     val winProbabilityHome: Float? = null,
     /** Baseball only: count, runners, the matchup, batted balls and pitches. */
     val baseball: BaseballSituation? = null,
+    /** American football: down, distance, ball position and the drive. */
+    val football: FootballSituation? = null,
+    /** Basketball: period, clock and the shot chart. */
+    val basketball: BasketballSituation? = null,
+    /** Ice hockey: period, strength and the shot map. */
+    val hockey: HockeySituation? = null,
     val lastPlay: String? = null,
     /** Top performers per category (all sports), for the players list when no box score is published. */
     val leaders: List<GameLeader> = emptyList(),
@@ -120,3 +126,104 @@ object FieldGeometry {
      */
     fun sprayAngle(x: Float, y: Float): Float = Math.toDegrees(kotlin.math.atan2((x - HOME_X).toDouble(), (HOME_Y - y).toDouble())).toFloat()
 }
+
+// ---------------- American football ----------------
+
+/**
+ * Where the ball is and what the offense needs, from the drive chart. Yards are counted from the offense's own goal
+ * line (0) to the opponent's (100), so the drive always runs left to right; [ballOn] = 100 - yards to the end zone.
+ */
+data class FootballSituation(
+    val quarter: Int?,
+    val clock: String?,
+    /** The team with the ball. */
+    val possession: TeamSide?,
+    val down: Int?,
+    val distance: Int?,
+    /** Yards from the offense's own goal line, 0..100. */
+    val ballOn: Int?,
+    /** "3rd & 7 at KC 35", as published. */
+    val downDistanceText: String?,
+    /** The drive in progress (or the last one when none is). */
+    val drive: Drive?,
+    /** Earlier drives of the game, oldest first (results only). */
+    val drives: List<DriveSummary> = emptyList(),
+) {
+    val lineToGain: Int? get() = if (ballOn != null && distance != null) (ballOn + distance).coerceAtMost(100) else null
+    val redZone: Boolean get() = (ballOn ?: 0) >= 80
+}
+
+data class Drive(
+    val side: TeamSide,
+    /** "8 plays, 57 yards, 2:55". */
+    val description: String,
+    /** Where the drive began, yards from the offense's goal line. */
+    val startOn: Int?,
+    val plays: List<DrivePlay>,
+    /** "Touchdown", "Punt"… when it has ended. */
+    val result: String? = null,
+)
+
+/** One snap of a drive: where the ball ended up (offense's frame), the yards gained, and the play as published. */
+data class DrivePlay(val text: String, val type: String?, val endOn: Int?, val yards: Int?, val scoring: Boolean = false)
+
+data class DriveSummary(val side: TeamSide, val result: String, val description: String)
+
+// ---------------- Basketball ----------------
+
+/** The shot chart: every field-goal attempt with its spot (half-court feet, see [CourtGeometry]). Free throws have none. */
+data class BasketballSituation(
+    val period: Int?,
+    val clock: String?,
+    val shots: List<Shot>,
+)
+
+data class Shot(
+    val x: Float,
+    val y: Float,
+    val made: Boolean,
+    /** 2 or 3 (what was attempted). */
+    val points: Int,
+    val side: TeamSide,
+    val shooter: String?,
+    val description: String,
+)
+
+/**
+ * ESPN's basketball shot coordinates: a half court in feet, 50 wide (x 0..50), the rim at (25, 0) and the baseline at
+ * about y = -5, the half-court line at y = 42 (measured on recorded games: corner threes land 22–24 ft from the rim).
+ */
+object CourtGeometry {
+    const val RIM_X = 25f
+    const val RIM_Y = 0f
+    const val BASELINE_Y = -5.25f
+    const val HALF_COURT_Y = 41.75f
+    const val WIDTH = 50f
+    fun feet(x: Float, y: Float): Float = kotlin.math.hypot(x - RIM_X, y - RIM_Y)
+}
+
+// ---------------- Ice hockey ----------------
+
+enum class HockeyShotKind { GOAL, ON_GOAL, MISSED, BLOCKED }
+
+/** The shot map: every shot attempt with its spot (rink feet, see [RinkGeometry]), turned so the shooter attacks the right-hand goal. */
+data class HockeySituation(
+    val period: Int?,
+    val clock: String?,
+    /** "Power Play", "Shorthanded" for the team on the latest play, null at even strength. */
+    val strength: String?,
+    val shots: List<HockeyShot>,
+) {
+    fun onGoal(side: TeamSide) = shots.count { it.side == side && (it.kind == HockeyShotKind.ON_GOAL || it.kind == HockeyShotKind.GOAL) }
+}
+
+data class HockeyShot(val x: Float, val y: Float, val kind: HockeyShotKind, val side: TeamSide, val shooter: String?, val description: String)
+
+/** The rink in feet: x -100..100 along the length, y -42.5..42.5 across, goal lines at x = ±89, blue lines at ±25. */
+object RinkGeometry {
+    const val HALF_LENGTH = 100f
+    const val HALF_WIDTH = 42.5f
+    const val GOAL_LINE = 89f
+    const val BLUE_LINE = 25f
+}
+

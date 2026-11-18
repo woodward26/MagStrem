@@ -173,7 +173,16 @@ class EspnProvider(
             }.toMap(),
             attendance = root.obj("gameInfo")?.int("attendance")?.takeIf { it > 0 },
             baseball = if (league.sport == Sport.BASEBALL || path.startsWith("baseball/")) runCatching { EspnBaseball.situation(root, ::side) }.getOrNull() else null,
-            players = if (league.sport == Sport.BASEBALL || path.startsWith("baseball/")) runCatching { EspnBaseball.players(root, ::side) }.getOrDefault(emptyList()) else emptyList(),
+            football = if (path.startsWith("football/")) runCatching { EspnFanData.football(root, ::side) }.getOrNull() else null,
+            basketball = if (path.startsWith("basketball/")) runCatching { EspnFanData.basketball(root, ::side) }.getOrNull() else null,
+            hockey = if (path.startsWith("hockey/")) runCatching { EspnFanData.hockey(root, ::side) }.getOrNull() else null,
+            players = when {
+                league.sport == Sport.BASEBALL || path.startsWith("baseball/") -> runCatching { EspnBaseball.players(root, ::side) }.getOrDefault(emptyList())
+                path.startsWith("football/") -> runCatching { EspnFanData.players(root, Sport.AMERICAN_FOOTBALL, ::side) }.getOrDefault(emptyList())
+                path.startsWith("basketball/") -> runCatching { EspnFanData.players(root, Sport.BASKETBALL, ::side) }.getOrDefault(emptyList())
+                path.startsWith("hockey/") -> runCatching { EspnFanData.players(root, Sport.ICE_HOCKEY, ::side) }.getOrDefault(emptyList())
+                else -> emptyList()
+            },
         )
     }
 

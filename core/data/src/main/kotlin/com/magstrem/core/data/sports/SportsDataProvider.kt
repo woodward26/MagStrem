@@ -60,6 +60,7 @@ class LiveSportsDataProvider internal constructor(
 
     private fun toState(d: FixtureDetail) = LiveGameState(
         fixture = d.fixture, winProbabilityHome = d.winProbabilityHome.lastOrNull(), baseball = d.baseball,
+        football = d.football, basketball = d.basketball, hockey = d.hockey,
         lastPlay = d.lastPlay, leaders = d.leaders, updatedAt = clock(),
     )
 

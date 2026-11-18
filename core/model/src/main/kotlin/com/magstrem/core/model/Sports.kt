@@ -100,6 +100,12 @@ data class FixtureDetail(
     val attendance: Int? = null,
     /** Baseball: count, runners, matchup, spray chart and pitches (from the play-by-play), when published. */
     val baseball: BaseballSituation? = null,
+    /** American football: down, distance, ball position and drives. */
+    val football: FootballSituation? = null,
+    /** Basketball: the shot chart. */
+    val basketball: BasketballSituation? = null,
+    /** Ice hockey: the shot map. */
+    val hockey: HockeySituation? = null,
     /** Box-score lines for this game, both teams. */
     val players: List<PlayerStat> = emptyList(),
 )
