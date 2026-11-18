@@ -593,7 +593,10 @@ private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifie
     val f = d.fixture
     Column(modifier) {
         Row(Modifier.clip(RoundedCornerShape(7.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
-            Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp))
+            // Crests either side of "HOME 17 – 14 AWAY": the logo when there is one, else the team's monogram in its colour.
+            com.magstrem.core.designsystem.TeamCrest(f.home.abbr(), f.home.badgeUrl, Modifier.padding(start = 8.dp), size = 26.dp, teamColor = f.home.color)
+            Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+            com.magstrem.core.designsystem.TeamCrest(f.away.abbr(), f.away.badgeUrl, Modifier.padding(end = 8.dp), size = 26.dp, teamColor = f.away.color)
             Box(Modifier.background(MagColors.Sky).padding(horizontal = 11.dp, vertical = 9.dp)) {
                 Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.OnSky)
             }

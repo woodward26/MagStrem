@@ -299,11 +299,14 @@ internal fun logoLetters(name: String): String {
 
 /** Team crest: the provider's logo when present, otherwise the abbreviation on a coloured disc. */
 @Composable
-fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, neutral: Boolean = false) {
+fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, neutral: Boolean = false, teamColor: String? = null) {
     var failed by remember(logoUrl) { mutableStateOf(false) }
-    val fallback = if (neutral) MagColors.overlay(0.15f) else MagColors.artColor(abbreviation)
+    // No logo (or it failed): the team's monogram in its own colour when the data has one ("#rrggbb").
+    val own = remember(teamColor) { teamColorOrNull(teamColor) }
+    val fallback = own ?: if (neutral) MagColors.overlay(0.15f) else MagColors.artColor(abbreviation)
+    val onFallback = if (own != null && Contrast.ratio(Color.Black, own) > Contrast.ratio(Color.White, own)) Color.Black else Color.White
     Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) fallback else MagColors.overlay(0.13f)), contentAlignment = Alignment.Center) {
-        if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = onFallback, maxLines = 1)
         else AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.12f), onError = { failed = true })
     }
 }

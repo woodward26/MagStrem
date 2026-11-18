@@ -888,7 +888,8 @@ private fun GuideRow(
                 ) {
                     if (look.sportDots && p != null && p.isSport() && airing && game == null) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
                     // The score of the game this channel shows, on the programme airing now.
-                    if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game)
+                    // Wide enough cells also show both teams' crests.
+                    if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game, logos = w > 230.dp)
                     if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (fillFocus) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
                     // Colours are produced at draw time (ColorProducer): a theme change repaints the cell, it does not recompose it.
                     if (look.startTimes && p != null && w > 70.dp) androidx.compose.foundation.text.BasicText(

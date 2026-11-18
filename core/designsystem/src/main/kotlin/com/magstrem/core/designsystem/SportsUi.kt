@@ -128,13 +128,27 @@ fun Fixture.scoreBug(): String =
  * who plays ("LIVE · LAL v DET").
  */
 @androidx.compose.runtime.Composable
-fun LiveScorePill(game: Fixture, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, large: Boolean = false) {
+fun LiveScorePill(game: Fixture, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, large: Boolean = false, logos: Boolean = false) {
     val text = if (LocalHideScores.current || game.scoreLine == null) "LIVE · ${game.home.abbr()} v ${game.away.abbr()}"
     else game.scoreBug() + (game.clock?.let { " · $it" } ?: "")
-    androidx.tv.material3.Text(
-        text, maxLines = 1, softWrap = false,
-        style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-        color = androidx.compose.ui.graphics.Color.White,
-        modifier = modifier.background(MagColors.Live.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-    )
+    Row(
+        modifier.background(MagColors.Live.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // The home team's crest before its code, the away team's after: "(crest) LAL 94 – 97 DET (crest)".
+        if (logos) TeamCrest(game.home.abbr(), game.home.badgeUrl, size = if (large) 18.dp else 15.dp, teamColor = game.home.color)
+        androidx.tv.material3.Text(
+            text, maxLines = 1, softWrap = false,
+            style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            color = androidx.compose.ui.graphics.Color.White,
+        )
+        if (logos) TeamCrest(game.away.abbr(), game.away.badgeUrl, size = if (large) 18.dp else 15.dp, teamColor = game.away.color)
+    }
+}
+
+/** A team colour as published ("#rrggbb" or "rrggbb") as an opaque colour, or null. */
+fun teamColorOrNull(hex: String?): androidx.compose.ui.graphics.Color? {
+    val h = hex?.trim()?.removePrefix("#") ?: return null
+    if (h.length != 6) return null
+    return h.toLongOrNull(16)?.let { androidx.compose.ui.graphics.Color(0xFF000000L or it) }
 }

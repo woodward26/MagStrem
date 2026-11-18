@@ -7,6 +7,17 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.39.1 (2026-11-18): team logos on the score bug and in the guide
+
+- The player's score bug shows both teams' crests beside "HOME 17 – 14 AWAY"; the guide's live score pills show them
+  in cells wide enough. The logo is the source's own, else TheSportsDB's badge (`TeamLogoResolver`, the viewer's key,
+  kept in Room), resolved for the games the live board places on channels and once per game for the score bug.
+  Without a logo, the crest is the team's monogram in its own colour from the data. [TESTED: ScreenshotTest main
+  screens (03-guide, 08-player-hud) and fan view walk; logo images not loaded in tests (no network), renders show the
+  coloured monograms]
+
+Gate: (pending)
+
 ## 0.39.0 (2026-11-18): Fan View colours, resilience, simulation, logos
 
 Details: [`FAN_VIEW.md`](FAN_VIEW.md).

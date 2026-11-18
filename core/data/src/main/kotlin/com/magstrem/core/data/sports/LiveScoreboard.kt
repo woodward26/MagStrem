@@ -32,6 +32,7 @@ data class LiveBoard(val byChannel: Map<Long, Fixture> = emptyMap(), val myTeams
 class LiveScoreboard @Inject constructor(
     private val sports: SportsRepository,
     @param:ApplicationScope private val scope: CoroutineScope,
+    private val logos: TeamLogoResolver,
 ) {
     val board: StateFlow<LiveBoard> = flow {
         while (true) {
@@ -39,7 +40,11 @@ class LiveScoreboard @Inject constructor(
                 val live = runCatching { sports.live() }.getOrDefault(emptyList())
                 val watch = runCatching { sports.watchable(live) }.getOrDefault(emptyMap())
                 val favourites = runCatching { sports.observeFavorites().first() }.getOrDefault(emptyList())
-                index(live, watch, favourites) { team, favs -> sports.isFavorite(team, favs) }
+                val board = index(live, watch, favourites) { team, favs -> sports.isFavorite(team, favs) }
+                // Logos for the games placed on channels (the guide and lists show them): the source's own, else
+                // TheSportsDB's badge (kept in Room, so this is a lookup once per team, a cache read after).
+                val filled = HashMap<String, Fixture>()
+                board.copy(byChannel = board.byChannel.mapValues { (_, f) -> filled[f.id] ?: logos.withLogos(f).also { filled[f.id] = it } })
             } else LiveBoard.EMPTY)
             delay(REFRESH_MS)
         }

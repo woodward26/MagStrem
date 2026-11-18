@@ -48,6 +48,18 @@ class TeamLogoResolver internal constructor(
         }
     }
 
+    /** [f] with both teams' logos filled in where one can be found (a failure leaves that team as it was). */
+    suspend fun withLogos(f: com.magstrem.core.model.Fixture): com.magstrem.core.model.Fixture {
+        suspend fun fill(t: Team): Team = if (!t.badgeUrl.isNullOrBlank()) t else try {
+            logo(t, f.league)?.let { t.copy(badgeUrl = it) } ?: t
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            t
+        }
+        return f.copy(home = fill(f.home), away = fill(f.away))
+    }
+
     companion object {
         const val NOT_FOUND_RETRY_MS = 7L * 24 * 60 * 60_000
         const val FAILURE_RETRY_MS = 30L * 60_000

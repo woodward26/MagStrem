@@ -98,6 +98,7 @@ class PlayerViewModel @Inject constructor(
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
     private val parental: com.magstrem.core.data.ParentalLocks,
     private val developer: com.magstrem.core.data.DeveloperOptions,
+    private val logos: com.magstrem.core.data.sports.TeamLogoResolver,
 ) : ViewModel() {
     /** Current viewing session, for local recommendations (written when the channel changes or the player stops). */
     private var session: Pair<Channel, Long>? = null
@@ -459,8 +460,14 @@ class PlayerViewModel @Inject constructor(
             while (true) {
                 val fixture = runCatching { sports.liveFixtureOn(channel) }.getOrNull()
                 if (fixture == null) { _scoreboard.value = null; delay(120_000); continue }
+                // Team logos for the score bug, resolved once per game (the source's own, else TheSportsDB's).
+                val withLogos = logos.withLogos(fixture)
                 repeat(4) {
-                    _scoreboard.value = runCatching { sports.detail(fixture.id) }.getOrNull() ?: FixtureDetail(fixture)
+                    val d = runCatching { sports.detail(fixture.id) }.getOrNull() ?: FixtureDetail(fixture)
+                    _scoreboard.value = d.copy(fixture = d.fixture.copy(
+                        home = d.fixture.home.copy(badgeUrl = d.fixture.home.badgeUrl ?: withLogos.home.badgeUrl),
+                        away = d.fixture.away.copy(badgeUrl = d.fixture.away.badgeUrl ?: withLogos.away.badgeUrl),
+                    ))
                     delay(30_000)
                 }
             }
