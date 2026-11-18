@@ -125,7 +125,7 @@ class StreamChecker @Inject constructor(
         /** The file's kind from its first bytes (the header is only believed when the bytes say nothing). */
         fun sniff(head: ByteArray, contentType: String?): String? {
             fun at(i: Int) = head.getOrNull(i)?.toInt()?.and(0xFF)
-            val text = String(head, Charsets.ISO_8859_1).trimStart('﻿', ' ', '\r', '\n', 'ï', '»', '¿')
+            val text = String(head, Charsets.ISO_8859_1).trimStart('\uFEFF', ' ', '\r', '\n', '\u00EF', '\u00BB', '\u00BF')
             return when {
                 text.startsWith("#EXTM3U") -> "HLS playlist"
                 text.startsWith("<?xml") || text.contains("<MPD") -> "DASH manifest"
