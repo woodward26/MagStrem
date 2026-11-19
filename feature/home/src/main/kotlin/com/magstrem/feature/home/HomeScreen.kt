@@ -246,9 +246,20 @@ private fun HomeContent(
                         WideCard(title = r.channel.name, subtitle = r.reason, onClick = { onPlay(r.channel.id) }, logoUrl = r.channel.logoUrl)
                     }
                 }
-                HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) shelf(row.name, row.title) {
-                    items(state.forYouMedia, key = { it.item.key.encode() }) { r ->
-                        PosterCard(title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
+                HomeRow.FOR_YOU_MEDIA -> if (state.forYouMedia.isNotEmpty()) {
+                    // The biggest "Because you watched <title>" group gets its own row, named after that title; the rest
+                    // stay under "Recommended for you". Without watch history there is no such group and no such row.
+                    val because = com.magstrem.core.recommendations.BecauseYouWatched.pick(state.forYouMedia, { it.reason })
+                    if (because != null) shelf(row.name + "-because", because.first) {
+                        items(because.second, key = { "b" + it.item.key.encode() }) { r ->
+                            PosterCard(title = r.item.title, subtitle = r.item.year?.toString(), imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
+                        }
+                    }
+                    val rest = if (because == null) state.forYouMedia else state.forYouMedia - because.second.toSet()
+                    if (rest.isNotEmpty()) shelf(row.name, row.title) {
+                        items(rest, key = { it.item.key.encode() }) { r ->
+                            PosterCard(title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
+                        }
                     }
                 }
                 HomeRow.CONTINUE_WATCHING -> if (state.recent.isNotEmpty()) channelShelf(row.name, row.title, state.recent, state, now, onPlay)

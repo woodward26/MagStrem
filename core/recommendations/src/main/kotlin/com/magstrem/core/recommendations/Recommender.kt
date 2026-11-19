@@ -141,3 +141,15 @@ class LocalRecommender(private val halfLifeDays: Double = 21.0) : Recommendation
         private const val MIN_CHANNEL_SCORE = 0.5
     }
 }
+
+/**
+ * The "Because you watched …" row: the largest group of recommendations that share that reason (at least [min] of
+ * them), as the row's title and its items; null when there is none (no history yet, or only genre-based picks).
+ */
+object BecauseYouWatched {
+    const val PREFIX = "Because you watched "
+
+    fun <T> pick(items: List<T>, reason: (T) -> String, min: Int = 2): Pair<String, List<T>>? =
+        items.groupBy(reason).filterKeys { it.startsWith(PREFIX) }.maxByOrNull { it.value.size }
+            ?.takeIf { it.value.size >= min }?.toPair()
+}
