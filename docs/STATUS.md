@@ -7,7 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## 0.41.0 (2026-11-18): native playlist and guide parsers (Rust)
+## 0.42.0 (2026-11-19): guide navigation fixes, side-panel channel list redesign
+
+- **Guide, Left on catch-up channels:** Left from the programme on now goes to the categories; it no longer walks back
+  through days of archive. The archive is a mode entered on purpose ("Earlier programmes" in the details panel, or the
+  rewind key) and left with Back or Play; outside it, moving up or down never lands the cursor on a programme that has
+  ended. [TESTED: ScreenshotTest catch-up walk]
+- **Guide, Back:** walks up the screen and is always consumed inside the guide: panels/details close, the archive
+  returns to now, the grid moves to the categories, and only Back on the categories leaves the guide. [TESTED: same walk]
+- **Player channel list, missing programme info:** the info card uses the guide grid's own lookup for the focused channel
+  (the downloaded guide, then an Xtream panel's own listing), else the grid's placeholder block; "No programme
+  information" is gone. [TESTED: player walk asserts the guide's programme on the card]
+- **Player channel list, new look:** one drawn scrim (groups 95 %, channels 85 %, picture 20 %), 48 dp safe sides; groups
+  with a glass focus, 1.05 lift, an accent bar and right-aligned tabular counts; channel rows on elevated cards (40 %,
+  80 % focused) with a monospaced number pill, a logo tile and a clock icon for catch-up; a glass info card with the
+  channel, programme, a "No guide data" state and a Watch button (Right from a channel, Left back). Text reaches 4.5:1
+  over a pure white frame in all six themes. [TESTED: ChannelOverlayContrastTest, ScreenshotTest 07b / 07b2 renders]
+- Guide categories: secondary text when idle, accent when shown, 14 sp, tabular counts.
+
+
 
 Details: [`NATIVE.md`](NATIVE.md).
 
