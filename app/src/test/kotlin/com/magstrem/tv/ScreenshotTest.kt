@@ -798,8 +798,12 @@ class ScreenshotTest {
             press(Key.Back)
         }
         waitFor("Live sport", 20_000)
-        // Back from the grid: the categories; Back again: out of the guide, to Home.
+        // The guide comes back with the cursor where it was, in the archive: Back returns it to now; Back from the grid
+        // then moves to the categories; Back again leaves the guide, to Home.
         Thread.sleep(800); compose.waitForIdle()
+        press(Key.Back)
+        Thread.sleep(600); compose.waitForIdle()
+        check(!focused().startsWith("All channels")) { "Back in the archive should return to now in the grid, got ${focused()}" }
         press(Key.Back)
         Thread.sleep(800); compose.waitForIdle()
         check(focused().startsWith("All channels")) { "Back in the grid should move to the categories, got ${focused()}" }

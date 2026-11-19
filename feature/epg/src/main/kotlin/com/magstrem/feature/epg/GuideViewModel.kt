@@ -72,6 +72,8 @@ data class GuideUiState(
     val viewStart: Long = 0,
     val focusRow: Int = 0,
     val focusAnchor: Long = 0,
+    /** The cursor was taken into the past on purpose ([GuideViewModel.browseArchive]); otherwise it never rests on a programme that has ended. */
+    val archive: Boolean = false,
     val details: GuideSlot? = null,
     val reminders: List<Reminder> = emptyList(),
     val recordings: List<Recording> = emptyList(),
@@ -594,8 +596,10 @@ class GuideViewModel @Inject constructor(
         val s = _state.value
         val target = s.focusRow + delta
         if (target !in s.rows.indices) return false
-        // Keep the column the user sees: anchor at the visible start of the current programme.
-        val anchor = maxOf(focusedSlot()?.start ?: s.focusAnchor, s.viewStart)
+        // Keep the column the user sees: anchor at the visible start of the current programme; outside the archive,
+        // never earlier than now (the row below may have a programme that ended inside the visible window).
+        val visible = maxOf(focusedSlot()?.start ?: s.focusAnchor, s.viewStart)
+        val anchor = if (s.archive) visible else maxOf(visible, System.currentTimeMillis())
         _state.update { it.copy(focusRow = target, focusAnchor = anchor) }
         ensureLoaded()
         return true
@@ -611,13 +615,13 @@ class GuideViewModel @Inject constructor(
         // now it returns false, and the screen moves to the categories. The archive is entered on purpose
         // ([browseArchive]: the details panel's "Earlier programmes", or the rewind key) and browsed from there.
         val now = System.currentTimeMillis()
-        if (delta < 0 && target.stop <= now && slots[i].stop > now) return false
-        _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
+        if (delta < 0 && target.stop <= now && !s.archive) return false
+        _state.update { it.copy(archive = target.stop <= now, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
     }
 
     /** Whether the cursor is on a programme that has ended (browsing the archive). */
-    fun inArchive(): Boolean = focusedSlot()?.let { it.stop <= System.currentTimeMillis() } ?: false
+    fun inArchive(): Boolean = _state.value.archive
 
     /**
      * Catch-up: moves the cursor to the programme before the one under it, into the archive of a channel that has one.
@@ -630,13 +634,13 @@ class GuideViewModel @Inject constructor(
         val slots = slotsFor(s.focusRow)
         val i = GuideLayout.indexAt(slots, s.focusAnchor)
         val target = slots.getOrNull(i - 1)?.takeIf { it.stop <= System.currentTimeMillis() } ?: return false
-        _state.update { it.copy(details = null, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
+        _state.update { it.copy(details = null, archive = true, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
     }
 
     fun jumpToNow() {
         val now = System.currentTimeMillis()
-        _state.update { it.copy(focusAnchor = now, viewStart = GuideLayout.floorToHalfHour(now).coerceAtLeast(it.from)) }
+        _state.update { it.copy(archive = false, focusAnchor = now, viewStart = GuideLayout.floorToHalfHour(now).coerceAtLeast(it.from)) }
     }
 
     /** The panel for the focused programme, or, on a channel with no guide data, for the channel alone. */

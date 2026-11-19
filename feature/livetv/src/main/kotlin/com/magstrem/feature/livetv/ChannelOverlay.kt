@@ -476,13 +476,14 @@ private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modi
                 else -> MagIcons.Channels
             }
             val live = g.id == PlayerViewModel.LIVE_GAMES || g.id == PlayerViewModel.MY_TEAMS
-            val text = if (isFocused || shown) MagColors.Text else MagColors.Mute
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (shown || live || isFocused) MagColors.Sky else MagColors.Mute)
+            // Focused text takes the theme's on-focus colour (dark on themes that fill the focused item).
+            val text = when { isFocused -> MagColors.FocusText; shown -> MagColors.Text; else -> MagColors.Mute }
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (isFocused) MagColors.FocusText else if (shown || live) MagColors.Sky else MagColors.Mute)
             Text(
                 g.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = text,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (shown || live || isFocused) FontWeight.SemiBold else FontWeight.Medium),
             )
-            if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(12.dp), tint = MagColors.Sky)
+            if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(12.dp), tint = if (isFocused) MagColors.FocusText else MagColors.Sky)
             // Counts line up on the right edge: tabular figures, right-aligned.
             g.count?.let {
                 Text(
@@ -541,9 +542,9 @@ private fun ChannelLine(
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = if (isFocused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     // Catch-up: a small clock icon, not a text badge.
-                    if ((ch.catchupDays ?: 0) > 0) Icon(MagIcons.History, contentDescription = "Catch-up", modifier = Modifier.size(14.dp), tint = MagColors.Sky)
+                    if ((ch.catchupDays ?: 0) > 0) Icon(MagIcons.History, contentDescription = "Catch-up", modifier = Modifier.size(14.dp), tint = if (isFocused) MagColors.FocusText else MagColors.Sky)
                     if (playing) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MagColors.Live).semantics { contentDescription = "Playing" })
                     if (ch.quality.rank >= StreamQuality.HD.rank) MicroBadge(ch.quality.label)
                     if (versions > 1) MicroBadge("$versions versions ›")
@@ -552,7 +553,7 @@ private fun ChannelLine(
                     game?.let { ScorePill(it) }
                     Text(
                         programme?.title ?: "", Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+                        style = MaterialTheme.typography.bodySmall, color = if (isFocused) MagColors.FocusMute else MagColors.Mute,
                         // Two lines where the row is tall enough (Poster), one otherwise.
                         maxLines = if (density == com.magstrem.core.model.ChannelRowDensity.POSTER) 2 else 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -605,7 +606,7 @@ private val SAFE_SIDE = 48.dp
 @Composable
 private fun MicroBadge(text: String) {
     Text(
-        text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.TextSecondary,
+        text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = if (com.magstrem.core.designsystem.LocalMagFocused.current) MagColors.FocusMute else MagColors.TextSecondary,
         modifier = Modifier.background(MagColors.overlay(0.12f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
     )
 }
