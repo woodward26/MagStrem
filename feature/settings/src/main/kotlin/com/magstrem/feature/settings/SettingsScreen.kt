@@ -559,12 +559,48 @@ private fun LazyListScope.backupPane(backup: BackupUi, viewModel: SettingsViewMo
         SettingRow(f.name, "%.1f KB".format(f.sizeBytes / 1024.0), { if (backup.passphrase.length >= 8) viewModel.restoreBackup(f.name) },
             subtitle = "Saved ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(f.modifiedAt))}")
     }
+    item { TransferSection() }
     if (backup.folder.isNotEmpty()) item {
         Text(
             "Folder: ${backup.folder}. Copy files from here to a USB stick, or put a backup from another TV here to restore it. " +
                 "Cloud sync (WebDAV, Google Drive) is not built in: MagStrem stays fully usable without any account.",
             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
         )
+    }
+}
+
+/**
+ * Transfer to another TV on the same network, no cloud: this TV offers its set-up for 5 minutes under a one-time
+ * code (shown here only); the other TV types this TV's address and the code. Playlists travel with their logins,
+ * encrypted under the code; API keys never travel.
+ */
+@Composable
+private fun TransferSection(viewModel: SettingsViewModel = hiltViewModel()) {
+    val t by viewModel.transferUi.collectAsStateWithLifecycle()
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle("Transfer to another TV")
+        Text(
+            "Moves playlists (with their logins), guide addresses, profiles, favourites and settings to another TV on the same network. " +
+                "Nothing goes through the internet, and API keys are not included.",
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+        )
+        if (t.offerCode == null) {
+            MagButton("Send from this TV", viewModel::startSending, enabled = !t.busy)
+        } else {
+            com.magstrem.core.designsystem.GlassPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("On the other TV, choose Receive and enter:", style = MaterialTheme.typography.bodyLarge)
+                    Text("Address  ${t.offerAddress}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                    Text("Code  ${t.offerCode}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                    Text("The offer ends after 5 minutes or 3 downloads.", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
+                    MagButton("Stop", viewModel::stopSending)
+                }
+            }
+        }
+        TvTextField(t.address, viewModel::setTransferAddress, "Receive from: the other TV's address (e.g. 192.168.1.20:8766)", Modifier.fillMaxWidth())
+        TvTextField(t.code, viewModel::setTransferCode, "Code shown on the other TV", Modifier.fillMaxWidth())
+        MagButton("Receive", viewModel::receiveTransfer, enabled = !t.busy && t.address.isNotBlank() && t.code.isNotBlank())
+        t.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
     }
 }
 

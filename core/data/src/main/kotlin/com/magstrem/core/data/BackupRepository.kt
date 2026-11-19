@@ -115,6 +115,20 @@ class BackupRepository @Inject constructor(
         apply(content)
     }
 
+    /**
+     * The device-transfer payload: what a backup holds (playlists with their logins, guide addresses, profiles,
+     * favourites and hidden channels, settings) but never the API keys from the vault, as plain JSON for
+     * [DeviceTransfer] to encrypt under its one-time code.
+     */
+    suspend fun transferPayload(): ByteArray = withContext(io) {
+        json.encodeToString(BackupContent.serializer(), collect().copy(keys = BackupKeys())).toByteArray()
+    }
+
+    /** Applies a payload from [transferPayload] the way a restore does (adds what is missing, keeps what is here). */
+    suspend fun applyTransfer(plain: ByteArray): RestoreSummary = withContext(io) {
+        apply(json.decodeFromString(BackupContent.serializer(), String(plain)).copy(keys = BackupKeys()))
+    }
+
     private suspend fun collect(): BackupContent {
         val profiles = profileDao.getAll()
         val profileName = profiles.associate { it.id to it.name }

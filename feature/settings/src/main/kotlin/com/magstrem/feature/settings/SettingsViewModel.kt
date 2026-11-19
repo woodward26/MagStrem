@@ -38,6 +38,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val updates: com.magstrem.core.data.UpdateChecker,
+    private val transfer: com.magstrem.core.data.DeviceTransfer,
     private val epg: EpgRepository,
     private val settingsRepo: SettingsRepository,
     private val scheduler: RefreshScheduler,
@@ -279,6 +280,45 @@ class SettingsViewModel @Inject constructor(
             (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Settings and keys updated; playlists are loading."
     }
 
+    // ---------- Transfer to another TV ----------
+
+    private val _transfer = MutableStateFlow(TransferUi())
+    val transferUi: StateFlow<TransferUi> = _transfer
+
+    fun startSending() = viewModelScope.launch {
+        _transfer.value = _transfer.value.copy(busy = true, message = null)
+        _transfer.value = try {
+            val o = transfer.startSending()
+            val address = lanAddress()?.let { "$it:${o.port}" } ?: "(this TV's address):${o.port}"
+            _transfer.value.copy(busy = false, offerAddress = address, offerCode = o.code.chunked(4).joinToString(" "), offerExpiresAt = o.expiresAt)
+        } catch (e: Exception) {
+            _transfer.value.copy(busy = false, message = e.message ?: "Could not start the transfer")
+        }
+    }
+
+    fun stopSending() { transfer.stopSending(); _transfer.value = _transfer.value.copy(offerAddress = null, offerCode = null) }
+
+    fun setTransferAddress(v: String) { _transfer.value = _transfer.value.copy(address = v, message = null) }
+    fun setTransferCode(v: String) { _transfer.value = _transfer.value.copy(code = v, message = null) }
+
+    fun receiveTransfer() = viewModelScope.launch {
+        val t = _transfer.value
+        _transfer.value = t.copy(busy = true, message = "Receiving…")
+        val msg = try {
+            val r = transfer.receive(t.address, t.code)
+            "Received: ${r.playlists} playlists, ${r.guides} guides, ${r.profiles} profiles, ${r.marks} favourite/hidden channels" +
+                (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Playlists are loading. API keys are not transferred."
+        } catch (e: Exception) { e.message ?: "That did not work" }
+        _transfer.value = _transfer.value.copy(busy = false, message = msg, code = "")
+    }
+
+    override fun onCleared() { transfer.stopSending(); super.onCleared() }
+
+    private fun lanAddress(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().firstOrNull { !it.isLoopbackAddress }?.hostAddress
+    }.getOrNull()
+
     private fun backupTask(block: suspend () -> String) {
         if (_backup.value.busy) return
         viewModelScope.launch {
@@ -289,6 +329,17 @@ class SettingsViewModel @Inject constructor(
         }
     }
 }
+
+/** Transfer to another TV: this TV's offer (address and one-time code), or the address and code typed to receive. */
+data class TransferUi(
+    val offerAddress: String? = null,
+    val offerCode: String? = null,
+    val offerExpiresAt: Long = 0,
+    val address: String = "",
+    val code: String = "",
+    val busy: Boolean = false,
+    val message: String? = null,
+)
 
 /** Backup & restore: files found on this TV, the passphrase being typed, and the last result. */
 data class BackupUi(

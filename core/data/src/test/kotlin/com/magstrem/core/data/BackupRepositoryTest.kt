@@ -68,6 +68,52 @@ class BackupRepositoryTest {
         assertThrows(IllegalArgumentException::class.java) { BackupCrypto.seal(byteArrayOf(1), "short".toCharArray()) }
     }
 
+    @Test fun `device transfer - playlists and logins move under a one-time code, API keys never do`() = runBlocking<Unit> {
+        val old = tv()
+        old.playlists.addM3u("Home", "http://iptv.example/get.php?u=me&p=secret", "http://iptv.example/epg.xml", null)
+        old.playlists.restoreXtream("Provider", "http://panel.example:8080", "user1", "pass1")
+        old.vault.awaitLoaded()
+        old.vault.setTmdb("tmdbkey123", null)
+        old.vault.setOmdb("omdbkey456")
+
+        // What would travel: no key from the vault, ever.
+        val payload = String(old.backups.transferPayload())
+        listOf("tmdbkey123", "omdbkey456").forEach { assertThat(payload).doesNotContain(it) }
+        assertThat(payload).contains("pass1") // the logins do travel, encrypted below
+
+        val sender = DeviceTransfer(old.backups, OkHttpClient(), Dispatchers.IO)
+        val offer = sender.startSending()
+        assertThat(offer.code).matches("[A-HJ-NP-Z2-9]{8}")
+        // On the wire: nothing readable without the code.
+        val wire = OkHttpClient().newCall(okhttp3.Request.Builder().url("http://127.0.0.1:${offer.port}/magstrem-transfer").build()).execute().use { it.body.bytes() }
+        listOf("pass1", "secret", "Provider").forEach { assertThat(String(wire, Charsets.ISO_8859_1)).doesNotContain(it) }
+
+        val fresh = tv()
+        fresh.vault.awaitLoaded()
+        val receiver = DeviceTransfer(fresh.backups, OkHttpClient(), Dispatchers.IO)
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { receiver.receive("127.0.0.1:${offer.port}", "AAAAAAAA") } }
+        // Typed with a space and in lower case: still the code.
+        val summary = receiver.receive("127.0.0.1:${offer.port}", offer.code.lowercase().chunked(4).joinToString(" "))
+        assertThat(summary.playlists).isEqualTo(2)
+        val restored = fresh.db.playlistDao().getAll().associateBy { it.name }
+        assertThat(fresh.secrets.xtreamCredentials(restored.getValue("Provider").id)!!.password).isEqualTo("pass1")
+        assertThat(fresh.vault.tmdbCredential()).isNull()
+        assertThat(fresh.vault.omdbKey()).isNull()
+
+        // Three downloads at most (one by the wire check, two attempts): then the offer is gone.
+        assertThrows(IllegalStateException::class.java) { runBlocking { receiver.receive("127.0.0.1:${offer.port}", offer.code) } }
+        sender.stopSending()
+    }
+
+    @Test fun `device transfer - codes and addresses as typed on a remote`() {
+        assertThat(DeviceTransfer.normalizeCode("ab cd-ef 23")).isEqualTo("ABCDEF23")
+        assertThat(DeviceTransfer.normalizeAddress("192.168.1.20")).isEqualTo("192.168.1.20:8766")
+        assertThat(DeviceTransfer.normalizeAddress(" http://10.0.0.5:9000/ ")).isEqualTo("10.0.0.5:9000")
+        assertThat(DeviceTransfer.normalizeAddress("example.com")).isNull()
+        assertThat(DeviceTransfer.normalizeAddress("300.1.1.1")).isNull()
+        assertThat((1..50).map { DeviceTransfer.newCode() }.toSet().size).isEqualTo(50)
+    }
+
     @Test fun `a backup made on one TV restores playlists, logins, favourites, settings and keys on another`() = runBlocking<Unit> {
         val old = tv()
         val m3u = old.playlists.addM3u("Home", "http://iptv.example/get.php?u=me&p=secret", "http://iptv.example/epg.xml", "Ua/1")

@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.45.0 (2026-11-19): sources across playlists, reconnect on network return, update check, TV-to-TV transfer
+
+- **Sources:** when another of the viewer's playlists carries the channel playing (same normalized name or tvg-id), a
+  "Sources" pill lists each playlist's version; OK re-tunes in place, same player and screen. [TESTED: ScreenshotTest
+  sources walk, two playlists, switched twice without leaving the player]
+- **Reconnect:** the live player now also listens for the network coming back (Wi-Fi/Ethernet reconnect, waking from
+  standby onto a network) and reopens a stream that is retrying or failed on the network at once, with a fresh retry
+  budget. Already there: stall detection and reopen, a quality step-down after repeated stalls, four retries with
+  backoff (about 0.5, 1, 2, 4 s) and a Retry button after that. [TESTED: ReconnectTest, PlaybackStressTest]
+  Not done: re-resolving a playlist entry's address on retry (only matters for addresses with expiring tokens).
+- **Updates:** Settings → About shows what a background check of the project's public release feed found (once,
+  20 s after launch; one unauthenticated GET). A newer version is offered as its release page in a QR code for a phone;
+  the TV never downloads or installs anything (no install permission). The repository is private today, so the feed
+  answers 404 and About says there is no public release feed. [TESTED: UpdateCheckerTest]
+- **Transfer to another TV** (Settings → Backup & keys): the sending TV encrypts its playlists (with logins), guide
+  addresses, profiles, favourites/hidden channels and settings under a one-time 8-character code (AES-GCM, PBKDF2 210k,
+  as backups) and offers them on the local network for 5 minutes or 3 downloads; the receiving TV types the address
+  and the code. API keys from the vault are never included; the code is only shown on screen. TVs have no camera, so
+  there is no QR scanning. [TESTED: BackupRepositoryTest transfer round trip on localhost: wrong code refused, keys absent
+  from payload and wire, logins restored, offer gone after its downloads] Not run between two real TVs.
+
 ## 0.44.0 (2026-11-19): player controls redesign
 
 - **Info banner:** channel logo (48 dp tile), channel name and number, the programme (one line), times, and its
