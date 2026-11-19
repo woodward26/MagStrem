@@ -107,7 +107,7 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, STATS, GAMES, SYNC, CHANNELS }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, SOURCES, STATS, GAMES, SYNC, CHANNELS }
 
 
 /**
@@ -481,6 +481,7 @@ fun PlayerScreen(
                 onAudio = { panel = Panel.AUDIO },
                 onSubtitles = { panel = Panel.SUBTITLES },
                 onVersions = { panel = Panel.VERSIONS },
+                onSources = { panel = Panel.SOURCES },
                 onStats = { panel = Panel.STATS },
                 onGuide = onOpenGuide,
                 onGames = if (sportsReady) ({ viewModel.loadLiveGames(); panel = Panel.GAMES }) else null,
@@ -605,6 +606,7 @@ fun PlayerScreen(
                     },
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
+                Panel.SOURCES -> SourcesPanel(ui, panelFocus) { ch -> viewModel.selectVariant(ch); panel = Panel.NONE }
                 Panel.STATS -> StatsPanel(
                     player, viewModel::bufferedMs, panelFocus, onCycleVideoDecoder = viewModel::cycleVideoDecoder, onCycleAudioDecoder = viewModel::cycleAudioDecoder,
                     liveOffsetMs = viewModel::liveOffsetMs, facts = viewModel::streamFacts, lowLatency = viewModel::isLowLatency, onToggleLowLatency = viewModel::toggleLowLatency,
@@ -930,6 +932,37 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
     }
 }
 
+/**
+ * The channel playing, from each of the viewer's playlists that carries it (same normalized name or tvg-id). OK
+ * re-tunes in place: the same player and screen, a new address from the other playlist.
+ */
+@Composable
+private fun SourcesPanel(ui: LiveUiState, focus: FocusRequester, onSelect: (com.magstrem.core.model.Channel) -> Unit) {
+    val current = ui.channel ?: return
+    GlassPanel(Modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
+        Column {
+            Text("Sources", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 4.dp))
+            Text("This channel in your other playlists. OK switches without leaving the player.", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item(key = "current") {
+                    ListItem(
+                        selected = true, onClick = {}, modifier = Modifier.focusRequester(focus),
+                        headlineContent = { Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(listOfNotNull("Playing", "Ch ${current.number}", current.quality.label.ifEmpty { null }).joinToString(" · ")) },
+                    )
+                }
+                items(ui.otherSources, key = { it.first.id }) { (ch, playlist) ->
+                    ListItem(
+                        selected = false, onClick = { onSelect(ch) },
+                        headlineContent = { Text("$playlist · ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(listOfNotNull("Ch ${ch.number}", ch.quality.label.ifEmpty { null }, ch.health?.label).joinToString(" · ")) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Live statistics for the current stream; every value is measured by the player, nothing is estimated. */
 @Composable
 private fun StatsPanel(
@@ -1017,6 +1050,7 @@ private fun Hud(
     onAudio: () -> Unit,
     onSubtitles: () -> Unit,
     onVersions: () -> Unit,
+    onSources: () -> Unit = {},
     onStats: () -> Unit,
     onGuide: () -> Unit,
     onGames: (() -> Unit)?,
@@ -1109,6 +1143,8 @@ private fun Hud(
                     item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
                     item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
+                    // The same channel from the viewer's other playlists: switch provider without leaving the player.
+                    if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
                     if (onStartOver != null) item { MagButton("Start over", onStartOver, icon = MagIcons.History, compact = true) }
                     item { MagButton("Record", onRecord, icon = MagIcons.Record, compact = true) }
@@ -1142,9 +1178,12 @@ private fun CenterControls(
         MagIconButton(
             if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onTogglePause,
             Modifier.focusRequester(focus)
-                .focusProperties { down = below; left = FocusRequester.Cancel; right = FocusRequester.Cancel; up = FocusRequester.Cancel }
+                .focusProperties { left = FocusRequester.Cancel; right = FocusRequester.Cancel; up = FocusRequester.Cancel }
                 .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown || !canSkip) return@onPreviewKeyEvent false
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // Down: the first pill when it is on screen, else the nearest one below (plain focus search).
+                    if (e.key == Key.DirectionDown) return@onPreviewKeyEvent runCatching { below.requestFocus() }.getOrDefault(false)
+                    if (!canSkip) return@onPreviewKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { onSkip(-30_000); true }
                         Key.DirectionRight -> { onSkip(30_000); true }

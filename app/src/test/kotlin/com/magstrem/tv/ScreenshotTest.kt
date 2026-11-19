@@ -884,6 +884,47 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
+    @Test fun `sources - the same channel from another playlist, switched in place without leaving the player`() {
+        seed()
+        // A second playlist carrying the same channels (a backup provider), with the same guide.
+        runBlocking {
+            val id = playlists.addM3u("Backup IPTV", server.url("/playlist.m3u").toString(), server.url("/guide.xml").toString(), null)
+            playlists.refresh(id); epg.refreshAll()
+        }
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        // (With two playlists the categories list them first, so the "Live sport" filter is further down: wait on the groups.)
+        waitFor("All channels", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(4500); compose.waitForIdle()
+        fun openSources(): String {
+            press(Key.DirectionRight) // controls, on play/pause
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Sources ·", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(800); compose.waitForIdle()
+            press(Key.DirectionDown) // the pills
+            Thread.sleep(300); compose.waitForIdle()
+            var n = 0
+            while (!focused().startsWith("Sources") && n < 12) { press(Key.DirectionRight); n++ }
+            check(focused().startsWith("Sources")) { "should reach the Sources pill, got ${focused()}" }
+            press(Key.DirectionCenter)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("IPTV · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            return if (compose.onAllNodesWithText("Backup IPTV · ", substring = true).fetchSemanticsNodes().isNotEmpty()) "Backup IPTV" else "Demo IPTV"
+        }
+        val other = openSources()
+        shot("33-player-sources")
+        compose.onAllNodesWithText("$other · ", substring = true).onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        Thread.sleep(1500); compose.waitForIdle()
+        // Still the player (no guide, no new screen) and the panel closed.
+        assertThat(compose.onAllNodesWithText("All channels").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("This channel in your other playlists", substring = true).fetchSemanticsNodes()).isEmpty()
+        // Now the playlist that was playing is the other source.
+        val otherNow = openSources()
+        assertThat(otherNow).isNotEqualTo(other)
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }

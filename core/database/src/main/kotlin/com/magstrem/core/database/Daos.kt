@@ -200,6 +200,10 @@ interface ChannelDao {
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND c.variantKey = :variantKey AND $ACTIVE_CHANNEL ORDER BY c.qualityRank DESC, c.sortOrder")
     suspend fun variants(playlistId: Long, variantKey: String, profileId: Long): List<ChannelRow>
 
+    /** The same channel in the viewer's other playlists: same normalized name, or the same tvg-id when there is one. */
+    @Query("$CHANNEL_ROW WHERE c.playlistId != :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE AND (c.variantKey = :variantKey OR (:tvgId != '' AND c.tvgId = :tvgId)) ORDER BY c.playlistId, c.qualityRank DESC, c.sortOrder LIMIT 40")
+    suspend fun otherSources(playlistId: Long, variantKey: String, tvgId: String, profileId: Long): List<ChannelRow>
+
     @Query("SELECT c.remoteId, c.name, c.tvgId, c.tvgName, c.logoUrl FROM channel c WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL")
     suspend fun matchDescriptors(playlistId: Long): List<ChannelMatchRow>
 

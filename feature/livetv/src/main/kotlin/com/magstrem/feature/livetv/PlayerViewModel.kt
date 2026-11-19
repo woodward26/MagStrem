@@ -50,6 +50,8 @@ data class LiveUiState(
     val lockError: String? = null,
     val channel: Channel? = null,
     val variants: List<Channel> = emptyList(),
+    /** The same channel in the viewer's other playlists, with each playlist's name (the Sources panel). */
+    val otherSources: List<Pair<Channel, String>> = emptyList(),
     val nowNext: NowNext = NowNext(null, null),
     val numericPending: String? = null,
     val numericNotFound: Int? = null,
@@ -94,6 +96,7 @@ class PlayerViewModel @Inject constructor(
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
+    private val playlists: com.magstrem.core.data.PlaylistRepository,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:com.magstrem.core.common.ApplicationScope private val appScope: kotlinx.coroutines.CoroutineScope,
     private val parental: com.magstrem.core.data.ParentalLocks,
@@ -349,6 +352,12 @@ class PlayerViewModel @Inject constructor(
             startTimeshift(request)
             val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))
             _ui.update { if (it.channel?.id == channel.id) it.copy(variants = variants) else it }
+            // Other playlists that carry this channel: switching to one re-tunes in place (same player, no new screen).
+            val others = runCatching {
+                val names = playlistNames()
+                channels.otherSources(channel).map { it to (names[it.playlistId] ?: "Playlist ${it.playlistId}") }
+            }.getOrDefault(emptyList())
+            _ui.update { if (it.channel?.id == channel.id) it.copy(otherSources = others) else it }
             if (variants.size > 1) launch { runCatching { refreshVersionInfo(channel) } }
             launch { channels.markWatched(channel) }
             launch { if (!settings.current().privateViewing) settings.setLastChannel(channel.id) }
@@ -767,6 +776,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun selectVariant(variant: Channel) = tune(variant, userInitiated = true)
+
+    private suspend fun playlistNames(): Map<Long, String> = playlists.observe().first().associate { it.id to it.name }
 
     /** Returns true if the digit was consumed. */
     fun onDigit(digit: Int): Boolean = handleNumeric(numeric.onDigit(digit))

@@ -86,6 +86,11 @@ class ChannelRepository @Inject constructor(
         channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }.sortedWith(LogicalChannels.variantOrder)
     }
 
+    /** [channel] in the viewer's other playlists (matched by normalized name or tvg-id), best quality first per playlist. */
+    suspend fun otherSources(channel: Channel): List<Channel> = withContext(io) {
+        channelDao.otherSources(channel.playlistId, channel.variantKey, channel.tvgId?.trim().orEmpty(), profiles.activeId()).map { it.toModel() }
+    }
+
     suspend fun search(query: String, limit: Int = 60): List<Channel> = withContext(io) {
         val q = query.trim()
         if (q.length < 2) emptyList() else channelDao.search(escapeLike(q), limit, profiles.activeId()).map { it.toModel() }
