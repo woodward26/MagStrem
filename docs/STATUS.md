@@ -7,6 +7,41 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.50.0 (2026-11-19): backup sources, Fix channel, MultiView filters, Highlights, DNS resolver
+
+- **Backup sources (live TV):** when the stream playing fails (HTTP 404/403, timeout) or stalls (rebuffering 8 s
+  after it had played, a first load that has not started after 12 s, reconnecting for 10 s), the player tries an
+  untried version of the same channel in the same playlist, then the same channel in another of the viewer's
+  playlists (same tvg-id or name), and says "Switched to backup source". Same player and screen; each stream is
+  tried once per zap, so it never loops; with nothing left, the error stays. [TESTED: BackupSourcesTest;
+  ScreenshotTest backup walk: the main playlist's stream answers 404, the backup playlist's copy of the same channel
+  is opened from inside the player and the notice shows] Not seen against a real provider outage.
+- **Fix channel (Sports):** the match page has "Fix channel": a list of every channel; the choice is kept for one
+  team's games or the whole league (Room v12, table sports_channel_override, per profile, keyed by playlist and the
+  channel's stable id). It comes before the matcher everywhere (the match page's channels, the hub, the player's score
+  overlay); "Use the suggested channels again" forgets it. [TESTED: MigrationTest v11→v12 and the full chain;
+  SportsRepositoryTest (saved in Room, wins on the next load with a new repository, overlay follows, clearing restores
+  the matcher); ScreenshotTest fix-channel walk]
+- **MultiView picker filters:** Recent (last 15 watched), Sports (channels with a live game now), All channels, as
+  chips above the lists; Sports is chosen when games are on. [TESTED: MultiViewPickingTest; multiview walk]
+- **Highlights (Sports hub chip):** one grid from two sources, newest first, each card badged. YouTube: searched with
+  the viewer's own YouTube Data API key (Settings → API keys, kept in the key vault; none built in) for today's and
+  yesterday's finished games, 5 games at most, answers kept 30 minutes (100 quota units per search); the video opens in
+  the TV's YouTube app or browser (the app has no web view and plays no YouTube itself). Add-ons: titles of catalogs
+  whose name says sports, highlights or replays, played in the app's own player. Either source failing leaves the
+  other. [TESTED: HighlightsTest (YouTube answer, catalog choice, merge order, routing); ScreenshotTest highlights
+  render with a demo add-on and a stand-in for YouTube's search] Not run against YouTube itself.
+- **DNS resolver** (Settings → Playback → Network): System default, Cloudflare or Google, the public ones over HTTPS
+  with the app's existing HTTP client (no new library), at their fixed addresses. Every request uses it, live and
+  on-demand streams included (the players share the client). Applied at once: remembered answers and idle connections
+  are dropped, so Retry re-resolves. When the chosen resolver cannot answer, the system's does; with System default no
+  hostname goes to a third party. "Test DNS resolution" looks up example.com and says which resolver answered.
+  [TESTED: SwitchableDnsTest (custom answers when the system fails with UnknownHostException, system answers when
+  the custom one fails, nothing sent to a public resolver on System default, DNS-JSON parsing, the request shape
+  against a local server, switching drops cached answers)] Not tried on a network that blocks DNS.
+
+Gate: GATE_LINE
+
 ## 0.49.0 (2026-11-19): three-pane catch-up guide
 
 - **Catch-up guide**, opened from the end of the guide's group list ("Catch-up guide") or a catch-up channel's details
