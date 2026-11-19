@@ -33,6 +33,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,7 +142,13 @@ internal data class GuideGeometry(val rowHeight: Dp, val rowGap: Dp, val logoSiz
 /** The guide's measures for the rows inside it: rows read their height from here, not from a constant. */
 internal val LocalGuideGeometry = androidx.compose.runtime.staticCompositionLocalOf { GuideGeometry.of(com.magstrem.core.model.GuideLook()) }
 
-private val CELL_SHAPE = RoundedCornerShape(5.dp)
+private val CELL_SHAPE = RoundedCornerShape(8.dp)
+
+/** Keys that move the cursor in the grid (and so fold the header). */
+private val GRID_MOVES = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_REWIND)
+
+/** How much the focused programme cell grows. */
+private const val CELL_FOCUS_SCALE = 1.02f
 
 /** True for programmes the guide marks as sport. */
 internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("sport", ignoreCase = true) }
@@ -179,6 +186,10 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     // The groups column folds away while the viewer browses the grid and slides back with Left, so choosing a
     // group and reading the guide each get the room they need. "Always shown" keeps it open.
     var categoriesFocused by remember { mutableStateOf(false) }
+    // Set by the first move inside the grid, cleared when the categories take the focus: the header folds as soon as
+    // the viewer starts browsing the grid and opens again when they step back out of it.
+    var browsing by remember { mutableStateOf(false) }
+    LaunchedEffect(categoriesFocused) { if (categoriesFocused) browsing = false }
     var opening by remember { mutableStateOf(false) }
     LaunchedEffect(categoriesFocused) { if (categoriesFocused) opening = false }
     val categoriesOpen = look.categories == com.magstrem.core.model.GuideCategoryMode.ALWAYS || categoriesFocused || opening
@@ -253,9 +264,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
             else -> Column(Modifier.fillMaxSize().padding(end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
                 val row = s.rows.getOrNull(s.focusRow)
-                // The header folds down to one line once the cursor goes down the grid (or it scrolls), leaving the rows the room.
+                // The header folds down to its title line once the viewer moves in the grid (or it scrolls), leaving the rows the room.
                 val scrolled by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-                val collapsed = scrolled || s.focusRow >= 2
+                val collapsed = scrolled || s.focusRow >= 2 || (gridFocused && browsing)
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
                         collapsed = collapsed,
@@ -302,6 +313,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                             StateMessage("No channels", if (s.sportsOnly || s.hdOnly) "Nothing matches these filters." else "No channels in this group.")
                         } else {
                             Box(Modifier.weight(1f)) {
+                                HalfHourLines(s.viewStart, s.span, geometry)
                                 LazyColumn(
                                     state = listState,
                                     userScrollEnabled = false,
@@ -312,6 +324,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                         .onFocusChanged { gridFocused = it.isFocused }
                                         .onKeyEvent { e ->
                                             if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                            if (e.key.nativeKeyCode in GRID_MOVES) browsing = true
                                             when (e.key.nativeKeyCode) {
                                                 KeyEvent.KEYCODE_DPAD_UP -> viewModel.moveVertical(-1)
                                                 KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
@@ -589,23 +602,17 @@ private fun GuideHeader(collapsed: Boolean, row: LogicalChannel?, programme: Epg
         },
     ) {
         Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.56f).fillMaxHeight().graphicsLayer { alpha = 1f - fold.value }) {
-            Crossfade(programme?.iconUrl ?: row?.primary?.let { "logo:${it.id}" }, animationSpec = MagMotion.standard(), label = "art") { key ->
-                Box(Modifier.fillMaxSize()) {
-                    when {
-                        key == null -> Unit
-                        !key.startsWith("logo:") -> AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        row != null -> Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.18f), Color.Transparent), radius = 700f))) {
-                            ChannelLogo(row.primary.logoUrl, row.primary.name, Modifier.align(Alignment.Center).padding(end = 120.dp, top = 24.dp), size = 72.dp, alternates = row.logoAlternates)
-                        }
-                    }
-                }
+            // The programme's own artwork when the guide has one; otherwise a clean surface (the channel's logo is
+            // already beside its name on the left, so it is not repeated here as a faded watermark).
+            Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "art") { key ->
+                if (key != null) AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             video()
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.38f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MagColors.Night)))
         }
-        Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth(0.7f)) { (r, p) -> HeaderInfo(r, p, fmt, previewing, fold) }
-        if (clock) ClockCard(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 18.dp))
+        Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth().padding(end = if (clock) 250.dp else 0.dp)) { (r, p) -> HeaderInfo(r, p, fmt, previewing, fold) }
+        if (clock) ClockCard(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 18.dp))
     }
 }
 
@@ -623,59 +630,68 @@ private fun CompactHeader(row: LogicalChannel?, programme: EpgProgramme?, fmt: D
     }
 }
 
+/**
+ * Left: the channel's logo (48 dp) and name. Middle: the programme under the cursor, its times and progress, and
+ * its description. The second line and the description fade out as the header folds, leaving the title line.
+ */
 @Composable
 private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, previewing: Boolean, fold: androidx.compose.runtime.State<Float>) {
     val now = System.currentTimeMillis()
     val airing = programme?.isAiringAt(now) == true
-    Column(Modifier.padding(start = 22.dp, top = 14.dp, end = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (airing) LiveBadge()
+    Row(Modifier.padding(start = 22.dp, top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (row != null) Row(Modifier.width(250.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChannelLogo(row.primary.logoUrl, row.primary.name, alternates = row.logoAlternates, size = 48.dp)
+            Text(row.primary.name, style = MaterialTheme.typography.titleLarge, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (airing) LiveBadge()
+                Text(
+                    programme?.title ?: if (row != null) "No guide information" else "", style = MaterialTheme.typography.titleMedium.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                    color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                val subtitle = programme?.subTitle ?: programme?.episodeNumber
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            Row(Modifier.graphicsLayer { alpha = 1f - fold.value }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (programme != null) {
+                    Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextOnArt)
+                    if (airing) ProgressLine(programme.progressAt(now), Modifier.width(72.dp), color = MagColors.Sky, height = 3.dp)
+                    val minutes = ((if (airing) programme.stopMillis - now else programme.stopMillis - programme.startMillis) / 60_000).coerceAtLeast(1)
+                    Text(if (airing) "$minutes min left" else "$minutes min", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
+                    if (programme.startMillis > now) Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.labelLarge, color = MagColors.Sky)
+                }
+                row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
+                if (programme?.isNew == true) OutlineBadge("New")
+                if (programme != null && programme.isSport() && airing) OutlineBadge("Live sport", color = MagColors.Live)
+                if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
+                if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.size(14.dp))
+            }
             Text(
-                programme?.title ?: row?.primary?.name ?: "", style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp, lineHeight = 32.sp),
-                color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                programme?.description ?: if (programme == null && row != null) "No guide information for this channel. The guide shows placeholder blocks for it; check the guide source to get listings." else "",
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp).widthIn(max = 560.dp).graphicsLayer { alpha = 1f - fold.value },
             )
         }
-        val subtitle = programme?.subTitle ?: programme?.episodeNumber ?: programme?.categories?.firstOrNull()
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = 1f - fold.value })
-        Row(Modifier.padding(top = 8.dp).graphicsLayer { alpha = 1f - fold.value }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, alternates = row.logoAlternates, size = 22.dp)
-            if (programme != null) {
-                Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
-                Box(Modifier.width(1.dp).height(14.dp).background(MagColors.Line))
-                val minutes = ((if (airing) programme.stopMillis - now else programme.stopMillis - programme.startMillis) / 60_000).coerceAtLeast(1)
-                Text(if (airing) "$minutes min left" else "$minutes min", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
-                if (airing) ProgressLine(programme.progressAt(now), Modifier.width(48.dp), color = MagColors.Sky, height = 2.5.dp)
-                if (programme.startMillis > now) Text("in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min", style = MaterialTheme.typography.labelLarge, color = MagColors.Sky)
-            }
-            row?.variants?.maxByOrNull { it.quality.rank }?.quality?.takeIf { it != StreamQuality.UNKNOWN }?.let { OutlineBadge(it.label) }
-            if (programme?.isNew == true) OutlineBadge("New")
-            if (programme != null && programme.isSport() && airing) OutlineBadge("Live sport", color = MagColors.Live)
-            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
-            if (row?.primary?.isFavorite == true) Icon(MagIcons.Star, contentDescription = "Favourite", tint = MagColors.Amber, modifier = Modifier.size(14.dp))
-        }
-        Text(
-            programme?.description ?: if (programme == null && row != null) "No guide information for this channel. The guide shows placeholder blocks for it; check the guide source to get listings." else "",
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp).widthIn(max = 520.dp).graphicsLayer { alpha = 1f - fold.value },
-        )
     }
 }
 
 private val HEADER_OPEN = 150.dp
 private val HEADER_FOLDED = 64.dp
 
-/** Date and time in the corner, refreshed every quarter minute. Not focusable. */
+/** A digital clock pill in the corner (date, then the time in tabular figures), refreshed every quarter minute. Not focusable. */
 @Composable
 private fun ClockCard(modifier: Modifier = Modifier) {
-    val date = remember { java.text.SimpleDateFormat("EEE, MMM d, yyyy", java.util.Locale.getDefault()) }
+    val date = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()) }
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val nowMs by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(15_000) } }
-    Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MagColors.S2.copy(alpha = 0.88f)).border(1.dp, MagColors.Line, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+    Row(
+        modifier.clip(CircleShape).background(MagColors.S2.copy(alpha = 0.92f)).border(1.dp, MagColors.Line, CircleShape)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(date.format(Date(nowMs)), style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
-        Text(time.format(Date(nowMs)), style = MagType.Score.copy(fontSize = 24.sp), color = MagColors.Text)
+        Text(time.format(Date(nowMs)), style = MagType.Score.copy(fontSize = 22.sp, fontFeatureSettings = "tnum"), color = MagColors.Text)
     }
 }
 
@@ -783,6 +799,7 @@ private fun categoryIcon(name: String): androidx.compose.ui.graphics.vector.Imag
 
 @Composable
 private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: GuideGeometry, onNow: () -> Unit, group: String?) {
+    val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(60_000); value = System.currentTimeMillis() } }
     Row(
         Modifier.fillMaxWidth().height(32.dp).hairlineDivider(MagColors.Line),
         verticalAlignment = Alignment.CenterVertically,
@@ -793,15 +810,48 @@ private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: G
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val dpPerMs = maxWidth.value / span
-            // Half-hour marks, or hourly ones when many hours are on screen.
+            val nowX = if (now in viewStart..(viewStart + span)) ((now - viewStart) * dpPerMs).dp else null
+            // Half-hour marks, or hourly ones when many hours are on screen; a mark under the NOW pill is left out.
             val step = if (span > 3 * 3_600_000L) 2 * GuideLayout.HALF_HOUR else GuideLayout.HALF_HOUR
             var t = GuideLayout.floorToHalfHour(viewStart)
             while (t < viewStart + span) {
-                if (t >= viewStart) Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = ((t - viewStart) * dpPerMs).dp + 2.dp), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
+                val x = ((t - viewStart) * dpPerMs).dp
+                if (t >= viewStart && (nowX == null || x < nowX - 64.dp || x > nowX + 36.dp)) {
+                    Text(fmt.format(Date(t)), Modifier.align(Alignment.CenterStart).offset(x = x + 2.dp), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = MagColors.Text)
+                }
                 t += step
             }
+            // The current time in a pill on the ruler, centred over the NOW line below it.
+            if (nowX != null) Text(
+                fmt.format(Date(now)),
+                Modifier.align(Alignment.CenterStart).layout { m, c ->
+                    val p = m.measure(c.copy(minWidth = 0))
+                    layout(p.width, p.height) { p.place((nowX.roundToPx() - p.width / 2).coerceAtLeast(0), 0) }
+                }.clip(CircleShape).background(MagColors.Sky).padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = MagColors.OnSky, maxLines = 1,
+            )
         }
     }
+}
+
+/** 1 dp vertical lines every half hour through the grid, behind the rows: the time ruler's marks carried down. */
+@Composable
+private fun HalfHourLines(viewStart: Long, span: Long, geometry: GuideGeometry) {
+    val column = geometry.channelColumn
+    Box(
+        Modifier.fillMaxSize().drawWithCache {
+            val left = column.toPx()
+            val w = 1.dp.toPx()
+            val step = if (span > 3 * 3_600_000L) 2 * GuideLayout.HALF_HOUR else GuideLayout.HALF_HOUR
+            val width = size.width
+            val xs = buildList<Float> {
+                var t = GuideLayout.floorToHalfHour(viewStart)
+                while (t < viewStart + span) { if (t > viewStart) add(left + (width - left) * ((t - viewStart).toFloat() / span)); t += step }
+            }
+            val lineSize = Size(w, size.height)
+            onDrawBehind { val c = MagColors.Line; xs.forEach { x -> drawRect(c, topLeft = Offset(x - w / 2, 0f), size = lineSize) } }
+        },
+    )
 }
 
 @Composable
@@ -810,28 +860,28 @@ private fun NowLine(viewStart: Long, span: Long, geometry: GuideGeometry) {
     // recomposing the guide.
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); clock.longValue = System.currentTimeMillis() } }
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val label = androidx.compose.ui.text.TextStyle(fontSize = com.magstrem.core.designsystem.MagType.MIN_TEXT, fontWeight = FontWeight.Bold)
     val column = geometry.channelColumn
     Box(
-        Modifier.fillMaxSize().drawBehind {
-            val now = clock.longValue
-            if (now < viewStart || now > viewStart + span) return@drawBehind
+        Modifier.fillMaxSize().drawWithCache {
             val left = column.toPx()
-            val x = left + (size.width - left) * ((now - viewStart).toFloat() / span)
             val w = 2.dp.toPx()
-            // A soft glow: two wider, fainter bands under the 2 dp line (no blur, so no extra layer).
-            drawRect(MagColors.Sky.copy(alpha = 0.10f), topLeft = Offset(x - 5.dp.toPx(), 0f), size = Size(10.dp.toPx(), size.height))
-            drawRect(MagColors.Sky.copy(alpha = 0.22f), topLeft = Offset(x - 2.5.dp.toPx(), 0f), size = Size(5.dp.toPx(), size.height))
-            drawRect(MagColors.Sky, topLeft = Offset(x - w / 2, 0f), size = Size(w, size.height))
-            // A small LIVE tab at the top of the line.
-            val text = measurer.measure("NOW", label)
-            val padH = 4.dp.toPx(); val padV = 1.dp.toPx()
-            drawRoundRect(
-                MagColors.Sky, topLeft = Offset(x - text.size.width / 2f - padH, 0f),
-                size = Size(text.size.width + padH * 2, text.size.height + padV * 2), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-            )
-            drawText(text, color = MagColors.OnSky, topLeft = Offset(x - text.size.width / 2f, padV))
+            val outer = Size(10.dp.toPx(), size.height)
+            val inner = Size(5.dp.toPx(), size.height)
+            val line = Size(w, size.height)
+            val dot = 4.dp.toPx()
+            onDrawBehind {
+                val now = clock.longValue
+                if (now < viewStart || now > viewStart + span) return@onDrawBehind
+                val x = left + (size.width - left) * ((now - viewStart).toFloat() / span)
+                val sky = MagColors.Sky
+                // A crisp 2 dp line over a soft glow (two wider, fainter bands: no blur, so no extra layer)...
+                drawRect(sky.copy(alpha = 0.10f), topLeft = Offset(x - outer.width / 2, 0f), size = outer)
+                drawRect(sky.copy(alpha = 0.22f), topLeft = Offset(x - inner.width / 2, 0f), size = inner)
+                drawRect(sky, topLeft = Offset(x - w / 2, 0f), size = line)
+                // ...topped by a glowing dot where it meets the ruler, instead of a box over the first row.
+                drawCircle(sky.copy(alpha = 0.25f), radius = dot * 2.2f, center = Offset(x, dot))
+                drawCircle(sky, radius = dot, center = Offset(x, dot))
+            }
         },
     )
 }
@@ -895,15 +945,15 @@ private fun GuideRow(
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
                 val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
                 // Read while drawing, not composing: the fade repaints the cell without recomposing the row.
-                // Fill themes turn the focused cell light; ring themes keep it dark and rely on the ring and lift.
-                val fillFocus = focused && com.magstrem.core.designsystem.ActiveTheme.tokens.focusStyle == com.magstrem.core.designsystem.FocusStyle.FILL
+                // Every theme keeps the focused cell dark (no light fill box): an opaque, brighter surface, a 2 dp
+                // primary ring, a shadow and a slight lift. Unfocused cells are a 40 % surface over the page.
                 val fill = animateColorAsState(
-                    when { fillFocus -> MagColors.FocusFill; focused -> MagColors.S2; airing -> MagColors.S2; else -> MagColors.S1 }, MagMotion.quick(), label = "cell",
+                    if (focused) androidx.compose.ui.graphics.lerp(MagColors.S2, MagColors.Text, 0.07f) else MagColors.S2.copy(alpha = 0.4f), MagMotion.quick(), label = "cell",
                 )
-                // The focused cell lifts a little (a row-sized element: more would cover the neighbours), 120 ms ease-out;
+                // The focused cell lifts by 2 % (a row-sized element: more would cover the neighbours), 120 ms ease-out;
                 // the value is read while drawing, so its frames only repaint.
                 val lift = androidx.compose.animation.core.animateFloatAsState(
-                    if (focused) com.magstrem.core.designsystem.FocusSpec.ROW_SCALE else 1f,
+                    if (focused) CELL_FOCUS_SCALE else 1f,
                     androidx.compose.animation.core.tween(com.magstrem.core.designsystem.FocusSpec.ANIM_MS, easing = androidx.compose.animation.core.EaseOut), label = "lift",
                 )
                 // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
@@ -912,19 +962,25 @@ private fun GuideRow(
                     Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight()
                         .then(if (focused) Modifier.zIndex(1f) else Modifier)
                         .graphicsLayer {
-                            scaleX = 1f + (lift.value - 1f) * 0.6f; scaleY = lift.value
+                            val l = lift.value
+                            scaleX = l; scaleY = l
+                            // Elevation 8 at full lift, growing with it, so the shadow fades in with the focus.
+                            shadowElevation = ((l - 1f) / (CELL_FOCUS_SCALE - 1f)).coerceIn(0f, 1f) * 8.dp.toPx()
+                            shape = CELL_SHAPE; clip = true
                             alpha = if (dimmed) com.magstrem.core.designsystem.ActiveTheme.tokens.pastProgramDim else 1f
                         }
-                        .clip(CELL_SHAPE).drawBehind {
+                        .drawBehind {
                             drawRect(fill.value)
-                            // The programme on now: a 2 dp progress bar along the bottom of its cell.
+                            // The programme on now: a 2 dp primary bar along the bottom of its cell, up to the NOW line
+                            // (measured over the part of the programme on screen, so the bar ends exactly under it).
                             if (airing && p != null) {
-                                val f = ((now - p.startMillis).toFloat() / (p.stopMillis - p.startMillis).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val from = maxOf(p.startMillis, viewStart); val to = minOf(p.stopMillis, viewEnd)
+                                val f = ((now - from).toFloat() / (to - from).coerceAtLeast(1)).coerceIn(0f, 1f)
                                 val h = 2.dp.toPx()
                                 drawRect(MagColors.Sky, topLeft = Offset(0f, size.height - h), size = Size(size.width * f, h))
                             }
                         }
-                        .then(if (focused) Modifier.border(com.magstrem.core.designsystem.ActiveTheme.tokens.focusRingWidth, MagColors.Ring, CELL_SHAPE) else Modifier)
+                        .then(if (focused) Modifier.border(2.dp, MagColors.Sky, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -932,18 +988,21 @@ private fun GuideRow(
                     // The score of the game this channel shows, on the programme airing now.
                     // Wide enough cells also show both teams' crests.
                     if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game, logos = w > 230.dp)
-                    if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (fillFocus) MagColors.FocusText else MagColors.Sky, modifier = Modifier.size(12.dp))
+                    if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = MagColors.Sky, modifier = Modifier.size(12.dp))
                     // Colours are produced at draw time (ColorProducer): a theme change repaints the cell, it does not recompose it.
                     if (look.startTimes && p != null && w > 70.dp) androidx.compose.foundation.text.BasicText(
                         timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
-                        color = { if (fillFocus) MagColors.FocusMute else MagColors.Mute }, maxLines = 1, softWrap = false,
+                        color = { MagColors.Mute }, maxLines = 1, softWrap = false,
                     )
                     // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                     androidx.compose.foundation.text.BasicText(
                         p?.title ?: if (loaded) "No information" else "…",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = MagType.atLeast(13.sp * scale), fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = MagType.atLeast(13.5.sp * scale), fontWeight = if (p?.synthetic == true) FontWeight.Normal else FontWeight.Bold,
+                            fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                        ),
                         maxLines = look.titleLines, overflow = TextOverflow.Ellipsis, softWrap = look.titleLines > 1,
-                        color = { when { fillFocus -> MagColors.FocusText; p == null -> MagColors.Dim; p.synthetic -> MagColors.Mute; else -> MagColors.Text } },
+                        color = { when { focused && p != null && !p.synthetic -> Color.White; p == null -> MagColors.Dim; p.synthetic -> MagColors.Mute; else -> MagColors.Text } },
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (p != null && w > 140.dp) {
