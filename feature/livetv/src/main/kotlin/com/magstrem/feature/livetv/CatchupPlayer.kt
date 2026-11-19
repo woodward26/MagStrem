@@ -193,7 +193,7 @@ class CatchupPlayerViewModel @Inject constructor(
             val p = parts ?: run { _ui.update { it.copy(error = "This programme can't be found") }; return@launch }
             remoteId = p.remoteId
             val s = settings.current()
-            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, vodDiskCache = false, tunneling = s.tunneledPlayback)).also {
+            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateMode, vodDiskCache = false, tunneling = s.tunneledPlayback, softwareAudio = s.softwareAudioDecoder)).also {
                 it.setAudioDelayMs(s.audioDelayMs)
                 it.setLanguagePreferences(s.preferredAudioLanguage, s.preferredSubtitleLanguage)
             }

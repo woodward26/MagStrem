@@ -257,6 +257,8 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleTunneling() = viewModelScope.launch { settingsRepo.setTunneledPlayback(!state.value.settings.tunneledPlayback) }
 
+    fun toggleSoftwareAudio() = viewModelScope.launch { settingsRepo.setSoftwareAudioDecoder(!state.value.settings.softwareAudioDecoder) }
+
     // ---------- Backup ----------
 
     private val _backup = MutableStateFlow(BackupUi())

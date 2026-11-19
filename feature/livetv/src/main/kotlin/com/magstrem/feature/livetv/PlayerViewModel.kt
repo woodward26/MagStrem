@@ -184,7 +184,7 @@ class PlayerViewModel @Inject constructor(
             // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
             _controller.value = (
                 handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
-                    ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false, tunneling = prefs.tunneledPlayback))
+                    ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false, tunneling = prefs.tunneledPlayback, softwareAudio = prefs.softwareAudioDecoder))
                 ).also {
                     it.setAudioDelayMs(prefs.audioDelayMs)
                     it.setLanguagePreferences(prefs.preferredAudioLanguage, prefs.preferredSubtitleLanguage)

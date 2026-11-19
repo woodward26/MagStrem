@@ -42,4 +42,20 @@ class FfmpegIntegrationTest {
             scope.cancel()
         }
     }
+
+    @Test fun `the software audio switch removes only FFmpeg's audio renderer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun renderers(software: Boolean) = MagRenderersFactory(context, GainAudioProcessor(), softwareAudio = software)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .createRenderers(android.os.Handler(Looper.getMainLooper()), object : androidx.media3.exoplayer.video.VideoRendererEventListener {}, object : androidx.media3.exoplayer.audio.AudioRendererEventListener {}, { }, { })
+            .toList()
+        val on = renderers(true)
+        val off = renderers(false)
+        System.err.println("RENDERERS on=" + on.map { it.javaClass.simpleName } + " off=" + off.map { it.javaClass.simpleName })
+        assertThat(on.count(::isSoftwareAudio)).isEqualTo(1)
+        assertThat(off.count(::isSoftwareAudio)).isEqualTo(0)
+        // Everything else stays: the platform audio renderer and all video renderers.
+        assertThat(off.size).isEqualTo(on.size - 1)
+        assertThat(off.count { it.trackType == androidx.media3.common.C.TRACK_TYPE_AUDIO }).isAtLeast(1)
+    }
 }

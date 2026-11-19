@@ -384,6 +384,10 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
     }
     item { SectionTitle("Decoding", Modifier.padding(top = 10.dp)) }
     item {
+        SwitchRow("Software audio decoder (AC-3, E-AC-3, DTS)", s.softwareAudioDecoder, { viewModel.toggleSoftwareAudio() },
+            subtitle = "Plays sound formats this TV cannot decode itself, so a channel or film is never silent. Used only when the TV has no decoder for the format; applies to the next stream opened.")
+    }
+    item {
         SwitchRow("Tunnelled playback", s.tunneledPlayback, { viewModel.toggleTunneling() },
             subtitle = "Sends picture and sound straight to the TV's decoders, which keep them in sync (fewer dropped frames on some 4K HDR TVs). Used only where the TV supports it; turn off if a channel shows no picture.")
     }

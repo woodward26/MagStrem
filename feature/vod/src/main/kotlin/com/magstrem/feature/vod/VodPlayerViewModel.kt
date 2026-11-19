@@ -113,7 +113,7 @@ class VodPlayerViewModel @Inject constructor(
             val s = settings.current()
             _ui.update { it.copy(subtitleStyle = s.subtitleStyle, afr = s.frameRate(live = false), pictureMode = s.pictureMode) }
             captionDelay = s.captions.delaySeconds * 1_000L
-            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateModeVod, s.vodDiskCache, tunneling = s.tunneledPlayback)).also {
+            _controller.value = factory.create(viewModelScope, s.bufferProfile, PlayerOptions(s.frameRateModeVod, s.vodDiskCache, tunneling = s.tunneledPlayback, softwareAudio = s.softwareAudioDecoder)).also {
                 it.setAudioDelayMs(s.audioDelayMs)
                 it.setLanguagePreferences(s.preferredAudioLanguage, s.preferredSubtitleLanguage)
             }

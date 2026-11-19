@@ -67,7 +67,19 @@ internal class MagRenderersFactory(
     private val tap: AudioTapProcessor = AudioTapProcessor(),
     private val delay: AudioDelayProcessor = AudioDelayProcessor(),
     private val policy: AudioOutputPolicy? = null,
+    /** False: no FFmpeg audio renderer, so only the TV's own audio decoders are used. */
+    private val softwareAudio: Boolean = true,
 ) : NextRenderersFactory(context) {
+    // Extension mode ON puts FFmpeg's audio renderer after the platform's, so it only plays what the TV cannot decode.
+    override fun buildAudioRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        enableDecoderFallback: Boolean, audioSink: AudioSink, eventHandler: android.os.Handler,
+        eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        super.buildAudioRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out)
+        if (!softwareAudio) out.removeAll { isSoftwareAudio(it) }
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
         val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
@@ -165,3 +177,6 @@ class SubtitleLoader(
         }
     }
 }
+
+/** NextLib's FFmpeg audio renderer (by class name: the library does not expose a type to check against). */
+internal fun isSoftwareAudio(r: androidx.media3.exoplayer.Renderer): Boolean = r.javaClass.name.contains("ffdecoder", ignoreCase = true) && r.trackType == androidx.media3.common.C.TRACK_TYPE_AUDIO

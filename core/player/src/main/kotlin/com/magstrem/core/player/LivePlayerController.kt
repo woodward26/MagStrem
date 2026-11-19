@@ -92,6 +92,8 @@ data class PlayerOptions(
     val memoryShare: Int = 1,
     /** Ask for tunnelled playback (used only where the TV's decoders support it). */
     val tunneling: Boolean = false,
+    /** FFmpeg audio as the fallback when the TV lacks a decoder (on by default; see [MagRenderersFactory]). */
+    val softwareAudio: Boolean = true,
 )
 
 /** Declares the (possibly empty) set of custom-protocol openers; data modules contribute to it. */
@@ -289,7 +291,7 @@ class LivePlayerController internal constructor(
             .setTargetBufferBytes(com.magstrem.core.playback.BufferBudget.targetBytes(am.memoryClass, am.isLowRamDevice, options.memoryShare))
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy).setDecoderManager(decoders)
+        val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy, softwareAudio = options.softwareAudio).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
