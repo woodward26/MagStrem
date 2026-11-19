@@ -24,4 +24,18 @@ class MultiViewPickingTest {
         assertThat(MultiViewPicking.badges("DAZN 1 HD")).isEmpty()
         assertThat(MultiViewPicking.badges("HDRadio Nights")).isEmpty() // not a whole word
     }
+
+    @Test fun `filters - Sports by default while games are on, Recent in watch order, All as listed`() {
+        val list = (1L..20L).map { ch(it, "C$it", "G") }
+        assertThat(MultiViewPicking.defaultFilter(setOf(3L))).isEqualTo(PickerFilter.SPORTS)
+        assertThat(MultiViewPicking.defaultFilter(emptySet())).isEqualTo(PickerFilter.ALL)
+        assertThat(MultiViewPicking.filtered(list, PickerFilter.SPORTS, emptyList(), setOf(7L, 3L)).map { it.id }).containsExactly(3L, 7L).inOrder()
+        // Recent keeps the watch order, drops channels no longer in the list, and stops at 15.
+        val recent = listOf(9L, 99L) + (1L..20L).filter { it != 9L }
+        val shown = MultiViewPicking.filtered(list, PickerFilter.RECENT, recent, emptySet()).map { it.id }
+        assertThat(shown).hasSize(15)
+        assertThat(shown.first()).isEqualTo(9L)
+        assertThat(shown).doesNotContain(99L)
+        assertThat(MultiViewPicking.filtered(list, PickerFilter.ALL, recent, setOf(3L))).isEqualTo(list)
+    }
 }

@@ -67,6 +67,8 @@ import com.magstrem.core.player.PlayerOptions
 import com.magstrem.core.player.PlayerVideoSurface
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -104,9 +106,18 @@ class MultiViewViewModel @Inject constructor(
     private val streamChoice: StreamChoice,
     private val settings: SettingsRepository,
     private val gate: PlaybackGate,
+    liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MultiViewUiState())
     val state: StateFlow<MultiViewUiState> = _state.asStateFlow()
+
+    /** Channels watched lately, most recent first, for the picker's Recent filter. */
+    val recentIds: StateFlow<List<Long>> = channels.observeRecentChannels().map { list -> list.map { it.id } }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Channels with a live game on now (the sports matcher's board), for the Sports filter. */
+    val liveSportIds: StateFlow<Set<Long>> = liveScoreboard.board.map { it.byChannel.keys }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptySet())
     private val fallback = MultiViewFallback()
     private val lastCounters = HashMap<Int, Pair<Int, Int>>()
 
@@ -219,6 +230,8 @@ class MultiViewViewModel @Inject constructor(
 @Composable
 fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val recentIds by viewModel.recentIds.collectAsStateWithLifecycle()
+    val liveIds by viewModel.liveSportIds.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<Int?>(null) }
     var actionsFor by remember { mutableStateOf<Int?>(null) }
     var focused by remember { mutableIntStateOf(0) }
@@ -281,6 +294,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
             MultiViewPicker(
                 s.channels, onPick = { ch -> viewModel.assign(index, ch); picking = null }, onClose = { picking = null },
                 modifier = Modifier.align(Alignment.CenterEnd),
+                recentIds = recentIds, liveSportIds = liveIds,
             )
         }
         actionsFor?.let { index ->

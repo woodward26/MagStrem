@@ -51,10 +51,30 @@ import androidx.tv.material3.Text
 import com.magstrem.core.designsystem.ChannelLogo
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
+import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.model.Channel
+
+/** The picker's quick filters, as chips above its lists. */
+enum class PickerFilter(val label: String) { RECENT("Recent"), SPORTS("Sports"), ALL("All channels") }
 
 /** Pure rules of the MultiView channel picker (unit-tested). */
 object MultiViewPicking {
+    /** Opens on Sports while games are on, else on every channel. */
+    fun defaultFilter(liveSportIds: Set<Long>): PickerFilter = if (liveSportIds.isEmpty()) PickerFilter.ALL else PickerFilter.SPORTS
+
+    /**
+     * The channels a filter shows: Recent in the order they were watched (most recent first, at most 15), Sports the
+     * channels with a live game on now, All in the provider's order.
+     */
+    fun filtered(channels: List<Channel>, filter: PickerFilter, recentIds: List<Long>, liveSportIds: Set<Long>): List<Channel> = when (filter) {
+        PickerFilter.ALL -> channels
+        PickerFilter.SPORTS -> channels.filter { it.id in liveSportIds }
+        PickerFilter.RECENT -> {
+            val byId = channels.associateBy { it.id }
+            recentIds.mapNotNull { byId[it] }.take(15)
+        }
+    }
+
     /** "All" first, then the channels' groups in the order they first appear; null id = All. */
     fun categories(channels: List<Channel>): List<Pair<String?, String>> =
         listOf<Pair<String?, String>>(null to "All") + channels.mapNotNull { it.categoryName?.takeIf { n -> n.isNotBlank() } }.distinct().map { it to it }
@@ -81,16 +101,23 @@ object MultiViewPicking {
  * its list at the top.
  */
 @Composable
-internal fun MultiViewPicker(channels: List<Channel>, onPick: (Channel) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MultiViewPicker(
+    allChannels: List<Channel>, onPick: (Channel) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
+    recentIds: List<Long> = emptyList(), liveSportIds: Set<Long> = emptySet(),
+) {
+    var filter by remember { mutableStateOf(MultiViewPicking.defaultFilter(liveSportIds)) }
+    val channels = remember(allChannels, filter, recentIds, liveSportIds) { MultiViewPicking.filtered(allChannels, filter, recentIds, liveSportIds) }
     val categories = remember(channels) { MultiViewPicking.categories(channels) }
     var category by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(filter) { category = null }
     val shown = remember(channels, category) { MultiViewPicking.channelsIn(channels, category) }
     val railFocus = remember { FocusRequester() }
     val listFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     LaunchedEffect(category) { listState.scrollToItem(0) }
     LaunchedEffect(Unit) { runCatching { listFocus.requestFocus() } }
-    val stay = Modifier.focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange() } }
+    // Down at the bottom stays in its list; Up at the top reaches the filter chips.
+    val stay = Modifier.focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Down) cancelFocusChange() } }
 
     Box(
         modifier.fillMaxHeight().fillMaxWidth(0.42f)
@@ -103,6 +130,16 @@ internal fun MultiViewPicker(channels: List<Channel>, onPick: (Channel) -> Unit,
                 Text("Select channel for MultiView", style = MaterialTheme.typography.titleLarge, color = MagColors.Text, modifier = Modifier.weight(1f))
                 Text("Back: cancel", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
             }
+            // Quick filters: OK on a chip changes the lists below at once; Down goes back to the channels.
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PickerFilter.entries.forEach { f ->
+                    com.magstrem.core.designsystem.MagChip(f.label, selected = f == filter, onClick = { filter = f })
+                }
+            }
+            if (shown.isEmpty()) Text(
+                when (filter) { PickerFilter.SPORTS -> "No live games on your channels right now."; PickerFilter.RECENT -> "No channels watched yet."; PickerFilter.ALL -> "No channels." },
+                style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute,
+            )
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // ---- Groups ----
                 LazyColumn(
