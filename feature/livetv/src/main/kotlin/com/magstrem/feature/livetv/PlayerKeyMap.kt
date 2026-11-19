@@ -14,6 +14,8 @@ sealed interface PlayerKeyAction {
     data object OpenChannelList : PlayerKeyAction
     /** OK: commits typed digits if there are any, otherwise opens the channel list. */
     data object ConfirmOrOpenList : PlayerKeyAction
+    /** OK while watching, when the viewer chose "Pause / play": confirms a typed number, else pauses or plays. */
+    data object ConfirmOrTogglePause : PlayerKeyAction
     data class Seek(val deltaMs: Long) : PlayerKeyAction
     /** Fan View on or off (the green key unless the viewer gave it another use). */
     data object ToggleFanView : PlayerKeyAction
@@ -27,7 +29,7 @@ sealed interface PlayerKeyAction {
  * While rewound in the timeshift buffer, Left/Right seek 10 s instead.
  */
 object PlayerKeyMap {
-    fun map(keyCode: Int, overlayOpen: Boolean, timeshift: Boolean = false): PlayerKeyAction? {
+    fun map(keyCode: Int, overlayOpen: Boolean, timeshift: Boolean = false, okPauses: Boolean = false): PlayerKeyAction? {
         digit(keyCode)?.let { return PlayerKeyAction.Digit(it) }
         when (keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> return PlayerKeyAction.ChannelUp
@@ -43,7 +45,8 @@ object PlayerKeyMap {
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> PlayerKeyAction.ChannelUp
             KeyEvent.KEYCODE_DPAD_DOWN -> PlayerKeyAction.ChannelDown
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> PlayerKeyAction.ConfirmOrOpenList
+            // OK pauses or plays when the viewer chose that (a number being typed still takes OK first, in the screen).
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (okPauses) PlayerKeyAction.ConfirmOrTogglePause else PlayerKeyAction.ConfirmOrOpenList
             KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.OpenChannelList
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (timeshift) PlayerKeyAction.Seek(10_000) else PlayerKeyAction.ShowHud
             KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud

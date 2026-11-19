@@ -149,6 +149,7 @@ fun PlayerScreen(
     val groupRows by viewModel.groupRows.collectAsStateWithLifecycle()
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
     val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
+    val okPauses by viewModel.okPauses.collectAsStateWithLifecycle()
     val listFocusNow by viewModel.listFocusNow.collectAsStateWithLifecycle()
     val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
@@ -322,7 +323,7 @@ fun PlayerScreen(
                 }
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
-                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive)
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive, okPauses = okPauses)
                     ?: return@onPreviewKeyEvent false
                 // In the channel list, CH± and Page keys page through the list instead of changing channel.
                 if (panel == Panel.CHANNELS && (action == PlayerKeyAction.ChannelUp || action == PlayerKeyAction.ChannelDown)) return@onPreviewKeyEvent false
@@ -344,6 +345,8 @@ fun PlayerScreen(
                     PlayerKeyAction.OpenChannelList -> openChannelList()
                     // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
                     PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; openChannelList() }
+                    // Pause or play at once, without waking the controls (the viewer's choice for OK).
+                    PlayerKeyAction.ConfirmOrTogglePause -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; viewModel.togglePause() }
                     is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
                     PlayerKeyAction.ToggleFanView -> viewModel.toggleFanView()
                 }

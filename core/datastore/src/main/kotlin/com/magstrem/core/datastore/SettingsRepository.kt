@@ -56,6 +56,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val frameRate5060 = booleanPreferencesKey("frame_rate_5060_only")
         val frameRateDelay = intPreferencesKey("frame_rate_switch_delay_ms")
         val channelListOk = stringPreferencesKey("channel_list_ok")
+        val watchingOk = stringPreferencesKey("watching_ok")
         val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
         val subBackground = stringPreferencesKey("subtitle_background")
@@ -143,6 +144,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             frameRate5060Only = p[Keys.frameRate5060] ?: d.frameRate5060Only,
             frameRateSwitchDelayMs = (p[Keys.frameRateDelay] ?: d.frameRateSwitchDelayMs).coerceIn(0, 5_000),
             channelListOk = enumOr(p[Keys.channelListOk], d.channelListOk),
+            watchingOk = enumOr(p[Keys.watchingOk], d.watchingOk),
             groupsLeft = enumOr(p[Keys.groupsLeft], d.groupsLeft),
             subtitleStyle = SubtitleStyle(
                 size = enumOr(p[Keys.subSize], d.subtitleStyle.size),
@@ -249,6 +251,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setFrameRate5060Only(enabled: Boolean) = store.edit { it[Keys.frameRate5060] = enabled }
     suspend fun setFrameRateSwitchDelayMs(ms: Int) = store.edit { it[Keys.frameRateDelay] = ms.coerceIn(0, 5_000) }
     suspend fun setChannelListOk(mode: com.magstrem.core.model.ChannelListOk) = store.edit { it[Keys.channelListOk] = mode.name }
+    suspend fun setWatchingOk(mode: com.magstrem.core.model.WatchingOk) = store.edit { it[Keys.watchingOk] = mode.name }
     suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
         it[Keys.subSize] = style.size.name

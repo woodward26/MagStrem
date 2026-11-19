@@ -127,6 +127,11 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setTimeshiftMinutes(options[(i + 1) % options.size])
     }
 
+    fun cycleWatchingOk() = viewModelScope.launch {
+        val all = com.magstrem.core.model.WatchingOk.entries
+        settingsRepo.setWatchingOk(all[(state.value.settings.watchingOk.ordinal + 1) % all.size])
+    }
+
     fun cycleChannelListOk() = viewModelScope.launch {
         val all = com.magstrem.core.model.ChannelListOk.entries
         settingsRepo.setChannelListOk(all[(state.value.settings.channelListOk.ordinal + 1) % all.size])

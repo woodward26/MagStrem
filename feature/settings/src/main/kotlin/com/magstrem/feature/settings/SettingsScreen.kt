@@ -490,6 +490,10 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
             subtitle = "For checking smoothness on this TV: counts frames the interface missed on each screen. Leave off for normal use.")
     }
     item {
+        SettingRow("OK while watching", s.watchingOk.label, viewModel::cycleWatchingOk,
+            subtitle = "With nothing on screen: \"Channel list\" opens the list (Left does too); \"Pause / play\" pauses at once without waking the controls.")
+    }
+    item {
         SettingRow("OK in the player's channel list", s.channelListOk.label, viewModel::cycleChannelListOk,
             subtitle = "\"Switch and close\" zaps straight back to the picture. \"List stays open\" plays the channel behind the list while you keep browsing; OK again closes it.")
     }

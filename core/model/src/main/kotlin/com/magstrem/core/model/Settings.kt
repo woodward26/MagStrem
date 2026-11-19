@@ -44,6 +44,8 @@ data class AppSettings(
     val frameRateSwitchDelayMs: Int = 0,
     /** What OK does on a channel in the player's channel list. */
     val channelListOk: ChannelListOk = ChannelListOk.ZAP_AND_CLOSE,
+    /** What OK does while just watching (nothing open over the picture). */
+    val watchingOk: WatchingOk = WatchingOk.CHANNEL_LIST,
     /** What Left does on the player's group list. */
     val groupsLeft: GroupsLeft = GroupsLeft.GUIDE,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
@@ -195,6 +197,14 @@ data class CaptionSettings(
     val delaySeconds: Int = 0,
     val consentHost: String? = null,
 )
+
+/** OK while just watching a live channel, with nothing open over the picture. */
+enum class WatchingOk(val label: String) {
+    /** Open the channel list (the default). */
+    CHANNEL_LIST("Channel list"),
+    /** Pause or play at once, without waking the controls. */
+    PLAY_PAUSE("Pause / play"),
+}
 
 /** OK on a channel in the player's channel list. */
 enum class ChannelListOk(val label: String) {

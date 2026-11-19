@@ -594,6 +594,10 @@ class PlayerViewModel @Inject constructor(
     val osdTimeoutMs: StateFlow<Long> = settings.settings.map { it.osdTimeoutSeconds * 1_000L }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, 4_000L)
 
+    /** Whether OK while just watching pauses or plays (the viewer's setting) instead of opening the channel list. */
+    val okPauses: StateFlow<Boolean> = settings.settings.map { it.watchingOk == com.magstrem.core.model.WatchingOk.PLAY_PAUSE }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** What OK does on a channel and Left on the groups, as the viewer set them. */
     val listPrefs: StateFlow<Pair<com.magstrem.core.model.ChannelListOk, com.magstrem.core.model.GroupsLeft>> =
         settings.settings.map { it.channelListOk to it.groupsLeft }.distinctUntilChanged()
