@@ -540,6 +540,7 @@ private fun MagStremApp(
                     onOpenTable = { id, name -> nav.navigate(LeagueTableRoute(id, name)) },
                     onPlayChannel = { nav.navigate(PlayerRoute(it)) },
                     onOpenSettings = { nav.navigate(SportsSettingsRoute) },
+                    onPlayMedia = { key -> nav.navigate(VodPlayerRoute(key)) },
                 )
                 liveTvScreens(
                     onVoiceNavigate = { d ->

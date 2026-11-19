@@ -58,6 +58,8 @@ data class ApiKeysForm(
     val tmdbKey: String = "",
     val tmdbToken: String = "",
     val omdbKey: String = "",
+    val youtubeKey: String = "",
+    val youtubeResult: String? = null,
     val weTrakrKey: String = "",
     val tmdbResult: String? = null,
     val omdbResult: String? = null,
@@ -105,6 +107,15 @@ class ApiKeysViewModel @Inject constructor(
     }
 
     fun clearOmdb() = busy { vault.setOmdb(""); _form.update { it.copy(omdbResult = "OMDb key removed") } }
+
+    fun saveYoutube() = busy {
+        val k = _form.value.youtubeKey
+        if (k.isBlank()) return@busy
+        vault.setYoutube(k)
+        _form.update { it.copy(youtubeKey = "", youtubeResult = "YouTube key saved") }
+    }
+
+    fun clearYoutube() = busy { vault.setYoutube(""); _form.update { it.copy(youtubeResult = "YouTube key removed") } }
 
     fun testWeTrakr() = busy {
         val r = weTrakr.testAppKey(_form.value.weTrakrKey.ifBlank { null })
@@ -203,6 +214,15 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                     }
                 }
                 item {
+                    KeyCard("YouTube", "Game highlights in Sports (searched with your key; videos open in the YouTube app)", if (keys.youtubeMask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(keys.youtubeMask), null, form.youtubeResult) {
+                        TvTextField(form.youtubeKey, { v -> viewModel.edit { it.copy(youtubeKey = v) } }, "YouTube Data API key", Modifier.fillMaxWidth(), isPassword = true)
+                        Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MagButton("Save", viewModel::saveYoutube, enabled = !form.busy && form.youtubeKey.isNotBlank())
+                            if (keys.youtubeMask != null) MagButton("Clear key", viewModel::clearYoutube, enabled = !form.busy)
+                        }
+                    }
+                }
+                item {
                     val lines = listOfNotNull(
                         keys.weTrakrAppKeyMask?.let { "App key $it" },
                         if (keys.weTrakrSignedIn) "Account signed in" else if (keys.hasWeTrakrAppKey) "Account not signed in" else null,
@@ -227,6 +247,7 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                         Text("Where to get free keys", style = MaterialTheme.typography.titleMedium)
                         Hint("TMDB", "themoviedb.org → sign up → Settings → API → request a key (personal use). Paste the API key or the read access token.")
                         Hint("OMDb", "omdbapi.com/apikey.aspx → free tier, key arrives by e-mail.")
+                        Hint("YouTube", "console.cloud.google.com → a project → enable YouTube Data API v3 → Credentials → API key. Each highlights search uses 100 of the free 10,000 daily units.")
                         Hint("WeTrakr", "Register your own app with WeTrakr (see api.wetrakr.com, app keys are issued on request) and copy its app key. Then Sign in here with your WeTrakr account.")
                     }
                 }

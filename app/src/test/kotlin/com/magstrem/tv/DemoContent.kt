@@ -147,6 +147,10 @@ object DemoContent {
         "catalogs":[{"type":"movie","id":"featured","name":"Featured films"}]}"""
 
     /** A second add-on, added only by the tests that need TV shows: one made-up series, two seasons. */
+    private const val sportsManifest = """{"id":"org.magstrem.demosports","version":"1.0.0","name":"Sports Replays","description":"Replays for screenshots",
+        "resources":["catalog","meta"],"types":["movie"],"idPrefixes":["sr"],
+        "catalogs":[{"type":"movie","id":"replays","name":"Sports Replays"}]}"""
+
     private const val showsManifest = """{"id":"org.magstrem.demoshows","version":"1.0.0","name":"Demo Shows","description":"A series for screenshots",
         "resources":["catalog","meta"],"types":["series"],"idPrefixes":["show"],
         "catalogs":[{"type":"series","id":"shows","name":"Featured shows"}]}"""
@@ -214,6 +218,14 @@ object DemoContent {
                     .body(Buffer().write(ByteArray(188))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")
                 path == "/addon/manifest.json" -> ok(addonManifest)
+                // A sports replays add-on and YouTube's search answer, for the Highlights test (made up for the demo).
+                path == "/sports/manifest.json" -> ok(sportsManifest)
+                path == "/sports/catalog/movie/replays.json" -> ok("""{"metas":[{"id":"sr1","type":"movie","name":"Lakers v Pistons: full game replay","poster":"${baseUrl()}art/sintel.jpg"},{"id":"sr2","type":"movie","name":"Arsenal v Chelsea: extended highlights"}]}""")
+                path == "/youtube/v3/search" -> {
+                    val q = request.url.queryParameter("q").orEmpty().removeSuffix(" highlights")
+                    val vid = "dm" + (q.hashCode().toUInt() % 100000u).toString().padStart(9, '0')
+                    ok("""{"items":[{"id":{"kind":"youtube#video","videoId":"$vid"},"snippet":{"publishedAt":"${java.time.Instant.now()}","channelTitle":"Demo Sports","title":"$q | Highlights"}}]}""")
+                }
                 path == "/shows/manifest.json" -> ok(showsManifest)
                 path == "/shows/catalog/series/shows.json" -> ok("{\"metas\":[" + showJson(baseUrl(), false) + "]}")
                 path == "/shows/meta/series/show0.json" -> ok("{\"meta\":" + showJson(baseUrl(), true) + "}")

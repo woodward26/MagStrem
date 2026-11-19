@@ -105,13 +105,8 @@ fun NavGraphBuilder.detailsScreen(
 }
 
 /** Opens a YouTube trailer in the YouTube app, else in a browser; the words to show when neither is on this TV. */
-internal fun openYoutube(context: android.content.Context, id: String): String? {
-    val intents = listOf("vnd.youtube:$id", "https://www.youtube.com/watch?v=$id").map {
-        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    for (i in intents) if (runCatching { context.startActivity(i) }.isSuccess) return null
-    return "This trailer is on YouTube, and this TV has no YouTube app or browser to open it."
-}
+internal fun openYoutube(context: android.content.Context, id: String): String? =
+    com.magstrem.core.designsystem.YouTubeHandoff.open(context, id, what = "This trailer")
 
 /** Over the expanded trailer: what it is, sound on or off, back to the title, close. */
 @Composable

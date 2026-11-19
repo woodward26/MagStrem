@@ -43,6 +43,8 @@ data class HubUiState(
     val loading: Boolean = false,
     val error: String? = null,
     val liveOnly: Boolean = false,
+    /** The Highlights chip is chosen: highlight cards instead of the day's games. */
+    val highlightsMode: Boolean = false,
     /**
      * The viewer's channels showing each fixture, best first: those whose guide shows the game, then a listed
      * broadcaster on a channel without guide data at that time. Never a channel whose guide shows something else.
@@ -62,6 +64,7 @@ data class HubUiState(
 @HiltViewModel
 class SportsHubViewModel @Inject constructor(
     private val sports: SportsRepository,
+    private val highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository,
     private val epg: com.magstrem.core.data.EpgRepository,
     private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
 ) : ViewModel() {
@@ -83,8 +86,18 @@ class SportsHubViewModel @Inject constructor(
 
     fun shiftDay(delta: Long) { base.update { it.copy(date = it.date.plusDays(delta)) }; load() }
     fun today() { base.update { it.copy(date = LocalDate.now()) }; load() }
-    fun selectSport(s: Sport?) = base.update { it.copy(sport = s, liveOnly = false) }
-    fun showLiveOnly() = base.update { it.copy(liveOnly = true, sport = null) }
+    fun selectSport(s: Sport?) = base.update { it.copy(sport = s, liveOnly = false, highlightsMode = false) }
+    fun showLiveOnly() = base.update { it.copy(liveOnly = true, sport = null, highlightsMode = false) }
+
+    /** Highlights from YouTube (the viewer's key) and the add-ons' sports catalogs, one list; loaded when first shown. */
+    private val _highlights = MutableStateFlow<List<com.magstrem.core.data.highlights.HighlightItem>?>(null)
+    val highlights: StateFlow<List<com.magstrem.core.data.highlights.HighlightItem>?> = _highlights.asStateFlow()
+    val hasYouTubeKey: Boolean get() = highlightsRepo.hasYouTubeKey()
+
+    fun showHighlights() {
+        base.update { it.copy(highlightsMode = true, liveOnly = false, sport = null) }
+        if (_highlights.value == null) viewModelScope.launch { _highlights.value = runCatching { highlightsRepo.highlights() }.getOrDefault(emptyList()) }
+    }
 
     fun load() {
         job?.cancel()

@@ -1,5 +1,6 @@
 package com.magstrem.feature.sports
 
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.border
 import com.magstrem.core.designsystem.onBackKey
 import androidx.compose.foundation.background
@@ -81,10 +82,51 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+/** Highlights from both sources as 16:9 cards with the source's badge: red for YouTube, the accent for an add-on. */
+@Composable
+private fun HighlightsGrid(items: List<com.magstrem.core.data.highlights.HighlightItem>?, hasYouTubeKey: Boolean, onOpen: (com.magstrem.core.data.highlights.HighlightItem) -> Unit) {
+    when {
+        items == null -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
+        items.isEmpty() -> StateMessage(
+            "No highlights yet",
+            (if (hasYouTubeKey) "" else "Add your YouTube key in Settings → API keys to find highlights of today's and yesterday's games. ") +
+                "A Stremio add-on with sports or replay catalogs adds its titles here too.",
+        )
+        else -> LazyVerticalGrid(
+            columns = GridCells.Fixed(4), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(items, key = { it.id }) { h ->
+                MagFocusSurface(onClick = { onOpen(h) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusedScale = 1.03f) {
+                    Column {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MagColors.S2)) {
+                            h.imageUrl?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            val youtube = h.source == com.magstrem.core.data.highlights.HighlightSource.YOUTUBE
+                            Text(
+                                h.source.badge, style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = if (youtube) androidx.compose.ui.graphics.Color.White else MagColors.OnSky,
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(if (youtube) MagColors.Live else MagColors.Sky, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Text(h.title, style = MaterialTheme.typography.titleSmall, color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(h.sourceName, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Sports hub: today's games as score cards, filterable by sport or "live now", with the user's channel for each. */
 @Composable
-fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit, viewModel: SportsHubViewModel = hiltViewModel()) {
+fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit, onPlayMedia: (String) -> Unit = {}, viewModel: SportsHubViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val highlights by viewModel.highlights.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(note) { if (note != null) { kotlinx.coroutines.delay(4_000); note = null } }
     val first = remember { FocusRequester() }
     LaunchedEffect(s.visible.isNotEmpty()) { if (s.visible.isNotEmpty()) first.requestWhenReady() }
     AmbientBackground {
@@ -92,8 +134,9 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
             val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
             ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
             Row(Modifier.tvRowGroup().fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagChip("All", selected = s.sport == null && !s.liveOnly, onClick = { viewModel.selectSport(null) })
+                MagChip("All", selected = s.sport == null && !s.liveOnly && !s.highlightsMode, onClick = { viewModel.selectSport(null) })
                 if (s.liveCount > 0) MagChip("Live now", selected = s.liveOnly, onClick = viewModel::showLiveOnly)
+                MagChip("Highlights", selected = s.highlightsMode, onClick = viewModel::showHighlights)
                 s.sports.forEach { sp -> MagChip(sp.label, selected = s.sport == sp, onClick = { viewModel.selectSport(sp) }) }
                 Spacer(Modifier.weight(1f))
                 MagChip("‹", selected = false, onClick = { viewModel.shiftDay(-1) })
@@ -101,6 +144,7 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                 MagChip("›", selected = false, onClick = { viewModel.shiftDay(1) })
                 MagChip("Sources", selected = false, onClick = onOpenSettings, icon = MagIcons.Settings)
             }
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(vertical = 4.dp)) }
             // While the guide downloads, games may not have their channels yet: say so instead of showing none.
             s.guideStatus?.let { status ->
                 Row(Modifier.padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,6 +153,13 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                 }
             }
             when {
+                s.highlightsMode -> HighlightsGrid(highlights, viewModel.hasYouTubeKey) { item ->
+                    // YouTube opens in the YouTube app; an add-on's replay plays in the app's own player.
+                    when (val r = com.magstrem.core.data.highlights.PlaybackRouter.route(item)) {
+                        is com.magstrem.core.data.highlights.PlaybackRouter.Route.OpenYouTubeApp -> note = com.magstrem.core.designsystem.YouTubeHandoff.open(context, r.videoId, "This highlight")
+                        is com.magstrem.core.data.highlights.PlaybackRouter.Route.PlayInPlayer -> onPlayMedia(r.mediaKey)
+                    }
+                }
                 s.configured == false -> StateMessage("Sports data is off", "Turn on ESPN or add a football-data.org / TheSportsDB key in Sources.", actionLabel = "Sports sources", onAction = onOpenSettings)
                 s.loading && s.fixtures.isEmpty() -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
                 s.visible.isEmpty() -> StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.")

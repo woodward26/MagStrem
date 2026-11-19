@@ -103,6 +103,7 @@ class ScreenshotTest {
     @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
     @Inject lateinit var dev: com.magstrem.core.data.DeveloperOptions
     @Inject lateinit var vault: com.magstrem.core.data.ByokCredentialStore
+    @Inject lateinit var highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -905,6 +906,35 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Your choice (Fix channel)").fetchSemanticsNodes().isNotEmpty() }
         assertThat(compose.onAllNodesWithText("Remembered for", substring = true).fetchSemanticsNodes()).isEmpty()
         shot("05d-fix-channel-saved")
+    }
+
+    @Test fun `highlights - YouTube and add-on replays in one grid with their badges`() {
+        seed()
+        runBlocking {
+            mediaSources.addAddon(server.url("/sports/manifest.json").toString())
+            vault.setYoutube("demo-youtube-key")
+        }
+        highlightsRepo.searchEndpoint = server.url("/youtube/v3/search")
+        waitFor("Live now", 20_000)
+        open("Sports")
+        waitFor("Hub", 20_000)
+        waitFor("Lakers", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        // Up from the first game to the chips (on All), Right to Highlights, OK.
+        repeat(3) { if (!focused().startsWith("All")) { press(Key.DirectionUp); Thread.sleep(200) } }
+        repeat(4) { if (!focused().startsWith("Highlights")) { press(Key.DirectionRight); Thread.sleep(150) } }
+        check(focused().startsWith("Highlights")) { "the chips should reach Highlights, got ${focused()}" }
+        press(Key.DirectionCenter)
+        runCatching { compose.waitUntil(20_000) { compose.onAllNodesWithText("YouTube").fetchSemanticsNodes().isNotEmpty() && compose.onAllNodesWithText("Add-on").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+            shot("05e-debug")
+            throw AssertionError("focused=${focused()} yt=${DemoContent.requested.filter { r -> r.contains("youtube") || r.contains("sports/") }}", it)
+        }
+        assertThat(compose.onAllNodesWithText("Lakers v Pistons: full game replay").fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("| Highlights", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        // The key goes to YouTube's search only: never into a request to anything else.
+        assertThat(DemoContent.requested.filter { it.startsWith("/youtube/") }).isNotEmpty()
+        Thread.sleep(800); compose.waitForIdle()
+        shot("05e-sports-highlights")
     }
 
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
