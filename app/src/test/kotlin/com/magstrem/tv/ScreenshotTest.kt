@@ -904,9 +904,9 @@ class ScreenshotTest {
     @Test fun `d-pad - home rows move one item per press and remember their place`() {
         seed()
         waitFor("Live now", 20_000)
-        // Rows that load from the network (recently added titles) arrive a moment later; walk a settled page.
-        waitFor("Recently added movies", 20_000)
-        Thread.sleep(1500); compose.waitForIdle()
+        // Rows that load from the network (recently added titles) arrive a moment later; walk a settled page. (That row
+        // starts below the screen, so it is not composed yet: give the local server's add-on catalogue time to land.)
+        Thread.sleep(5000); compose.waitForIdle()
         val hero = focusedNode()
         val heroLabel = hero.label(); val heroTop = hero.boundsInRoot.top
         assertFirstOfLine(hero, "start")

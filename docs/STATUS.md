@@ -26,6 +26,8 @@ lint, but has not been run.
   (number pill, logo, name, UHD/HDR badges from the name); Left/Right between them, Left on the groups or Back closes.
   [TESTED: MultiViewPickingTest, ScreenshotTest multiview picker walk]
 
+Gate: assembleDebug OK · full run 625 test results, 1 failure (the home D-pad walk waited for a row title that the wider row spacing now leaves below the screen; the wait was fixed and the ScreenshotTest class re-run: 22 of 22 pass) · lint clean · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
+
 ## 0.42.0 (2026-11-19): guide navigation fixes, side-panel channel list redesign
 
 - **Guide, Left on catch-up channels:** Left from the programme on now goes to the categories; it no longer walks back
