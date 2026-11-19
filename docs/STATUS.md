@@ -25,6 +25,8 @@ lint, but has not been run.
   over a pure white frame in all six themes. [TESTED: ChannelOverlayContrastTest, ScreenshotTest 07b / 07b2 renders]
 - Guide categories: secondary text when idle, accent when shown, 14 sp, tabular counts.
 
+Gate: assembleDebug OK · full run 622 test results, 0 failures · lint clean · signed release built, verify-release PASS (16 KB alignment, native parsers for both ABIs), every Hilt ViewModel present in the release mapping. Not run on a TV.
+
 
 
 Details: [`NATIVE.md`](NATIVE.md).
