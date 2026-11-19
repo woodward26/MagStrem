@@ -86,6 +86,8 @@ data class AppSettings(
     val tunneledPlayback: Boolean = false,
     /** FFmpeg's audio decoders (AC-3, E-AC-3, DTS, …) as the fallback when the TV has no decoder for a format. */
     val softwareAudioDecoder: Boolean = true,
+    /** Skip intro / recap / credits buttons from TheIntroDB (one lookup per title played). */
+    val skipSegments: Boolean = true,
     /** Seconds the channel banner stays up after a zap (2–10), or 0: it stays until Back or Info. */
     val osdTimeoutSeconds: Int = 4,
     /** Theme, densities, banner and text size (Settings → Appearance & themes). */

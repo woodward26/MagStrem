@@ -88,6 +88,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val capDelay = intPreferencesKey("captions_delay_s")
         val tunneling = booleanPreferencesKey("tunneled_playback")
         val softwareAudio = booleanPreferencesKey("software_audio_decoder")
+        val skipSegments = booleanPreferencesKey("skip_segments")
         val osdTimeout = intPreferencesKey("osd_timeout_s")
         val capConsent = stringPreferencesKey("captions_consent_host")
         val frameCounter = booleanPreferencesKey("show_frame_counter")
@@ -184,6 +185,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ),
             tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
             softwareAudioDecoder = p[Keys.softwareAudio] ?: d.softwareAudioDecoder,
+            skipSegments = p[Keys.skipSegments] ?: d.skipSegments,
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).let { if (it == 0) 0 else it.coerceIn(2, 10) },
             appearance = com.magstrem.core.model.AppearanceSettings.decode(p[Keys.appearance]),
             showFrameCounter = p[Keys.frameCounter] ?: d.showFrameCounter,
@@ -286,6 +288,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
     suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
     suspend fun setSoftwareAudioDecoder(enabled: Boolean) = store.edit { it[Keys.softwareAudio] = enabled }
+    suspend fun setSkipSegments(enabled: Boolean) = store.edit { it[Keys.skipSegments] = enabled }
     /**
      * Channels the viewer marked "low latency", as `playlistId:remoteId`. Per channel on purpose: playing close to
      * the live edge stalls more on a shaky stream, so it is a choice for the channels that can take it.

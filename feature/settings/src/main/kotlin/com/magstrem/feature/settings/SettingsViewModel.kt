@@ -257,6 +257,8 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleTunneling() = viewModelScope.launch { settingsRepo.setTunneledPlayback(!state.value.settings.tunneledPlayback) }
 
+    fun toggleSkipSegments() = viewModelScope.launch { settingsRepo.setSkipSegments(!state.value.settings.skipSegments) }
+
     fun toggleSoftwareAudio() = viewModelScope.launch { settingsRepo.setSoftwareAudioDecoder(!state.value.settings.softwareAudioDecoder) }
 
     // ---------- Backup ----------

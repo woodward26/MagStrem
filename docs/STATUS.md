@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.46.0 (2026-11-19): skip intro/credits, software audio switch, "Because you watched", typo-tolerant search
+
+- **Skip intro / recap / credits / preview** in the on-demand player, from TheIntroDB (its real v4 format: arrays of
+  start/end in ms, either open), looked up once per title by TMDB or IMDb id (episodes by series id, season, number)
+  once the duration is known. A "Skip intro · OK" pill bottom right while the playhead is in a segment; OK jumps to its
+  end (with the controls up it is a button among them). Setting on by default. [TESTED: IntroDbClientTest (documented
+  example answer, open ends, active window, request shape, 404, no id means no request)] Not walked in the UI tests:
+  the demo films have no TMDB/IMDb ids (and tests never reach the internet). Not seen against the live service.
+- **Software audio decoder switch** (Settings → Decoding): FFmpeg audio was already the fallback after the TV's own
+  decoders; the switch removes only that renderer. [TESTED: FfmpegIntegrationTest renderer list both ways] No AC-3
+  stream was played on a TV without AC-3 here.
+- **OMDb ratings:** already on the title page (IMDb, Rotten Tomatoes critics, Metacritic, only what a source gave, the
+  user's own OMDb key over https, TMDB when there is none); unchanged.
+- **"Because you watched <title>"** row on Home: the largest group of recommendations with that reason (two or more);
+  none without watch history. [TESTED: BecauseYouWatchedTest]
+- **Typo-tolerant search:** when nothing matches as typed, close spellings by edit distance (Avatr → Avatar, Spidrman →
+  Spider-Man), labelled as such. [TESTED: TypoMatchTest, search walk Disnay → Disney Channel]
+
 ## 0.45.0 (2026-11-19): sources across playlists, reconnect on network return, update check, TV-to-TV transfer
 
 - **Sources:** when another of the viewer's playlists carries the channel playing (same normalized name or tvg-id), a

@@ -66,6 +66,9 @@ data class VodUiState(
     val scrubTargetMs: Long? = null,
     /** Keyframe thumbnail for [scrubTargetMs], when the source allows previews. */
     val preview: android.graphics.Bitmap? = null,
+    /** Intro / recap / credits of this title (TheIntroDB), and the one the playhead is in now. */
+    val skips: List<com.magstrem.data.metadata.SkipSegment> = emptyList(),
+    val activeSkip: com.magstrem.data.metadata.SkipSegment? = null,
 )
 
 /**
@@ -87,6 +90,7 @@ class VodPlayerViewModel @Inject constructor(
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val weTrakr: com.magstrem.core.data.wetrakr.WeTrakrRepository,
+    private val skipSegments: com.magstrem.core.data.SkipSegmentsRepository,
 ) : ViewModel() {
     /** WeTrakr scrobbling for the title playing (films and episodes; queued, sent when WeTrakr is set up). */
     private var scrobble: com.magstrem.core.data.wetrakr.WeTrakrRepository.ScrobbleSession? = null
@@ -125,7 +129,9 @@ class VodPlayerViewModel @Inject constructor(
                 delay(1_000)
                 val c = _controller.value ?: continue
                 if (c.isPlaying) playedMs += 1_000
-                _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs) }
+                _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs, activeSkip = com.magstrem.data.metadata.IntroDbClient.active(it.skips, c.positionMs)) }
+                // Once the duration is known (it tells the database which cut this is): look the title's segments up.
+                if (!skipsAsked && (c.durationMs ?: 0) > 0) { skipsAsked = true; lookUpSkips(c.durationMs) }
                 scrobble?.tick(c.isPlaying, c.positionMs, c.durationMs)
                 checkRuntime(c)
             }
@@ -186,6 +192,26 @@ class VodPlayerViewModel @Inject constructor(
         _controller.value?.let { if (!it.isPlaying) it.togglePause() }
     }
 
+    private var skipsAsked = false
+    private var skipShow: MediaItem? = null
+
+    private fun lookUpSkips(durationMs: Long?) = viewModelScope.launch {
+        if (!settings.current().skipSegments) return@launch
+        val item = _ui.value.item ?: return@launch
+        val episode = item.type == MediaType.EPISODE
+        // An episode is looked up through its series' ids, with its season and number.
+        val ids = if (episode) skipShow else item
+        val found = skipSegments.segments(ids?.tmdbId, ids?.imdbId, item.seasonNumber.takeIf { episode }, item.episodeNumber.takeIf { episode }, durationMs)
+        _ui.update { if (it.item?.key == item.key) it.copy(skips = found) else it }
+    }
+
+    /** Jumps past the intro / recap / credits the playhead is in. */
+    fun skipSegment() {
+        val seg = _ui.value.activeSkip ?: return
+        _controller.value?.seekTo(seg.endMs)
+        _ui.update { it.copy(activeSkip = null) }
+    }
+
     private suspend fun play(item: MediaItem, fromStart: Boolean) {
         flushHistory()
         _controller.value?.let { c -> scrobble?.stop(c.positionMs, c.durationMs) }
@@ -194,6 +220,8 @@ class VodPlayerViewModel @Inject constructor(
         scrobble = weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
+        skipsAsked = false
+        skipShow = show
         _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, afr = it.afr, pictureMode = it.pictureMode) }
         val chosen = pendingSource?.also { pendingSource = null }
         val request = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->

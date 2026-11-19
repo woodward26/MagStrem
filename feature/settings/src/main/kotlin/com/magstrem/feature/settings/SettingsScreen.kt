@@ -382,6 +382,10 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
         SettingRow("Pause & rewind live TV (timeshift)", s.timeshiftMinutes.let { if (it == 0) "Off" else "$it min" }, viewModel::cycleTimeshift,
             subtitle = "Keeps the last minutes of the channel on this device so you can pause and rewind. Direct MPEG-TS streams; leaves 1 GB free.")
     }
+    item {
+        SwitchRow("Show Skip intro / credits", s.skipSegments, { viewModel.toggleSkipSegments() },
+            subtitle = "Films and episodes: a Skip button during the intro, recap and credits, from TheIntroDB's community timings (asked once per title, by its TMDB or IMDb id; no account).")
+    }
     item { SectionTitle("Decoding", Modifier.padding(top = 10.dp)) }
     item {
         SwitchRow("Software audio decoder (AC-3, E-AC-3, DTS)", s.softwareAudioDecoder, { viewModel.toggleSoftwareAudio() },

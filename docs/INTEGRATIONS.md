@@ -89,6 +89,15 @@ a Retry tile. Removing an add-on deletes its pages.
   gives the sound back and restores it at once. Muting a trailer by hand holds for the rest of the session. If another app
   will not share the sound, the trailer stays silent and says "Audio busy".
 
+## Skip intro, recap and credits (TheIntroDB)
+
+Films and episodes with a TMDB or IMDb id get a Skip button during the intro, recap, credits and preview, from
+TheIntroDB's community timings (theintrodb.org, API v4, `GET /v4/media`). Lookups need no key (5,000 a day per
+address; the service's terms ask for client-side use, which this is). One request per title played, once its duration
+is known (it identifies the cut); an episode is looked up by its series' id with its season and number. A 404 means
+nobody has submitted times yet: no button. Settings → Playback → "Show Skip intro / credits" turns it off. Nothing is
+submitted from the app.
+
 ## Privacy
 
 Keys, add-on addresses, stream addresses and torrent hashes never appear in logs, crash logs or the diagnostics

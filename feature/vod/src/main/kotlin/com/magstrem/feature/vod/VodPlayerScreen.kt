@@ -182,7 +182,13 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
                     // While scrubbing, Left/Right keep moving the marker even though the controls are visible.
                     KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-10_000); controls = true; true } else false
                     KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(10_000); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO ->
+                    // A Skip intro / credits button on screen: OK skips (the controls are not woken for it).
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                        !controls && panel == VodPanel.NONE && ui.activeSkip != null && ui.nextCountdown == null -> { viewModel.skipSegment(); true }
+                        !controls && panel == VodPanel.NONE -> { controls = true; true }
+                        else -> false
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO ->
                         if (!controls && panel == VodPanel.NONE) { controls = true; true } else false
                     else -> false
                 }
@@ -319,6 +325,15 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
         ui.notice?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(5_000); viewModel.clearNotice() }
             GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
+        }
+
+        // Skip intro / recap / credits, bottom right, while the playhead is in one (OK skips; with the controls up it
+        // is a button among them).
+        ui.activeSkip?.takeIf { panel == VodPanel.NONE && ui.nextCountdown == null }?.let { seg ->
+            com.magstrem.core.designsystem.MagButton(
+                if (controls) seg.kind.label else "${seg.kind.label}  ·  OK", { viewModel.skipSegment() },
+                Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controls) 200.dp else 72.dp),
+            )
         }
 
         ui.nextCountdown?.let { s ->
