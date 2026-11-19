@@ -211,17 +211,26 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         Box(Modifier.fillMaxSize().background(Color.Black)) { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } }
         return
     }
-    // Back closes one thing at a time: the programme details, then the groups drawer (when it slid out only because
-    // the cursor went into it), and only then leaves the guide. Handled on the key path, before navigation.
-    val drawerOut = categoriesFocused && look.categories != com.magstrem.core.model.GuideCategoryMode.ALWAYS
+    fun focusCategories() {
+        opening = true
+        scope.launch { kotlinx.coroutines.delay(1_500); opening = false }
+        scope.launch {
+            categoryList.scrollToItem(selectedCategoryIndex(s))
+            categoryFocus.requestWhenReady()
+        }
+    }
+    // Back walks up the screen, one layer at a time, and is always consumed inside the guide until the categories:
+    // panels and details close; from the archive the cursor returns to now; from the grid it moves to the categories;
+    // only Back on the categories leaves the guide. Handled on the key path, before navigation.
     fun guideBack(): Boolean = when {
         sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
         searchPanel != null -> { viewModel.closeSearch(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
-        drawerOut && s.rows.isNotEmpty() -> { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() }; true }
-        else -> false
+        gridFocused && viewModel.inArchive() -> { viewModel.jumpToNow(); true }
+        gridFocused && s.rows.isNotEmpty() -> { focusCategories(); true }
+        else -> { if (categoriesFocused) viewModel.commitCategoryPreview(); false }
     }
-    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (drawerOut && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
@@ -301,16 +310,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                                 KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
                                                 KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.moveVertical(-8); true }
                                                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { viewModel.moveVertical(+8); true }
-                                                // Left past the first programme goes to the categories, on the one shown; Left again reaches the menu.
-                                                KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run {
-                                                    opening = true
-                                                    scope.launch { kotlinx.coroutines.delay(1_500); opening = false }
-                                                    scope.launch {
-                                                        categoryList.scrollToItem(selectedCategoryIndex(s))
-                                                        categoryFocus.requestWhenReady()
-                                                    }
-                                                    true
-                                                }
+                                                // Left from the programme on now (never back through a catch-up archive) goes to the
+                                                // categories, on the one shown; Left again reaches the menu.
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run { focusCategories(); true }
+                                                // The archive of a catch-up channel: one programme back per press.
+                                                KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.browseArchive(); true }
                                                 KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
                                                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { viewModel.jumpToNow(); true }
                                                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { viewModel.showDetails(); true }
@@ -397,6 +401,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onHide = { viewModel.hideChannel(row) },
                     onAssignGuide = { viewModel.hideDetails(); onAssignGuide(row.primary.id) },
                     onClose = viewModel::hideDetails,
+                    // Catch-up: the way into the archive (Left from the grid no longer walks into it).
+                    onEarlier = if ((row.primary.catchupDays ?: 0) > 0 && (p == null || p.stopMillis > System.currentTimeMillis())) ({ viewModel.browseArchive(); Unit }) else null,
                     modifier = Modifier.align(Alignment.CenterEnd),
                     onGuideSource = { viewModel.hideDetails(); viewModel.openSourcePanel() },
                 )
@@ -714,20 +720,22 @@ private fun CategoryColumn(
 @Composable
 private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, toggle: Boolean = false) {
     MagFocusSurface(
-        onClick = onClick, modifier = modifier.fillMaxWidth().height(32.dp), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.03f,
+        onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.05f,
         container = if (selected && !toggle) MagColors.Sky.copy(alpha = 0.16f) else Color.Transparent,
     ) {
         val focused = LocalMagFocused.current
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
             // A long group name scrolls while focused instead of staying cut off.
             Text(name, Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600) else Modifier),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Text }, maxLines = 1,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                // Idle groups in the secondary text colour, the one shown in the accent, the focused one in full contrast.
+                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Mute }, maxLines = 1,
                 overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
             when {
                 toggle && selected -> Text("✓", style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText else MagColors.Sky)
-                count != null -> Text(count.toString(), style = MagType.Badge.copy(fontSize = 12.sp), color = MagColors.TextSecondary)
+                count != null -> Text(count.toString(), textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = 32.dp),
+                    style = MagType.Badge.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = if (focused) MagColors.FocusText else MagColors.Mute)
             }
         }
     }
@@ -952,6 +960,7 @@ private fun ProgrammeDetails(
     onClose: () -> Unit,
     modifier: Modifier,
     onGuideSource: () -> Unit = {},
+    onEarlier: (() -> Unit)? = null,
 ) {
     val p = slot.programme
     val now = System.currentTimeMillis()
@@ -972,6 +981,7 @@ private fun ProgrammeDetails(
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 6.dp)) {
                     if (p != null && p.stopMillis <= now && onFromStart != null) MagButton("Watch (catch-up)", onFromStart, Modifier.focusRequester(focus))
                     else MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
+                    onEarlier?.let { MagButton("Earlier programmes", { it() }) }
                     MagButton("Guide source", onGuideSource)
                     ChannelActions(row, onFavorite, onHide, onAssignGuide)
                     MagButton("Close", onClose)
@@ -1003,6 +1013,7 @@ private fun ProgrammeDetails(
                     else -> MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
                 }
                 if (p.isAiringAt(now) && onFromStart != null) MagButton("Watch from the start", onFromStart)
+                onEarlier?.let { MagButton("Earlier programmes", { it() }) }
                 if (p.stopMillis > now) {
                     MagButton(
                         when (recording?.state) {

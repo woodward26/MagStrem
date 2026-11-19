@@ -645,7 +645,32 @@ class PlayerViewModel @Inject constructor(
         _browseGroup.value = id
     }
 
-    fun rememberChannel(group: Long, channelId: Long) { lastInGroup[group] = channelId }
+    fun rememberChannel(group: Long, channelId: Long) {
+        lastInGroup[group] = channelId
+        _listFocus.value = browsePage.value.entries.firstOrNull { it.primary.id == channelId }?.primary
+    }
+
+    private val _listFocus = MutableStateFlow<com.magstrem.core.model.Channel?>(null)
+
+    /**
+     * What is on the channel under the cursor in the channel list, looked up exactly as the guide grid does
+     * ([EpgRepository.guide]: the downloaded guide, then an Xtream panel's own listing), else the grid's placeholder
+     * block for the hour ([com.magstrem.core.data.SyntheticEpgGenerator]); refreshed every minute. Keyed by channel id.
+     */
+    val listFocusNow: StateFlow<Pair<Long, com.magstrem.core.model.EpgProgramme>?> = _listFocus
+        .flatMapLatest { ch ->
+            if (ch == null) flowOf(null) else kotlinx.coroutines.flow.flow<Pair<Long, com.magstrem.core.model.EpgProgramme>?> {
+                while (true) { emit(ch.id to programmeNow(ch)); delay(60_000) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private suspend fun programmeNow(ch: com.magstrem.core.model.Channel): com.magstrem.core.model.EpgProgramme {
+        val now = System.currentTimeMillis()
+        val listing = runCatching { epg.guide(ch.playlistId, listOf(ch.remoteId), now, now + 1) }.getOrDefault(emptyMap())[ch.remoteId].orEmpty()
+        return listing.firstOrNull { it.startMillis <= now && it.stopMillis > now }
+            ?: com.magstrem.core.data.SyntheticEpgGenerator.blocks(ch.remoteId, ch.name, ch.categoryName, now, now + 1).first()
+    }
 
     /** Where the cursor lands in [entries] for [group]: where it was left, else the channel playing, else the first. */
     fun landingChannel(group: Long, entries: List<LogicalChannel>): Long? {

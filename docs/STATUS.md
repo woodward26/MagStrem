@@ -1669,7 +1669,7 @@ countries. This is the distributor's responsibility; it is noted here, not resol
 - Profile PIN / parental lock.
 - Catch-up playback from the guide (catch-up days are stored; there is no playback path yet).
 - Voice search.
-- EPG grid quick-zap preview pane (TiviMate-style mini player).
+- EPG grid quick-zap preview pane (mini player).
 
 ## Phase 1 — Functional IPTV foundation
 

@@ -21,8 +21,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * What an element looks like with respect to focus. Lineage: Apple TV (focus is scale + shadow + border, never
- * colour alone) and TiviMate (what plays is marked whether or not it has focus).
+ * What an element looks like with respect to focus: scale, shadow and border, never colour alone; what plays is
+ * marked whether or not it has focus.
  */
 enum class FocusVisualState { UNFOCUSED, FOCUSED, PRESSED, FOCUSED_SELECTED, PLAYING, RECORDING }
 

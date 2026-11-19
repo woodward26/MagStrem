@@ -149,6 +149,7 @@ fun PlayerScreen(
     val groupRows by viewModel.groupRows.collectAsStateWithLifecycle()
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
     val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
+    val listFocusNow by viewModel.listFocusNow.collectAsStateWithLifecycle()
     val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
     val multiViewSlots by viewModel.multiViewSlots.collectAsStateWithLifecycle()
@@ -523,7 +524,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             ChannelOverlay(
-                groups = groupRows, page = browsePage, now = browseNow, games = liveBoard.byChannel,
+                groups = groupRows, page = browsePage, now = browseNow, games = liveBoard.byChannel, focusNow = listFocusNow,
                 playingId = ui.channel?.id, playingGroup = viewModel.playingGroup(), openToken = listToken,
                 multiViewSlots = multiViewSlots,
                 landing = viewModel::landingChannel,

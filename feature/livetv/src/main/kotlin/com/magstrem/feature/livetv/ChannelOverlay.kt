@@ -1,5 +1,9 @@
 package com.magstrem.feature.livetv
 
+import com.magstrem.core.designsystem.MagButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import com.magstrem.core.designsystem.BackLayer
@@ -163,8 +167,11 @@ internal fun ChannelOverlay(
     onAction: (QuickAction, Channel) -> Unit,
     onMultiView: (List<Long>) -> Unit,
     onLeftFromGroups: () -> Unit,
+    /** What is on the focused channel by the guide grid's own lookup (else its placeholder block), keyed by channel id. */
+    focusNow: Pair<Long, EpgProgramme>? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val watchFocus = remember { FocusRequester() }
     val groupList = rememberLazyListState()
     val channelList = rememberLazyListState()
     val groupFocus = remember { FocusRequester() }
@@ -212,15 +219,27 @@ internal fun ChannelOverlay(
         if (page.entries.isEmpty()) focusGroups() else focusChannel(landing(g, page.entries))
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val groupsWidth = maxWidth * 0.28f
-        val channelsWidth = maxWidth * 0.42f
+    // One scrim over the whole picture, drawn (not composed): groups 95 % of the background, channels 85 %, the
+    // picture on the right 20 %, so text over the brightest frames keeps its contrast (ChannelOverlayContrastTest)
+    // while the right side still shows the channel.
+    val canvas = MagColors.Night
+    BoxWithConstraints(
+        Modifier.fillMaxSize().drawWithCache {
+            val scrim = Brush.horizontalGradient(
+                0f to canvas.copy(alpha = OverlayScrim.GROUPS), GROUPS_FRACTION to canvas.copy(alpha = OverlayScrim.GROUPS),
+                GROUPS_FRACTION + 0.01f to canvas.copy(alpha = OverlayScrim.CHANNELS), CHANNELS_END to canvas.copy(alpha = OverlayScrim.CHANNELS),
+                CHANNELS_END + 0.04f to canvas.copy(alpha = OverlayScrim.PICTURE), 1f to canvas.copy(alpha = OverlayScrim.PICTURE),
+            )
+            onDrawBehind { drawRect(scrim) }
+        },
+    ) {
+        val groupsWidth = maxWidth * GROUPS_FRACTION
+        val channelsWidth = maxWidth * (CHANNELS_END - GROUPS_FRACTION)
         Row(Modifier.fillMaxHeight()) {
             // ---- Groups ----
             Column(
                 Modifier.width(groupsWidth).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to MagColors.panel(0.96f), 1f to MagColors.panel(0.92f)))
-                    .padding(top = 26.dp, start = 22.dp, end = 10.dp),
+                    .padding(top = 24.dp, start = SAFE_SIDE, end = 10.dp),
             ) {
                 Tag("Groups", Modifier.padding(start = 8.dp, bottom = 8.dp))
                 LazyColumn(
@@ -242,8 +261,8 @@ internal fun ChannelOverlay(
                                 }
                             }
                         },
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp),
                 ) {
                     items(groups, key = { it.id }, contentType = { "group" }) { g ->
                         GroupLine(
@@ -262,8 +281,7 @@ internal fun ChannelOverlay(
             // ---- Channels ----
             Column(
                 Modifier.width(channelsWidth).fillMaxHeight()
-                    .background(Brush.horizontalGradient(0f to MagColors.panel(0.92f), 1f to MagColors.panel(0.85f)))
-                    .padding(top = 26.dp, start = 10.dp, end = 18.dp),
+                    .padding(top = 24.dp, start = 10.dp, end = 18.dp),
             ) {
                 Tag(groups.firstOrNull { it.id == page.group }?.name ?: "Channels", Modifier.padding(start = 8.dp, bottom = 8.dp))
                 if (page.entries.isEmpty()) {
@@ -284,8 +302,12 @@ internal fun ChannelOverlay(
                                 val ids = page.ids
                                 when (e.key) {
                                     Key.DirectionLeft -> { focusGroups(); true }
-                                    // Right on a channel with several versions lists them; otherwise nothing is to the right: stay.
-                                    Key.DirectionRight -> { focused?.takeIf { it.variants.size > 1 }?.let { versionsFor = it }; true }
+                                    // Right on a channel with several versions lists them; otherwise it reaches the card's Watch.
+                                    Key.DirectionRight -> {
+                                        val f = focused
+                                        if (f != null && f.variants.size > 1) versionsFor = f else runCatching { watchFocus.requestFocus() }
+                                        true
+                                    }
                                     Key.ChannelUp, Key.PageUp -> { focusChannel(ChannelListFocus.page(ids, focused?.primary?.id, -ChannelListFocus.PAGE)); true }
                                     Key.ChannelDown, Key.PageDown -> { focusChannel(ChannelListFocus.page(ids, focused?.primary?.id, ChannelListFocus.PAGE)); true }
                                     else -> false
@@ -299,8 +321,8 @@ internal fun ChannelOverlay(
                                     }
                                 }
                             },
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp),
                     ) {
                         if (showMultiView) item(key = "multiview", contentType = "action") {
                             val n = minOf(multiViewSlots, page.entries.size)
@@ -336,19 +358,37 @@ internal fun ChannelOverlay(
         val shownEntry = focused
         if (shownEntry != null && versionsFor == null) {
             val ch = shownEntry.primary
-            val p = now[ch.remoteId]
+            // The list's own minute query first; else the guide grid's lookup for this channel (downloaded guide, an
+            // Xtream panel's listing, or the grid's placeholder block): never a blank card.
+            val p = now[ch.remoteId] ?: focusNow?.takeIf { it.first == ch.id }?.second
             val game = shownEntry.variants.firstNotNullOfOrNull { games[it.id] }
-            GlassPanel(Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 26.dp).width(maxWidth * 0.27f)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${ch.number}  ${ch.name}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val playingThis = shownEntry.variants.any { it.id == playingId }
+            GlassPanel(Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = SAFE_SIDE).width(maxWidth * 0.26f), padding = PaddingValues(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChannelLogo(ch.logoUrl, ch.name, size = 32.dp, alternates = shownEntry.logoAlternates)
+                        Text(ch.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     game?.let { g -> ScorePill(g, large = true) }
-                    if (p != null) {
-                        Text(p.title, style = MaterialTheme.typography.bodyLarge, color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${fmt.format(java.util.Date(p.startMillis))} – ${fmt.format(java.util.Date(p.stopMillis))}", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary)
-                    } else Text("No programme information", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary)
+                    if (p != null && !p.synthetic) {
+                        Text(p.title, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${fmt.format(java.util.Date(p.startMillis))} – ${fmt.format(java.util.Date(p.stopMillis))}", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
+                    } else NoGuideData(p, fmt)
+                    if ((ch.catchupDays ?: 0) > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(MagIcons.History, contentDescription = null, modifier = Modifier.size(14.dp), tint = MagColors.Sky)
+                        Text("Catch-up: ${ch.catchupDays} days", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
+                    }
+                    MagButton(
+                        if (playingThis) "Watching" else "Watch", { onOk(shownEntry) },
+                        Modifier.padding(top = 4.dp).focusRequester(watchFocus)
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { focusChannel(ch.id); true } else false
+                            }
+                            .focusProperties { up = FocusRequester.Cancel; down = FocusRequester.Cancel; right = FocusRequester.Cancel },
+                    )
                     Text(
                         listOfNotNull(
-                            if (shownEntry.variants.any { it.id == playingId }) "Playing · OK closes the list" else "OK switches",
+                            if (playingThis) "Playing · OK closes the list" else "OK switches",
                             "Right: ${shownEntry.variants.size} versions".takeIf { shownEntry.variants.size > 1 },
                             "hold OK for more",
                         ).joinToString(" · "),
@@ -412,12 +452,22 @@ private fun ScorePill(game: Fixture, large: Boolean = false) = com.magstrem.core
 
 @Composable
 private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val accent = MagColors.Sky
+    // Focused: glass fill, 12 dp corners, 1.05 lift (graphics layer, in MagFocusSurface) and an accent bar on the left
+    // edge; idle: no fill and secondary text, except the group shown, which keeps a faint accent wash.
     MagFocusSurface(
-        onClick = onClick, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-        container = if (shown) MagColors.Sky.copy(alpha = 0.14f) else Color.Transparent,
-        modifier = modifier.fillMaxWidth().height(40.dp).semantics { selected = shown },
+        onClick = onClick, shape = RoundedCornerShape(12.dp), border = null, focusedScale = 1.05f, interactionSource = source,
+        container = when { isFocused -> MagColors.Glass; shown -> MagColors.Sky.copy(alpha = 0.12f); else -> Color.Transparent },
+        modifier = modifier.fillMaxWidth().height(48.dp).semantics { selected = shown },
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxSize()
+                .drawBehind { if (isFocused) drawRect(accent, size = Size(2.dp.toPx(), size.height)) }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             val icon = when (g.id) {
                 PlayerViewModel.FAVOURITES -> MagIcons.Star
                 PlayerViewModel.RECENT -> MagIcons.History
@@ -426,13 +476,20 @@ private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modi
                 else -> MagIcons.Channels
             }
             val live = g.id == PlayerViewModel.LIVE_GAMES || g.id == PlayerViewModel.MY_TEAMS
-            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (shown || live) MagColors.Sky else MagColors.Mute)
+            val text = if (isFocused || shown) MagColors.Text else MagColors.Mute
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (shown || live || isFocused) MagColors.Sky else MagColors.Mute)
             Text(
-                g.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (shown || live) FontWeight.SemiBold else FontWeight.Medium),
+                g.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = text,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (shown || live || isFocused) FontWeight.SemiBold else FontWeight.Medium),
             )
-            if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(10.dp), tint = MagColors.Sky)
-            g.count?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = if (live) MagColors.Live else MagColors.Mute) }
+            if (playing) Icon(MagIcons.Play, contentDescription = "Playing", modifier = Modifier.size(12.dp), tint = MagColors.Sky)
+            // Counts line up on the right edge: tabular figures, right-aligned.
+            g.count?.let {
+                Text(
+                    it.toString(), Modifier.widthIn(min = 36.dp), textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = if (live) MagColors.Live else text,
+                )
+            }
         }
     }
 }
@@ -451,34 +508,51 @@ private fun ChannelLine(
     onLongClick: () -> Unit,
 ) {
     val density = com.magstrem.core.designsystem.LocalChannelRowDensity.current
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    // Every row sits on a faint elevated card (40 %), 80 % when focused, with the theme's focus ring and a 1.02 lift
+    // (graphics layer). The channel playing keeps an accent bar on the left and a dot.
     MagFocusSurface(
-        onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
-        container = if (playing) MagColors.Sky.copy(alpha = 0.12f) else MagColors.overlay(0.05f),
+        onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(8.dp), border = Color.Transparent, focusedScale = 1.02f, interactionSource = source,
+        container = when {
+            isFocused -> MagColors.S2.copy(alpha = 0.8f)
+            playing -> MagColors.Sky.copy(alpha = 0.14f)
+            else -> MagColors.S2.copy(alpha = 0.4f)
+        },
         modifier = modifier.fillMaxWidth().height(density.heightDp.dp),
     ) {
-        // Hierarchy (YouTube TV lineage): number (quiet, tabular), name, what is on, live progress; the logo is
-        // small and only where the row has room. The channel playing now gets an accent bar on the left and a dot.
         Row(
             Modifier.fillMaxSize()
                 .then(if (playing) Modifier.drawBehind { drawRect(MagColors.Sky, size = Size(2.dp.toPx(), size.height)) } else Modifier)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(ch.number.toString(), Modifier.width(38.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, maxLines = 1)
-            if (density != com.magstrem.core.model.ChannelRowDensity.COMPACT) ChannelLogo(ch.logoUrl, ch.name, size = 24.dp)
+            // The number in a small dark pill, monospaced so numbers line up down the list.
+            Text(
+                ch.number.toString(),
+                Modifier.widthIn(min = 44.dp).background(MagColors.panel(0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                textAlign = TextAlign.Center, maxLines = 1, color = MagColors.Text,
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+            )
+            if (density != com.magstrem.core.model.ChannelRowDensity.COMPACT) {
+                Box(Modifier.size(28.dp).background(MagColors.panel(0.6f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                    ChannelLogo(ch.logoUrl, ch.name, size = 24.dp)
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Catch-up: a small clock icon, not a text badge.
+                    if ((ch.catchupDays ?: 0) > 0) Icon(MagIcons.History, contentDescription = "Catch-up", modifier = Modifier.size(14.dp), tint = MagColors.Sky)
                     if (playing) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MagColors.Live).semantics { contentDescription = "Playing" })
                     if (ch.quality.rank >= StreamQuality.HD.rank) MicroBadge(ch.quality.label)
                     if (versions > 1) MicroBadge("$versions versions ›")
-                    if ((ch.catchupDays ?: 0) > 0) MicroBadge("Catch-up")
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     game?.let { ScorePill(it) }
                     Text(
                         programme?.title ?: "", Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
                         // Two lines where the row is tall enough (Poster), one otherwise.
                         maxLines = if (density == com.magstrem.core.model.ChannelRowDensity.POSTER) 2 else 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -496,6 +570,37 @@ private fun ChannelLine(
         }
     }
 }
+
+/** No guide data for the focused channel: a calm, explicit state instead of a blank (with the placeholder's hours). */
+@Composable
+private fun NoGuideData(placeholder: EpgProgramme?, fmt: DateFormat) {
+    Row(
+        Modifier.fillMaxWidth().background(MagColors.overlay(0.06f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(MagIcons.Guide, contentDescription = null, modifier = Modifier.size(18.dp), tint = MagColors.Mute)
+        Column {
+            Text("No guide data", style = MaterialTheme.typography.titleSmall, color = MagColors.Text)
+            Text(
+                placeholder?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))} · placeholder" }
+                    ?: "Check the guide source in Settings",
+                style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+            )
+        }
+    }
+}
+
+/** The backdrop over the picture while the list is open (alpha of the theme background, left to right). */
+internal object OverlayScrim {
+    const val GROUPS = 0.95f
+    const val CHANNELS = 0.85f
+    const val PICTURE = 0.20f
+}
+
+private const val GROUPS_FRACTION = 0.28f
+private const val CHANNELS_END = 0.70f
+/** The 10-foot safe area at the far left and right. */
+private val SAFE_SIDE = 48.dp
 
 @Composable
 private fun MicroBadge(text: String) {

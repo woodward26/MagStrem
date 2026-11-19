@@ -505,6 +505,20 @@ class ScreenshotTest {
         }
         Thread.sleep(600); compose.waitForIdle()
         shot("07b-player-channel-list")
+        // The card over the picture shows the guide's programme for the channel playing (it has guide data), never the
+        // empty state; Right reaches its Watch button, Left returns to the channel.
+        assertThat(compose.onAllNodesWithText("No guide data").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Watching").fetchSemanticsNodes()).isNotEmpty()
+        val playingRow = focused()
+        press(Key.DirectionRight)
+        Thread.sleep(400); compose.waitForIdle()
+        if (!playingRow.contains("versions")) {
+            check(focused().startsWith("Watching")) { "Right on a channel should reach the card's Watch, got ${focused()}" }
+            shot("07b2-player-channel-list-watch")
+            press(Key.DirectionLeft)
+            Thread.sleep(400); compose.waitForIdle()
+            check(focused().substringBefore("@") == playingRow.substringBefore("@")) { "Left from Watch should return to the channel, got ${focused()}" }
+        } else { press(Key.Back); Thread.sleep(400); compose.waitForIdle() }
         // Left: the groups, on the group the list belongs to (the playing channel's).
         press(Key.DirectionLeft)
         Thread.sleep(400); compose.waitForIdle()
@@ -723,7 +737,7 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Local guide fallback", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
-    @Test fun `catch-up - in the guide, Left walks into the archive and OK plays an aired programme`() {
+    @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
         open("Live guide")
@@ -733,14 +747,40 @@ class ScreenshotTest {
         repeat(9) { press(Key.DirectionDown) }
         Thread.sleep(800); compose.waitForIdle()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+        // Left from the programme on now goes to the categories at once: never back through the archive.
         press(Key.DirectionLeft)
         Thread.sleep(800); compose.waitForIdle()
-        // Still in the grid (the groups stay folded): Left went back in time, not out to the groups.
-        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Catch-up")).fetchSemanticsNodes()).isNotEmpty()
-        assertThat(compose.onAllNodesWithText("‹ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
-        shot("03e-guide-catchup")
+        check(focused().startsWith("All channels")) { "Left on a catch-up channel should reach the categories, got ${focused()}" }
+        shot("03e-guide-catchup-left")
+        // Right returns to the grid; Back from the grid moves to the categories and stays in the guide.
+        press(Key.DirectionRight)
+        Thread.sleep(800); compose.waitForIdle()
+        check(!focused().startsWith("All channels")) { "Right should return to the grid, got ${focused()}" }
+        press(Key.Back)
+        Thread.sleep(800); compose.waitForIdle()
+        check(focused().startsWith("All channels")) { "Back in the grid should move to the categories, got ${focused()}" }
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isNotEmpty() // still the guide
+        // The archive: the details (Menu) offer the earlier programmes; OK on one plays it from the archive.
+        press(Key.DirectionRight)
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.Menu)
+        waitFor("Earlier programmes", 5_000)
+        shot("03e2-guide-details-earlier")
+        compose.onAllNodesWithText("Earlier programmes").onFirst().requestFocus()
+        compose.waitForIdle()
         press(Key.DirectionCenter)
-        // The aired programme opens in the catch-up player (archive scrubber on the programme's clock), not the live one.
+        Thread.sleep(800); compose.waitForIdle()
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Catch-up")).fetchSemanticsNodes()).isNotEmpty()
+        shot("03e-guide-catchup")
+        // In the archive Back returns the cursor to now, still in the grid.
+        press(Key.Back)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isNotEmpty()
+        check(!focused().startsWith("All channels")) { "Back in the archive should return to now in the grid, got ${focused()}" }
+        // Into the archive again and OK: the aired programme opens in the catch-up player, not the live one.
+        press(Key.MediaRewind)
+        Thread.sleep(600); compose.waitForIdle()
+        press(Key.DirectionCenter)
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText("Start over").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isNotEmpty()
         }
@@ -758,6 +798,13 @@ class ScreenshotTest {
             press(Key.Back)
         }
         waitFor("Live sport", 20_000)
+        // Back from the grid: the categories; Back again: out of the guide, to Home.
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.Back)
+        Thread.sleep(800); compose.waitForIdle()
+        check(focused().startsWith("All channels")) { "Back in the grid should move to the categories, got ${focused()}" }
+        press(Key.Back)
+        waitFor("Live now", 10_000)
     }
 
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {

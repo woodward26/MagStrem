@@ -607,7 +607,30 @@ class GuideViewModel @Inject constructor(
         val slots = slotsFor(s.focusRow)
         val i = GuideLayout.indexAt(slots, s.focusAnchor)
         val target = slots.getOrNull(i + delta) ?: return false
+        // Left never walks from the present into the past (a catch-up archive can reach back days): from the programme on
+        // now it returns false, and the screen moves to the categories. The archive is entered on purpose
+        // ([browseArchive]: the details panel's "Earlier programmes", or the rewind key) and browsed from there.
+        val now = System.currentTimeMillis()
+        if (delta < 0 && target.stop <= now && slots[i].stop > now) return false
         _state.update { it.copy(focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
+        return true
+    }
+
+    /** Whether the cursor is on a programme that has ended (browsing the archive). */
+    fun inArchive(): Boolean = focusedSlot()?.let { it.stop <= System.currentTimeMillis() } ?: false
+
+    /**
+     * Catch-up: moves the cursor to the programme before the one under it, into the archive of a channel that has one.
+     * False when the row has no archive to go back to.
+     */
+    fun browseArchive(): Boolean {
+        val s = _state.value
+        val row = s.rows.getOrNull(s.focusRow) ?: return false
+        if ((row.primary.catchupDays ?: 0) <= 0) return false
+        val slots = slotsFor(s.focusRow)
+        val i = GuideLayout.indexAt(slots, s.focusAnchor)
+        val target = slots.getOrNull(i - 1)?.takeIf { it.stop <= System.currentTimeMillis() } ?: return false
+        _state.update { it.copy(details = null, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
     }
 
