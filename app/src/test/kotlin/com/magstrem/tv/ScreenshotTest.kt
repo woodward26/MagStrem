@@ -925,6 +925,21 @@ class ScreenshotTest {
         assertThat(otherNow).isNotEqualTo(other)
     }
 
+    @Test fun `search - a misspelt name finds close spellings when nothing matches as typed`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Search")
+        waitFor("Search channels and programmes", 10_000)
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("Disnay")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Close spellings", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("13c-search-typo")
+        // Spelled right: ordinary results, no "close spellings" note.
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("Disney")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Close spellings", substring = true).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }

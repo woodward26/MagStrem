@@ -79,6 +79,8 @@ data class SearchUiState(
     /** Every on-demand result (both types); [shownMedia] is what the chosen chip lets through. */
     val media: List<MediaItem> = emptyList(),
     val mediaFilter: MediaFilter = MediaFilter.ALL,
+    /** Nothing matched as typed; these are close spellings (typo-tolerant pass). */
+    val closeMatches: Boolean = false,
 ) {
     val shownMedia: List<MediaItem> get() = media.filter(mediaFilter::keeps)
 }
@@ -120,11 +122,32 @@ class SearchViewModel @Inject constructor(
                 _state.update { it.copy(channels = ch, programmes = pr) }
                 // Media servers can be slow; show live results first, then add on-demand titles.
                 val media = runCatching { library.search(q) }.getOrDefault(emptyList()).filter { it.type != MediaType.SEASON }
-                _state.update { it.copy(searching = false, media = media) }
+                if (ch.isEmpty() && pr.isEmpty() && media.isEmpty()) {
+                    // Nothing as typed: try close spellings ("Avatr" → Avatar). Candidates come from the same searches run on
+                    // the query's first and last three letters, then are ranked by edit distance on the whole title.
+                    val close = closeMatches(q)
+                    _state.update { it.copy(searching = false, channels = close.first, programmes = close.second, media = close.third, closeMatches = close.first.isNotEmpty() || close.second.isNotEmpty() || close.third.isNotEmpty()) }
+                } else _state.update { it.copy(searching = false, media = media, closeMatches = false) }
             }
         }
         savedState.get<String>("query")?.takeIf { it.isNotBlank() }?.let(::setQuery)
     }
+
+    private suspend fun closeMatches(q: String): Triple<List<Channel>, List<ProgrammeHit>, List<MediaItem>> {
+        val letters = q.trim().filter { it.isLetterOrDigit() }
+        if (com.magstrem.core.model.TypoMatch.allowedEdits(com.magstrem.core.model.TypoMatch.normalize(q).length) == 0) return Triple(emptyList(), emptyList(), emptyList())
+        val seeds = listOf(letters.take(3), letters.takeLast(3)).distinct()
+        val ch = seeds.flatMap { s -> runCatching { channels.search(s) }.getOrDefault(emptyList()) }.distinctBy { it.id }.take(CANDIDATES)
+        val pr = seeds.flatMap { s -> runCatching { epg.searchProgrammes(s) }.getOrDefault(emptyList()) }.distinct().take(CANDIDATES)
+        val md = seeds.flatMap { s -> runCatching { library.search(s) }.getOrDefault(emptyList()) }.filter { it.type != MediaType.SEASON }.distinctBy { it.key }.take(CANDIDATES)
+        return Triple(
+            com.magstrem.core.model.TypoMatch.rank(q, ch) { it.name }.take(30),
+            com.magstrem.core.model.TypoMatch.rank(q, pr) { it.programme.title }.take(30),
+            com.magstrem.core.model.TypoMatch.rank(q, md) { it.title }.take(30),
+        )
+    }
+
+    private companion object { const val CANDIDATES = 1_000 }
 
     fun setMediaFilter(f: MediaFilter) = _state.update { it.copy(mediaFilter = f) }
 
@@ -167,6 +190,7 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, liste
                 }
             }
             voiceNote?.let { note -> item { Text(note, color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) } }
+            if (s.closeMatches) item { Text("Nothing matched \"${s.query.trim()}\" exactly. Close spellings:", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.media.isEmpty()) {
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             }
