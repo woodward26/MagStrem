@@ -37,6 +37,7 @@ data class SettingsUiState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
+    private val updates: com.magstrem.core.data.UpdateChecker,
     private val epg: EpgRepository,
     private val settingsRepo: SettingsRepository,
     private val scheduler: RefreshScheduler,
@@ -126,6 +127,10 @@ class SettingsViewModel @Inject constructor(
         val i = options.indexOf(state.value.settings.timeshiftMinutes)
         settingsRepo.setTimeshiftMinutes(options[(i + 1) % options.size])
     }
+
+    val updateStatus = updates.status
+
+    fun checkForUpdates(installed: String) = viewModelScope.launch { updates.check(installed) }
 
     fun cycleWatchingOk() = viewModelScope.launch {
         val all = com.magstrem.core.model.WatchingOk.entries

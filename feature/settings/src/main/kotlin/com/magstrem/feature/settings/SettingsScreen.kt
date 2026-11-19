@@ -574,8 +574,36 @@ private fun LazyListScope.aboutPane(a: SettingsActions) {
         val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
         SettingRow("MagStrem AI", version, {}, subtitle = "Free software. No account, no built-in API keys, no tracking.")
     }
+    item { UpdateRow() }
     item { SettingRow("Performance check", null, a.performanceCheck, subtitle = "How fast this TV reads a large playlist and guide. Made-up data, nothing sent.") }
     item { SettingRow("Open-source licences", "GPL-3.0", a.licences, subtitle = "MagStrem AI is free software under the GNU GPL v3; it includes FFmpeg (LGPL) and dav1d (BSD).") }
+}
+
+/**
+ * Updates: what the background check found (it runs once, well after launch), and a re-check. A newer version shows
+ * its page as a QR code to open on a phone; the TV never downloads or installs anything itself.
+ */
+@Composable
+private fun UpdateRow(viewModel: SettingsViewModel = hiltViewModel()) {
+    val status by viewModel.updateStatus.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val installed = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
+    val (value, subtitle) = when (val st = status) {
+        null -> "Not checked" to "Checks the project's public release feed for a newer version. Nothing is installed by the app."
+        com.magstrem.core.data.UpdateStatus.Checking -> "Checking…" to null
+        is com.magstrem.core.data.UpdateStatus.Current -> "Up to date" to "Version ${st.version} is the latest."
+        is com.magstrem.core.data.UpdateStatus.Unknown -> "Unknown" to st.reason
+        is com.magstrem.core.data.UpdateStatus.Available -> "Update available: v${st.version}" to "Scan the code with your phone to download it, then install it on this TV."
+    }
+    Column {
+        SettingRow("Updates", value, { viewModel.checkForUpdates(installed) }, subtitle = subtitle)
+        (status as? com.magstrem.core.data.UpdateStatus.Available)?.let { st ->
+            Row(Modifier.padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                QrCode(st.pageUrl, Modifier.size(160.dp))
+                Text(st.pageUrl, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 2)
+            }
+        }
+    }
 }
 
 private fun LazyListScope.developerPane(simulateLiveSports: Boolean, toggle: () -> Unit) {

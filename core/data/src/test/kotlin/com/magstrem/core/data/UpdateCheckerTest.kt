@@ -1,0 +1,25 @@
+package com.magstrem.core.data
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class UpdateCheckerTest {
+    @Test fun `versions compare part by part, ignoring suffixes`() {
+        assertThat(UpdateChecker.isNewer("0.46.0", "0.45.0")).isTrue()
+        assertThat(UpdateChecker.isNewer("0.45.10", "0.45.9")).isTrue()
+        assertThat(UpdateChecker.isNewer("0.45.0", "0.45.0")).isFalse()
+        assertThat(UpdateChecker.isNewer("0.44.9", "0.45.0")).isFalse()
+        assertThat(UpdateChecker.isNewer("1.0", "0.99.99")).isTrue()
+        assertThat(UpdateChecker.isNewer("0.46.0-beta", "0.45.0")).isTrue()
+    }
+
+    @Test fun `a latest-release answer becomes available or current, and anything else is not understood`() {
+        val body = """{"tag_name":"v0.46.0","html_url":"https://github.com/o/r/releases/tag/v0.46.0","assets":[]}"""
+        assertThat(UpdateChecker.parse(body, "0.45.0")).isEqualTo(UpdateStatus.Available("0.46.0", "https://github.com/o/r/releases/tag/v0.46.0"))
+        assertThat(UpdateChecker.parse(body, "0.46.0")).isEqualTo(UpdateStatus.Current("0.46.0"))
+        assertThat(UpdateChecker.parse("""{"message":"Not Found"}""", "0.45.0")).isNull()
+        // Only an https page is ever offered as a QR code.
+        assertThat(UpdateChecker.parse("""{"tag_name":"v9","html_url":"http://evil.example/x"}""", "0.45.0")).isNull()
+        assertThat(UpdateChecker.parse("not json", "0.45.0")).isNull()
+    }
+}

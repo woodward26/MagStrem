@@ -27,6 +27,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var settings: com.magstrem.core.datastore.SettingsRepository
     @Inject lateinit var audioPolicy: com.magstrem.core.player.AudioOutputPolicy
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
+    @Inject lateinit var updates: com.magstrem.core.data.UpdateChecker
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -45,6 +46,12 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
         }
         // Titles no rule could place go under Movies; logged (source kind only, no titles) so misclassifications show.
         com.magstrem.core.model.VodContentClassifier.onDefaulted = { raw -> android.util.Log.i("MagVod", "classified as movie by default (${raw.source})") }
+        // The release feed, well after launch and in the background (one unauthenticated GET; nothing installed).
+        // (Not in the JVM test harness, which must not reach the internet.)
+        if (android.os.Build.FINGERPRINT != "robolectric") appScope.launch {
+            kotlinx.coroutines.delay(20_000)
+            runCatching { updates.check(packageManager.getPackageInfo(packageName, 0).versionName ?: "") }
+        }
         // Off the launch path: WorkManager starts on first use.
         appScope.launch {
             scheduler.schedulePeriodic()
