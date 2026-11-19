@@ -28,6 +28,8 @@ lint, but has not been run.
   there is no QR scanning. [TESTED: BackupRepositoryTest transfer round trip on localhost: wrong code refused, keys absent
   from payload and wire, logins restored, offer gone after its downloads] Not run between two real TVs.
 
+Gate: assembleDebug OK · full run 633 test results, 0 failures · lint: one error (the player library's manifest lacked ACCESS_NETWORK_STATE for the network callback; the app already declares it), fixed and the full lint re-run clean · signed release rebuilt, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
+
 ## 0.44.0 (2026-11-19): player controls redesign
 
 - **Info banner:** channel logo (48 dp tile), channel name and number, the programme (one line), times, and its
