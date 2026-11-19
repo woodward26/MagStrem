@@ -25,7 +25,7 @@ lint, but has not been run.
   archive)] The demo guide has only today's listings, so the renders show an empty Yesterday and no Tomorrow divider;
   the divider is covered by the unit test only.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 655 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.48.0 (2026-11-19): recent channels in the player
 
