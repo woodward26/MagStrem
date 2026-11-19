@@ -24,6 +24,8 @@ lint, but has not been run.
 - The video surface is its own composable under the overlays; showing or hiding the controls changes overlay state
   only (AnimatedVisibility and graphics-layer alpha), not the surface.
 
+Gate: assembleDebug OK · full run 627 test results, 0 failures · lint clean · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
+
 ## 0.43.0 (2026-11-19): Home cards, guide header and grid polish, MultiView picker
 
 - **Home, Recent channels overlap (user report):** on cards without artwork the logo had a fixed 80 dp slot measured from
