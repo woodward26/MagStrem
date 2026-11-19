@@ -305,7 +305,9 @@ fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modif
     var failed by remember(logoUrl) { mutableStateOf(false) }
     // No logo (or it failed): the team's monogram in its own colour when the data has one ("#rrggbb").
     val own = remember(teamColor) { teamColorOrNull(teamColor) }
-    val fallback = own ?: if (neutral) MagColors.overlay(0.15f) else MagColors.artColor(abbreviation)
+    // A neutral monogram is a faint light disc; on a focused card that fills light it turns dark, so the white
+    // letters stay readable.
+    val fallback = own ?: if (neutral) (if (LocalMagFocused.current) MagColors.panel(0.85f) else MagColors.overlay(0.15f)) else MagColors.artColor(abbreviation)
     val onFallback = if (own != null && Contrast.ratio(Color.Black, own) > Contrast.ratio(Color.White, own)) Color.Black else Color.White
     Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) fallback else MagColors.overlay(0.13f)), contentAlignment = Alignment.Center) {
         if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = onFallback, maxLines = 1)

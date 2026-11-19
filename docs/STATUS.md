@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.43.0 (2026-11-19): Home cards, guide header and grid polish, MultiView picker
+
+- **Home, Recent channels overlap (user report):** on cards without artwork the logo had a fixed 80 dp slot measured from
+  the top while the title was pinned to the bottom, so a two-line title ran over the logo on short cards. The card is a
+  column now: badges, the logo / crests / initials in the room left, a one-line title, the category or programme and a
+  2 dp progress line, on a dark accent gradient. Home rows sit 24 dp apart; the list ends 80 dp clear of the bottom.
+  Neutral team crests turn dark on a light focused card. [TESTED: ScreenshotTest main screens]
+- **Ticker:** already one strip in the app shell for every screen (content padded above it), scrolled with a graphics-
+  layer translation; now a solid elevated surface with a hairline on top, 40 dp.
+- **Guide header:** 150 dp, folding to its title line (64 dp) once the cursor goes two rows down or the grid scrolls;
+  the fold animates in the layout and graphics layers. The local-fallback notice is a slim translucent pill
+  ("Placeholder guide · Check guide source") that takes focus and opens the guide source. [TESTED: guide-without-data walk]
+- **Guide grid:** the now line has a soft glow and a NOW tab; the programme on now has a 2 dp progress bar; ended
+  programmes stay dimmed in the graphics layer; the focused cell keeps its ring and lift. The grid stays a lazy column of
+  rows with one focus node (no nested lazy grids).
+- **MultiView picker:** a glass panel on the right 42 % (the windows keep playing), a groups rail and the group's channels
+  (number pill, logo, name, UHD/HDR badges from the name); Left/Right between them, Left on the groups or Back closes.
+  [TESTED: MultiViewPickingTest, ScreenshotTest multiview picker walk]
+
 ## 0.42.0 (2026-11-19): guide navigation fixes, side-panel channel list redesign
 
 - **Guide, Left on catch-up channels:** Left from the programme on now goes to the categories; it no longer walks back

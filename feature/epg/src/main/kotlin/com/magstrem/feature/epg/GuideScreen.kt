@@ -253,8 +253,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
             else -> Column(Modifier.fillMaxSize().padding(end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
                 val row = s.rows.getOrNull(s.focusRow)
-                // The header folds down to one line once the grid scrolls, leaving the rows the room.
-                val collapsed by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+                // The header folds down to one line once the cursor goes down the grid (or it scrolls), leaving the rows the room.
+                val scrolled by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+                val collapsed = scrolled || s.focusRow >= 2
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
                         collapsed = collapsed,
