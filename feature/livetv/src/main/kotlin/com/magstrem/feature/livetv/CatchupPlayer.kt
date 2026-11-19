@@ -1,5 +1,14 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.magstrem.core.designsystem.MagType
+import androidx.compose.ui.unit.sp
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -128,6 +137,38 @@ data class ArchiveTimeline(val startMs: Long, val stopMs: Long, val archiveStart
         /** Jumps stop this far behind the live edge, so the archive has something to serve. */
         const val LIVE_GUARD_MS = 15_000L
         private const val END_GUARD_MS = 2_000L
+    }
+}
+
+/**
+ * What the catch-up controls say about a position on the programme's clock: elapsed / length ("19:34 / 30:00"),
+ * time left, how far behind live the picture is, and whether it is at the live edge (then "Jump to live" is hidden).
+ */
+object CatchupClock {
+    /** Within this of the live edge of a programme still on air, the picture counts as live. */
+    const val LIVE_EDGE_MS = 30_000L
+
+    fun elapsedMs(t: ArchiveTimeline, shownMs: Long): Long = (shownMs - t.startMs).coerceIn(0, t.lengthMs)
+    fun remainingMs(t: ArchiveTimeline, shownMs: Long): Long = (t.stopMs - shownMs).coerceIn(0, t.lengthMs)
+
+    /** "19:34 / 30:00": elapsed over the programme's length. */
+    fun elapsedOfLength(t: ArchiveTimeline, shownMs: Long): String = "${duration(elapsedMs(t, shownMs))} / ${duration(t.lengthMs)}"
+
+    /** Whether the picture is at the live edge of a programme that is still on air. */
+    fun atLiveEdge(t: ArchiveTimeline, shownMs: Long): Boolean = t.onAir && t.nowMs - shownMs <= LIVE_EDGE_MS
+
+    /** "−1h 12m from live", "−8m from live"; null at the live edge of a programme still on air. */
+    fun behindLive(t: ArchiveTimeline, shownMs: Long): String? {
+        if (atLiveEdge(t, shownMs)) return null
+        val minutes = ((t.nowMs - shownMs) / 60_000).coerceAtLeast(1)
+        val h = minutes / 60; val m = minutes % 60
+        return "−" + (if (h > 0) "${h}h ${m}m" else "${m}m") + " from live"
+    }
+
+    /** "19:34", "1:05:09". */
+    fun duration(ms: Long): String {
+        val s = ms.coerceAtLeast(0) / 1000
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 }
 
@@ -470,81 +511,129 @@ private fun ArchiveHud(
 ) {
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val t = ui.timeline
+    // The clock is read by the labels that show it; the rest of the HUD recomposes only when these two flip.
+    val clockState = clock.collectAsStateWithLifecycle()
+    val behind by remember(t, ui.scrubTargetMs) { androidx.compose.runtime.derivedStateOf { t?.let { CatchupClock.behindLive(it, ui.scrubTargetMs ?: clockState.value) } } }
+    val atLive by remember(t, ui.scrubTargetMs) { androidx.compose.runtime.derivedStateOf { t != null && CatchupClock.atLiveEdge(t, ui.scrubTargetMs ?: clockState.value) } }
     Column(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f))))
-            .padding(start = 48.dp, end = 48.dp, top = 60.dp, bottom = 32.dp),
+            .background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.92f))))
+            .padding(start = 48.dp, end = 48.dp, top = 72.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ChannelLogo(ui.channelLogo, ui.channelName, size = 36.dp)
-            Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ChannelLogo(ui.channelLogo, ui.channelName, size = 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Tag("Catch-up", color = LocalMagAccent.current.color)
+                    // Amber: not live. The delay badge says how far behind the channel as it airs.
+                    Text(
+                        "CATCH-UP", style = MagType.Badge.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = Color.Black,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(MagColors.Amber).padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                    behind?.let {
+                        Text(
+                            it, style = MagType.Badge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = MagColors.Amber,
+                            modifier = Modifier.border(1.dp, MagColors.Amber.copy(alpha = 0.7f), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                     Text(ui.versionLabel ?: ui.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
-                    if (t != null) Text("${fmt.format(Date(t.startMs))} – ${fmt.format(Date(t.stopMs))}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                    if (t != null) Text("${fmt.format(Date(t.startMs))} – ${fmt.format(Date(t.stopMs))}", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = MagColors.TextSecondary)
                 }
                 Text(ui.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        if (t != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                // The two labels follow the clock on their own; the rest of the HUD does not recompose as time passes.
-                ClockLabel(clock, ui.scrubTargetMs, Modifier.width(118.dp)) { shown -> fmt.format(Date(shown)) }
-                ArchiveBar(t, clock, ui.scrubTargetMs, Modifier.weight(1f).focusRequester(barFocus).onFocusChanged { onBarFocus(it.isFocused) }.focusable())
-                ClockLabel(clock, ui.scrubTargetMs, Modifier.width(110.dp), MagColors.TextSecondary) { shown ->
-                    if (t.onAir) "−${formatClock((t.availableUntilMs - shown).coerceAtLeast(0))} live" else formatClock((t.stopMs - shown).coerceAtLeast(0))
-                }
+            // Elapsed over the programme's length, in tabular figures so it does not jitter as it counts.
+            if (t != null) ClockLabel(clock, ui.scrubTargetMs, Modifier, style = MagType.Score.copy(fontSize = 24.sp, fontFeatureSettings = "tnum")) {
+                CatchupClock.elapsedOfLength(t, it)
             }
         }
-        Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MagIconButton(MagIcons.Back10, "Back 30 seconds", onBack30)
-            MagIconButton(if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onPlayPause)
-            MagIconButton(MagIcons.Forward10, "Forward 30 seconds", onForward30)
-            MagButton("Start over", onStartOver, icon = MagIcons.Restart)
-            Spacer(Modifier.weight(1f))
-            // Always offered: the archive of a programme that is still on air ends at the live edge, an older one
-            // at its own end; either way the channel as it airs now is one press away.
-            if (ui.channelId != null) MagButton("Jump to live", onWatchLive, live = true)
+        if (t != null) {
+            ArchiveBar(
+                t, clock, ui.scrubTargetMs, fmt,
+                Modifier.fillMaxWidth().focusRequester(barFocus).onFocusChanged { onBarFocus(it.isFocused) }.focusable(),
+            )
+            // The programme's start and end on the clock under the ends of the bar, and the time left between them.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fmt.format(Date(t.startMs)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextSecondary)
+                Spacer(Modifier.weight(1f))
+                ClockLabel(clock, ui.scrubTargetMs, Modifier, MagColors.TextSecondary, MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")) {
+                    "−" + CatchupClock.duration(CatchupClock.remainingMs(t, it)) + " left"
+                }
+                Spacer(Modifier.weight(1f))
+                Text(fmt.format(Date(t.stopMs)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextSecondary)
+            }
+        }
+        // What the programme is, under the timeline.
+        ui.description?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 980.dp))
+        }
+        Row(Modifier.fillMaxWidth().tvRowGroup(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { MagButton("Start over", onStartOver, icon = MagIcons.Restart) }
+            // The transport in the middle: back 30 s, play/pause, forward 30 s.
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                MagIconButton(MagIcons.Back10, "Back 30 seconds", onBack30)
+                MagIconButton(if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onPlayPause)
+                MagIconButton(MagIcons.Forward10, "Forward 30 seconds", onForward30)
+            }
+            // "Jump to live" on the far right; hidden while the picture is already at the live edge of a programme still on air.
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                if (ui.channelId != null && !atLive) MagButton("Jump to live", onWatchLive, live = true)
+            }
         }
     }
 }
 
 /**
- * The programme on a bar: what has aired (archive), the live edge while it is still on air, the picture's
- * position and a pending jump. Positions are read in the draw phase, so ticking time never recomposes the HUD.
+ * The programme on a 4 dp bar: what has aired (archive), the live edge while it is still on air, the picture's
+ * position as a glowing thumb, and while a jump is being chosen, its time in a tooltip above the target.
+ * Positions are read in the draw phase, so ticking time never recomposes the HUD.
  */
 @Composable
-private fun ArchiveBar(t: ArchiveTimeline, clock: StateFlow<Long>, scrubTargetMs: Long?, modifier: Modifier) {
+private fun ArchiveBar(t: ArchiveTimeline, clock: StateFlow<Long>, scrubTargetMs: Long?, fmt: DateFormat, modifier: Modifier) {
     val accent = LocalMagAccent.current.color
     var focused by remember { mutableStateOf(false) }
     val clockState = clock.collectAsStateWithLifecycle()
-    Box(
-        modifier.height(22.dp).onFocusChanged { focused = it.isFocused }.drawWithCache {
-            val trackH = if (focused) 8.dp.toPx() else 5.dp.toPx()
-            val y = (size.height - trackH) / 2
-            val r = CornerRadius(trackH / 2)
-            fun x(clockMs: Long) = ((clockMs - t.startMs).toFloat() / t.lengthMs).coerceIn(0f, 1f) * size.width
-            onDrawBehind {
-                drawRoundRect(MagColors.overlay(0.2f), Offset(0f, y), Size(size.width, trackH), r)
-                drawRoundRect(MagColors.overlay(0.33f), Offset(0f, y), Size(x(t.availableUntilMs), trackH), r)
-                val pos = x(clockState.value)
-                drawRoundRect(accent, Offset(0f, y), Size(pos, trackH), r)
-                if (t.onAir) drawRect(MagColors.Live, Offset(x(t.availableUntilMs) - 1.5.dp.toPx(), y - 4.dp.toPx()), Size(3.dp.toPx(), trackH + 8.dp.toPx()))
-                scrubTargetMs?.let { drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(x(it), size.height / 2)) }
-                drawCircle(if (focused) Color.White else accent, radius = if (focused) 8.dp.toPx() else 5.dp.toPx(), center = Offset(pos, size.height / 2))
-            }
-        },
-    )
+    BoxWithConstraints(modifier.height(48.dp).onFocusChanged { focused = it.isFocused }) {
+        val width = maxWidth
+        Box(
+            Modifier.fillMaxWidth().height(24.dp).align(Alignment.BottomStart).drawWithCache {
+                val trackH = 4.dp.toPx()
+                val y = (size.height - trackH) / 2
+                val r = CornerRadius(trackH / 2)
+                fun x(clockMs: Long) = ((clockMs - t.startMs).toFloat() / t.lengthMs).coerceIn(0f, 1f) * size.width
+                onDrawBehind {
+                    drawRoundRect(MagColors.overlay(0.2f), Offset(0f, y), Size(size.width, trackH), r)
+                    drawRoundRect(MagColors.overlay(0.35f), Offset(0f, y), Size(x(t.availableUntilMs), trackH), r)
+                    val pos = x(scrubTargetMs ?: clockState.value)
+                    drawRoundRect(accent, Offset(0f, y), Size(x(clockState.value), trackH), r)
+                    if (t.onAir) drawRect(MagColors.Live, Offset(x(t.availableUntilMs) - 1.5.dp.toPx(), y - 4.dp.toPx()), Size(3.dp.toPx(), trackH + 8.dp.toPx()))
+                    // A glowing thumb: a soft halo under a solid dot, larger while the bar has the cursor.
+                    val dot = if (focused || scrubTargetMs != null) 8.dp.toPx() else 6.dp.toPx()
+                    drawCircle(accent.copy(alpha = 0.28f), radius = dot * 2f, center = Offset(pos, size.height / 2))
+                    drawCircle(Color.White, radius = dot, center = Offset(pos, size.height / 2))
+                }
+            },
+        )
+        // The time a jump will land on, above its target, while it is being chosen.
+        if (scrubTargetMs != null) {
+            val f = ((scrubTargetMs - t.startMs).toFloat() / t.lengthMs).coerceIn(0f, 1f)
+            Text(
+                fmt.format(Date(scrubTargetMs)),
+                Modifier.align(Alignment.TopStart).layout { m, c ->
+                    val p = m.measure(c.copy(minWidth = 0))
+                    val cx = (width.toPx() * f).toInt()
+                    layout(p.width, p.height) { p.place((cx - p.width / 2).coerceIn(0, (width.toPx().toInt() - p.width).coerceAtLeast(0)), 0) }
+                }.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = Color.Black, maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
-private fun ClockLabel(clock: StateFlow<Long>, scrubTargetMs: Long?, modifier: Modifier, color: Color = MagColors.TextPrimary, text: (Long) -> String) {
+private fun ClockLabel(
+    clock: StateFlow<Long>, scrubTargetMs: Long?, modifier: Modifier, color: Color = MagColors.TextPrimary,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium, text: (Long) -> String,
+) {
     val now by clock.collectAsStateWithLifecycle()
-    Text(text(scrubTargetMs ?: now), style = MaterialTheme.typography.titleMedium, color = color, modifier = modifier, maxLines = 1)
-}
-
-private fun formatClock(ms: Long): String {
-    val s = ms / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+    Text(text(scrubTargetMs ?: now), style = style, color = color, modifier = modifier, maxLines = 1)
 }
