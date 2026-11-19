@@ -750,6 +750,26 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
+    @Test fun `guide polish - ESPN focused with the header folded, ended programmes dimmed, the NOW line and its ruler pill`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Down to BBC One (catch-up), back one programme into its archive, then up to ESPN: the other rows show
+        // their ended programmes dimmed, and the cursor stays on the same time.
+        repeat(9) { press(Key.DirectionDown) }
+        Thread.sleep(600); compose.waitForIdle()
+        press(Key.MediaRewind)
+        Thread.sleep(600); compose.waitForIdle()
+        repeat(9) { press(Key.DirectionUp) }
+        Thread.sleep(1200); compose.waitForIdle()
+        val selected = compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("ESPN")))
+        assertThat(selected.fetchSemanticsNodes()).isNotEmpty()
+        // The header has folded to its title line: the description under it is gone.
+        shot("03i-guide-polish-espn")
+    }
+
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
@@ -799,6 +819,13 @@ class ScreenshotTest {
         }
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
         Thread.sleep(500); compose.waitForIdle()
+        if (compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isEmpty()) {
+            // An ended programme: the amber badge, how far behind live, Jump to live on the right and the description.
+            assertThat(compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes()).isNotEmpty()
+            assertThat(compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes()).isNotEmpty()
+            assertThat(compose.onAllNodesWithText("Jump to live").fetchSemanticsNodes()).isNotEmpty()
+            assertThat(compose.onAllNodesWithText("/ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        }
         shot("03f-catchup-player")
         // Back peels the controls first, then leaves, landing on the guide again (never Home). When the archive could
         // not be played, the first Back leaves.
