@@ -25,6 +25,8 @@ lint, but has not been run.
 - **Typo-tolerant search:** when nothing matches as typed, close spellings by edit distance (Avatr → Avatar, Spidrman →
   Spider-Man), labelled as such. [TESTED: TypoMatchTest, search walk Disnay → Disney Channel]
 
+Gate: assembleDebug OK · full run 643 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
+
 ## 0.45.0 (2026-11-19): sources across playlists, reconnect on network return, update check, TV-to-TV transfer
 
 - **Sources:** when another of the viewer's playlists carries the channel playing (same normalized name or tvg-id), a
