@@ -7,6 +7,20 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.48.0 (2026-11-19): recent channels in the player
+
+- **Recent channels row** at the bottom of the player controls, under the pills: a "TV Guide" card first, then the
+  last 15 channels watched (the one playing left out), most recent first. 16:9 glass cards, 180 × 101 dp, 12 dp
+  corners: logo, channel number in a pill (tabular figures), name, the programme on now (from the guide, looked up per
+  playlist off the main thread, refreshed each minute) and a 2 dp progress line. Down from the pills enters the row,
+  Up returns; OK tunes the channel in place (same player, same screen); OK on TV Guide opens the guide. The centre
+  play/pause now rises above the controls when they are this tall, instead of sitting over the progress bar.
+  [TESTED: RepositoryIntegrationTest (20 channels watched in a shuffled order: 15 kept, newest first, a re-watch moves
+  to the front); ScreenshotTest recent-channels walk (Down to TV Guide, Up back to the pills, Right to ESPN, OK tunes
+  it without leaving the player)]
+
+Gate: GATE_LINE
+
 ## 0.47.0 (2026-11-19): guide polish, catch-up controls
 
 - **Guide header:** the faded channel-logo watermark is gone (the right side shows the programme's own artwork, or the
