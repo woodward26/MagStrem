@@ -34,10 +34,17 @@ object DataModule {
      * One shared client (connection pool + dispatcher). No logging interceptor: request URLs carry
      * credentials. Long read timeout because playlist/XMLTV bodies can be tens of megabytes.
      */
+    /** The resolver every request goes through; switched at run time from Settings (see DnsSwitch). */
     @Provides @Singleton
-    fun okHttp(): OkHttpClient = OkHttpClient.Builder()
+    fun switchableDns(): com.magstrem.core.data.net.SwitchableDns = com.magstrem.core.data.net.SwitchableDns()
+
+    @Provides @Singleton
+    fun cachingDns(dns: com.magstrem.core.data.net.SwitchableDns): com.magstrem.core.data.net.CachingDns = com.magstrem.core.data.net.CachingDns(delegate = dns)
+
+    @Provides @Singleton
+    fun okHttp(dns: com.magstrem.core.data.net.CachingDns): OkHttpClient = OkHttpClient.Builder()
         // Name lookups are remembered for five minutes; a failed connection forgets the address it used.
-        .apply { com.magstrem.core.data.net.CachingDns().let { dns -> dns(dns); eventListenerFactory(dns.events) } }
+        .dns(dns).eventListenerFactory(dns.events)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.MINUTES)

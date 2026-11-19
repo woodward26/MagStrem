@@ -57,6 +57,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val frameRateDelay = intPreferencesKey("frame_rate_switch_delay_ms")
         val channelListOk = stringPreferencesKey("channel_list_ok")
         val watchingOk = stringPreferencesKey("watching_ok")
+        val dnsProvider = stringPreferencesKey("dns_provider")
         val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
         val subBackground = stringPreferencesKey("subtitle_background")
@@ -185,6 +186,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ),
             tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
             softwareAudioDecoder = p[Keys.softwareAudio] ?: d.softwareAudioDecoder,
+            dnsProvider = enumOr(p[Keys.dnsProvider], d.dnsProvider),
             skipSegments = p[Keys.skipSegments] ?: d.skipSegments,
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).let { if (it == 0) 0 else it.coerceIn(2, 10) },
             appearance = com.magstrem.core.model.AppearanceSettings.decode(p[Keys.appearance]),
@@ -256,6 +258,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setFrameRateSwitchDelayMs(ms: Int) = store.edit { it[Keys.frameRateDelay] = ms.coerceIn(0, 5_000) }
     suspend fun setChannelListOk(mode: com.magstrem.core.model.ChannelListOk) = store.edit { it[Keys.channelListOk] = mode.name }
     suspend fun setWatchingOk(mode: com.magstrem.core.model.WatchingOk) = store.edit { it[Keys.watchingOk] = mode.name }
+    suspend fun setDnsProvider(provider: com.magstrem.core.model.DnsProvider) = store.edit { it[Keys.dnsProvider] = provider.name }
     suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
         it[Keys.subSize] = style.size.name

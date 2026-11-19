@@ -28,6 +28,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var audioPolicy: com.magstrem.core.player.AudioOutputPolicy
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
     @Inject lateinit var updates: com.magstrem.core.data.UpdateChecker
+    @Inject lateinit var dnsSwitch: com.magstrem.core.data.net.DnsSwitch
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
@@ -64,6 +65,8 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
         }
         // Every player follows the viewer's choice of sound formats to decode on the TV.
         appScope.launch { settings.settings.collect { audioPolicy.passthroughOff = it.passthroughOff } }
+        // The resolver chosen in Settings, applied as soon as it is read and whenever it changes (no restart).
+        appScope.launch { settings.settings.collect { dnsSwitch.apply(it.dnsProvider) } }
         // One line for field diagnostics; the voice buttons are hidden on such a TV.
         appScope.launch { if (!com.magstrem.core.designsystem.VoiceInput.isAvailable(this@MagStremApplication)) android.util.Log.i("MagVoice", "Voice search unavailable on this device") }
         // Positions saved while a media server was unreachable are pushed on the next launch.

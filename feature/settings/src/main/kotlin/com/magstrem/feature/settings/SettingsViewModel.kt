@@ -46,7 +46,29 @@ class SettingsViewModel @Inject constructor(
     private val backups: com.magstrem.core.data.BackupRepository,
     private val sleep: com.magstrem.core.data.SleepTimerState,
     private val developer: com.magstrem.core.data.DeveloperOptions,
+    private val dns: com.magstrem.core.data.net.DnsSwitch,
 ) : ViewModel() {
+    /** The last resolution test (Settings → Playback → Network), null before one is run. */
+    private val _dnsTest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val dnsTest: StateFlow<String?> = _dnsTest
+
+    /** Next resolver: applied at once (DnsSwitch), so a Retry in the player re-resolves with it. */
+    fun cycleDns() = viewModelScope.launch {
+        val all = com.magstrem.core.model.DnsProvider.entries
+        val next = all[(state.value.settings.dnsProvider.ordinal + 1) % all.size]
+        settingsRepo.setDnsProvider(next)
+        dns.apply(next)
+        _dnsTest.value = null
+    }
+
+    /** Resolves a neutral public host with the chosen resolver and says what happened. */
+    fun testDns() = viewModelScope.launch {
+        _dnsTest.value = "Testing…"
+        val r = dns.test(DNS_TEST_HOST)
+        _dnsTest.value = r.error ?: "Resolved ${r.host} in ${r.millis} ms · ${r.answeredBy?.label ?: "?"}" +
+            (if (r.answeredBy != null && r.answeredBy != dns.provider) " (fallback)" else "")
+    }
+
     /** Debug builds only: the Developer options area and what it holds. */
     val developerOptionsAvailable: Boolean get() = developer.available
     val simulateLiveSports: StateFlow<Boolean> = developer.simulateLiveSports
@@ -353,3 +375,6 @@ data class BackupUi(
     val busy: Boolean = false,
     val message: String? = null,
 )
+
+/** A host that always exists (reserved for examples by IANA): nothing about the viewer's providers is sent. */
+private const val DNS_TEST_HOST = "example.com"

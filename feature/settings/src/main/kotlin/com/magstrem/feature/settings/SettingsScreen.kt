@@ -386,6 +386,15 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
         SwitchRow("Show Skip intro / credits", s.skipSegments, { viewModel.toggleSkipSegments() },
             subtitle = "Films and episodes: a Skip button during the intro, recap and credits, from TheIntroDB's community timings (asked once per title, by its TMDB or IMDb id; no account).")
     }
+    item { SectionTitle("Network", Modifier.padding(top = 10.dp)) }
+    item {
+        SettingRow("DNS resolver", s.dnsProvider.label, viewModel::cycleDns,
+            subtitle = "Who looks up the addresses of your playlists, guides and streams. Cloudflare and Google are asked over HTTPS, so a router that breaks name lookups cannot get in the way; the system's resolver answers when they cannot. Applies at once: press Retry in the player to reconnect.")
+    }
+    item {
+        val result by viewModel.dnsTest.collectAsStateWithLifecycle()
+        SettingRow("Test DNS resolution", result ?: "Run", viewModel::testDns, subtitle = "Looks up example.com with the resolver chosen above.")
+    }
     item { SectionTitle("Decoding", Modifier.padding(top = 10.dp)) }
     item {
         SwitchRow("Software audio decoder (AC-3, E-AC-3, DTS)", s.softwareAudioDecoder, { viewModel.toggleSoftwareAudio() },

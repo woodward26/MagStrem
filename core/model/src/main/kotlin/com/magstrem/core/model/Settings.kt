@@ -86,6 +86,8 @@ data class AppSettings(
     val tunneledPlayback: Boolean = false,
     /** FFmpeg's audio decoders (AC-3, E-AC-3, DTS, …) as the fallback when the TV has no decoder for a format. */
     val softwareAudioDecoder: Boolean = true,
+    /** Which resolver looks up host names for every request (playlists, guide, streams). */
+    val dnsProvider: DnsProvider = DnsProvider.SYSTEM,
     /** Skip intro / recap / credits buttons from TheIntroDB (one lookup per title played). */
     val skipSegments: Boolean = true,
     /** Seconds the channel banner stays up after a zap (2–10), or 0: it stays until Back or Info. */
@@ -201,6 +203,17 @@ data class CaptionSettings(
     val delaySeconds: Int = 0,
     val consentHost: String? = null,
 )
+
+/**
+ * Who answers the app's name lookups. The public resolvers are asked over HTTPS (DNS-over-HTTPS), so a router or
+ * network that breaks or filters plain DNS cannot interfere; when they cannot be reached the system's resolver
+ * answers instead.
+ */
+enum class DnsProvider(val label: String) {
+    SYSTEM("System default"),
+    CLOUDFLARE("Cloudflare (1.1.1.1)"),
+    GOOGLE("Google (8.8.8.8)"),
+}
 
 /** OK while just watching a live channel, with nothing open over the picture. */
 enum class WatchingOk(val label: String) {
