@@ -253,8 +253,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
             else -> Column(Modifier.fillMaxSize().padding(end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
                 val row = s.rows.getOrNull(s.focusRow)
+                // The header folds down to one line once the grid scrolls, leaving the rows the room.
+                val collapsed by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 } }
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
+                        collapsed = collapsed,
                         row = row,
                         // A placeholder block is not a programme: the header shows the channel alone (no "live", no countdown).
                         programme = viewModel.focusedSlot()?.programme?.takeUnless { it.synthetic },
@@ -487,17 +490,21 @@ private fun GuideSearchPanel(ui: GuideSearchUi, onQuery: (String) -> Unit, onPic
  */
 @Composable
 private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Warning))
-        Text(
-            "Local guide fallback" + (problem?.let { " · $it" } ?: " · some channels have no guide data") + " — placeholders shown",
-            style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        MagButton("Check guide source", onSource, compact = true)
+    // A slim translucent pill above the grid, not a banner: OK on it opens the guide source panel.
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 6.dp)) {
+        MagFocusSurface(
+            onClick = onSource, shape = RoundedCornerShape(50), border = null, focusedScale = 1.03f,
+            container = MagColors.Warning.copy(alpha = 0.14f), modifier = Modifier.height(32.dp),
+        ) {
+            Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val focused = LocalMagFocused.current
+                Text("⚠", style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Warning)
+                Text(
+                    "Placeholder guide" + (problem?.let { " · $it" } ?: "") + " · Check guide source",
+                    style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -569,9 +576,18 @@ private fun GuideSourcePanel(
  * the corner. The text cross-fades as the cursor moves; the frame never jumps.
  */
 @Composable
-private fun GuideHeader(row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat, clock: Boolean = true) {
-    Box(Modifier.fillMaxWidth().height(178.dp)) {
-        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.56f).fillMaxHeight()) {
+private fun GuideHeader(collapsed: Boolean, row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, fmt: DateFormat, clock: Boolean = true) {
+    // 0 = open (150 dp: picture, description), 1 = folded (64 dp: the title line). Read in the layout and graphics
+    // layers, so the fold animates by re-measuring and repainting, not by recomposing.
+    val fold = androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, MagMotion.standard(), label = "fold")
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+            val h = (HEADER_OPEN + (HEADER_FOLDED - HEADER_OPEN) * fold.value).roundToPx()
+            val placeable = m.measure(c.copy(minHeight = HEADER_OPEN.roundToPx(), maxHeight = HEADER_OPEN.roundToPx()))
+            layout(placeable.width, h) { placeable.place(0, 0) }
+        },
+    ) {
+        Box(Modifier.align(Alignment.TopEnd).fillMaxWidth(0.56f).fillMaxHeight().graphicsLayer { alpha = 1f - fold.value }) {
             Crossfade(programme?.iconUrl ?: row?.primary?.let { "logo:${it.id}" }, animationSpec = MagMotion.standard(), label = "art") { key ->
                 Box(Modifier.fillMaxSize()) {
                     when {
@@ -587,7 +603,7 @@ private fun GuideHeader(row: LogicalChannel?, programme: EpgProgramme?, previewi
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.38f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MagColors.Night)))
         }
-        Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth(0.7f)) { (r, p) -> HeaderInfo(r, p, fmt, previewing) }
+        Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth(0.7f)) { (r, p) -> HeaderInfo(r, p, fmt, previewing, fold) }
         if (clock) ClockCard(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 18.dp))
     }
 }
@@ -607,10 +623,10 @@ private fun CompactHeader(row: LogicalChannel?, programme: EpgProgramme?, fmt: D
 }
 
 @Composable
-private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, previewing: Boolean) {
+private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, previewing: Boolean, fold: androidx.compose.runtime.State<Float>) {
     val now = System.currentTimeMillis()
     val airing = programme?.isAiringAt(now) == true
-    Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 12.dp)) {
+    Column(Modifier.padding(start = 22.dp, top = 14.dp, end = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (airing) LiveBadge()
             Text(
@@ -619,8 +635,8 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
             )
         }
         val subtitle = programme?.subTitle ?: programme?.episodeNumber ?: programme?.categories?.firstOrNull()
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = 1f - fold.value })
+        Row(Modifier.padding(top = 8.dp).graphicsLayer { alpha = 1f - fold.value }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             if (row != null) ChannelLogo(row.primary.logoUrl, row.primary.name, alternates = row.logoAlternates, size = 22.dp)
             if (programme != null) {
                 Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
@@ -639,10 +655,13 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
         Text(
             programme?.description ?: if (programme == null && row != null) "No guide information for this channel. The guide shows placeholder blocks for it; check the guide source to get listings." else "",
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp).widthIn(max = 520.dp),
+            modifier = Modifier.padding(top = 8.dp).widthIn(max = 520.dp).graphicsLayer { alpha = 1f - fold.value },
         )
     }
 }
+
+private val HEADER_OPEN = 150.dp
+private val HEADER_FOLDED = 64.dp
 
 /** Date and time in the corner, refreshed every quarter minute. Not focusable. */
 @Composable
@@ -800,9 +819,12 @@ private fun NowLine(viewStart: Long, span: Long, geometry: GuideGeometry) {
             val left = column.toPx()
             val x = left + (size.width - left) * ((now - viewStart).toFloat() / span)
             val w = 2.dp.toPx()
+            // A soft glow: two wider, fainter bands under the 2 dp line (no blur, so no extra layer).
+            drawRect(MagColors.Sky.copy(alpha = 0.10f), topLeft = Offset(x - 5.dp.toPx(), 0f), size = Size(10.dp.toPx(), size.height))
+            drawRect(MagColors.Sky.copy(alpha = 0.22f), topLeft = Offset(x - 2.5.dp.toPx(), 0f), size = Size(5.dp.toPx(), size.height))
             drawRect(MagColors.Sky, topLeft = Offset(x - w / 2, 0f), size = Size(w, size.height))
             // A small LIVE tab at the top of the line.
-            val text = measurer.measure("LIVE", label)
+            val text = measurer.measure("NOW", label)
             val padH = 4.dp.toPx(); val padV = 1.dp.toPx()
             drawRoundRect(
                 MagColors.Sky, topLeft = Offset(x - text.size.width / 2f - padH, 0f),
@@ -892,7 +914,15 @@ private fun GuideRow(
                             scaleX = 1f + (lift.value - 1f) * 0.6f; scaleY = lift.value
                             alpha = if (dimmed) com.magstrem.core.designsystem.ActiveTheme.tokens.pastProgramDim else 1f
                         }
-                        .clip(CELL_SHAPE).drawBehind { drawRect(fill.value) }
+                        .clip(CELL_SHAPE).drawBehind {
+                            drawRect(fill.value)
+                            // The programme on now: a 2 dp progress bar along the bottom of its cell.
+                            if (airing && p != null) {
+                                val f = ((now - p.startMillis).toFloat() / (p.stopMillis - p.startMillis).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val h = 2.dp.toPx()
+                                drawRect(MagColors.Sky, topLeft = Offset(0f, size.height - h), size = Size(size.width * f, h))
+                            }
+                        }
                         .then(if (focused) Modifier.border(com.magstrem.core.designsystem.ActiveTheme.tokens.focusRingWidth, MagColors.Ring, CELL_SHAPE) else Modifier)
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),

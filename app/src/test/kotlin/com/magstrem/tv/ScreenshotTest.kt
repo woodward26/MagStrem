@@ -718,13 +718,13 @@ class ScreenshotTest {
         runBlocking { epg.observeSources().first().filter { it.lastError == null }.forEach { epg.setSourceEnabled(it.id, false) } }
         waitFor("Live now", 20_000)
         open("Live guide")
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Local guide fallback", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(1200); compose.waitForIdle()
         // Every row is filled with placeholder blocks named after the channel; nothing claims to be a programme.
         assertThat(compose.onAllNodesWithText("Guide address failed", substring = true).fetchSemanticsNodes()).isNotEmpty()
         assertThat(compose.onAllNodesWithText("No information").fetchSemanticsNodes()).isEmpty()
         shot("03g-guide-fallback")
-        compose.onAllNodesWithText("Check guide source").onFirst().requestFocus()
+        compose.onAllNodesWithText("Check guide source", substring = true).onFirst().requestFocus()
         press(Key.DirectionCenter)
         waitFor("Update guide now", 10_000)
         Thread.sleep(600); compose.waitForIdle()
@@ -734,7 +734,7 @@ class ScreenshotTest {
         press(Key.Back)
         Thread.sleep(600); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Update guide now").fetchSemanticsNodes()).isEmpty()
-        assertThat(compose.onAllNodesWithText("Local guide fallback", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
