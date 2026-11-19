@@ -7,6 +7,26 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.49.0 (2026-11-19): three-pane catch-up guide
+
+- **Catch-up guide**, opened from the end of the guide's group list ("Catch-up guide") or a catch-up channel's details
+  panel (on that channel). Three glass panes: the channels with an archive (any of their versions) across the
+  viewer's playlists with their archive length (30 %); the chosen day's programmes (45 %: start time in tabular
+  figures, title, a replay mark on aired programmes still in the archive, LIVE on the one airing, older or future
+  ones quieter; today's list goes on under a "Tomorrow" divider when the guide has tomorrow); the last seven days
+  (Today highlighted) and a card for the programme under the cursor (title, times and length, up to four lines of
+  description, up to three genre tags). Right and Left move between panes; moving along the channels or the days
+  changes the middle list while the cursor stays put. OK on an aired programme plays it from the archive (any
+  version whose archive covers it), on the programme airing now plays the channel live; for older or future ones it
+  says why not. Days are calendar days in the TV's zone (a daylight-saving day stays one day).
+  [TESTED: CatchupDayTest (days, past day filter, today running into tomorrow, landing on now, no archive, a 25-hour
+  day); ScreenshotTest catch-up walk (opens on BBC One, Right lands on the programme on now, Up to a replay, Right to
+  the rail on Today, Down to Yesterday keeps the cursor on the rail and changes the list, Left back, OK plays from the
+  archive)] The demo guide has only today's listings, so the renders show an empty Yesterday and no Tomorrow divider;
+  the divider is covered by the unit test only.
+
+Gate: GATE_LINE
+
 ## 0.48.0 (2026-11-19): recent channels in the player
 
 - **Recent channels row** at the bottom of the player controls, under the pills: a "TV Guide" card first, then the
