@@ -103,3 +103,10 @@ data class PlayerState(
 
 /** Where a stream comes from and what kind it is, for the statistics panel. Never includes the path or query. */
 data class StreamFacts(val host: String?, val kind: String?)
+
+/** When to reopen a stream on our own (pure, unit-tested). */
+object Reconnect {
+    /** The network came back: reopen what is retrying, or what failed because of the network; leave the rest alone. */
+    fun onNetworkBack(state: PlayerState): Boolean =
+        state.phase == PlaybackPhase.RECOVERING || (state.phase == PlaybackPhase.ERROR && state.errorKind == PlaybackErrorKind.NETWORK)
+}

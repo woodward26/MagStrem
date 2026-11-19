@@ -259,7 +259,27 @@ class LivePlayerController internal constructor(
     private var duckJob: Job? = null
     private var mutedByApp = false
 
+    /**
+     * Network back (Wi-Fi or Ethernet reconnects, the TV wakes from standby onto a network): a live stream that is
+     * retrying, or that failed on the network, is opened again at once with a fresh retry budget, instead of waiting
+     * out the backoff or a press of Retry.
+     */
+    private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+    private val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            scope.launch {
+                val request = current ?: return@launch
+                if (!Reconnect.onNetworkBack(_state.value)) return@launch
+                Log.i(TAG, "network available: reopening the stream")
+                retryJob?.cancel()
+                _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = 0, error = null, recoveryNote = "Network back: reconnecting") }
+                prepare(request)
+            }
+        }
+    }
+
     init {
+        runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback) }
         // Media buffers live on the Java heap: cap them by the heap this TV gives the app, shared between the
         // players running together, so a 2 GB TV does not collect garbage (or run out) while playing.
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -725,6 +745,7 @@ class LivePlayerController internal constructor(
     }
 
     fun release() {
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         captions.stop()
         retryJob?.cancel()
         watchdogJob?.cancel()
