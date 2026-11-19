@@ -998,7 +998,7 @@ private fun GuideRow(
                     androidx.compose.foundation.text.BasicText(
                         p?.title ?: if (loaded) "No information" else "…",
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = MagType.atLeast(13.5.sp * scale), fontWeight = if (p?.synthetic == true) FontWeight.Normal else FontWeight.Bold,
+                            fontSize = MagType.atLeast(13.5.sp * scale), fontWeight = if (p?.synthetic == true) FontWeight.Medium else FontWeight.Bold,
                             fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null,
                         ),
                         maxLines = look.titleLines, overflow = TextOverflow.Ellipsis, softWrap = look.titleLines > 1,
