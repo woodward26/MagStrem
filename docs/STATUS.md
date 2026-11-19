@@ -19,7 +19,7 @@ lint, but has not been run.
   to the front); ScreenshotTest recent-channels walk (Down to TV Guide, Up back to the pills, Right to ESPN, OK tunes
   it without leaving the player)]
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 649 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.47.0 (2026-11-19): guide polish, catch-up controls
 
