@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -129,20 +130,32 @@ fun Fixture.scoreBug(): String =
  */
 @androidx.compose.runtime.Composable
 fun LiveScorePill(game: Fixture, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, large: Boolean = false, logos: Boolean = false) {
-    val text = if (LocalHideScores.current || game.scoreLine == null) "LIVE · ${game.home.abbr()} v ${game.away.abbr()}"
-    else game.scoreBug() + (game.clock?.let { " · $it" } ?: "")
+    val hidden = LocalHideScores.current || game.scoreLine == null
+    val score = if (hidden) "${game.home.abbr()} v ${game.away.abbr()}" else game.scoreBug()
+    val fontSize = if (large) 13.sp else 12.sp
+    // A distinct dark pill on any background: a red live dot, the score in white (tabular figures, so digits do not
+    // jump as it changes), the game clock in the secondary colour.
     Row(
-        modifier.background(MagColors.Live.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(if (large) 7.dp else 6.dp).background(MagColors.Live, androidx.compose.foundation.shape.CircleShape))
         // The home team's crest before its code, the away team's after: "(crest) LAL 94 – 97 DET (crest)".
         if (logos) TeamCrest(game.home.abbr(), game.home.badgeUrl, size = if (large) 18.dp else 15.dp, teamColor = game.home.color)
         androidx.tv.material3.Text(
-            text, maxLines = 1, softWrap = false,
-            style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = if (large) 12.sp else 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            score, maxLines = 1, softWrap = false,
+            style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = fontSize, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontFeatureSettings = "tnum", letterSpacing = 0.sp),
             color = androidx.compose.ui.graphics.Color.White,
         )
         if (logos) TeamCrest(game.away.abbr(), game.away.badgeUrl, size = if (large) 18.dp else 15.dp, teamColor = game.away.color)
+        if (!hidden) game.clock?.let {
+            androidx.tv.material3.Text(
+                it, maxLines = 1, softWrap = false,
+                style = androidx.tv.material3.MaterialTheme.typography.labelSmall.copy(fontSize = fontSize, fontFeatureSettings = "tnum", letterSpacing = 0.sp),
+                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f),
+            )
+        }
     }
 }
 

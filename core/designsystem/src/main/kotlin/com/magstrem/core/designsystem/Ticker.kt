@@ -45,7 +45,7 @@ import com.magstrem.core.model.TickerItem
 import java.text.DateFormat
 import java.util.Date
 
-val TickerHeight = 40.dp
+val TickerHeight = 36.dp
 
 /**
  * Score ticker: a strip along the bottom of the screen that scrolls continuously. It is not focusable, so it
@@ -86,7 +86,8 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
     ) {
         Text(
             label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 5.dp),
+            // Starts inside the TV's title-safe margin, so the label is never cut off by overscan.
+            modifier = Modifier.padding(start = 48.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { translationX = offset.floatValue }, verticalAlignment = Alignment.CenterVertically) {
@@ -114,7 +115,7 @@ private fun TickerEntry(item: TickerItem) {
                     TickerItem.State.LIVE -> {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Live))
                         Text("LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
-                        Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1)
+                        Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = MagColors.Mute, maxLines = 1)
                     }
                     // "F/OT" would tell how close it was.
                     TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
@@ -131,7 +132,8 @@ private fun TickerEntry(item: TickerItem) {
             }
         }
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.width(1.dp).height(14.dp).background(MagColors.Line))
+        // A full-height hairline between games, so neighbouring scores never read as one.
+        Box(Modifier.width(1.dp).height(20.dp).background(MagColors.Line))
     }
 }
 
@@ -139,7 +141,7 @@ private fun TickerEntry(item: TickerItem) {
 private fun Side(team: String, score: String?, dim: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(team, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = MagFonts.Display), color = if (dim) MagColors.Mute else MagColors.Text)
-        if (score != null) Text(score, style = MagType.Score.copy(fontSize = 13.sp), color = if (dim) MagColors.Mute else MagColors.Text)
+        if (score != null) Text(score, style = MagType.Score.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = if (dim) MagColors.Mute else MagColors.Text)
     }
 }
 
