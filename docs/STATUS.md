@@ -7,6 +7,30 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.47.0 (2026-11-19): guide polish, catch-up controls
+
+- **Guide header:** the faded channel-logo watermark is gone (the right side shows the programme's own artwork, or the
+  live preview, or nothing). Left: the channel's logo (48 dp) and name; middle: the programme, its times, progress and
+  description; right: a date and time pill. It folds to its title line on the first move inside the grid and opens
+  again when the categories take the focus.
+- **Guide cells:** unfocused cells are a 40 % elevated surface; the focused one is opaque and a little brighter, with
+  a 2 dp primary ring, an elevation-8 shadow and a 2 % lift, in every theme (no light fill box any more). Titles are
+  bold; the focused title is pure white. Ended programmes are dimmed by the theme's dim alpha (0.4 to 0.42 in the
+  presets). The 2 dp progress bar on the programme on now ends exactly under the NOW line.
+- **NOW line:** a crisp 2 dp line over a soft glow with a glowing dot at the top (the "NOW" box over the first row is
+  gone); the current time sits in a pill in the time ruler above it. 1 dp half-hour lines run through the grid.
+- **Score pill:** dark translucent pill, red live dot, score in tabular figures, clock in a quieter white. **Ticker:**
+  36 dp high, the label inside the title-safe margin, tabular score digits, taller dividers between games.
+- **Catch-up controls:** amber CATCH-UP badge and a "−1h 12m from live" badge; programme start–end; elapsed over
+  length ("19:34 / 30:00"); a 4 dp timeline with start and end times under it, time left between them, a glowing
+  thumb and a time tooltip over the target while scrubbing; the description under it; back 30 s / play-pause /
+  forward 30 s in the middle, Start over on the left, Jump to live on the far right, hidden at the live edge of a
+  programme still on air. Scrub thumbnails were not added (archive streams give no thumbnail track). [TESTED:
+  CatchupClockTest (30-minute programme, delay, live edge); ScreenshotTest catch-up walk asserts the badges, Jump to
+  live and elapsed/length on an ended programme; guide polish render]
+
+Gate: GATE_LINE
+
 ## 0.46.0 (2026-11-19): skip intro/credits, software audio switch, "Because you watched", typo-tolerant search
 
 - **Skip intro / recap / credits / preview** in the on-demand player, from TheIntroDB (its real v4 format: arrays of
