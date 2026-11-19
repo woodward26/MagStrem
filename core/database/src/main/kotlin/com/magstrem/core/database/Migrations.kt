@@ -143,3 +143,15 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_catalog_page_fetchedAt` ON `catalog_page` (`fetchedAt`)")
     }
 }
+
+/** v12: the viewer's "Fix channel" corrections for sports games (per team or per league). */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sports_channel_override` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `profileId` INTEGER NOT NULL, " +
+                "`league` TEXT NOT NULL, `teamName` TEXT NOT NULL, `channelKey` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_sports_channel_override_profileId_league_teamName` ON `sports_channel_override` (`profileId`, `league`, `teamName`)")
+    }
+}

@@ -165,6 +165,24 @@ class SportsRepositoryTest {
         ).inOrder()
         assertThat(where.first().reason).contains("Premier League Live")
         assertThat(where.none { it.channelName.contains("News") }).isTrue()
+
+        // "Fix channel": the viewer says Arsenal's games are on the news channel. It is saved in Room and, on the
+        // next load (a new repository over the same database), replaces the matcher's guesses outright.
+        val news = channels.zapList(pid).first { it.name.contains("News") }
+        sports.fixChannel(match, match.home.name, news)
+        assertThat(db.sportsDao().overrides(com.magstrem.core.database.DEFAULT_PROFILE_ID).single().channelKey).isEqualTo("${news.playlistId}:${news.remoteId}")
+        val again = SportsRepository(
+            context, OkHttpClient(), Secrets(), SettingsRepository(context), db.sportsDao(), db.epgDao(), playlists, channels,
+            ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO),
+            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/"), server.url("/mlb/"), server.url("/nhl/")), Dispatchers.IO,
+        )
+        val fixed = again.whereToWatch(match)
+        assertThat(fixed.map { it.channelName to it.evidence }).containsExactly(news.name to MatchEvidence.STRONG)
+        assertThat(fixed.single().reason).contains("Your choice")
+        // The player overlay follows the fix too, and forgetting it brings the matcher back.
+        assertThat(sports.liveFixtureOn(news)?.id).isEqualTo(match.id) // (the first repository holds the provider keys)
+        again.clearFix(match, match.home.name)
+        assertThat(again.whereToWatch(match).map { it.channelName }).isEqualTo(where.map { it.channelName })
     }
 
     /** One game in the shape api-web.nhle.com sends (see data/sports test resources for the real sample it is cut from). */

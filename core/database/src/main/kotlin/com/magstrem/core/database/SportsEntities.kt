@@ -44,8 +44,40 @@ data class MatchReminderEntity(
 @Entity(tableName = "sports_cache")
 data class SportsCacheEntity(@PrimaryKey val cacheKey: String, val json: String, val fetchedAt: Long)
 
+/**
+ * The viewer's correction of where a team's (or a whole league's) games are shown: "Fix channel" in the Sports Hub.
+ * [teamName] empty means every game of [league]. [channelKey] is "playlistId:remoteId", which survives playlist
+ * refreshes (channel row ids do not). Read before the matcher's guesses, which it overrides.
+ */
+@Entity(
+    tableName = "sports_channel_override",
+    indices = [Index(value = ["profileId", "league", "teamName"], unique = true)],
+    foreignKeys = [ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE)],
+)
+data class SportsChannelOverrideEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val profileId: Long,
+    val league: String,
+    val teamName: String,
+    val channelKey: String,
+    val createdAt: Long,
+)
+
 @Dao
 interface SportsDao {
+    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertOverride(o: SportsChannelOverrideEntity): Long
+
+    /** The team's override for [league] and, failing that, the league-wide one (empty team name). Team first. */
+    @Query("SELECT * FROM sports_channel_override WHERE profileId = :profileId AND league = :league AND (teamName IN (:teams) OR teamName = '') ORDER BY CASE WHEN teamName = '' THEN 1 ELSE 0 END, createdAt DESC")
+    suspend fun overridesFor(profileId: Long, league: String, teams: List<String>): List<SportsChannelOverrideEntity>
+
+    @Query("SELECT * FROM sports_channel_override WHERE profileId = :profileId")
+    suspend fun overrides(profileId: Long): List<SportsChannelOverrideEntity>
+
+    @Query("DELETE FROM sports_channel_override WHERE profileId = :profileId AND league = :league AND teamName = :teamName")
+    suspend fun deleteOverride(profileId: Long, league: String, teamName: String)
+
     @Query("SELECT * FROM favorite_team WHERE profileId = :profileId ORDER BY name")
     fun observeFavorites(profileId: Long): Flow<List<FavoriteTeamEntity>>
 

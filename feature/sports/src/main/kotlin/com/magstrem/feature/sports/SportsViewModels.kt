@@ -17,6 +17,7 @@ import com.magstrem.core.model.Team
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -126,7 +127,35 @@ data class FixtureUiState(
 )
 
 @HiltViewModel
-class FixtureViewModel @Inject constructor(savedState: SavedStateHandle, private val sports: SportsRepository) : ViewModel() {
+class FixtureViewModel @Inject constructor(
+    savedState: SavedStateHandle,
+    private val sports: SportsRepository,
+    private val playlists: com.magstrem.core.data.PlaylistRepository,
+    private val channels: com.magstrem.core.data.ChannelRepository,
+) : ViewModel() {
+    /** Every channel of the viewer's playlists, for "Fix channel" (loaded when the list is opened). */
+    private val _allChannels = MutableStateFlow<List<com.magstrem.core.model.Channel>?>(null)
+    val allChannels: StateFlow<List<com.magstrem.core.model.Channel>?> = _allChannels.asStateFlow()
+
+    fun loadChannels() = viewModelScope.launch {
+        if (_allChannels.value != null) return@launch
+        _allChannels.value = runCatching { playlists.observe().first().flatMap { channels.zapList(it.id) } }.getOrDefault(emptyList())
+    }
+
+    /** Saves the viewer's channel for [teamName]'s games (null: the whole league) and shows it at once. */
+    fun fixChannel(teamName: String?, channel: com.magstrem.core.model.Channel) = viewModelScope.launch {
+        val f = base.value.detail?.fixture ?: return@launch
+        runCatching { sports.fixChannel(f, teamName, channel) }
+        base.update { it.copy(where = runCatching { sports.whereToWatch(f) }.getOrDefault(emptyList())) }
+    }
+
+    /** Forgets the fixes for this game's teams and league, back to the matcher's own suggestions. */
+    fun clearFix() = viewModelScope.launch {
+        val f = base.value.detail?.fixture ?: return@launch
+        runCatching { listOf(f.home.name, f.away.name, null).forEach { sports.clearFix(f, it) } }
+        base.update { it.copy(where = runCatching { sports.whereToWatch(f) }.getOrDefault(emptyList())) }
+    }
+
     private val id: String = savedState.get<String>("id").orEmpty()
     private val base = MutableStateFlow(FixtureUiState())
     val state: StateFlow<FixtureUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds()) { s, f, r -> s.copy(favorites = f, reminders = r) }

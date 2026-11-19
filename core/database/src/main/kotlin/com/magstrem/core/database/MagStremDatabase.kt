@@ -26,8 +26,9 @@ const val DEFAULT_PROFILE_ID = 1L
         WatchEventEntity::class,
         WeTrakrScrobbleEntity::class,
         CatalogPageEntity::class,
+        SportsChannelOverrideEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -58,7 +59,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }

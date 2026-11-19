@@ -1,5 +1,8 @@
 package com.magstrem.feature.sports
 
+import androidx.compose.foundation.border
+import com.magstrem.core.designsystem.onBackKey
+import androidx.compose.foundation.background
 import androidx.compose.ui.input.key.type
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -160,6 +163,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
     var touched by remember { mutableStateOf(false) }
     val hasBroadcasts = !s.where.isNullOrEmpty()
     LaunchedEffect(d != null, hasBroadcasts) { if (d != null && !touched) focus.requestWhenReady() }
+    var fixing by remember { mutableStateOf(false) }
     AmbientBackground {
         if (d == null) {
             if (s.error != null) StateMessage("Match unavailable", s.error, Modifier.align(Alignment.Center))
@@ -176,6 +180,8 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                 MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (f.status != MatchStatus.SCHEDULED) first else Modifier)
                 MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
                 MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
+                // The game is on another channel than the one suggested (or none): the viewer says which, once.
+                MagButton("Fix channel", onClick = { viewModel.loadChannels(); fixing = true }, compact = true)
             }
             val hide = com.magstrem.core.designsystem.LocalHideScores.current
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -236,6 +242,67 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                 }
             }
             Spacer(Modifier.height(14.dp))
+        }
+        if (fixing) {
+            val all by viewModel.allChannels.collectAsStateWithLifecycle()
+            FixChannelPanel(
+                f, all, fixed = s.where.orEmpty().any { it.reason.startsWith("Your choice") },
+                onPick = { team, ch -> viewModel.fixChannel(team, ch); fixing = false },
+                onClear = { viewModel.clearFix(); fixing = false },
+                onClose = { fixing = false },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+    }
+}
+
+/**
+ * "Fix channel": which channel shows this game. The choice is kept for one team's games (either side) or the whole
+ * league, and from then on comes before what the guide and the sports data suggest. Back closes without a change.
+ */
+@Composable
+private fun FixChannelPanel(
+    f: com.magstrem.core.model.Fixture,
+    channels: List<com.magstrem.core.model.Channel>?,
+    fixed: Boolean,
+    onPick: (String?, com.magstrem.core.model.Channel) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Remembered for: the home team, the away team, or every game of the league.
+    val scopes = listOf<Pair<String?, String>>(f.home.name to (f.home.shortName ?: f.home.name), f.away.name to (f.away.shortName ?: f.away.name), null to "All ${f.league.name}")
+    var scope by remember { mutableStateOf(0) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(channels != null) { if (channels != null) first.requestWhenReady() }
+    androidx.activity.compose.BackHandler { onClose() }
+    Column(
+        modifier.fillMaxHeight().width(560.dp).then(Modifier.background(MagColors.S1).border(1.dp, MagColors.Line)).padding(20.dp)
+            .then(Modifier.onBackKey { onClose(); true }),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Fix channel", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
+        Text("Which channel shows ${f.home.name} v ${f.away.name}? Remembered for:", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            scopes.forEachIndexed { i, (_, label) -> com.magstrem.core.designsystem.MagChip(label, selected = i == scope, onClick = { scope = i }) }
+        }
+        if (fixed) MagButton("Use the suggested channels again", onClear, compact = true)
+        if (channels == null) LoadingSpinner(Modifier.padding(20.dp))
+        else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(channels.size, key = { channels[it].id }) { i ->
+                val c = channels[i]
+                MagFocusSurface(
+                    onClick = { onPick(scopes[scope].first, c) },
+                    modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    shape = RoundedCornerShape(8.dp), focusedScale = 1.02f,
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.width(36.dp))
+                        ChannelLogo(c.logoUrl, c.name, size = 24.dp)
+                        Text(c.name, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ import com.magstrem.core.data.ChannelRepository
 import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.data.ProfileRepository
 import com.magstrem.core.data.work.MatchReminderWorker
+import com.magstrem.core.database.SportsChannelOverrideEntity
 import com.magstrem.core.database.EpgDao
 import com.magstrem.core.database.MatchReminderEntity
 import com.magstrem.core.database.SportsCacheEntity
@@ -306,6 +307,31 @@ class SportsRepository @Inject constructor(
     // ---------------- where to watch ----------------
 
     /**
+     * "Fix channel": from now on [fixture]'s games for [teamName] (or, with null, every game of its league) are on
+     * [channel], before anything the matcher would guess. Kept in Room per profile; survives playlist refreshes.
+     */
+    suspend fun fixChannel(fixture: Fixture, teamName: String?, channel: Channel) = withContext(io) {
+        dao.upsertOverride(
+            SportsChannelOverrideEntity(
+                profileId = profiles.activeId(), league = fixture.league.name, teamName = teamName.orEmpty(),
+                channelKey = "${channel.playlistId}:${channel.remoteId}", createdAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** Forgets the correction for [teamName] (null: the league-wide one) in [fixture]'s league. */
+    suspend fun clearFix(fixture: Fixture, teamName: String?) = withContext(io) { dao.deleteOverride(profiles.activeId(), fixture.league.name, teamName.orEmpty()) }
+
+    /** The channel the viewer fixed for [fixture] (either team's, else its league's); null when none or it is gone. */
+    suspend fun fixedChannel(fixture: Fixture): Channel? = withContext(io) {
+        val teams = listOf(fixture.home.name, fixture.away.name)
+        dao.overridesFor(profiles.activeId(), fixture.league.name, teams).firstNotNullOfOrNull { o ->
+            val pid = o.channelKey.substringBefore(':').toLongOrNull() ?: return@firstNotNullOfOrNull null
+            runCatching { channels.channelByRemoteId(pid, o.channelKey.substringAfter(':')) }.getOrNull()
+        }
+    }
+
+    /**
      * Channels showing [fixture], from guide/channel-name evidence only. Searches every playlist; stream
      * versions are collapsed to their primary channel.
      */
@@ -335,7 +361,13 @@ class SportsRepository @Inject constructor(
         val byId = logical.associateBy { it.primary.id }
         val matcher = FixtureChannelMatcher(feeds)
         val now = System.currentTimeMillis()
+        // The viewer's own corrections come first and replace the matcher's guesses for that game.
+        val fixed = fixtures.associate { f -> f.id to fixedChannel(f) }
         val all = fixtures.associate { fixture ->
+            fixed[fixture.id]?.let { c ->
+                val primary = primaryOf[c.playlistId to c.remoteId] ?: c
+                return@associate fixture.id to listOf(ChannelSuggestion(primary.id, primary.name, primary.number, primary.logoUrl, 1.0, MatchEvidence.STRONG, "Your choice (Fix channel)", false))
+            }
             val window = guideAll.filter {
                 (it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000) ||
                     (fixture.status.isLive && it.startMillis <= now && it.stopMillis > now)
@@ -362,6 +394,8 @@ class SportsRepository @Inject constructor(
     suspend fun liveFixtureOn(channel: Channel): Fixture? = withContext(io) {
         val now = System.currentTimeMillis()
         val live = live().ifEmpty { return@withContext null }
+        // A game the viewer fixed to this channel wins over anything the guide suggests.
+        live.firstOrNull { f -> fixedChannel(f)?.let { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId } == true }?.let { return@withContext it }
         val guide = epgDao.programmesAround(now - 60_000, now + 60_000)
             .filter { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
             .map { SportsGuideEntry(channel.id, it.title, it.subTitle, it.description, it.categories?.split('\n').orEmpty(), it.startMillis, it.stopMillis) }

@@ -150,13 +150,23 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v11 validates`() {
+    @Test fun `v11 to v12 adds the sports channel overrides and keeps the catalog cache`() {
+        helper.createDatabase(DB12, 11).use { db -> db.execSQL("INSERT INTO catalog_page (sourceId, libraryId, `offset`, json, fetchedAt) VALUES (4, 'movie/top', 0, '{}', 5)") }
+        helper.runMigrationsAndValidate(DB12, 12, true, MIGRATION_11_12).use { db ->
+            db.execSQL("INSERT INTO sports_channel_override (profileId, league, teamName, channelKey, createdAt) VALUES ($DEFAULT_PROFILE_ID, 'NBA', 'Los Angeles Lakers', '1:espn.us', 1)")
+            db.query("SELECT channelKey FROM sports_channel_override").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("1:espn.us") }
+            db.query("SELECT COUNT(*) FROM catalog_page").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v12 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 11, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 12, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).close()
     }
 
     private companion object {
         const val DB = "migration-test"
+        const val DB12 = "migration-test-12"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"

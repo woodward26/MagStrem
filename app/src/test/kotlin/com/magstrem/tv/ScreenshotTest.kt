@@ -879,6 +879,34 @@ class ScreenshotTest {
         assertThat(shown("Catch-up channels")).isFalse()
     }
 
+    @Test fun `fix channel - the viewer picks the channel for a game and the match page lists it first, as their choice`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sports")
+        waitFor("Hub", 20_000)
+        waitFor("Lakers", 20_000)
+        compose.onAllNodesWithText("Lakers", substring = true).onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Team stats", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        // Up from the broadcasts to the row of buttons, then Right to "Fix channel".
+        repeat(12) { if (!focused().startsWith("Fix channel")) { press(if (focused().startsWith("Fix")) Key.DirectionCenter else if (it < 3) Key.DirectionUp else Key.DirectionRight); Thread.sleep(150) } }
+        System.err.println("FOCUSED before fix: " + focused())
+        check(focused().startsWith("Fix channel")) { "should reach the Fix channel button, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Remembered for", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(600); compose.waitForIdle()
+        shot("05c-fix-channel")
+        // BBC One (nothing in its guide says basketball) for the home team's games.
+        repeat(15) { if (!focused().contains("BBC One")) { press(Key.DirectionDown); Thread.sleep(100) } }
+        check(focused().contains("BBC One")) { "Down through the list should reach BBC One, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Your choice (Fix channel)").fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("Remembered for", substring = true).fetchSemanticsNodes()).isEmpty()
+        shot("05d-fix-channel-saved")
+    }
+
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
