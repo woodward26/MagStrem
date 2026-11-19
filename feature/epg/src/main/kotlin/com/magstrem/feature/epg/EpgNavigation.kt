@@ -14,7 +14,7 @@ fun NavGraphBuilder.epgScreens(
     /** Plays a catch-up item (an encoded media key) in the on-demand player. */
     onPlayCatchup: (String) -> Unit = {},
 ) {
-    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize, onPlayCatchup = onPlayCatchup) }
+    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize, onPlayCatchup = onPlayCatchup, onExit = onBack) }
     composable<RecordingsRoute> { RecordingsScreen(onPlay = onPlayRecording) }
     composable<AssignGuideRoute> { AssignGuideScreen(onDone = onBack) }
 }

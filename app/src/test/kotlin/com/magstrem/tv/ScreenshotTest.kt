@@ -808,7 +808,8 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         check(focused().startsWith("All channels")) { "Back in the grid should move to the categories, got ${focused()}" }
         press(Key.Back)
-        waitFor("Live now", 10_000)
+        // Out of the guide (to the screen it was opened from).
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {

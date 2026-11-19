@@ -154,7 +154,7 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
  * Play/Pause jumps to now, CH+/CH- page through channels.
  */
 @Composable
-fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
+fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, onExit: (() -> Unit)? = null, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Marks per channel, rebuilt only when reminders or recordings change (not on every cursor move).
     val reminderIndex = remember(s.reminders) { s.reminders.groupBy({ it.playlistId to it.remoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
@@ -228,7 +228,10 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         s.details != null -> { viewModel.hideDetails(); true }
         gridFocused && viewModel.inArchive() -> { viewModel.jumpToNow(); true }
         gridFocused && s.rows.isNotEmpty() -> { focusCategories(); true }
-        else -> { if (categoriesFocused) viewModel.commitCategoryPreview(); false }
+        // On the categories Back leaves the guide, here and explicitly (not left to the back dispatcher, whose callback
+        // order is not fixed).
+        categoriesFocused && onExit != null -> { viewModel.commitCategoryPreview(); onExit(); true }
+        else -> false
     }
     BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
 
