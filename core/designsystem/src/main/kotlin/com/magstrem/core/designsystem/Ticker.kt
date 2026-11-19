@@ -45,7 +45,7 @@ import com.magstrem.core.model.TickerItem
 import java.text.DateFormat
 import java.util.Date
 
-val TickerHeight = 32.dp
+val TickerHeight = 40.dp
 
 /**
  * Score ticker: a strip along the bottom of the screen that scrolls continuously. It is not focusable, so it
@@ -79,8 +79,9 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
     }
     Row(
         modifier.fillMaxWidth().height(TickerHeight)
-            .background(Brush.verticalGradient(listOf(MagColors.S1, MagColors.Night)))
-            .drawBehind { drawRect(MagColors.Line, size = Size(size.width, 1f)) },
+            // A solid elevated strip with a hairline on top: content above never shows through it.
+            .background(MagColors.S2)
+            .drawBehind { drawRect(MagColors.Line, size = Size(size.width, 1.dp.toPx())) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

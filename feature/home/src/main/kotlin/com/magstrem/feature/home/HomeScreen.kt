@@ -174,7 +174,8 @@ private fun HomeContent(
     val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
     com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
     androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalFocusMemory provides memory) {
-    LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 60.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    // Rows never touch (24 dp apart) and the last one scrolls fully clear of the bottom edge.
+    LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 80.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item(key = "hero", contentType = "hero") {
             Box(headerScroll.header.onFocusChanged { if (it.hasFocus) memory.record(HERO) }) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)

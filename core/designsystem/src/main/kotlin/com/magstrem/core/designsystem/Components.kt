@@ -1,5 +1,7 @@
 package com.magstrem.core.designsystem
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -500,23 +502,34 @@ fun WideCard(
                 Modifier.align(Alignment.TopEnd).padding(top = if (source != null) 26.dp else 7.dp, end = 7.dp).size(width = 46.dp, height = 26.dp)
                     .clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.7f)).padding(3.dp),
             ) { AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onError = { logoFailed = true }) }
-        } else {
-            // Top area between the badges and the text: crests, logo or initials, centred. Left out on dense shelves,
-            // where the card is too short for it and the title would run over it.
-            if (wideW >= 180.dp) Box(Modifier.fillMaxWidth().height(80.dp).padding(top = 20.dp), contentAlignment = Alignment.Center) {
-                when {
-                    crests != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 40.dp, neutral = true)
-                        Text("v", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-                        TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 40.dp, neutral = true)
-                    }
-                    !logoUrl.isNullOrBlank() && !logoFailed ->
-                        AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 120.dp, height = 46.dp), onError = { logoFailed = true })
-                    else -> Text(logoLetters(title), style = MagType.Score.copy(fontSize = 24.sp), color = MagColors.overlay(0.25f), maxLines = 1)
-                }
-            }
         }
-        Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        if (art == null) {
+            // No artwork: badges on top, the crests / logo / initials in whatever room is left, then the text. A column,
+            // so the logo can never run under a two-line title on a short card (it shrinks, or goes, instead).
+            Column(Modifier.fillMaxSize().padding(9.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    if (live) LiveBadge()
+                    Spacer(Modifier.weight(1f))
+                    if (source != null) SourceBadge(source)
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
+                    when {
+                        crests != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 36.dp, neutral = true)
+                            Text("v", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                            TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 36.dp, neutral = true)
+                        }
+                        !logoUrl.isNullOrBlank() && !logoFailed ->
+                            AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
+                                modifier = Modifier.fillMaxHeight().widthIn(max = 120.dp).heightIn(max = 46.dp), onError = { logoFailed = true })
+                        else -> Text(logoLetters(title), style = MagType.Score.copy(fontSize = 22.sp), color = MagColors.overlay(0.25f), maxLines = 1)
+                    }
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium, color = if (LocalMagFocused.current) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (progress != null) ProgressLine(progress, Modifier.padding(top = 5.dp), color = MagColors.Sky, height = 2.dp)
+            }
+        } else Column(Modifier.fillMaxSize().padding(9.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth()) {
                 if (live) LiveBadge()
                 Spacer(Modifier.weight(1f))
@@ -532,7 +545,7 @@ fun WideCard(
 }
 
 /** The quiet surface of a card without artwork. */
-private val CardSurface: Brush get() = Brush.verticalGradient(listOf(MagColors.S2, MagColors.S1))
+private val CardSurface: Brush get() = Brush.linearGradient(listOf(MagColors.S2, Contrast.over(MagColors.AccentDeep.copy(alpha = 0.22f), MagColors.S1)))
 
 /** 120×175 dp portrait poster: artwork or gradient, source label, condensed uppercase title. */
 @Composable
