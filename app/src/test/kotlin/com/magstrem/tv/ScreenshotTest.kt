@@ -812,6 +812,65 @@ class ScreenshotTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun `multiview picker - glass panel beside the windows, Left to the groups, Right to the channels, Left closes`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(4500); compose.waitForIdle()
+        press(Key.DirectionLeft)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(600); compose.waitForIdle()
+        // Hold OK on the channel: its actions; "Watch in MultiView".
+        compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitFor("Watch in MultiView", 5_000)
+        compose.onAllNodesWithText("Watch in MultiView").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        // (Robolectric's TV has no spare decoders: MultiView offers one window.) Hold OK on it: Change channel.
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun openPicker() {
+            compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+            waitFor("Change channel", 5_000)
+            compose.onAllNodesWithText("Change channel").onFirst().requestFocus()
+            press(Key.DirectionCenter)
+        }
+        openPicker()
+        waitFor("Select channel for MultiView", 5_000)
+        Thread.sleep(600); compose.waitForIdle()
+        shot("32-multiview-picker")
+        val groups = listOf("All", "Sports", "Entertainment", "Movies", "News", "Kids")
+        fun onGroup() = groups.any { focused().startsWith("$it|") || focused().startsWith("$it,") }
+        check(!onGroup() && focused().isNotBlank()) { "the picker should open on the first channel, got ${focused()}" }
+        // Left: the groups; Down: the next group (its channels follow); Right: back into the channels.
+        press(Key.DirectionLeft)
+        Thread.sleep(400); compose.waitForIdle()
+        check(focused().startsWith("All")) { "Left in the channels should reach the groups, got ${focused()}" }
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        check(onGroup()) { "Down in the groups should stay in the groups, got ${focused()}" }
+        shot("32b-multiview-picker-group")
+        press(Key.DirectionRight)
+        Thread.sleep(400); compose.waitForIdle()
+        check(!onGroup()) { "Right in the groups should reach the channels, got ${focused()}" }
+        // Left twice: the groups, then out of the picker, back to the windows.
+        press(Key.DirectionLeft)
+        Thread.sleep(300); compose.waitForIdle()
+        press(Key.DirectionLeft)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Select channel for MultiView").fetchSemanticsNodes()).isEmpty()
+        // Back from the picker closes it too, never MultiView itself.
+        Thread.sleep(400); compose.waitForIdle()
+        openPicker()
+        waitFor("Select channel for MultiView", 5_000)
+        press(Key.Back)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Select channel for MultiView").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }

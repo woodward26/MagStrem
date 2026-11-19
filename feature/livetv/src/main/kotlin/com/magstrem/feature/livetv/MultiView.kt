@@ -234,6 +234,8 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
     }
     BackHandler { onBack() }
     LaunchedEffect(s.windows.size) { runCatching { firstCell.requestFocus() } }
+    // Closing the picker (pick, Left, Back) gives focus back to the windows.
+    LaunchedEffect(picking) { if (picking == null) runCatching { firstCell.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color.Black).onBackKey(::onBack)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cells = s.layout.cells()
@@ -270,25 +272,16 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                 }
             }
         }
-        Row(Modifier.tvRowGroup().align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The window buttons give way to the picker (it covers that corner).
+        if (picking == null) Row(Modifier.tvRowGroup().align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MagButton("Layout: ${s.layout.label}", viewModel::cycleLayout)
             MagButton("Exit", onExit)
         }
         picking?.let { index ->
-            GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp).padding(vertical = 24.dp)) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(s.channels, key = { it.id }) { ch ->
-                        ListItem(
-                            selected = false, onClick = { viewModel.assign(index, ch); picking = null },
-                            modifier = if (ch == s.channels.first()) Modifier.focusRequester(focus) else Modifier,
-                            leadingContent = { ChannelLogo(ch.logoUrl, ch.name, size = 36.dp) },
-                            headlineContent = { Text("${ch.number}  ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                }
-            }
+            MultiViewPicker(
+                s.channels, onPick = { ch -> viewModel.assign(index, ch); picking = null }, onClose = { picking = null },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
         }
         actionsFor?.let { index ->
             GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
