@@ -818,6 +818,67 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Sky Sports Premier League", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun `catch-up guide - three panes, Right and Left between them, the date rail keeps the cursor, OK plays from the archive`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String, sub: Boolean = false) = compose.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Left to the groups, down to "Catch-up guide" at the end of the list, OK.
+        press(Key.DirectionLeft)
+        Thread.sleep(600); compose.waitForIdle()
+        repeat(40) { if (!focused().startsWith("Catch-up guide")) { press(Key.DirectionDown); Thread.sleep(80) } }
+        check(focused().startsWith("Catch-up guide")) { "the groups should end with Catch-up guide, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("Catch-up channels", 15_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        // BBC One is the demo's catch-up channel: the cursor starts on it.
+        check(focused().contains("BBC One")) { "the catch-up guide should open on BBC One, got ${focused()}" }
+        // Right into the day's programmes, on the programme on now; Up to an aired one (Replay).
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        val onNow = focused()
+        System.err.println("FOCUSED catch-up list: $onNow")
+        repeat(4) { if (compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasContentDescription("Replay"))).fetchSemanticsNodes().isEmpty()) { press(Key.DirectionUp); Thread.sleep(200) } }
+        compose.waitForIdle()
+        System.err.println("FOCUSED replay: " + focused())
+        shot("16a-catchup-guide-past")
+        // Right to the date rail, on Today; Down to Yesterday: the list changes, the cursor stays on the rail.
+        press(Key.DirectionRight)
+        Thread.sleep(500); compose.waitForIdle()
+        check(focused().startsWith("Today")) { "Right from the list should reach the date rail on Today, got ${focused()}" }
+        press(Key.DirectionDown)
+        Thread.sleep(1200); compose.waitForIdle()
+        check(focused().startsWith("Yesterday")) { "Down on the rail should move to Yesterday, got ${focused()}" }
+        assertThat(shown("BBC One · Yesterday")).isTrue()
+        shot("16b-catchup-guide-rail")
+        // Back up to Today and Left into the list again: today's list runs on under "Tomorrow" when the guide has it.
+        press(Key.DirectionUp)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionLeft)
+        Thread.sleep(500); compose.waitForIdle()
+        repeat(12) { if (!shown("Tomorrow")) { press(Key.DirectionDown); Thread.sleep(150) } }
+        System.err.println("Tomorrow divider shown: " + shown("Tomorrow"))
+        shot("16c-catchup-guide-tomorrow")
+        // OK on an aired programme plays it from the archive: back to the channels and in again lands on the
+        // programme on now; the one above it has aired.
+        press(Key.DirectionLeft)
+        Thread.sleep(400); compose.waitForIdle()
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        check(focused().contains("LIVE")) { "entering the list should land on the programme on now, got ${focused()}" }
+        press(Key.DirectionUp)
+        Thread.sleep(400); compose.waitForIdle()
+        check(focused().contains("Replay")) { "the programme before the one on now should be replayable, got ${focused()}" }
+        System.err.println("FOCUSED before OK: " + focused())
+        press(Key.DirectionCenter)
+        Thread.sleep(2000); compose.waitForIdle()
+        System.err.println("AFTER OK catch-up shown=" + shown("Catch-up channels") + " focused=" + focused())
+        compose.waitUntil(20_000) { shown("Start over") || shown("Can't play this from the archive") }
+        assertThat(shown("Catch-up channels")).isFalse()
+    }
+
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
