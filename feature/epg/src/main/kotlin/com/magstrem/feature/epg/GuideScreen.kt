@@ -161,7 +161,7 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
  * Play/Pause jumps to now, CH+/CH- page through channels.
  */
 @Composable
-fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, onExit: (() -> Unit)? = null, viewModel: GuideViewModel = hiltViewModel()) {
+fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, onExit: (() -> Unit)? = null, onCatchupGuide: (Long) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Marks per channel, rebuilt only when reminders or recordings change (not on every cursor move).
     val reminderIndex = remember(s.reminders) { s.reminders.groupBy({ it.playlistId to it.remoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
@@ -300,6 +300,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         onRight = { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() } },
                         onCustomize = onCustomize,
                         onSearch = viewModel::openSearch,
+                        onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
                     )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
@@ -423,6 +424,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onClose = viewModel::hideDetails,
                     // Catch-up: the way into the archive (Left from the grid no longer walks into it).
                     onEarlier = if ((row.primary.catchupDays ?: 0) > 0 && (p == null || p.stopMillis > System.currentTimeMillis())) ({ viewModel.browseArchive(); Unit }) else null,
+                    // The three-pane catch-up guide, on this channel.
+                    onCatchupGuide = if ((listOf(row.primary) + row.variants).any { (it.catchupDays ?: 0) > 0 }) ({ viewModel.hideDetails(); viewModel.stopPreview(); onCatchupGuide(row.primary.id) }) else null,
                     modifier = Modifier.align(Alignment.CenterEnd),
                     onGuideSource = { viewModel.hideDetails(); viewModel.openSourcePanel() },
                 )
@@ -721,6 +724,7 @@ private fun CategoryColumn(
     onRight: () -> Unit,
     onCustomize: () -> Unit,
     onSearch: () -> Unit,
+    onCatchupGuide: () -> Unit = {},
 ) {
     // The list keeps its full width while the column around it folds, so it slides out instead of squashing.
     Box(modifier.fillMaxHeight()) {
@@ -751,6 +755,7 @@ private fun CategoryColumn(
         item(key = "f-sport") { CategoryItem(MagIcons.Sports, "Live sport", null, s.sportsOnly, onClick = onSportsOnly, toggle = true) }
         item(key = "f-hd") { CategoryItem(MagIcons.Guide, "HD only", null, s.hdOnly, onClick = onHdOnly, toggle = true) }
         item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch, modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
         item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize, modifier = Modifier.padding(top = 8.dp)) }
     }
     }
@@ -1054,6 +1059,7 @@ private fun ProgrammeDetails(
     modifier: Modifier,
     onGuideSource: () -> Unit = {},
     onEarlier: (() -> Unit)? = null,
+    onCatchupGuide: (() -> Unit)? = null,
 ) {
     val p = slot.programme
     val now = System.currentTimeMillis()
@@ -1075,6 +1081,7 @@ private fun ProgrammeDetails(
                     if (p != null && p.stopMillis <= now && onFromStart != null) MagButton("Watch (catch-up)", onFromStart, Modifier.focusRequester(focus))
                     else MagButton("Watch channel", onWatch, Modifier.focusRequester(focus))
                     onEarlier?.let { MagButton("Earlier programmes", { it() }) }
+                    onCatchupGuide?.let { MagButton("Catch-up guide", { it() }, icon = MagIcons.History) }
                     MagButton("Guide source", onGuideSource)
                     ChannelActions(row, onFavorite, onHide, onAssignGuide)
                     MagButton("Close", onClose)
@@ -1107,6 +1114,7 @@ private fun ProgrammeDetails(
                 }
                 if (p.isAiringAt(now) && onFromStart != null) MagButton("Watch from the start", onFromStart)
                 onEarlier?.let { MagButton("Earlier programmes", { it() }) }
+                    onCatchupGuide?.let { MagButton("Catch-up guide", { it() }, icon = MagIcons.History) }
                 if (p.stopMillis > now) {
                     MagButton(
                         when (recording?.state) {
