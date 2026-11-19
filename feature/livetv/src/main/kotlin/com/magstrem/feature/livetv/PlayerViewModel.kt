@@ -540,9 +540,34 @@ class PlayerViewModel @Inject constructor(
     val liveGames: StateFlow<List<LiveGame>?> = _liveGames.asStateFlow()
 
     /** Channels watched lately (most recent first), for the side panel's Recent tab; the one playing is left out. */
-    val recentChannels: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(channels.observeRecent(16), _ui) { list, ui ->
-        list.filter { it.id != ui.channel?.id }.take(15)
+    val recentChannels: StateFlow<List<Channel>> = kotlinx.coroutines.flow.combine(channels.observeRecent(com.magstrem.core.data.RECENT_CHANNELS + 1), _ui) { list, ui ->
+        list.filter { it.id != ui.channel?.id }.take(com.magstrem.core.data.RECENT_CHANNELS)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * What is on now on each recent channel (the guide, else nothing), for the cards in the controls' recent row;
+     * looked up per playlist off the main thread and refreshed every minute. Keyed by channel id.
+     */
+    val recentNow: StateFlow<Map<Long, com.magstrem.core.model.EpgProgramme>> = recentChannels
+        .map { list -> list.map { it.id to it.playlistId to it.remoteId } }
+        .distinctUntilChanged()
+        .flatMapLatest { keys ->
+            kotlinx.coroutines.flow.flow {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val found = HashMap<Long, com.magstrem.core.model.EpgProgramme>()
+                    keys.groupBy { it.first.second }.forEach { (pid, list) ->
+                        val listing = runCatching { epg.guide(pid, list.map { it.second }, now, now + 1) }.getOrDefault(emptyMap())
+                        list.forEach { (idPid, remote) ->
+                            listing[remote].orEmpty().firstOrNull { it.startMillis <= now && it.stopMillis > now }?.let { found[idPid.first] = it }
+                        }
+                    }
+                    emit(found as Map<Long, com.magstrem.core.model.EpgProgramme>)
+                    delay(60_000)
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     // ---- Channel list over the picture: groups on the left, the highlighted group's channels beside them ----
 

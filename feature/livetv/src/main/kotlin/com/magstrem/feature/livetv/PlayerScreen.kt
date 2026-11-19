@@ -1,5 +1,6 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.font.FontWeight
@@ -152,6 +153,7 @@ fun PlayerScreen(
     val sportsReady by viewModel.sportsReady.collectAsStateWithLifecycle()
     val liveGames by viewModel.liveGames.collectAsStateWithLifecycle()
     val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
+    val recentNow by viewModel.recentNow.collectAsStateWithLifecycle()
     val thisGame by viewModel.thisGame.collectAsStateWithLifecycle()
     val groupRows by viewModel.groupRows.collectAsStateWithLifecycle()
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
@@ -507,6 +509,7 @@ fun PlayerScreen(
                 onRetry = viewModel::retry,
                 // Goal marks on the timeline would give the score away in spoiler-free mode.
                 events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
+                recent = recentChannels, recentNow = recentNow, onRecent = { id -> viewModel.watchChannel(id) },
             )
         }
 
@@ -527,10 +530,20 @@ fun PlayerScreen(
                 canSkip = timeshiftState is com.magstrem.core.data.recording.TimeshiftState.Buffering,
                 focus = centerFocus, below = hudFocus,
                 onSkip = viewModel::seekBy, onTogglePause = { viewModel.togglePause() },
-                modifier = Modifier.align(Alignment.Center).graphicsLayer {
-                    alpha = centerAlpha.value
-                    translationY = (1f - centerAlpha.value) * 12.dp.toPx()
-                },
+                modifier = Modifier.align(Alignment.Center)
+                    // Centred, but never over the controls at the bottom: when they are tall (the recent channels
+                    // row), the play/pause rises to sit above them. Read while laying out, so it never recomposes.
+                    .layout { m, c ->
+                        val p = m.measure(c)
+                        val bottom = c.maxHeight / 2 + p.height / 2
+                        val limit = c.maxHeight - hudPx - 20.dp.roundToPx()
+                        val lift = if (c.hasBoundedHeight && hudPx > 0) minOf(0, limit - bottom) else 0
+                        layout(p.width, p.height) { p.place(0, lift) }
+                    }
+                    .graphicsLayer {
+                        alpha = centerAlpha.value
+                        translationY = (1f - centerAlpha.value) * 12.dp.toPx()
+                    },
             )
         }
 
@@ -1074,6 +1087,9 @@ private fun Hud(
     onFavorite: () -> Unit,
     onRetry: () -> Unit,
     events: List<com.magstrem.core.model.MatchEvent> = emptyList(),
+    recent: List<com.magstrem.core.model.Channel> = emptyList(),
+    recentNow: Map<Long, com.magstrem.core.model.EpgProgramme> = emptyMap(),
+    onRecent: (Long) -> Unit = {},
 ) {
     val channel = ui.channel ?: return
     val now = System.currentTimeMillis()
@@ -1158,9 +1174,77 @@ private fun Hud(
                     item { MagButton("Stats", onStats, compact = true) }
                     if (player.phase == PlaybackPhase.ERROR || ui.message != null) item { MagButton("Retry", onRetry, compact = true) }
                 }
+                // Below the pills: the TV Guide, then the channels watched lately. Down from the pills enters the row,
+                // Up returns; OK tunes in place (same player, same screen).
+                RecentChannelsRow(recent, recentNow, onGuide, onRecent, Modifier.padding(top = 14.dp))
             }
         }
     }
+}
+
+/** 16:9 glass cards, 180 × 101 dp: "TV Guide" first, then the recent channels, most recent first. */
+@Composable
+private fun RecentChannelsRow(
+    recent: List<com.magstrem.core.model.Channel>,
+    nowOn: Map<Long, com.magstrem.core.model.EpgProgramme>,
+    onGuide: () -> Unit,
+    onPick: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Recent channels", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
+        com.magstrem.core.designsystem.TvLazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp),
+        ) {
+            item(key = "guide", contentType = "guide") {
+                RecentCard(onGuide) {
+                    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Icon(MagIcons.Guide, contentDescription = null, tint = MagColors.Sky, modifier = Modifier.size(24.dp))
+                        Text("TV Guide", style = MaterialTheme.typography.titleMedium, color = MagColors.TextPrimary, maxLines = 1)
+                    }
+                }
+            }
+            items(recent, key = { it.id }, contentType = { "recent" }) { c ->
+                val p = nowOn[c.id]
+                RecentCard({ onPick(c.id) }) {
+                    Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ChannelLogo(c.logoUrl, c.name, size = 24.dp)
+                            Spacer(Modifier.weight(1f))
+                            // The channel number in a small pill, tabular figures.
+                            Text(
+                                c.number.toString(), style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = MagColors.TextPrimary, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(MagColors.overlay(0.14f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                        Text(c.name, style = MaterialTheme.typography.titleMedium, color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p?.title ?: "", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.weight(1f))
+                        // How far the programme on now has run: 2 dp, drawn (no layout per minute).
+                        if (p != null) Box(Modifier.fillMaxWidth().height(2.dp).drawBehind {
+                            val f = ((System.currentTimeMillis() - p.startMillis).toFloat() / (p.stopMillis - p.startMillis).coerceAtLeast(1)).coerceIn(0f, 1f)
+                            drawRect(MagColors.overlay(0.18f))
+                            drawRect(MagColors.Sky, size = androidx.compose.ui.geometry.Size(size.width * f, size.height))
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    com.magstrem.core.designsystem.MagFocusSurface(
+        onClick = onClick,
+        modifier = modifier.size(width = 180.dp, height = 101.dp),
+        shape = RoundedCornerShape(12.dp),
+        container = MagColors.Glass,
+        border = MagColors.Line,
+        content = content,
+    )
 }
 
 /**
