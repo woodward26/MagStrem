@@ -259,6 +259,24 @@ class RepositoryIntegrationTest {
         assertThat(channels.channel(byName.getValue("Dead").id)?.health?.offline).isFalse()
     }
 
+    @Test fun `recent channels keep the last 15 watched, most recent first`() = runBlocking {
+        playlistBody = m3u(*Array(20) { i -> Triple("", "Channel $i", server.url("/c$i.ts").toString()) })
+        val pid = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(pid)
+        val all = channels.zapList(pid).associateBy { it.name }
+        // Watched in a shuffled order, each at its own time: Channel 7 last of all.
+        val order = listOf(3, 0, 19, 12, 5, 8, 1, 14, 6, 17, 2, 10, 15, 4, 11, 9, 18, 13, 16, 7)
+        order.forEachIndexed { t, i -> channels.markWatched(all.getValue("Channel $i"), now = 1_000L + t * 1_000L) }
+        // Watching one again moves it to the front.
+        channels.markWatched(all.getValue("Channel 3"), now = 100_000L)
+
+        val recent = channels.observeRecentChannels().first().map { it.name }
+        assertThat(recent).hasSize(RECENT_CHANNELS)
+        assertThat(recent.first()).isEqualTo("Channel 3")
+        val expected = listOf(3) + order.reversed().filter { it != 3 }.take(RECENT_CHANNELS - 1)
+        assertThat(recent).containsExactlyElementsIn(expected.map { "Channel $it" }).inOrder()
+    }
+
     @Test fun `parental locks stop a locked group and channel until the main PIN opens them`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = SettingsRepository(context)

@@ -64,6 +64,9 @@ class ChannelRepository @Inject constructor(
     fun observeFavorites(): Flow<List<Channel>> =
         profile.flatMapLatest { pid -> channelDao.observeFavorites(pid).map { rows -> rows.map { it.toModel() } } }
 
+    /** The player's recent-channels row: the last [RECENT_CHANNELS] channels watched, most recent first. */
+    fun observeRecentChannels(): Flow<List<Channel>> = observeRecent(RECENT_CHANNELS)
+
     fun observeRecent(limit: Int = 20): Flow<List<Channel>> =
         profile.flatMapLatest { pid -> channelDao.observeRecent(limit, pid).map { rows -> rows.map { it.toModel() } } }
 
@@ -102,9 +105,9 @@ class ChannelRepository @Inject constructor(
     suspend fun setHidden(channel: Channel, hidden: Boolean) =
         withContext(io) { channelDao.setHidden(profiles.activeId(), channel.playlistId, channel.remoteId, hidden) }
 
-    suspend fun markWatched(channel: Channel) = withContext(io) {
+    suspend fun markWatched(channel: Channel, now: Long = System.currentTimeMillis()) = withContext(io) {
         if (profiles.isPrivateViewing()) return@withContext
-        channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, System.currentTimeMillis())
+        channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, now)
     }
 
     /** Groups of a playlist with channel and hidden counts (the companion's group list). */
@@ -259,3 +262,6 @@ data class CatchupStream(
     val archiveStartMs: Long,
     val style: com.magstrem.core.playback.CatchupStyle = com.magstrem.core.playback.CatchupStyle.UNKNOWN,
 )
+
+/** How many channels the player's recent row keeps. */
+const val RECENT_CHANNELS = 15
