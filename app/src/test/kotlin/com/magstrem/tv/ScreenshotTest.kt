@@ -770,6 +770,54 @@ class ScreenshotTest {
         shot("03i-guide-polish-espn")
     }
 
+    @Test fun `recent channels - Down from the pills reaches the TV Guide card, Up returns, OK on a channel tunes in place`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        // Watch ESPN, then Sky Sports: ESPN becomes a recent channel.
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Live sport") }
+        Thread.sleep(1500); compose.waitForIdle()
+        repeat(3) {
+            if (!shown("Live sport")) { compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; Thread.sleep(600); compose.waitForIdle() }
+        }
+        waitFor("Live sport", 10_000)
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Live sport") }
+        Thread.sleep(4500); compose.waitForIdle()
+        // The controls: play/pause, Down to the pills, Down again to the recent row on its TV Guide card.
+        press(Key.DirectionRight)
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        assertThat(focused()).startsWith("Guide")
+        press(Key.DirectionDown)
+        Thread.sleep(600); compose.waitForIdle()
+        check(focused().startsWith("TV Guide")) { "Down from the pills should reach the TV Guide card, got ${focused()}" }
+        assertThat(shown("Recent channels")).isTrue()
+        shot("08e-player-recent-channels")
+        // Up returns to the pills; Down again, Right to ESPN (the most recent), OK tunes it without leaving the player.
+        press(Key.DirectionUp)
+        Thread.sleep(400); compose.waitForIdle()
+        assertThat(focused()).startsWith("Guide")
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        press(Key.DirectionRight)
+        Thread.sleep(400); compose.waitForIdle()
+        check(focused().contains("ESPN")) { "Right from TV Guide should reach the most recent channel, got ${focused()}" }
+        press(Key.DirectionCenter)
+        Thread.sleep(1500); compose.waitForIdle()
+        assertThat(shown("Live sport")).isFalse() // still in the player, not the guide
+        // Sky Sports is now the recent one, ESPN is playing.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Sky Sports Premier League", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
