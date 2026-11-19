@@ -1020,6 +1020,40 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
+    @Test fun `backup source - a stream answering 404 switches to the same channel from another playlist, inside the player`() {
+        seed()
+        runBlocking {
+            val id = playlists.addM3u("Backup IPTV", server.url("/backup/playlist.m3u").toString(), server.url("/guide.xml").toString(), null)
+            playlists.refresh(id); epg.refreshAll()
+        }
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("All channels", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        DemoContent.requested.clear()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
+        // The main playlist's stream answers 404; the player opens the backup playlist's copy of the same channel.
+        // (The player's retries and the stall wait are timed on the main looper's clock, which Robolectric moves only
+        // when told: move it on in steps, as the TV's clock would.)
+        repeat(40) {
+            if (DemoContent.requested.none { it.startsWith("/backup/live/") }) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS)
+                Thread.sleep(300); compose.waitForIdle()
+            }
+        }
+        runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it.startsWith("/backup/live/") } } }.onFailure {
+            throw AssertionError("no backup stream opened; requests: ${DemoContent.requested.filter { r -> r.contains("live") }}; texts: ${compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes().take(15).map { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString() }}", it)
+        }
+        val opened = DemoContent.requested.toList().filter { it.contains("/live/") }
+        System.err.println("STREAMS opened: $opened")
+        assertThat(opened.first()).doesNotContain("/backup/")
+        assertThat(opened.first { it.startsWith("/backup/live/") }).endsWith(opened.first().substringAfterLast('/'))
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Switched to backup source", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("All channels").fetchSemanticsNodes()).isEmpty() // still in the player
+        shot("34-player-backup-source")
+    }
+
     @Test fun `sources - the same channel from another playlist, switched in place without leaving the player`() {
         seed()
         // A second playlist carrying the same channels (a backup provider), with the same guide.

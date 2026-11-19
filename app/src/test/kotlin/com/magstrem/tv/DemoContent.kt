@@ -198,12 +198,20 @@ object DemoContent {
         if (shift == 0L) text else isoTime.replace(text) { m -> java.time.LocalDate.parse(m.groupValues[1]).plusDays(shift).toString() + "T" + m.groupValues[2] }
     }
 
+    /** Every path the demo server was asked for, in order (for tests that check which stream was opened). */
+    val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     fun dispatcher(baseUrl: () -> String) = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.url.encodedPath
+            requested += path
             fun ok(body: String, type: String = "application/json") = MockResponse.Builder().body(Buffer().writeUtf8(body)).addHeader("Content-Type", type).build()
             return when {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
+                // A backup provider with the same channels, whose streams answer (the main playlist's all answer 404).
+                path == "/backup/playlist.m3u" -> ok(m3u(baseUrl() + "backup/"), "audio/x-mpegurl")
+                path.startsWith("/backup/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
+                    .body(Buffer().write(ByteArray(188))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")
                 path == "/addon/manifest.json" -> ok(addonManifest)
                 path == "/shows/manifest.json" -> ok(showsManifest)

@@ -28,6 +28,7 @@ import com.magstrem.core.player.TrackOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -212,9 +213,18 @@ class PlayerViewModel @Inject constructor(
             playerState.distinctUntilChangedBy { it.decoderNotice }.collect { s -> s.decoderNotice?.let { _notice.value = it } }
         }
         viewModelScope.launch {
-            playerState.distinctUntilChangedBy { it.phase }.collect { s ->
-                if (s.phase == PlaybackPhase.ERROR && autoFailover) failover()
-            }
+            // An error (404, 403, timeout …) or a stream that stops sending: a backup source, when there is one. The
+            // stall wait restarts on every phase change, so a stream that recovers by itself is left alone.
+            // Keyed on the channel too: a stream already failed when the player took it over (from the guide's preview)
+            // is acted on once the channel is known.
+            kotlinx.coroutines.flow.combine(playerState.map { it.phase }, _ui.map { it.channel?.id }) { phase, ch -> phase to ch }
+                .distinctUntilChanged().collectLatest { (phase, ch) ->
+                    if (!autoFailover || ch == null) return@collectLatest
+                    if (phase == PlaybackPhase.ERROR) { failover(); return@collectLatest }
+                    val wait = BackupSources.patience(phase) ?: return@collectLatest
+                    delay(wait)
+                    if (playerState.value.phase == phase && _ui.value.channel?.id == ch) failover()
+                }
         }
         viewModelScope.launch {
             playerState.distinctUntilChangedBy { it.lastStartupMs to it.video?.shortLabel }.collect { s ->
@@ -430,12 +440,17 @@ class PlayerViewModel @Inject constructor(
     fun behindLiveMs(): Long = if (timeshiftSwitched) _controller.value?.behindLiveMs ?: 0 else 0
     val timeshiftActive: Boolean get() = timeshiftSwitched
 
-    /** Automatic failover to the next untried version of the same logical channel. */
-    private fun failover() {
+    /**
+     * Automatic failover ([BackupSources]): the next untried version of the same logical channel, else the same
+     * channel from another of the viewer's playlists. The player, screen and controls stay; only the stream changes.
+     * With nothing left to try, the current error (or the stall watchdog's own re-open) stands.
+     */
+    private suspend fun failover() {
         val current = _ui.value.channel ?: return
-        val next = _ui.value.variants.firstOrNull { it.id !in triedVariants } ?: return
-        Log.i(TAG, "failover from channel ${current.id} to variant ${next.id}")
-        tune(next, userInitiated = false, notice = "${current.name} failed — switched to ${next.name}")
+        val others = _ui.value.otherSources.map { it.first }.ifEmpty { runCatching { channels.otherSources(current) }.getOrDefault(emptyList()) }
+        val next = BackupSources.next(_ui.value.variants, others, triedVariants) ?: return
+        Log.i(TAG, "failover from channel ${current.id} to ${next.id}")
+        tune(next, userInitiated = false, notice = "Switched to backup source")
     }
 
     /**
