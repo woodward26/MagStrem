@@ -29,7 +29,7 @@ lint, but has not been run.
   CatchupClockTest (30-minute programme, delay, live edge); ScreenshotTest catch-up walk asserts the badges, Jump to
   live and elapsed/length on an ended programme; guide polish render]
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 647 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.46.0 (2026-11-19): skip intro/credits, software audio switch, "Because you watched", typo-tolerant search
 
