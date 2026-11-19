@@ -7,6 +7,23 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.44.0 (2026-11-19): player controls redesign
+
+- **Info banner:** channel logo (48 dp tile), channel name and number, the programme (one line), times, and its
+  description (two lines, muted) on the left; on the right a LIVE badge with a breathing dot (alpha in the graphics
+  layer) or Paused, and the stream's badges from what the decoder reports: picture class (4K / FHD / HD / SD), the HDR
+  format, the frame rate. A value not reported is left out. 48 dp from the sides. [TESTED: OsdLookTest, 08-player-hud]
+- **Centre controls (zone 1):** one large play/pause in the middle with −30 s / +30 s either side; OK toggles, Left /
+  Right on it skip (when the timeshift buffer allows), Down goes to the pills, Up from the pills comes back. It fades
+  after 3 s without a key while playing (alpha and a small slide in the graphics layer, 150 ms) and keeps focus, so OK
+  still pauses at once. The controls open on it. [TESTED: player walk: open on play/pause, Down to Guide, Up back]
+- **Timeline and pills (zone 2):** 4 dp progress with start, end and "Next"; while rewound, Go live leads the pills.
+  Back with the controls up hides them; the player stays. [TESTED: player walk]
+- **OK while watching** (Settings): "Channel list" (default, as before) or "Pause / play" with nothing on screen.
+  [TESTED: PlayerKeyMapTest]
+- The video surface is its own composable under the overlays; showing or hiding the controls changes overlay state
+  only (AnimatedVisibility and graphics-layer alpha), not the surface.
+
 ## 0.43.0 (2026-11-19): Home cards, guide header and grid polish, MultiView picker
 
 - **Home, Recent channels overlap (user report):** on cards without artwork the logo had a fixed 80 dp slot measured from

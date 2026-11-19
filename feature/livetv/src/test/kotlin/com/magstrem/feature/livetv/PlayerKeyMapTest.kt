@@ -51,7 +51,7 @@ class PlayerKeyMapTest {
         assertThat(PlayerKeyMap.map(android.view.KeyEvent.KEYCODE_PROG_GREEN, overlayOpen = true)).isEqualTo(PlayerKeyAction.ToggleFanView)
     }
 
-    @Test fun `OK while watching opens the channel list by default, or pauses when chosen; with controls up it is left to focus`() {
+    @Test fun `OK while watching opens the channel list by default, or pauses when chosen, and is left to focus with the controls up`() {
         val ok = android.view.KeyEvent.KEYCODE_DPAD_CENTER
         assertThat(PlayerKeyMap.map(ok, overlayOpen = false)).isEqualTo(PlayerKeyAction.ConfirmOrOpenList)
         assertThat(PlayerKeyMap.map(ok, overlayOpen = false, okPauses = true)).isEqualTo(PlayerKeyAction.ConfirmOrTogglePause)

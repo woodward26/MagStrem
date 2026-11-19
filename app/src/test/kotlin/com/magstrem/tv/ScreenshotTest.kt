@@ -561,8 +561,21 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         System.err.println("FOCUSED in hud: " + focused())
         assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
-        assertThat(focused()).startsWith("Guide")
+        // Zone 1 first: play/pause in the middle; Down reaches the row of pills (zone 2), Up comes back.
+        check(focused().contains("Pause") || focused().contains("Play")) { "the controls should open on play/pause, got ${focused()}" }
         shot("08-player-hud")
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        assertThat(focused()).startsWith("Guide")
+        shot("08c-player-hud-pills")
+        press(Key.DirectionUp)
+        Thread.sleep(400); compose.waitForIdle()
+        check(focused().contains("Pause") || focused().contains("Play")) { "Up from the pills should return to play/pause, got ${focused()}" }
+        // Back with the controls up hides them, never the player; the picture stays.
+        press(Key.Back)
+        Thread.sleep(600); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("Live sport").fetchSemanticsNodes()).isEmpty()
+        shot("08d-player-osd-hidden")
         // Back to the guide: the channel keeps playing in the guide's window, handed back without a new connection.
         repeat(3) {
             if (compose.onAllNodesWithText("Live sport").fetchSemanticsNodes().isEmpty()) {

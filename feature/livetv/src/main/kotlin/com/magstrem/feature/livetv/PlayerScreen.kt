@@ -1,5 +1,12 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.shortTitle
 import com.magstrem.core.designsystem.tvRowGroup
@@ -169,6 +176,8 @@ fun PlayerScreen(
     LaunchedEffect(fanOpen) { if (fanOpen) bannerVisible = false }
     val rootFocus = remember { FocusRequester() }
     val hudFocus = remember { FocusRequester() }
+    // Zone 1 of the controls: play/pause in the middle of the picture (zone 2 is the row of pills at the bottom).
+    val centerFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onStart() }
@@ -213,7 +222,7 @@ fun PlayerScreen(
         if (panel == Panel.CHANNELS) return@LaunchedEffect
         val ok = when {
             panel != Panel.NONE -> panelFocus.requestWhenReady()
-            hudVisible -> hudFocus.requestWhenReady()
+            hudVisible -> centerFocus.requestWhenReady() || hudFocus.requestWhenReady()
             else -> rootFocus.requestWhenReady()
         }
         if (!ok) rootFocus.requestWhenReady()
@@ -500,6 +509,30 @@ fun PlayerScreen(
             )
         }
 
+        // ---- Zone 1: play/pause in the middle, the 30 s skips either side (Left / Right on it) ----
+        // Fades out after 3 s without a key while playing (it keeps focus: OK still pauses at once); any key brings it
+        // back. Shown and hidden by alpha and a small slide in the graphics layer (150 ms), never by recomposing the video.
+        var centerShown by remember { mutableStateOf(true) }
+        LaunchedEffect(hudVisible, lastInteraction, player.phase) {
+            centerShown = true
+            if (hudVisible && player.phase == PlaybackPhase.PLAYING) { kotlinx.coroutines.delay(3_000); centerShown = false }
+        }
+        val centerAlpha = androidx.compose.animation.core.animateFloatAsState(
+            if (hudVisible && centerShown && panel == Panel.NONE) 1f else 0f, androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.EaseOut), label = "center",
+        )
+        if (hudVisible && panel == Panel.NONE) {
+            CenterControls(
+                paused = player.phase == PlaybackPhase.PAUSED,
+                canSkip = timeshiftState is com.magstrem.core.data.recording.TimeshiftState.Buffering,
+                focus = centerFocus, below = hudFocus,
+                onSkip = viewModel::seekBy, onTogglePause = { viewModel.togglePause() },
+                modifier = Modifier.align(Alignment.Center).graphicsLayer {
+                    alpha = centerAlpha.value
+                    translationY = (1f - centerAlpha.value) * 12.dp.toPx()
+                },
+            )
+        }
+
         notice?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); viewModel.clearNotice() }
             GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
@@ -652,38 +685,63 @@ private fun TopBar(
     val now = ui.nowNext.now
     val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
+    // The info banner: logo and channel, what is on (one line) and its description (two, muted) on the left; the
+    // stream's badges on the right (LIVE with a pulsing dot, picture class, HDR, frame rate: only what is reported).
+    // 48 dp from the sides; the shade runs from the edge to clear of the text.
     Row(
         modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(if (atBottom) listOf(Color.Transparent, MagColors.scrim(shade)) else listOf(MagColors.scrim(shade), Color.Transparent)))
-            .padding(start = 30.dp, end = 30.dp, top = if (atBottom) 30.dp else 18.dp, bottom = if (atBottom) 4.dp else 40.dp),
-        verticalAlignment = Alignment.Top,
+            .background(Brush.verticalGradient(if (atBottom) listOf(Color.Transparent, MagColors.scrim(shade)) else listOf(MagColors.scrim(shade), MagColors.scrim(shade * 0.75f), Color.Transparent)))
+            .padding(start = 48.dp, end = 48.dp, top = if (atBottom) 30.dp else 24.dp, bottom = if (atBottom) 4.dp else 40.dp),
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
+            ChannelLogo(channel.logoUrl, channel.name, size = 40.dp)
+        }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(channel.name, style = MaterialTheme.typography.headlineMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (show != null) Text(
-                    "   $show", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(channel.name, style = MaterialTheme.typography.titleLarge, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("Ch ${channel.number}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1)
             }
+            if (show != null) Text(show, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             val detail = listOfNotNull(
-                "Ch ${channel.number}",
                 now?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))}" },
                 now?.let { p -> ((p.stopMillis - System.currentTimeMillis()) / 60_000).takeIf { it > 0 }?.let { "$it min left" } },
                 now?.subTitle ?: now?.episodeNumber,
             )
-            Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            now?.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 760.dp))
+            }
             if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true)
             // Quick info as the viewer chose it; wraps onto a second line rather than running off the banner.
             if (quickInfo.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(
                 Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { quickInfo.forEach { StatusPill(it) } }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else LiveBadge()
-            player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.widthIn(max = 360.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else PulsingLiveBadge()
+            OsdLook.streamBadges(player.video).forEach { StatusPill(it) }
             if (channel.isFavorite) StatusPill("★ Favourite")
+            player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
         }
+    }
+}
+
+/** LIVE with a dot that breathes; the pulse is an alpha read in the graphics layer (repaints only). */
+@Composable
+private fun PulsingLiveBadge() {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "live").animateFloat(
+        initialValue = 1f, targetValue = 0.35f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "dot",
+    )
+    Row(
+        Modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.Live).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse.value }.clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+        Text("LIVE", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White)
     }
 }
 
@@ -989,7 +1047,7 @@ private fun Hud(
     Box(
         Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to MagColors.scrim(shade * 0.92f), 1f to MagColors.scrim(shade)))
-            .padding(start = 30.dp, end = 30.dp, top = 45.dp, bottom = 22.dp),
+            .padding(start = 48.dp, end = 48.dp, top = 45.dp, bottom = 24.dp),
     ) {
         Column {
             if (timeshiftActive && timeshift is com.magstrem.core.data.recording.TimeshiftState.Buffering) {
@@ -1040,11 +1098,9 @@ private fun Hud(
                     verticalAlignment = Alignment.CenterVertically,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp, horizontal = 2.dp),
                 ) {
+                    // Pause and the skips live in the middle of the picture now (zone 1); Go live leads the row while rewound.
                     if (timeshiftActive) {
-                        item { MagIconButton(if (player.phase == PlaybackPhase.PAUSED) MagIcons.Play else MagIcons.Pause, "Pause or play", onTogglePause, Modifier.focusRequester(hudFocus)) }
-                        item { MagIconButton(MagIcons.Back10, "Back 30 seconds", { onSeek(-30_000) }) }
-                        item { MagIconButton(MagIcons.Forward10, "Forward 30 seconds", { onSeek(30_000) }) }
-                        item { MagButton("Go live", onGoLive, live = true, compact = true) }
+                        item { MagButton("Go live", onGoLive, live = true, compact = true, modifier = Modifier.focusRequester(hudFocus)) }
                     } else {
                         item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true, modifier = Modifier.focusRequester(hudFocus)) }
                     }
@@ -1071,11 +1127,52 @@ private fun Hud(
     }
 }
 
+/**
+ * Zone 1 of the player controls: one large play/pause button in the middle, with the 30 s skips drawn either side.
+ * OK toggles; Left / Right on it skip 30 s back / forward (when the timeshift buffer allows); Down goes to the row
+ * of pills (zone 2), and Up from the pills comes back here.
+ */
+@Composable
+private fun CenterControls(
+    paused: Boolean, canSkip: Boolean, focus: FocusRequester, below: FocusRequester,
+    onSkip: (Long) -> Unit, onTogglePause: () -> Unit, modifier: Modifier = Modifier,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        SkipHint(MagIcons.Back10, "−30 s", enabled = canSkip)
+        MagIconButton(
+            if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onTogglePause,
+            Modifier.focusRequester(focus)
+                .focusProperties { down = below; left = FocusRequester.Cancel; right = FocusRequester.Cancel; up = FocusRequester.Cancel }
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown || !canSkip) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionLeft -> { onSkip(-30_000); true }
+                        Key.DirectionRight -> { onSkip(30_000); true }
+                        else -> false
+                    }
+                },
+            size = 76.dp,
+        )
+        SkipHint(MagIcons.Forward10, "+30 s", enabled = canSkip)
+    }
+}
+
+/** A skip shown beside play/pause (not focusable: Left / Right on play/pause do it). */
+@Composable
+private fun SkipHint(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.35f }) {
+        Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MagColors.scrim(0.55f)), contentAlignment = Alignment.Center) {
+            androidx.tv.material3.Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = MagColors.Text)
+        }
+        Text(label, style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
+    }
+}
+
 /** Amber progress with a white knob and coloured event marks (goals green, cards amber/red). */
 @Composable
 private fun SeekBar(position: Float, marks: List<Pair<Float, Color>>) {
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp)) {
-        val h = 5.dp.toPx()
+        val h = 4.dp.toPx()
         val y = size.height / 2
         drawRoundRect(MagColors.overlay(0.3f), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
         drawRoundRect(MagColors.Sky, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))

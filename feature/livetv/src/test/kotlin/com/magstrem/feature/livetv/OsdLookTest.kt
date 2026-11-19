@@ -30,4 +30,13 @@ class OsdLookTest {
         assertThat(OsdLook.shade(OsdBackdrop.LIGHT)).isLessThan(OsdLook.shade(OsdBackdrop.STRONG))
         assertThat(OsdLook.shade(OsdBackdrop.STRONG)).isAtMost(1f)
     }
+
+    @Test fun `stream badges - picture class, HDR and frame rate, only what the decoder reported`() {
+        fun v(w: Int, h: Int, fps: Float?, hdr: String?) = com.magstrem.core.player.VideoInfo(w, h, fps, "hevc", null, hdr)
+        assertThat(OsdLook.streamBadges(v(3840, 2160, 59.94f, "HDR10"))).containsExactly("4K", "HDR10", "60 fps").inOrder()
+        assertThat(OsdLook.streamBadges(v(1920, 1080, 50f, null))).containsExactly("FHD", "50 fps").inOrder()
+        assertThat(OsdLook.streamBadges(v(1280, 720, null, null))).containsExactly("HD")
+        assertThat(OsdLook.streamBadges(v(0, 0, null, null))).isEmpty()
+        assertThat(OsdLook.streamBadges(null)).isEmpty()
+    }
 }

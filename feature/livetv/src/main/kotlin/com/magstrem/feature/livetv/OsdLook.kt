@@ -13,6 +13,22 @@ import com.magstrem.core.player.VideoInfo
  * same on every TV: no blur, so nothing to fall back from on older or low-memory devices.
  */
 object OsdLook {
+    /**
+     * The info banner's stream badges, from what the decoder reports (none guessed): picture class (4K / FHD / HD /
+     * SD), the HDR format, and the frame rate. A value not reported is simply left out.
+     */
+    fun streamBadges(video: VideoInfo?): List<String> {
+        video ?: return emptyList()
+        val quality = when (video.resolutionLabel) {
+            null -> null
+            "4K" -> "4K"
+            "1440p", "1080p" -> "FHD"
+            "720p" -> "HD"
+            else -> "SD"
+        }
+        return listOfNotNull(quality, video.hdr, video.frameRate?.takeIf { it > 0 }?.let { "${Math.round(it)} fps" })
+    }
+
     /** Opacity of the darkest end of the banner's shade. */
     fun shade(backdrop: OsdBackdrop): Float = when (backdrop) {
         OsdBackdrop.NONE -> 0.5f
