@@ -240,8 +240,7 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
                         TvTextField(
                             s.value, viewModel::type, s.kind.label, w, isPassword = !shown,
                             keyboardType = if (SecretSanitizer.isUrlKeyboard(s.kind)) KeyboardType.Uri else KeyboardType.Text,
-                            imeAction = ImeAction.Done, onImeAction = { viewModel.submit() }, secretInput = true,
-                        )
+                            imeAction = ImeAction.Done, onImeAction = { viewModel.submit() }, secretInput = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             MagButton("Save", { viewModel.submit() }, enabled = s.value.isNotBlank() && !s.busy)
                             MagButton(if (shown) "Hide" else "Show for 10 s", { if (shown) viewModel.hide() else viewModel.reveal() })

@@ -37,6 +37,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -624,9 +626,46 @@ fun TvTextField(
     onImeAction: () -> Unit = {},
     /** Off for keys and addresses: no autocorrect, no capitals, no suggestions learnt from what is typed. */
     secretInput: Boolean = false,
+    /**
+     * Type with the remote: OK opens [DpadKeyboard] under the field instead of the TV's keyboard (which never opens
+     * unless the viewer picks "TV keyboard" on it). The layout follows the field: address, password or text.
+     */
+    onScreenKeyboard: Boolean = false,
 ) {
+    var useSystemKeyboard by remember { mutableStateOf(false) }
+    if (onScreenKeyboard && !useSystemKeyboard) {
+        var open by remember { mutableStateOf(false) }
+        var opened by remember { mutableStateOf(false) }
+        var revealed by remember { mutableStateOf(false) }
+        val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(open) { if (!open && opened) fieldFocus.requestWhenReady() }
+        val layout = when {
+            isPassword -> KeyboardLayout.PASSWORD
+            keyboardType == KeyboardType.Uri -> KeyboardLayout.URL
+            else -> KeyboardLayout.TEXT
+        }
+        Column(modifier) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(bottom = 5.dp))
+            DpadFieldBox(
+                value, onValueChange, label, placeholder, masked = isPassword && !revealed, open = open,
+                onOpen = { open = true; opened = true }, modifier = Modifier.focusRequester(fieldFocus),
+            )
+            if (open) DpadKeyboard(
+                value, onValueChange, layout,
+                onDone = { open = false; onImeAction() }, onClose = { open = false },
+                modifier = Modifier.padding(top = 8.dp),
+                onSystemKeyboard = { open = false; useSystemKeyboard = true },
+                // Secret entry screens have their own timed reveal; the keyboard does not add a second one.
+                onReveal = if (secretInput) null else ({ revealed = !revealed }), revealed = revealed,
+            )
+        }
+        return
+    }
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
+    // Switched from the on-screen keyboard: the text box takes focus so the TV's keyboard comes up.
+    val systemFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (onScreenKeyboard) LaunchedEffect(Unit) { systemFocus.requestWhenReady() }
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(bottom = 5.dp))
         BasicTextField(
@@ -644,6 +683,7 @@ fun TvTextField(
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(systemFocus)
                 .onFocusChanged { focused = it.isFocused }
                 .clip(shape)
                 .background(if (focused) MagColors.S2 else MagColors.Veil)

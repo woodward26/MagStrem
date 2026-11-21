@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -363,6 +364,38 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Demo Shows: stream sources", substring = true).fetchSemanticsNodes().isEmpty()).isTrue() // a catalog add-on: rows, not streams
         assertThat(compose.onAllNodesWithText("Demo Shows: 1 catalog row", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("14c-key-entry-saved")
+    }
+
+    @Test fun `first launch - the setup address field types with the remote's keyboard, never the TV's`() {
+        waitFor("Add my playlist", 20_000)
+        Thread.sleep(600); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("What did your provider give you?")
+        val field = "Paste any address your provider sent"
+        compose.onAllNodesWithContentDescription(field).onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter) // OK on the field: the keyboard, under it
+        waitFor("TV keyboard", 5_000)
+        waitFor("https://", 2_000) // an address: the URL row
+        // The cursor lands on the first letter; type with the D-pad: "q", then "w".
+        compose.waitUntil(5_000) { focused().startsWith("q|") }
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight); press(Key.DirectionCenter)
+        // A shortcut from the URL row: up to it, OK.
+        press(Key.DirectionUp); press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("qw", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("36-dpad-keyboard")
+        val typed = compose.onAllNodesWithContentDescription(field).fetchSemanticsNodes().first()
+            .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString()
+        assertThat(typed).startsWith("qw")
+        // The TV's own keyboard never came up.
+        val imm = ApplicationProvider.getApplicationContext<Context>().getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        assertThat(org.robolectric.Shadows.shadowOf(imm).isSoftInputVisible).isFalse()
+        // Back closes the keyboard and leaves the cursor on the field, with what was typed.
+        press(Key.Back)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("TV keyboard").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { focused().contains(field) }
+        assertThat(compose.onAllNodesWithText("What did your provider give you?").fetchSemanticsNodes()).isNotEmpty() // still on this step
     }
 
     @Test fun `welcome screen`() {

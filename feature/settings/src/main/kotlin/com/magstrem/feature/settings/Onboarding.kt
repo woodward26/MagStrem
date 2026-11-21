@@ -354,7 +354,7 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.Amber, modifier = w,
                     )
                     Text("I'm not sure", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                    TvTextField(s.detectInput, { v -> viewModel.update { copy(detectInput = v) } }, "Paste any address your provider sent", w, placeholder = "http://…", keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onImeAction = viewModel::detect)
+                    TvTextField(s.detectInput, { v -> viewModel.update { copy(detectInput = v) } }, "Paste any address your provider sent", w, placeholder = "http://…", keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onImeAction = viewModel::detect, onScreenKeyboard = true)
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         MagButton("Work it out", viewModel::detect, enabled = !s.detecting && s.detectInput.isNotBlank())
                         if (s.detecting) LoadingSpinner(size = 28.dp)
@@ -367,15 +367,15 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                     s.detectNote?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.Sky) }
                     Field(s, WizardField.URL, viewModel, first) {
                         TvTextField(s.url, { v -> viewModel.update { copy(url = v, errors = errors - WizardField.URL) } }, if (xtream) "Server address" else "Playlist address", it,
-                            placeholder = if (xtream) "http://provider.example:8080" else "https://provider.example/playlist.m3u", keyboardType = KeyboardType.Uri)
+                            placeholder = if (xtream) "http://provider.example:8080" else "https://provider.example/playlist.m3u", keyboardType = KeyboardType.Uri, onScreenKeyboard = true)
                     }
                     if (xtream) {
-                        Field(s, WizardField.USERNAME, viewModel) { TvTextField(s.username, { v -> viewModel.update { copy(username = v, errors = errors - WizardField.USERNAME) } }, "Username", it) }
+                        Field(s, WizardField.USERNAME, viewModel) { TvTextField(s.username, { v -> viewModel.update { copy(username = v, errors = errors - WizardField.USERNAME) } }, "Username", it, onScreenKeyboard = true) }
                         Field(s, WizardField.PASSWORD, viewModel) {
-                            TvTextField(s.password, { v -> viewModel.update { copy(password = v, errors = errors - WizardField.PASSWORD) } }, "Password", it, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::test)
+                            TvTextField(s.password, { v -> viewModel.update { copy(password = v, errors = errors - WizardField.PASSWORD) } }, "Password", it, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::test, onScreenKeyboard = true)
                         }
                     }
-                    TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", w, placeholder = "My TV")
+                    TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", w, placeholder = "My TV", onScreenKeyboard = true)
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MagButton("Test connection", viewModel::test)
                         MagButton("Back", viewModel::back)
@@ -403,7 +403,7 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = w,
                     )
                     Field(s, WizardField.EPG, viewModel, first) {
-                        TvTextField(s.epgUrl, { v -> viewModel.update { copy(epgUrl = v, epgTest = null, errors = errors - WizardField.EPG) } }, "Guide address (optional)", it, placeholder = "https://provider.example/guide.xml.gz", keyboardType = KeyboardType.Uri)
+                        TvTextField(s.epgUrl, { v -> viewModel.update { copy(epgUrl = v, epgTest = null, errors = errors - WizardField.EPG) } }, "Guide address (optional)", it, placeholder = "https://provider.example/guide.xml.gz", keyboardType = KeyboardType.Uri, onScreenKeyboard = true)
                     }
                     when (val t = s.epgTest) {
                         is ProbeResult.Ok -> Text("✓ " + t.summary, color = MagColors.Success)

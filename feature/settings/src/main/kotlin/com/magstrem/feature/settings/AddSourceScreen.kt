@@ -53,21 +53,20 @@ fun AddSourceScreen(onDone: () -> Unit, viewModel: AddSourceViewModel = hiltView
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
             )
             val width = Modifier.width(720.dp)
-            TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name", width, placeholder = "My provider")
+            TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name", width, placeholder = "My provider", onScreenKeyboard = true)
             TvTextField(
                 s.url, { v -> viewModel.update { copy(url = v) } },
                 if (s.kind == SourceKind.XTREAM) "Server address" else "URL", width,
                 placeholder = if (s.kind == SourceKind.XTREAM) "http://provider.example:8080" else "https://…",
-                keyboardType = KeyboardType.Uri,
-            )
+                keyboardType = KeyboardType.Uri, onScreenKeyboard = true)
             when (s.kind) {
                 SourceKind.M3U -> {
-                    TvTextField(s.epgUrl, { v -> viewModel.update { copy(epgUrl = v) } }, "Guide URL (optional)", width, placeholder = "Leave empty to use the playlist's url-tvg", keyboardType = KeyboardType.Uri)
-                    TvTextField(s.userAgent, { v -> viewModel.update { copy(userAgent = v) } }, "User-Agent (optional)", width, imeAction = ImeAction.Done, onImeAction = viewModel::submit)
+                    TvTextField(s.epgUrl, { v -> viewModel.update { copy(epgUrl = v) } }, "Guide URL (optional)", width, placeholder = "Leave empty to use the playlist's url-tvg", keyboardType = KeyboardType.Uri, onScreenKeyboard = true)
+                    TvTextField(s.userAgent, { v -> viewModel.update { copy(userAgent = v) } }, "User-Agent (optional)", width, imeAction = ImeAction.Done, onImeAction = viewModel::submit, onScreenKeyboard = true)
                 }
                 SourceKind.XTREAM -> {
-                    TvTextField(s.username, { v -> viewModel.update { copy(username = v) } }, "Username", width)
-                    TvTextField(s.password, { v -> viewModel.update { copy(password = v) } }, "Password", width, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::submit)
+                    TvTextField(s.username, { v -> viewModel.update { copy(username = v) } }, "Username", width, onScreenKeyboard = true)
+                    TvTextField(s.password, { v -> viewModel.update { copy(password = v) } }, "Password", width, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::submit, onScreenKeyboard = true)
                 }
                 SourceKind.EPG -> Unit
             }

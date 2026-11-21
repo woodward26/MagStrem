@@ -207,8 +207,8 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                 }
                 item {
                     KeyCard("TMDB", "Posters, backdrops, cast, details", keys.tmdbStatus, listOfNotNull(keys.tmdbApiKeyMask?.let { "API key $it" }, keys.tmdbTokenMask?.let { "Token $it" }), keys.tmdbMessage, form.tmdbResult) {
-                        TvTextField(form.tmdbKey, { v -> viewModel.edit { it.copy(tmdbKey = v) } }, "API key (v3)", Modifier.fillMaxWidth(), isPassword = true)
-                        TvTextField(form.tmdbToken, { v -> viewModel.edit { it.copy(tmdbToken = v) } }, "Read access token (v4), instead of or as well as the key", Modifier.fillMaxWidth(), isPassword = true)
+                        TvTextField(form.tmdbKey, { v -> viewModel.edit { it.copy(tmdbKey = v) } }, "API key (v3)", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
+                        TvTextField(form.tmdbToken, { v -> viewModel.edit { it.copy(tmdbToken = v) } }, "Read access token (v4), instead of or as well as the key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton(if (form.tmdbKey.isBlank() && form.tmdbToken.isBlank()) "Test connection" else "Test and save", viewModel::testTmdb, enabled = !form.busy)
                             if (keys.isTmdbConfigured) MagButton("Clear key", viewModel::clearTmdb, enabled = !form.busy)
@@ -217,7 +217,7 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                 }
                 item {
                     KeyCard("OMDb", "IMDb, Rotten Tomatoes and Metacritic ratings", if (keys.omdbMask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(keys.omdbMask), null, form.omdbResult) {
-                        TvTextField(form.omdbKey, { v -> viewModel.edit { it.copy(omdbKey = v) } }, "OMDb key", Modifier.fillMaxWidth(), isPassword = true)
+                        TvTextField(form.omdbKey, { v -> viewModel.edit { it.copy(omdbKey = v) } }, "OMDb key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Save", viewModel::saveOmdb, enabled = !form.busy && form.omdbKey.isNotBlank())
                             if (keys.omdbMask != null) MagButton("Clear key", viewModel::clearOmdb, enabled = !form.busy)
@@ -226,7 +226,7 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                 }
                 item {
                     KeyCard("YouTube", "Game highlights in Sports (searched with your key; videos open in the YouTube app)", if (keys.youtubeMask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(keys.youtubeMask), null, form.youtubeResult) {
-                        TvTextField(form.youtubeKey, { v -> viewModel.edit { it.copy(youtubeKey = v) } }, "YouTube Data API key", Modifier.fillMaxWidth(), isPassword = true)
+                        TvTextField(form.youtubeKey, { v -> viewModel.edit { it.copy(youtubeKey = v) } }, "YouTube Data API key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Save", viewModel::saveYoutube, enabled = !form.busy && form.youtubeKey.isNotBlank())
                             if (keys.youtubeMask != null) MagButton("Clear key", viewModel::clearYoutube, enabled = !form.busy)
@@ -238,7 +238,7 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                         "OpenSubtitles", "Find subtitles for films and episodes (your opensubtitles.com API key; without signing in, a free key allows a few downloads a day)",
                         if (keys.openSubtitlesMask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(keys.openSubtitlesMask), null, form.openSubtitlesResult,
                     ) {
-                        TvTextField(form.openSubtitlesKey, { v -> viewModel.edit { it.copy(openSubtitlesKey = v) } }, "OpenSubtitles API key", Modifier.fillMaxWidth(), isPassword = true)
+                        TvTextField(form.openSubtitlesKey, { v -> viewModel.edit { it.copy(openSubtitlesKey = v) } }, "OpenSubtitles API key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Save", viewModel::saveOpenSubtitles, enabled = !form.busy && form.openSubtitlesKey.isNotBlank())
                             if (keys.openSubtitlesMask != null) MagButton("Clear key", viewModel::clearOpenSubtitles, enabled = !form.busy)
@@ -252,7 +252,7 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                         if (queued > 0) "$queued scrobble${if (queued == 1) "" else "s"} waiting" + if (keys.isWeTrakrConfigured) "" else " (sent once WeTrakr is set up)" else null,
                     )
                     KeyCard("WeTrakr", "Scrobbling films and episodes you watch", keys.weTrakrStatus, lines, keys.weTrakrMessage, form.weTrakrResult ?: form.signInMessage) {
-                        TvTextField(form.weTrakrKey, { v -> viewModel.edit { it.copy(weTrakrKey = v) } }, "WeTrakr app key", Modifier.fillMaxWidth(), isPassword = true)
+                        TvTextField(form.weTrakrKey, { v -> viewModel.edit { it.copy(weTrakrKey = v) } }, "WeTrakr app key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton(if (form.weTrakrKey.isBlank()) "Test connection" else "Test and save", viewModel::testWeTrakr, enabled = !form.busy && (keys.hasWeTrakrAppKey || form.weTrakrKey.isNotBlank()))
                             if (keys.hasWeTrakrAppKey && !keys.weTrakrSignedIn) MagButton(if (form.signIn == null) "Sign in" else "Cancel sign-in", if (form.signIn == null) viewModel::signIn else viewModel::cancelSignIn)
