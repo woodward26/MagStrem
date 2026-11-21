@@ -30,7 +30,7 @@ lint, but has not been run.
   it] The title-page dialog and settings cards are not exercised by an automated test (the demo add-on offers no
   torrents). Nothing was tried against the real services (no accounts here). Not run on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 715 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.54.0 (2026-11-21): Custom TV — channels made from your film library
 
