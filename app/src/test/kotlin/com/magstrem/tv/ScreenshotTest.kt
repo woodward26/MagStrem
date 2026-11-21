@@ -70,6 +70,10 @@ class ScreenshotTest {
         init { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York")) }
     }
 
+    /** Robolectric puts the JVM's own zone back after each test: set Eastern again before every one, so "today" is the
+     *  same day for the demo data whatever the hour (late evening Eastern is already tomorrow in UTC). */
+    @org.junit.Before fun easternTime() { java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York")) }
+
     private val server = MockWebServer().apply { start() }
     init { server.dispatcher = DemoContent.dispatcher { server.url("/").toString() } }
 
