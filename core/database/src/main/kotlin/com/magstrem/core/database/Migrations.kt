@@ -155,3 +155,10 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_sports_channel_override_profileId_league_teamName` ON `sports_channel_override` (`profileId`, `league`, `teamName`)")
     }
 }
+
+/** v13: how a recording gets its bytes (its own connection, or a tap on the live player's connection). */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `recording` ADD COLUMN `mode` TEXT NOT NULL DEFAULT 'CONNECTION'")
+    }
+}

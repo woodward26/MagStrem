@@ -1,5 +1,6 @@
 package com.magstrem.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -38,7 +39,17 @@ data class RecordingEntity(
     val error: String? = null,
     val seriesRuleId: Long? = null,
     val createdAt: Long,
-)
+    /**
+     * How the bytes arrive: CONNECTION (the DVR engine opens its own request, for scheduled recordings) or TAP
+     * (written from the live player's own connection while the channel plays; the engine never touches it).
+     */
+    @ColumnInfo(defaultValue = "CONNECTION") val mode: String = MODE_CONNECTION,
+) {
+    companion object {
+        const val MODE_CONNECTION = "CONNECTION"
+        const val MODE_TAP = "TAP"
+    }
+}
 
 @Entity(
     tableName = "series_rule",
@@ -65,8 +76,13 @@ interface RecordingDao {
     @Query("SELECT * FROM recording WHERE id = :id") suspend fun get(id: Long): RecordingEntity?
     @Query("DELETE FROM recording WHERE id = :id") suspend fun delete(id: Long)
 
-    @Query("SELECT * FROM recording WHERE state IN ('SCHEDULED','RECORDING') ORDER BY startMillis")
+    /** Jobs for the DVR engine: scheduled or running recordings that open their own connection. */
+    @Query("SELECT * FROM recording WHERE state IN ('SCHEDULED','RECORDING') AND mode = 'CONNECTION' ORDER BY startMillis")
     suspend fun pending(): List<RecordingEntity>
+
+    /** Recordings being written from a player's connection (or left so by a stopped app). */
+    @Query("SELECT * FROM recording WHERE state = 'RECORDING' AND mode = 'TAP'")
+    suspend fun tapping(): List<RecordingEntity>
 
     @Query("SELECT * FROM recording ORDER BY CASE state WHEN 'RECORDING' THEN 0 WHEN 'SCHEDULED' THEN 1 ELSE 2 END, startMillis DESC")
     fun observeAll(): Flow<List<RecordingEntity>>

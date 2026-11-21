@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
@@ -63,6 +64,8 @@ class RecordingRepositoryTest {
     private lateinit var epg: EpgRepository
     private lateinit var engine: RecordingEngine
     private lateinit var repo: RecordingRepository
+    private lateinit var taps: TapRegistry
+    private lateinit var scheduler: RecordingScheduler
     private val ts = javaClass.getResource("/ts/gop1s.ts")!!.readBytes()
     private val now = System.currentTimeMillis()
     @Volatile private var liveRequests = 0
@@ -91,7 +94,9 @@ class RecordingRepositoryTest {
         epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
         val storage = StorageLocations(context)
         engine = RecordingEngine(db.recordingDao(), channels, http, storage, Dispatchers.IO).apply { retryDelayMs = 20; progressIntervalMs = 0 }
-        repo = RecordingRepository(db.recordingDao(), db.epgDao(), settings, storage, RecordingScheduler(context, db.recordingDao()), engine, Dispatchers.IO)
+        taps = TapRegistry()
+        scheduler = RecordingScheduler(context, db.recordingDao(), taps)
+        repo = RecordingRepository(db.recordingDao(), db.epgDao(), settings, storage, scheduler, engine, taps, Dispatchers.IO)
     }
 
     @After fun tearDown() {
@@ -210,6 +215,64 @@ ${server.url("/hls/index.m3u8")}
         val row = db.recordingDao().get(id)!!
         assertThat(row.state).isEqualTo(RecordingState.FAILED.name)
         assertThat(row.error).isEqualTo(RecordingEngine.UNSUPPORTED)
+    }
+
+    @Test fun `a recording from the player's connection opens no request and measures the stream`() = runBlocking {
+        val (one) = load()
+        val requestsBefore = liveRequests
+        val onAir = EpgProgramme("One.uk", now - 10 * 60_000, now + HOUR, "Quiz Night")
+        var stopAsked = 0
+        val start = repo.beginTap(one, onAir, minutes = 60) { stopAsked++ } as RecordingRepository.TapStart.Started
+        val session = start.session
+        val row = db.recordingDao().get(session.id)!!
+        assertThat(row.mode).isEqualTo("TAP")
+        assertThat(row.state).isEqualTo("RECORDING")
+        assertThat(row.title).isEqualTo("Quiz Night")
+        assertThat(row.stopMillis).isEqualTo(onAir.stopMillis)
+        // The DVR engine never picks it up (it would open a connection) and it is not a connection conflict.
+        assertThat(db.recordingDao().pending()).isEmpty()
+        assertThat(repo.activeIds.first()).contains(session.id)
+
+        // The player's reads, as the tap hands them over.
+        var i = 0
+        while (i < ts.size) { val n = minOf(32 * 1024, ts.size - i); assertThat(session.sink.accept(ts, i, n)).isTrue(); i += n }
+        repo.stop(session.id) // from the Recordings screen: asks the player to stop
+        assertThat(stopAsked).isEqualTo(1)
+        val result = session.sink.close()
+        repo.finishTap(session, result)
+        repo.finishTap(session, result) // idempotent
+
+        val done = db.recordingDao().get(session.id)!!
+        assertThat(done.state).isEqualTo("COMPLETED")
+        assertThat(done.error).isNull()
+        assertThat(done.bytes).isEqualTo(ts.size.toLong())
+        assertThat(done.recordedMs).isGreaterThan(5_000) // from the stream's PTS
+        assertThat(File(done.filePath!!).readBytes()).isEqualTo(ts)
+        assertThat(liveRequests).isEqualTo(requestsBefore)
+        assertThat(repo.activeIds.first()).doesNotContain(session.id)
+    }
+
+    @Test fun `an incomplete tap recording keeps its file and says why, and one left by a stopped app is closed`() = runBlocking {
+        val (one, two) = load()
+        val a = (repo.beginTap(one, null, minutes = 30) {} as RecordingRepository.TapStart.Started).session
+        assertThat(db.recordingDao().get(a.id)!!.title).isEqualTo("One HD") // no guide: the channel name
+        assertThat(a.sink.accept(ts, 0, 188 * 100)).isTrue()
+        repo.finishTap(a, a.sink.close("The recording could not keep up with the stream"))
+        db.recordingDao().get(a.id)!!.let {
+            assertThat(it.state).isEqualTo("COMPLETED")
+            assertThat(it.error).startsWith("Incomplete:")
+            assertThat(it.bytes).isEqualTo(188L * 100)
+        }
+
+        // The app stops while recording: the next start finds the row with no player writing it.
+        val b = (repo.beginTap(two, null, minutes = 30) {} as RecordingRepository.TapStart.Started).session
+        db.recordingDao().progress(b.id, 4_096, 1_000)
+        taps.remove(b.id) // a new process: nothing writes it any more
+        scheduler.sync(now = System.currentTimeMillis())
+        db.recordingDao().get(b.id)!!.let {
+            assertThat(it.state).isEqualTo("COMPLETED")
+            assertThat(it.error).isEqualTo(RecordingRepository.INTERRUPTED)
+        }
     }
 
     private companion object { const val HOUR = 3_600_000L }

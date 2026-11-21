@@ -45,6 +45,7 @@ class RecordingRepository @Inject constructor(
     private val storage: StorageLocations,
     private val scheduler: RecordingScheduler,
     private val engine: RecordingEngine,
+    private val taps: TapRegistry,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     internal var clock: () -> Long = System::currentTimeMillis
@@ -52,7 +53,7 @@ class RecordingRepository @Inject constructor(
 
     fun observe(): Flow<List<Recording>> = dao.observeAll().map { rows -> rows.map { it.toModel() } }
     fun observeRules(): Flow<List<SeriesRecordingRule>> = dao.observeRules().map { rows -> rows.map { it.toModel() } }
-    val activeIds: Flow<Set<Long>> get() = engine.active
+    val activeIds: Flow<Set<Long>> get() = kotlinx.coroutines.flow.combine(engine.active, taps.active) { a, b -> a + b }
 
     fun storageLocations(): List<StorageLocation> = storage.available()
     suspend fun selectedStorage(): StorageLocation = storage.byId(settings.recordingStorageId.first())
@@ -118,9 +119,66 @@ class RecordingRepository @Inject constructor(
         RecordingPlanner.conflicts(dao.pending().map { it.toPlanned() }, maxConcurrentPerPlaylist).mapTo(HashSet()) { it.recording.id }
     }
 
+    // ---- Recording from the live player's connection (no request of its own) ----
+
+    sealed interface TapStart {
+        data class Started(val session: TapSession) : TapStart
+        data class Rejected(val reason: String) : TapStart
+    }
+
+    /**
+     * Opens the file and the row for recording what [channel] plays now, from the player's connection: until the end
+     * of [programme], or [minutes] without a guide. [onStopRequested] is called when the viewer stops it elsewhere
+     * (Recordings screen). The caller attaches the session's sink to the player and calls [finishTap] when it ends.
+     */
+    suspend fun beginTap(channel: Channel, programme: EpgProgramme?, minutes: Int, onStopRequested: () -> Unit): TapStart = withContext(io) {
+        val now = clock()
+        val onNow = programme?.takeIf { it.stopMillis > now && it.startMillis <= now }
+        val location = selectedStorage()
+        val dir = File(location.path)
+        dir.mkdirs()
+        if (dir.usableSpace in 0 until MIN_FREE_BYTES) return@withContext TapStart.Rejected("Not enough free space on ${location.label} to record")
+        val entity = RecordingEntity(
+            playlistId = channel.playlistId, channelRemoteId = channel.remoteId, channelName = channel.name,
+            title = onNow?.title ?: channel.name, episode = onNow?.episodeNumber, description = onNow?.description,
+            startMillis = now, stopMillis = onNow?.stopMillis ?: (now + minutes * 60_000L), prePaddingMs = 0, postPaddingMs = 0,
+            state = RecordingState.RECORDING.name, filePath = null, storageId = location.id, createdAt = now,
+            mode = RecordingEntity.MODE_TAP,
+        )
+        val file = engine.newFile(entity)
+        val measured = try {
+            MeasuredTsOutput(java.io.BufferedOutputStream(java.io.FileOutputStream(file), 256 * 1024))
+        } catch (e: java.io.IOException) {
+            return@withContext TapStart.Rejected("The recording file could not be created on ${location.label}")
+        }
+        val id = dao.insert(entity.copy(filePath = file.absolutePath))
+        taps.add(id, onStopRequested)
+        TapStart.Started(TapSession(id, entity.title, now, entity.stopMillis, com.magstrem.core.playback.TapSink(measured), measured))
+    }
+
+    /** Saves how far a running tap recording got (size, duration) so the Recordings screen shows it growing. */
+    suspend fun tapProgress(session: TapSession) = withContext(io) {
+        if (!session.finished.get()) dao.progress(session.id, session.sink.bytesWritten, session.recordedMs)
+    }
+
+    /** Records how a tap recording ended; an incomplete file keeps what was written and says why. Idempotent. */
+    suspend fun finishTap(session: TapSession, result: com.magstrem.core.playback.TapResult) = withContext(io) {
+        if (!session.finished.compareAndSet(false, true)) return@withContext
+        taps.remove(session.id)
+        val current = dao.get(session.id) ?: return@withContext // deleted while recording
+        val state = if (result.bytes > 0) RecordingState.COMPLETED else RecordingState.FAILED
+        val error = result.error?.let { if (result.complete) it else "Incomplete: $it" } ?: if (result.bytes == 0L) "No data was received" else null
+        dao.update(current.copy(state = state.name, bytes = result.bytes, recordedMs = session.recordedMs, error = error, stopMillis = minOf(current.stopMillis, clock())))
+    }
+
     /** Ends a running recording now (keeps what was recorded) or cancels a scheduled one. */
     suspend fun stop(id: Long) = withContext(io) {
         val r = dao.get(id) ?: return@withContext
+        if (r.mode == RecordingEntity.MODE_TAP && r.state == RecordingState.RECORDING.name) {
+            // The player writing it finishes the file; with no player (an app restart), close the row here.
+            if (!taps.requestStop(id)) dao.update(r.copy(state = (if (r.bytes > 0) RecordingState.COMPLETED else RecordingState.FAILED).name, error = INTERRUPTED))
+            return@withContext
+        }
         when (r.state) {
             RecordingState.SCHEDULED.name -> dao.setState(id, RecordingState.CANCELLED.name, null)
             RecordingState.RECORDING.name -> {
@@ -135,6 +193,7 @@ class RecordingRepository @Inject constructor(
     suspend fun delete(id: Long) = withContext(io) {
         val r = dao.get(id) ?: return@withContext
         dao.delete(id)
+        taps.requestStop(id)
         engine.stop(id)
         r.filePath?.let { File(it).delete() }
         scheduler.sync(now = clock())
@@ -212,4 +271,9 @@ class RecordingRepository @Inject constructor(
     )
 
     private fun SeriesRuleEntity.toModel() = SeriesRecordingRule(id, playlistId, title, channelRemoteId, newOnly)
+
+    companion object {
+        private const val MIN_FREE_BYTES = 200L * 1024 * 1024
+        const val INTERRUPTED = "Interrupted: the app was stopped during the recording"
+    }
 }

@@ -80,4 +80,16 @@ class TapSinkTest {
         assertThat(b).isEqualTo(a)
         assertThat(sink.accept(data(10), 0, 10)).isFalse()
     }
+
+    @Test fun `ending with a reason still writes what was queued, and marks the file incomplete`() {
+        val out = ByteArrayOutputStream()
+        val sink = TapSink(out)
+        val chunk = data(64 * 1024)
+        repeat(4) { sink.accept(chunk, 0, chunk.size) }
+        val r = sink.close("The stream stopped")
+        assertThat(out.size()).isEqualTo(4 * chunk.size)
+        assertThat(r.bytes).isEqualTo(4L * chunk.size)
+        assertThat(r.complete).isFalse()
+        assertThat(r.error).isEqualTo("The stream stopped")
+    }
 }

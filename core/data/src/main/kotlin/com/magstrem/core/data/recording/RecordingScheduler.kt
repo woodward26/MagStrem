@@ -39,6 +39,7 @@ import javax.inject.Singleton
 class RecordingScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dao: RecordingDao,
+    private val taps: TapRegistry,
 ) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
 
@@ -50,12 +51,25 @@ class RecordingScheduler @Inject constructor(
      * (Android 15), so it schedules an alarm a few seconds out instead.
      */
     suspend fun sync(fromBackground: Boolean = false, now: Long = System.currentTimeMillis()) {
+        finishOrphanTaps()
         val planned = dao.pending().map { it.toPlanned() }
         val dueNow = RecordingPlanner.due(planned, now).isNotEmpty()
         if (dueNow && !fromBackground && startService()) {
             arm(RecordingPlanner.nextWake(planned, now))
         } else {
             arm(if (dueNow) now + 3_000 else RecordingPlanner.nextWake(planned, now))
+        }
+    }
+
+    /**
+     * A recording from the player's connection that no player in this process writes: the app stopped while it ran.
+     * It keeps what reached the file and is marked interrupted.
+     */
+    private suspend fun finishOrphanTaps() {
+        for (row in dao.tapping()) {
+            if (row.id in taps) continue
+            val state = if (row.bytes > 0) com.magstrem.core.model.RecordingState.COMPLETED else com.magstrem.core.model.RecordingState.FAILED
+            dao.update(row.copy(state = state.name, error = RecordingRepository.INTERRUPTED))
         }
     }
 

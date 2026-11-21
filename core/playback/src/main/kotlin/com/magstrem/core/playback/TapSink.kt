@@ -41,6 +41,8 @@ class TapSink(
     private val accepting = AtomicBoolean(true)
     private val closed = AtomicBoolean(false)
     @Volatile private var error: String? = null
+    /** Why the caller ended it early (the bytes already queued are still written). */
+    @Volatile private var endReason: String? = null
     private val lock = Object()
 
     private val writer = Thread({ drain() }, "MagTapWriter").apply { isDaemon = true; start() }
@@ -78,7 +80,7 @@ class TapSink(
     /** Stops taking bytes, writes what is queued, flushes and closes the file. Safe to call more than once. */
     fun close(reason: String? = null): TapResult {
         if (closed.compareAndSet(false, true)) {
-            if (reason != null && error == null) error = reason
+            endReason = reason
             accepting.set(false)
             synchronized(lock) { lock.notifyAll() }
             queue.put(END)
@@ -86,7 +88,7 @@ class TapSink(
             runCatching { out.flush() }.onFailure { fail("The file could not be finished: ${it.javaClass.simpleName}") }
             runCatching { out.close() }
         }
-        val e = error
+        val e = error ?: endReason
         return TapResult(written.get(), complete = e == null && dropped.get() == 0L, error = e, dropped = dropped.get(), peakQueuedBytes = peak.get())
     }
 

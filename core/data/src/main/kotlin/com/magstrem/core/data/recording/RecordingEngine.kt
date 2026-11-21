@@ -209,7 +209,7 @@ class RecordingEngine @Inject constructor(
         dao.update(current.copy(state = state.name, bytes = bytes, recordedMs = recordedMs, error = message))
     }
 
-    private fun newFile(row: RecordingEntity): File {
+    internal fun newFile(row: RecordingEntity): File {
         val dir = File(storage.byId(row.storageId).path)
         val name = RecordingPlanner.fileName(row.startMillis, row.channelName, row.title, TimeZone.getDefault().getOffset(row.startMillis).toLong())
         var file = File(dir, name)

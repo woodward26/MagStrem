@@ -159,14 +159,28 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v12 validates`() {
+    @Test fun `v12 to v13 marks existing recordings as connection recordings`() {
+        helper.createDatabase(DB13, 12).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (1, 'p', 'M3U', 0, 0, 1)")
+            db.execSQL(
+                "INSERT INTO recording (playlistId, channelRemoteId, channelName, title, startMillis, stopMillis, prePaddingMs, postPaddingMs, state, storageId, bytes, recordedMs, createdAt) " +
+                    "VALUES (1, 'c', 'Chan', 'Show', 1, 2, 0, 0, 'COMPLETED', 'internal', 10, 5, 1)",
+            )
+        }
+        helper.runMigrationsAndValidate(DB13, 13, true, MIGRATION_12_13).use { db ->
+            db.query("SELECT mode, title FROM recording").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("CONNECTION"); assertThat(c.getString(1)).isEqualTo("Show") }
+        }
+    }
+
+    @Test fun `full chain v1 to v13 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 12, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 13, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).close()
     }
 
     private companion object {
         const val DB = "migration-test"
         const val DB12 = "migration-test-12"
+        const val DB13 = "migration-test-13"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"
