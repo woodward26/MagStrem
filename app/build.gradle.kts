@@ -10,8 +10,8 @@ android {
 
     defaultConfig {
         applicationId = "com.magstrem.tv"
-        versionCode = 58
-        versionName = "0.51.0"
+        versionCode = 59
+        versionName = "0.52.0"
         // Android TV devices are ARM. FFmpeg's native libraries cost ~7-8 MB per ABI, so x86/x86_64 are left
         // out (add them back to run on an x86 emulator).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

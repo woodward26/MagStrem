@@ -7,6 +7,34 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.52.0 (2026-11-21): recording without a second connection
+
+- **Record in the live player** now writes the file from the bytes the player already reads: the player's own
+  upstream is wrapped in a pass-through tap (`TapDataSource`, installed when a direct live stream is prepared) and
+  Record only attaches a file to it. No request, no second player, no re-prepare. Writing happens on its own thread
+  through a bounded queue (2 MB); if the storage cannot keep up for 250 ms, or a write fails (disk full, drive
+  removed), the recording stops there, is kept, and is marked "Incomplete: …"; playback is never held up. MPEG-TS files
+  start on a packet boundary; the duration comes from the stream's own timestamps.
+- **When it ends:** at the programme's end (an hour without a guide), "Stop recording" (the Record pill toggles), Stop
+  in Recordings, changing channel, or leaving the player. Handing the picture back to the guide preview keeps it
+  recording. A recording left by an app that was stopped is closed as interrupted on the next start.
+- **On screen:** a small "● REC 0:42" mark at the top right while recording; notices when it starts and how it ended.
+- **Room v13:** `recording.mode` (CONNECTION | TAP). The DVR engine, the scheduler and the connection-conflict check
+  only see CONNECTION rows, so a player recording never opens a request of its own.
+- **Not tapped (falls back to the DVR with its own connection, with the warning):** HLS/DASH, DRM, archive/catch-up
+  and disk-cached streams. Scheduled recordings while nothing plays still use one connection (then the only one).
+  Watching a channel that a scheduled recording is already downloading still opens a second stream (not addressed).
+  No user-picked (SAF) folder yet: storage choices are unchanged.
+  [TESTED: TapSinkTest (order, bounded peak, overflow, write error, double close, reason keeps queued bytes);
+  TapRecordingTest on a real ExoPlayer and a counting server (one request before, during and after recording;
+  file is an in-order run of the stream starting on a TS packet with every 188-byte sync intact; channel change and
+  release end it; a failing file ends it as incomplete while playback carries on; HLS not tapped);
+  RecordingRepositoryTest (no engine request, PTS duration, stop from Recordings, incomplete, interrupted);
+  MigrationTest v12→v13 and the full chain; ScreenshotTest: Record in the player shows REC, opens no second
+  connection, Stop ends it] Not run on a TV or against a real provider.
+
+Gate: GATE_LINE
+
 ## 0.51.0 (2026-11-21): cinematic, adaptive guide header
 
 - **Header:** the live preview in a rounded 16:9 window on the left (the programme's artwork, or the channel's logo,

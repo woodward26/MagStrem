@@ -7,6 +7,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.size
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.shortTitle
@@ -168,6 +170,7 @@ fun PlayerScreen(
     var sideTabsFocused by remember { mutableStateOf(false) }
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val recording by viewModel.recording.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -419,6 +422,10 @@ fun PlayerScreen(
 
         NumericOverlay(ui.numericPending, ui.numericNotFound, Modifier.align(Alignment.TopEnd).padding(40.dp))
 
+        // Recording from this stream: a small REC mark stays up at the top right, under the HUD's LIVE badge and
+        // above the stats card, so it never covers the channel header or the score.
+        recording?.let { rec -> RecIndicator(rec, Modifier.align(Alignment.TopEnd).padding(top = 104.dp, end = 48.dp)) }
+
         ui.lockedChannel?.let { locked ->
             com.magstrem.core.designsystem.BackLayer(onBack = viewModel::cancelLockPin)
             com.magstrem.core.designsystem.PinPad(
@@ -499,6 +506,7 @@ fun PlayerScreen(
                 timeshiftActive = viewModel.timeshiftActive,
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
+                recordingNow = recording != null,
                 // The programme on now, from its start, out of the channel's archive.
                 onStartOver = viewModel.startOverKey()?.let { key -> { onPlayCatchup(key) } },
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
@@ -741,6 +749,24 @@ private fun TopBar(
             if (channel.isFavorite) StatusPill("★ Favourite")
             player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
         }
+    }
+}
+
+/** REC and the time recorded so far, while this stream is being recorded (the header names the programme). */
+@Composable
+private fun RecIndicator(rec: LiveTapRecorder.Active, modifier: Modifier = Modifier) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(rec.id) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) } }
+    val elapsed = ((now - rec.startedAt) / 1_000).coerceAtLeast(0)
+    val clock = if (elapsed >= 3_600) "%d:%02d:%02d".format(elapsed / 3_600, elapsed / 60 % 60, elapsed % 60) else "%d:%02d".format(elapsed / 60, elapsed % 60)
+    Row(
+        modifier.clip(RoundedCornerShape(8.dp)).background(MagColors.scrim(0.78f)).padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Recording ${rec.title}, $clock" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MagColors.Live))
+        Text("REC", style = MagType.Tag.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = Color.White)
+        Text(clock, style = MagType.Tag.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = Color.White)
     }
 }
 
@@ -1075,6 +1101,7 @@ private fun Hud(
     behindLiveMs: () -> Long,
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
+    recordingNow: Boolean = false,
     onStartOver: (() -> Unit)? = null,
     onBoost: () -> Unit,
     onPicture: () -> Unit,
@@ -1163,7 +1190,7 @@ private fun Hud(
                     if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
                     if (onStartOver != null) item { MagButton("Start over", onStartOver, icon = MagIcons.History, compact = true) }
-                    item { MagButton("Record", onRecord, icon = MagIcons.Record, compact = true) }
+                    item { MagButton(if (recordingNow) "Stop recording" else "Record", onRecord, icon = MagIcons.Record, compact = true) }
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton("AI captions", onCaptions, compact = true) }
                     item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }

@@ -111,7 +111,7 @@ class ScreenshotTest {
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
-    @After fun stop() = server.close()
+    @After fun stop() { DemoContent.serveLive = false; server.close() }
 
     private fun waitFor(text: String, timeout: Long = 15_000) =
         runCatching { compose.waitUntil(timeout) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
@@ -1144,6 +1144,60 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Switched to backup source", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertThat(compose.onAllNodesWithText("All channels").fetchSemanticsNodes()).isEmpty() // still in the player
         shot("34-player-backup-source")
+    }
+
+    @Test fun `record in the player writes from the playing stream - no second connection, REC shown, Stop ends it`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("All channels", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        DemoContent.requested.clear()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(15_000) { DemoContent.requested.any { it.startsWith("/live/") } }
+        Thread.sleep(2500); compose.waitForIdle()
+        val streamsBefore = DemoContent.requested.filter { it.startsWith("/live/") }
+        assertThat(streamsBefore).hasSize(1)
+
+        press(Key.DirectionRight) // controls
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Record").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.DirectionDown) // the pills
+        Thread.sleep(300); compose.waitForIdle()
+        var n = 0
+        while (focused().substringBefore('|') != "Record" && n < 16) { press(Key.DirectionRight); n++ }
+        check(focused().substringBefore('|') == "Record") { "should reach Record, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("REC", 10_000)
+        waitFor("no second connection", 5_000)
+        Thread.sleep(2500); compose.waitForIdle()
+        shot("35-player-recording")
+        // Recording added no request: still the one connection the player opened.
+        assertThat(DemoContent.requested.filter { it.startsWith("/live/") }).isEqualTo(streamsBefore)
+
+        // The pill now stops it; the file is kept.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Stop recording").fetchSemanticsNodes().isNotEmpty() }
+        if (focused().substringBefore('|') != "Stop recording") { press(Key.DirectionRight); Thread.sleep(300); compose.waitForIdle() }
+        n = 0
+        while (focused().substringBefore('|') != "Stop recording" && n < 16) { press(Key.DirectionLeft); n++ }
+        check(focused().substringBefore('|') == "Stop recording") { "should be on Stop recording, got ${focused()}" }
+        press(Key.DirectionCenter)
+        // The notice stays a few seconds: note it whenever it is up while REC goes away. (This harness has no video
+        // decoders, so its player ends at once and the file stays empty: the bytes themselves are checked against a
+        // real ExoPlayer in core/player TapRecordingTest. Here: the flow, and that no second connection is opened.)
+        var saved = false
+        val seen = LinkedHashSet<String>()
+        runCatching {
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText("ecording", substring = true)).fetchSemanticsNodes()
+                    .forEach { n -> seen += n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString() }
+                if (compose.onAllNodesWithText("ecording of \"", substring = true).fetchSemanticsNodes().isNotEmpty()) saved = true
+                saved && compose.onAllNodesWithText("REC").fetchSemanticsNodes().isEmpty()
+            }
+        }.onFailure { throw AssertionError("saved=$saved rec=${compose.onAllNodesWithText("REC").fetchSemanticsNodes().size} focused=${focused()} seen=$seen", it) }
+        assertThat(DemoContent.requested.filter { it.startsWith("/live/") }).isEqualTo(streamsBefore)
     }
 
     @Test fun `sources - the same channel from another playlist, switched in place without leaving the player`() {

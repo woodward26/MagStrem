@@ -202,6 +202,16 @@ object DemoContent {
         if (shift == 0L) text else isoTime.replace(text) { m -> java.time.LocalDate.parse(m.groupValues[1]).plusDays(shift).toString() + "T" + m.groupValues[2] }
     }
 
+    /**
+     * When set, the main playlist's live streams answer with an endless-looking MPEG-TS stream (the clip repeated,
+     * chunked with no length, sent at about broadcast pace), for tests that need a channel actually playing.
+     */
+    @Volatile var serveLive = false
+    private val liveStream: ByteArray by lazy {
+        val clip = DemoContent::class.java.getResource("/ts/gop1s.ts")!!.readBytes()
+        ByteArray(clip.size * 30).also { b -> repeat(30) { i -> clip.copyInto(b, i * clip.size) } }
+    }
+
     /** Every path the demo server was asked for, in order (for tests that check which stream was opened). */
     val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
@@ -214,6 +224,8 @@ object DemoContent {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
                 // A backup provider with the same channels, whose streams answer (the main playlist's all answer 404).
                 path == "/backup/playlist.m3u" -> ok(m3u(baseUrl() + "backup/"), "audio/x-mpegurl")
+                serveLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
+                    .chunkedBody(Buffer().write(liveStream), 16 * 1024).throttleBody(24 * 1024L, 100, java.util.concurrent.TimeUnit.MILLISECONDS).build()
                 path.startsWith("/backup/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
                     .body(Buffer().write(ByteArray(188))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/guide.xml" -> ok(xmltv(baseUrl()), "application/xml")

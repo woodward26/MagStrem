@@ -118,15 +118,29 @@ class PlayerViewModel @Inject constructor(
     val notice: StateFlow<String?> = _notice.asStateFlow()
     fun clearNotice() { _notice.value = null }
 
-    /** Records the programme on air (from now, keeping the guide's end time) or the next hour without a guide. */
+    /** Records from the player's own connection (see [LiveTapRecorder]); app-scoped so the guide preview keeps it. */
+    private val tapRecorder = LiveTapRecorder(recordings, appScope).also { r -> r.onEnded = { msg -> _notice.value = msg } }
+    /** The recording being written from this player, for the REC indicator; null when none. */
+    val recording: StateFlow<LiveTapRecorder.Active?> = tapRecorder.active
+
+    /**
+     * Record in the player. A direct stream (MPEG-TS) is recorded from the bytes the player already reads: no second
+     * connection. Pressed again it stops. Streams the player cannot hand over (HLS, DASH, DRM) fall back to a DVR
+     * recording on its own connection, with a warning.
+     */
     fun recordCurrent() {
         val ch = _ui.value.channel ?: return
         val programme = _ui.value.nowNext.now
         viewModelScope.launch {
+            if (tapRecorder.active.value != null) { tapRecorder.stop(); return@launch }
+            val c = _controller.value
+            if (c != null && c.request?.channelId == ch.id && !timeshiftSwitched) {
+                tapRecorder.start(c, ch, programme)?.let { _notice.value = it; return@launch }
+            }
             val result = if (programme != null) recordings.schedule(ch, programme) else recordings.recordNow(ch, null, minutes = 60)
             _notice.value = when (result) {
                 is com.magstrem.core.model.ScheduleResult.Scheduled ->
-                    "Recording \"${result.recording.title}\". It uses a second connection: if your provider allows only one stream, playback or the recording may stop."
+                    "Recording \"${result.recording.title}\". This stream cannot be recorded from the player, so it uses a second connection: if your provider allows only one stream, playback or the recording may stop."
                 is com.magstrem.core.model.ScheduleResult.AlreadyScheduled -> "Already recording"
                 is com.magstrem.core.model.ScheduleResult.Rejected -> result.reason
             }
