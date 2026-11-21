@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.insertTextAtCursor
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setText
@@ -218,6 +219,7 @@ internal fun DpadFieldBox(
             .semantics {
                 contentDescription = label
                 setText { t -> onValueChange(t.text); true }
+                insertTextAtCursor { t -> onValueChange(value + t.text); true }
                 if (masked) password()
             },
     ) {
