@@ -7,6 +7,31 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.55.0 (2026-11-21): torrent streams through your own debrid account
+
+- **Debrid services:** Real-Debrid, TorBox and Premiumize, each with the viewer's own key (Settings → API keys, kept
+  in the vault; with several keys, Real-Debrid, then TorBox, then Premiumize is used). Add-on streams that are
+  torrents ("Debrid required") play through that account: the service fetches the file and returns an https link
+  that the normal player opens. MagStrem never downloads or shares torrents itself.
+- **Asked every time:** choosing such a stream asks "Play with <service>?", because it adds the torrent to the
+  viewer's list there. Without a key, the title page explains where to add one.
+- **Cached:** TorBox and Premiumize can say which torrents they already have; those streams show a **Cached** badge.
+  Real-Debrid disabled its cache check upstream, so it cannot be told in advance: a torrent it does not have yet is
+  reported as "fetching (x %), try again later" and stays in the viewer's Real-Debrid list. Premiumize adds an
+  uncached torrent to the viewer's transfers and says so.
+- **File choice:** the file the add-on named, else its file index, else the largest video file.
+- **Privacy:** keys, hashes and links are never logged or printed; the add-on stream keeps only a validated hash.
+  TorBox's download-link call takes the key as a URL parameter (its API's design); it goes over https only and is
+  never logged.
+  [TESTED: DebridTest against a mock server — hash validation and file choice; Real-Debrid add/select/wait/
+  unrestrict with the token only in the header, "fetching" and refused-token messages; TorBox batch cache check,
+  create/list/requestdl, refused key, not ready; Premiumize cache check, direct links, transfer added when not cached;
+  the repository's key choice, no-key message (nothing sent), invalid hash; AddonsTest keeps the hash and never prints
+  it] The title-page dialog and settings cards are not exercised by an automated test (the demo add-on offers no
+  torrents). Nothing was tried against the real services (no accounts here). Not run on a TV.
+
+Gate: GATE_LINE
+
 ## 0.54.0 (2026-11-21): Custom TV — channels made from your film library
 
 - **My channels** (Live guide → groups column → My channels): make a channel from a genre of your film library or a
