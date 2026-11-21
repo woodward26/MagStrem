@@ -176,6 +176,7 @@ class LivePlayerController internal constructor(
     @Volatile var onTapEnded: ((com.magstrem.core.playback.TapResult) -> Unit)? = null
 
     init {
+        liveCount.incrementAndGet()
         // The file stopped taking bytes: finish it now rather than at the next stop.
         streamTap.onSinkFailed = { failed -> detachTap(failed)?.let(::finishInBackground) }
     }
@@ -825,7 +826,10 @@ class LivePlayerController internal constructor(
             .build()
     }
 
+    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun release() {
+        if (released.compareAndSet(false, true)) liveCount.decrementAndGet()
         endTapIfAny()
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         captions.stop()
@@ -893,6 +897,9 @@ class LivePlayerController internal constructor(
     }
 
     companion object {
+        /** Players created and not yet released in this process (for the memory diagnostics). */
+        val liveCount = java.util.concurrent.atomic.AtomicInteger()
+
         /** Subtitles move at most this far either way. */
         const val MAX_SUBTITLE_OFFSET_MS = 60_000L
         private const val TAG = "MagPlayer"

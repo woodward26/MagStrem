@@ -40,7 +40,27 @@ class DiagnosticsViewModel @Inject constructor(
     diagnostics: CodecDiagnostics,
     private val support: com.magstrem.core.data.SupportReport,
     private val mediaSources: com.magstrem.core.data.media.MediaSourceRepository,
+    private val memoryDiagnostics: com.magstrem.core.data.MemoryDiagnostics,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+    private val _memory = MutableStateFlow<com.magstrem.core.data.MemorySnapshot?>(null)
+    /** The memory panel's last reading (measured when the screen opens and on Refresh). */
+    val memory: StateFlow<com.magstrem.core.data.MemorySnapshot?> = _memory
+
+    fun readMemory() = viewModelScope.launch(Dispatchers.Default) {
+        val images = coil3.SingletonImageLoader.get(appContext)
+        _memory.value = memoryDiagnostics.snapshot(
+            images.memoryCache?.let { it.size to it.maxSize }, images.diskCache?.size,
+            com.magstrem.core.player.LivePlayerController.liveCount.get(),
+        )
+    }
+
+    /** Frees what can be rebuilt (as Android asks in the background), then reads again. */
+    fun freeMemory() = viewModelScope.launch(Dispatchers.Default) {
+        memoryDiagnostics.freeNow()
+        coil3.SingletonImageLoader.get(appContext).memoryCache?.clear()
+        readMemory()
+    }
     /** How the titles read this session were sorted into Movies and TV Shows, per source (name, line). */
     val vodSorting: StateFlow<List<Pair<String, String>>> = MutableStateFlow(emptyList<Pair<String, String>>()).also { flow ->
         viewModelScope.launch {
@@ -72,6 +92,7 @@ class DiagnosticsViewModel @Inject constructor(
     }
 
     init {
+        readMemory()
         viewModelScope.launch(Dispatchers.Default) {
             _state.value = runCatching { DiagnosticsState.Ready(diagnostics.read()) }
                 .getOrElse { DiagnosticsState.Failed(it.message ?: it.javaClass.simpleName) }
@@ -85,6 +106,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val report by viewModel.report.collectAsStateWithLifecycle()
     val sorting by viewModel.vodSorting.collectAsStateWithLifecycle()
+    val memory by viewModel.memory.collectAsStateWithLifecycle()
     AmbientBackground {
         when (val s = state) {
             DiagnosticsState.Loading -> LoadingSpinner(Modifier.align(Alignment.Center))
@@ -99,6 +121,18 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     )
                 }
                 report?.let { msg -> item { Text(msg, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) } }
+                // Memory, measured on this TV now (RAM and storage kept apart).
+                item { SectionTitle("Memory") }
+                memory?.lines()?.forEach { (label, value) -> item(key = "mem-$label") { SettingRow(label, value, onClick = {}) } }
+                item {
+                    SettingRow("Refresh", null, { viewModel.readMemory() }, subtitle = "Read the figures again")
+                }
+                item {
+                    SettingRow(
+                        "Free memory now", null, { viewModel.freeMemory() },
+                        subtitle = "Drops what can be rebuilt (image and catalogue caches), as Android asks when the app is in the background. Playback and your data stay.",
+                    )
+                }
                 item { SectionTitle("Video decoders") }
                 items(s.caps.video) { d ->
                     SettingRow(

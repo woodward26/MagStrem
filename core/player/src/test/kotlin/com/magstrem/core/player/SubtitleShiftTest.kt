@@ -125,4 +125,13 @@ class SubtitleShiftTest {
         assertThat(ShiftedTextRenderer.shiftedPositionUs(1_000_000, 3_000)).isEqualTo(0)
         assertThat(ShiftedTextRenderer.shiftedPositionUs(5_000_000, -2_000)).isEqualTo(7_000_000)
     }
+
+    @Test fun `the live player count goes up on create and down once on release`() {
+        val before = LivePlayerController.liveCount.get()
+        val c = LivePlayerController(ApplicationProvider.getApplicationContext<Context>(), OkHttpClient(), scope, BufferProfile.BALANCED)
+        assertThat(LivePlayerController.liveCount.get()).isEqualTo(before + 1)
+        c.release()
+        c.release() // twice: counted once
+        assertThat(LivePlayerController.liveCount.get()).isEqualTo(before)
+    }
 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 class MagStremApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var memory: com.magstrem.core.common.MemoryManager
     @Inject lateinit var okHttp: OkHttpClient
     @Inject lateinit var scheduler: RefreshScheduler
     @Inject lateinit var epg: com.magstrem.core.data.EpgRepository
@@ -36,6 +37,21 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
     @Inject lateinit var crashRecorder: com.magstrem.core.data.CrashRecorder
 
     @com.magstrem.core.common.StartupCritical("crash handler and a memory check only; scheduling, guide checks and syncs run in the background")
+    /**
+     * Android asks for memory back: rebuildable caches are dropped by level (see MemoryManager). Players and the
+     * database are never touched here; Coil trims its own image cache through its own callbacks.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.magstrem.core.common.MemoryManager.levelOf(level)?.let { memory.trim(it) }
+    }
+
+    @Deprecated("Android still delivers it on some TVs")
+    override fun onLowMemory() {
+        @Suppress("DEPRECATION") super.onLowMemory()
+        memory.trim(com.magstrem.core.common.TrimLevel.CRITICAL)
+    }
+
     override fun onCreate() {
         super.onCreate()
         // First, so a crash anywhere after this is recorded (one file write; no work until something crashes).
