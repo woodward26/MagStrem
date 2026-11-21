@@ -7,6 +7,61 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.56.0 (2026-11-21): cinematic profiles, and memory that gives back when asked
+
+### Actor, studio and genre profiles
+
+- **Actor and crew pages** (select someone in a title's Cast or Crew): a full-width hero with their portrait, the
+  backdrop of their most popular title, what they are known for, how many titles they have and how many are in the
+  viewer's library. **Follow** keeps them in a local list (Room v15 `followed_person`; nothing is sent anywhere).
+  **Share** shows their TMDB page as a QR code for a phone, since a TV has no share sheet worth using. Tabs:
+  **Overview** (born / died / birthplace card, biography with Read more, Known for, In your library), **Filmography**
+  (filters All / Movies / TV shows / Acting / Directing / Writing / Production / Other crew / In library, only those
+  with something in them; sort Popular / Newest / Oldest / Rating / Title / In library first; grid or list) and
+  **Photos** (TMDB portraits, opened full screen). A title the library has opens its own page; any other title is
+  searched for in the sources, as before. Back from a title lands on it again with the tab, filter and sort kept.
+- **Library matching**, in order: TMDB id, IMDb id, then exact normalized title + the same year, only when nothing in
+  the library contradicts it. No fuzzy matching: a remake (another year) never matches, two films sharing a title and
+  year match neither, a series never matches a film. "In library ×2" when several sources have it.
+- **Known for** ranks by TMDB vote count within their main department (popularity is what trends this week).
+  Talk-show and news appearances (TMDB TV genres 10767 and 10763) are left out of the filmography.
+- **Studio pages** (title page → Explore → the studio): TMDB's company details (headquarters, country, parent,
+  description) and its most popular films and series, with In-library badges. Films only: TMDB lists networks, not
+  companies, for series. **Genre pages** (Explore → a genre): the viewer's films filed under that genre first, then
+  TMDB's most popular in it.
+- **Not built:** no verified badge, awards, notifications or "similar people": TMDB has no data for them, so none
+  is shown. Following has no effect beyond the label and the stored list yet (no row of followed people, no alerts).
+  The on-demand screens were not restyled to the profile look.
+  [TESTED: TmdbPeopleTest (one-request person page, roles and departments, talk shows dropped, company, discover,
+  genres); PeopleTest (matching order, remakes and ambiguous titles never match, credits merged per title, filters,
+  sorts, Known for, studio/genre matching and genre gathering); ProfileTextTest (birth line and age);
+  MigrationTest v14→v15 and the full chain; ScreenshotTest against a TMDB stand-in on the demo server: from Sintel's
+  cast to the actor page with Follow first, badges, Read more, Follow, Down to the tabs, Filmography, the In library
+  filter by D-pad, a title opened and Back landing on it, then the studio and genre pages] Nothing was tried against
+  the real TMDB in this environment. Not run on a TV.
+
+### Memory
+
+- **Trim when Android asks:** the app maps `onTrimMemory`/`onLowMemory` to four levels and passes them to every
+  rebuildable cache: the guide's programme panels, library catalogue pages (and, in the background, whole pools),
+  skip-segment answers, sports data and Fan View, Custom TV lineups and the profiles' library index. Each is rebuilt
+  on next use. Coil already trims its own image cache on these callbacks, so the app does not do it twice. Nothing
+  that is playing is touched.
+- **Bounded maps:** caches that grew for the life of the process now keep the most recently used entries only
+  (guide panels 300, catalogue pages 96, skip segments 200).
+- **Diagnostics → Memory:** measured values only, read when the screen opens or on Refresh: Java heap (used of max),
+  native heap, total PSS and graphics as Android reports them, the image memory cache (used of max), the image disk
+  cache and the database (marked as storage, not RAM), the number of live players, and the last memory pressure
+  Android reported. **Free memory now** runs the background-level trim and clears the image memory cache.
+- **Not built:** a slimmer row model for very large "All channels" lists, a cap on Details → Details hops, a rule
+  that pauses previews while a trailer plays, and any image-size policy beyond Coil's own. No on-device profiling or
+  heap dumps were taken (no TV here), so no limit was tuned from measurements and no saving is claimed.
+  [TESTED: MemoryTest (level mapping, LRU bound, trims reach every registered cache); MemoryDiagnosticsTest (a
+  snapshot reads real values, storage kept apart from RAM, Free memory now trims); SubtitleShiftTest checks the live
+  player count] Not run on a TV.
+
+Gate: GATE_LINE
+
 ## 0.55.0 (2026-11-21): torrent streams through your own debrid account
 
 - **Debrid services:** Real-Debrid, TorBox and Premiumize, each with the viewer's own key (Settings → API keys, kept
