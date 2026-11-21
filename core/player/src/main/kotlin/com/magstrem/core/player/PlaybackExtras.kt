@@ -69,7 +69,19 @@ internal class MagRenderersFactory(
     private val policy: AudioOutputPolicy? = null,
     /** False: no FFmpeg audio renderer, so only the TV's own audio decoders are used. */
     private val softwareAudio: Boolean = true,
+    /** Subtitle timing, applied in the text renderer (see [ShiftedTextRenderer]). */
+    private val subtitleShift: SubtitleShift? = null,
 ) : NextRenderersFactory(context) {
+    override fun buildTextRenderers(
+        context: Context, output: androidx.media3.exoplayer.text.TextOutput, outputLooper: android.os.Looper,
+        extensionRendererMode: Int, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        val start = out.size
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        val shift = subtitleShift ?: return
+        for (i in start until out.size) out[i] = ShiftedTextRenderer(out[i], shift)
+    }
+
     // Extension mode ON puts FFmpeg's audio renderer after the platform's, so it only plays what the TV cannot decode.
     override fun buildAudioRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,

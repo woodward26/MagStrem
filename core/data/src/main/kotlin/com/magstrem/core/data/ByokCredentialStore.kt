@@ -39,6 +39,7 @@ data class ByokConfigState(
     val tmdbMessage: String? = null,
     val omdbMask: String? = null,
     val youtubeMask: String? = null,
+    val openSubtitlesMask: String? = null,
     val weTrakrAppKeyMask: String? = null,
     /** A WeTrakr account is signed in on this TV (tokens from the device sign-in are stored). */
     val weTrakrSignedIn: Boolean = false,
@@ -91,6 +92,8 @@ class ByokCredentialStore @Inject constructor(
     fun omdbKey(): String? = synchronized(values) { values[OMDB_KEY] }
     /** The viewer's YouTube Data API key (sports highlights search); null when none was given. */
     fun youtubeKey(): String? = synchronized(values) { values[YOUTUBE_KEY] }
+    /** The viewer's OpenSubtitles.com API consumer key (subtitle search and download); null when none was given. */
+    fun openSubtitlesKey(): String? = synchronized(values) { values[OPENSUBTITLES_KEY] }
     fun weTrakrCredentials(): WeTrakrCredentials? = synchronized(values) {
         values[WT_APP_KEY]?.let { WeTrakrCredentials(it, values[WT_ACCESS]) }
     }
@@ -109,6 +112,7 @@ class ByokCredentialStore @Inject constructor(
     suspend fun setTmdbStatus(status: KeyStatus, message: String?) = edit { put(TMDB_STATUS, status.name); put(TMDB_MESSAGE, message.orEmpty()) }
     suspend fun setOmdb(key: String?) = edit { put(OMDB_KEY, key) }
     suspend fun setYoutube(key: String?) = edit { put(YOUTUBE_KEY, key) }
+    suspend fun setOpenSubtitles(key: String?) = edit { put(OPENSUBTITLES_KEY, key) }
 
     /** A new WeTrakr app key signs out the account (tokens belong to the app that issued them). */
     suspend fun setWeTrakrAppKey(key: String) = edit {
@@ -153,6 +157,7 @@ class ByokCredentialStore @Inject constructor(
             tmdbStatus = status(TMDB_STATUS, tmdb), tmdbMessage = values[TMDB_MESSAGE]?.takeIf { tmdb && it.isNotEmpty() },
             omdbMask = values[OMDB_KEY]?.let(::mask),
             youtubeMask = values[YOUTUBE_KEY]?.let(::mask),
+            openSubtitlesMask = values[OPENSUBTITLES_KEY]?.let(::mask),
             weTrakrAppKeyMask = values[WT_APP_KEY]?.let(::mask), weTrakrSignedIn = values[WT_REFRESH] != null,
             weTrakrStatus = status(WT_STATUS, wt), weTrakrMessage = values[WT_MESSAGE]?.takeIf { wt && it.isNotEmpty() },
         )
@@ -178,12 +183,13 @@ class ByokCredentialStore @Inject constructor(
         /** Same name as before 0.29, so existing OMDb keys stay. */
         private const val OMDB_KEY = "metadata:omdb"
         private const val YOUTUBE_KEY = "highlights:youtube"
+        private const val OPENSUBTITLES_KEY = "byok:opensubtitles:apiKey"
         private const val WT_APP_KEY = "byok:wetrakr:appKey"
         private const val WT_ACCESS = "byok:wetrakr:access"
         private const val WT_REFRESH = "byok:wetrakr:refresh"
         private const val WT_EXPIRES = "byok:wetrakr:expiresAt"
         private const val WT_STATUS = "byok:wetrakr:status"
         private const val WT_MESSAGE = "byok:wetrakr:message"
-        private val ALL = listOf(TMDB_KEY, TMDB_TOKEN, TMDB_STATUS, TMDB_MESSAGE, OMDB_KEY, YOUTUBE_KEY, WT_APP_KEY, WT_ACCESS, WT_REFRESH, WT_EXPIRES, WT_STATUS, WT_MESSAGE)
+        private val ALL = listOf(TMDB_KEY, TMDB_TOKEN, TMDB_STATUS, TMDB_MESSAGE, OMDB_KEY, YOUTUBE_KEY, OPENSUBTITLES_KEY, WT_APP_KEY, WT_ACCESS, WT_REFRESH, WT_EXPIRES, WT_STATUS, WT_MESSAGE)
     }
 }

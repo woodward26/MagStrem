@@ -157,6 +157,9 @@ class LivePlayerController internal constructor(
 
     private var current: PlaybackRequest? = null
 
+    /** Subtitle timing, read by the text renderer each frame. */
+    private val subtitleShift = SubtitleShift()
+
     // ---- Single-connection recording: a tap on the player's own reads (see StreamTap) ----
     /** Sees every byte this player reads from the provider; recording sets its sink. */
     val streamTap = StreamTap()
@@ -351,7 +354,7 @@ class LivePlayerController internal constructor(
             .setTargetBufferBytes(com.magstrem.core.playback.BufferBudget.targetBytes(am.memoryClass, am.isLowRamDevice, options.memoryShare))
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy, softwareAudio = options.softwareAudio).setDecoderManager(decoders)
+        val renderers = MagRenderersFactory(context, gain, tap, audioDelay, audioPolicy, softwareAudio = options.softwareAudio, subtitleShift = subtitleShift).setDecoderManager(decoders)
             .setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         player = ExoPlayer.Builder(context, renderers)
@@ -535,26 +538,33 @@ class LivePlayerController internal constructor(
         _state.update { it.copy(speed = speed) }
     }
 
+    /** The sideloaded file the viewer just added: marked default so it is the one shown. */
+    private var chosenSideload: String? = null
+
     /**
-     * Moves the external subtitles by [offsetMs] (positive = later). The files are re-written shifted and
-     * re-attached at the current position, so this causes a short rebuffer. Embedded tracks cannot be moved.
+     * Moves the subtitles by [offsetMs] (positive = later, negative = earlier), embedded and external tracks alike.
+     * Applied in the text renderer: no re-prepare and no rebuffer. Kept across channels and items until changed.
      */
     fun setSubtitleOffset(offsetMs: Long) {
+        val ms = offsetMs.coerceIn(-MAX_SUBTITLE_OFFSET_MS, MAX_SUBTITLE_OFFSET_MS)
+        subtitleShift.offsetMs = ms
+        _state.update { it.copy(subtitleOffsetMs = ms) }
+    }
+
+    /**
+     * Adds a subtitle file found while playing (OpenSubtitles, a local file) and switches to it. The stream is
+     * prepared again at the current position, so this one change rebuffers briefly.
+     */
+    fun addSubtitle(sub: ExternalSubtitle) {
         val c = current ?: return
-        val originals = c.subtitles.filter { !it.embeddedCopy }
-        if (originals.isEmpty()) return
-        scope.launch {
-            val shifted = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { originals.map { subtitleLoader.shifted(it, offsetMs) } }
-            }.getOrElse { e ->
-                Log.w(TAG, "subtitle shift failed: ${e.javaClass.simpleName}")
-                return@launch
-            }
-            if (current !== c) return@launch
-            sideloaded = shifted
-            _state.update { it.copy(subtitleOffsetMs = offsetMs) }
-            prepare(c.copy(startPositionMs = player.currentPosition), keepSubtitles = true)
-        }
+        if (sideloaded.any { it.url == sub.url }) return
+        sideloaded = sideloaded + sub
+        chosenSideload = sub.url
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(sub.language).build()
+        _state.update { it.copy(subtitlesEnabled = true) }
+        prepare(c.copy(subtitles = c.subtitles + sub, startPositionMs = player.currentPosition), keepSubtitles = true)
     }
 
     /** Thumbnail source for scrubbing the current on-demand item, or null when not possible. */
@@ -613,7 +623,7 @@ class LivePlayerController internal constructor(
             else -> http
         }
         val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(appContext, upstream)
-        if (!keepSubtitles) sideloaded = request.subtitles.filter { !it.embeddedCopy }
+        if (!keepSubtitles) { sideloaded = request.subtitles.filter { !it.embeddedCopy }; chosenSideload = null }
         val item = MediaItem.Builder()
             .setUri(request.url)
             // Protected IPTV streams are DASH almost without exception, often behind URLs that do not say so.
@@ -621,7 +631,8 @@ class LivePlayerController internal constructor(
             .setSubtitleConfigurations(
                 sideloaded.map { sub ->
                     MediaItem.SubtitleConfiguration.Builder(sub.url.toUri())
-                        .setMimeType(sub.mimeType).setLanguage(sub.language).setLabel(sub.label).build()
+                        .setMimeType(sub.mimeType).setLanguage(sub.language).setLabel(sub.label)
+                        .setSelectionFlags(if (sub.url == chosenSideload) C.SELECTION_FLAG_DEFAULT else 0).build()
                 },
             )
             .apply {
@@ -882,6 +893,8 @@ class LivePlayerController internal constructor(
     }
 
     companion object {
+        /** Subtitles move at most this far either way. */
+        const val MAX_SUBTITLE_OFFSET_MS = 60_000L
         private const val TAG = "MagPlayer"
         private const val LIVE_MIN_SPEED = 0.97f
         private const val LIVE_MAX_SPEED = 1.03f

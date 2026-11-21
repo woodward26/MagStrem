@@ -294,7 +294,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
             GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Subtitle timing", style = MaterialTheme.typography.titleLarge)
-                    Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s · applies to external subtitle files", color = MagColors.TextSecondary)
+                    Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s · moves every subtitle track, without rebuffering", color = MagColors.TextSecondary)
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MagButton("−0.5 s", { viewModel.nudgeSubtitles(-500) }, Modifier.focusRequester(panelFocus))
                         MagButton("+0.5 s", { viewModel.nudgeSubtitles(500) })

@@ -60,6 +60,8 @@ data class ApiKeysForm(
     val omdbKey: String = "",
     val youtubeKey: String = "",
     val youtubeResult: String? = null,
+    val openSubtitlesKey: String = "",
+    val openSubtitlesResult: String? = null,
     val weTrakrKey: String = "",
     val tmdbResult: String? = null,
     val omdbResult: String? = null,
@@ -116,6 +118,15 @@ class ApiKeysViewModel @Inject constructor(
     }
 
     fun clearYoutube() = busy { vault.setYoutube(""); _form.update { it.copy(youtubeResult = "YouTube key removed") } }
+
+    fun saveOpenSubtitles() = busy {
+        val k = _form.value.openSubtitlesKey
+        if (k.isBlank()) return@busy
+        vault.setOpenSubtitles(k)
+        _form.update { it.copy(openSubtitlesKey = "", openSubtitlesResult = "OpenSubtitles key saved") }
+    }
+
+    fun clearOpenSubtitles() = busy { vault.setOpenSubtitles(""); _form.update { it.copy(openSubtitlesResult = "OpenSubtitles key removed") } }
 
     fun testWeTrakr() = busy {
         val r = weTrakr.testAppKey(_form.value.weTrakrKey.ifBlank { null })
@@ -219,6 +230,18 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Save", viewModel::saveYoutube, enabled = !form.busy && form.youtubeKey.isNotBlank())
                             if (keys.youtubeMask != null) MagButton("Clear key", viewModel::clearYoutube, enabled = !form.busy)
+                        }
+                    }
+                }
+                item {
+                    KeyCard(
+                        "OpenSubtitles", "Find subtitles for films and episodes (your opensubtitles.com API key; without signing in, a free key allows a few downloads a day)",
+                        if (keys.openSubtitlesMask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(keys.openSubtitlesMask), null, form.openSubtitlesResult,
+                    ) {
+                        TvTextField(form.openSubtitlesKey, { v -> viewModel.edit { it.copy(openSubtitlesKey = v) } }, "OpenSubtitles API key", Modifier.fillMaxWidth(), isPassword = true)
+                        Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MagButton("Save", viewModel::saveOpenSubtitles, enabled = !form.busy && form.openSubtitlesKey.isNotBlank())
+                            if (keys.openSubtitlesMask != null) MagButton("Clear key", viewModel::clearOpenSubtitles, enabled = !form.busy)
                         }
                     }
                 }
