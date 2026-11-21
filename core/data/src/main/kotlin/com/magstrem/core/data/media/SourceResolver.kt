@@ -48,6 +48,8 @@ data class VodSource(
     val sizeBytes: Long? = null,
     /** The add-on's place in the viewer's add-on order (0 first); library copies come before any add-on anyway. */
     val priority: Int = Int.MAX_VALUE,
+    /** A torrent stream the viewer's debrid service already has (plays at once); null when unknown. */
+    val debridCached: Boolean? = null,
 ) {
     override fun toString() = "VodSource($id, $kind, $provider)"
 }
@@ -66,9 +68,13 @@ class SourceResolver @Inject constructor(
     private val sources: MediaSourceRepository,
     private val library: LibraryRepository,
     private val progress: ProgressRepository,
+    private val debrid: com.magstrem.core.data.debrid.DebridRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
     private val chosen = ConcurrentHashMap<String, AddonStream>()
+
+    /** The debrid service torrent streams play through, or null when the viewer set none. */
+    fun debridService(): com.magstrem.core.data.debrid.DebridProvider? = debrid.active()
 
     fun resolve(item: MediaItem, imdbOverride: String? = null): Flow<List<VodSource>> = channelFlow {
         val found = LinkedHashMap<String, VodSource>()
@@ -96,6 +102,9 @@ class SourceResolver @Inject constructor(
                 launch {
                     val streams = withTimeoutOrNull(15_000) { withContext(io) { runCatching { addon.streams(type, id) }.getOrDefault(emptyList()) } }.orEmpty()
                     if (streams.isEmpty()) return@launch
+                    // Torrents the viewer's debrid service already has are marked (TorBox and Premiumize can tell).
+                    val cached = streams.mapNotNull { it.infoHash }.takeIf { it.isNotEmpty() && debrid.active() != null }
+                        ?.let { withTimeoutOrNull(8_000) { debrid.cached(it) } }
                     add(streams.mapIndexed { i, s ->
                         val sourceId = "addon:${addon.manifest.id}:$type:$id:$i"
                         chosen[sourceId] = s
@@ -105,6 +114,7 @@ class SourceResolver @Inject constructor(
                             playability = s.playability, externalUrl = s.externalUrl,
                             sizeBytes = com.magstrem.core.model.StreamPlayability.sizeBytes(s.description) ?: com.magstrem.core.model.StreamPlayability.sizeBytes(s.name),
                             priority = rankOf[addon.sourceId] ?: Int.MAX_VALUE,
+                            debridCached = s.infoHash?.let { h -> cached?.get(h) },
                         )
                     })
                 }
@@ -114,10 +124,18 @@ class SourceResolver @Inject constructor(
 
     /** The player request for an add-on stream chosen from [resolve], resuming [item] unless [fromStart]. Null if unknown. */
     suspend fun request(sourceId: String, item: MediaItem, fromStart: Boolean): PlaybackRequest? {
-        val s = chosen[sourceId]?.takeIf { it.playability == com.magstrem.core.model.StreamPlayability.DIRECT } ?: return null
+        val s = chosen[sourceId] ?: return null
+        // A torrent plays through the viewer's debrid service: it gives an https link (throws DebridException, with
+        // a message for the viewer, when it cannot yet). The screens ask before this adds it to their account.
+        val url = when (s.playability) {
+            com.magstrem.core.model.StreamPlayability.DIRECT -> s.url
+            com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> debrid.resolve(s.infoHash ?: return null, s.fileIdx, s.fileName)
+            else -> return null
+        }
         val resume = if (fromStart) null else (item.progress ?: runCatching { progress.resolve(item) }.getOrNull())
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
-        return PlaybackRequest(channelId = -1, url = s.url, headers = s.headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles)
+        val headers = if (s.playability == com.magstrem.core.model.StreamPlayability.DIRECT) s.headers else emptyMap()
+        return PlaybackRequest(channelId = -1, url = url, headers = headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles)
     }
 
     private suspend fun stremioId(item: MediaItem, imdbOverride: String?): Pair<String, String>? = when (item.type) {

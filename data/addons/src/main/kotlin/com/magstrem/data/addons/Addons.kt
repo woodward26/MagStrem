@@ -29,8 +29,9 @@ import java.net.URLEncoder
  * Add-ons are **declarative**: a manifest plus JSON responses at `/{resource}/{type}/{id}.json`. Nothing an
  * add-on returns is ever executed; it can only describe catalogues, metadata, stream URLs and subtitle
  * files. Permission boundaries:
- *  - only http(s) manifests, catalogues, stream and subtitle URLs are accepted (no torrents/infoHash,
- *    usenet, archives, YouTube ids or external web pages);
+ *  - only http(s) manifests, catalogues, stream and subtitle URLs are played directly; a torrent (infoHash) is
+ *    kept only as its hash, to be played through the viewer's own debrid account (never fetched by the app);
+ *    usenet, archives and YouTube ids are left out, web pages open in a browser;
  *  - stream request headers from `proxyHeaders` are limited to [ALLOWED_HEADERS];
  *  - the user sees [AddonPermissions] (what it provides, adult/P2P flags) before installing.
  * MagStrem bundles no add-ons and provides no content.
@@ -157,12 +158,21 @@ data class AddonStream(
     val playability: com.magstrem.core.model.StreamPlayability = com.magstrem.core.model.StreamPlayability.DIRECT,
     /** The web page for [StreamPlayability.EXTERNAL_ONLY] streams. */
     val externalUrl: String? = null,
+    /** The torrent's info hash for [StreamPlayability.DEBRID_REQUIRED] streams (40 hex or 32 base32). Never logged. */
+    val infoHash: String? = null,
+    /** Which file of the torrent the stream is (0-based, the torrent's order), when the add-on says. */
+    val fileIdx: Int? = null,
+    /** The file's name, when the add-on gives it (`behaviorHints.filename`). */
+    val fileName: String? = null,
 ) {
     // Stream addresses and torrent hashes are never printed.
     override fun toString() = "AddonStream(addon=$addon, name=$name, playability=$playability)"
 }
 
 /** Request headers an add-on may ask for on its stream URLs; anything else (e.g. Host, Authorization) is dropped. */
+/** A BitTorrent info hash as add-ons send it: 40 hex characters or 32 base32 characters (lower-cased first). */
+private val HASH = Regex("^([0-9a-f]{40}|[a-z2-7]{32})$")
+
 val ALLOWED_HEADERS = setOf("user-agent", "referer", "origin", "cookie", "accept", "accept-language")
 
 /**
@@ -286,7 +296,8 @@ class StremioAddonClient(
         if (!manifest.provides("stream", type, id)) return emptyList()
         return get(resourcePath("stream", type, id)).arr("streams").mapNotNull { it as? JsonObject }.mapNotNull { s ->
             // Every kind is classified: direct links play, torrents and web pages are offered with what they need,
-            // YouTube ids and unknown kinds are left out. The hash itself is not kept: only that there is one.
+            // YouTube ids and unknown kinds are left out. A torrent keeps its hash (validated, never printed) and which
+            // file the add-on meant, for the viewer's debrid service.
             val playability = com.magstrem.core.model.StreamPlayability.of(s.s("url"), s.s("infoHash"), s.s("externalUrl"), s.s("ytId"))
             if (playability == com.magstrem.core.model.StreamPlayability.UNPLAYABLE) return@mapNotNull null
             val headers = (s.obj("behaviorHints")?.obj("proxyHeaders")?.obj("request")).orEmpty()
@@ -298,6 +309,9 @@ class StremioAddonClient(
                 subtitles = subtitlesFrom(s.arr("subtitles")),
                 playability = playability,
                 externalUrl = s.s("externalUrl")?.takeIf { playability == com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY },
+                infoHash = s.s("infoHash")?.trim()?.lowercase()?.takeIf { playability == com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED && HASH.matches(it) },
+                fileIdx = (s["fileIdx"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.takeIf { it >= 0 },
+                fileName = s.obj("behaviorHints")?.s("filename"),
             )
         }
     }

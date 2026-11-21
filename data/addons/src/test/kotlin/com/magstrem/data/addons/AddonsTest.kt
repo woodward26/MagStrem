@@ -136,7 +136,10 @@ class AddonsTest {
         assertThat(hd.subtitles.map { it.language }).containsExactly("eng")
         // No stream address or torrent hash in anything printed.
         streams.forEach { s -> assertThat(s.toString()).doesNotContain("cdn.example"); assertThat(s.toString()).doesNotContain("abcdef0123") }
-        assertThat(streams.single { it.playability == com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED }.url).isEmpty() // nothing to play directly
+        val torrent = streams.single { it.playability == com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED }
+        assertThat(torrent.url).isEmpty() // nothing to play directly
+        assertThat(torrent.infoHash).isEqualTo("abcdef0123456789abcdef0123456789abcdef01") // kept for the viewer's debrid service
+        assertThat(torrent.toString()).doesNotContain("abcdef0123") // never printed
         assertThat(streams.single { it.playability == com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY }.externalUrl).isEqualTo("https://watch.example/nosferatu")
         assertThat(films.streams("movie", "ex2").map { it.playability }).containsExactly(com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED)
         assertThat(films.streams("tv", "ex1")).isEmpty() // not a type it serves
