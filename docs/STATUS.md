@@ -26,7 +26,7 @@ lint, but has not been run.
   air with what follows, and the New channel form] Playing a channel's film was not exercised by a test (the test
   harness cannot play the demo films). Not run on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 708 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.53.0 (2026-11-21): subtitles found and timed on the TV, a keyboard for the remote
 
