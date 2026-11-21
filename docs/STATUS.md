@@ -33,7 +33,7 @@ lint, but has not been run.
   MigrationTest v12→v13 and the full chain; ScreenshotTest: Record in the player shows REC, opens no second
   connection, Stop ends it] Not run on a TV or against a real provider.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 687 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.51.0 (2026-11-21): cinematic, adaptive guide header
 
