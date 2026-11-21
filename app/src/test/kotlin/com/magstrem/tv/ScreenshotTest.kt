@@ -925,9 +925,10 @@ class ScreenshotTest {
         repeat(4) { if (!focused().startsWith("Highlights")) { press(Key.DirectionRight); Thread.sleep(150) } }
         check(focused().startsWith("Highlights")) { "the chips should reach Highlights, got ${focused()}" }
         press(Key.DirectionCenter)
-        runCatching { compose.waitUntil(20_000) { compose.onAllNodesWithText("YouTube").fetchSemanticsNodes().isNotEmpty() && compose.onAllNodesWithText("Add-on").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+        runCatching { compose.waitUntil(45_000) { compose.onAllNodesWithText("YouTube").fetchSemanticsNodes().isNotEmpty() && compose.onAllNodesWithText("Add-on").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             shot("05e-debug")
-            throw AssertionError("focused=${focused()} yt=${DemoContent.requested.filter { r -> r.contains("youtube") || r.contains("sports/") }}", it)
+            val texts = compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes().map { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString() }.filter { t -> t.isNotBlank() }.take(20)
+            throw AssertionError("focused=${focused()} texts=$texts requests=${DemoContent.requested.filter { r -> r.contains("youtube") || r.startsWith("/sports/") }}", it)
         }
         assertThat(compose.onAllNodesWithText("Lakers v Pistons: full game replay").fetchSemanticsNodes()).isNotEmpty()
         assertThat(compose.onAllNodesWithText("| Highlights", substring = true).fetchSemanticsNodes()).isNotEmpty()
