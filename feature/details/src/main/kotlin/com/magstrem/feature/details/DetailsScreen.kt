@@ -169,14 +169,15 @@ fun DetailsScreen(
     LaunchedEffect(item?.key, playTarget?.key) { if (!landed && playTarget != null) landed = playFocus.requestWhenReady() }
     // A source chosen in a list: a library copy plays as itself, an add-on stream as the title it was found for.
     // Only direct streams reach the player: a torrent explains what it needs, a web page opens in the browser.
-    var needsDebrid by remember { mutableStateOf<VodSource?>(null) }
+    var needsDebrid by remember { mutableStateOf<Pair<MediaItem, VodSource>?>(null) }
+    val debridService = remember { viewModel.debridService() }
     var externalNote by remember { mutableStateOf<String?>(null) }
     var trailerNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(trailerNote) { if (trailerNote != null) { kotlinx.coroutines.delay(5_000); trailerNote = null } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val playSource: (MediaItem, VodSource) -> Unit = { forItem, src ->
         when (src.playability) {
-            com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> needsDebrid = src
+            com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> needsDebrid = forItem to src
             com.magstrem.core.model.StreamPlayability.EXTERNAL_ONLY -> src.externalUrl?.let { url ->
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { externalNote = "This TV has no web browser to open that link." }
@@ -260,18 +261,34 @@ fun DetailsScreen(
             trailerNote?.let { note ->
                 com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp)) { Text(note, style = MaterialTheme.typography.bodyLarge) }
             }
-            needsDebrid?.let { src ->
-                val close = remember { FocusRequester() }
-                LaunchedEffect(src.id) { close.requestWhenReady() }
+            needsDebrid?.let { (forItem, src) ->
+                val first = remember { FocusRequester() }
+                LaunchedEffect(src.id) { first.requestWhenReady() }
                 androidx.activity.compose.BackHandler { needsDebrid = null }
-                com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.Center).width(560.dp)) {
+                com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.Center).width(600.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("This stream needs a debrid service", style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            "${src.provider} lists it as a torrent. Set up a debrid service on ${src.provider}'s own web page; it will then list direct links that play here. MagStrem does not play torrents itself.",
-                            style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
-                        )
-                        com.magstrem.core.designsystem.MagButton("OK", { needsDebrid = null }, modifier = Modifier.focusRequester(close))
+                        if (debridService != null) {
+                            // Asked every time: playing adds the torrent to the viewer's own account.
+                            Text("Play with ${debridService.label}?", style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                "${src.provider} lists this as a torrent. ${debridService.label} fetches it into your account and gives a normal link that " +
+                                    "plays here (MagStrem never downloads or shares torrents itself). This adds it to your ${debridService.label} list." +
+                                    if (src.debridCached == true) " It is already cached, so it should start at once." else "",
+                                style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                            )
+                            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                com.magstrem.core.designsystem.MagButton("Play with ${debridService.label}", { needsDebrid = null; onPlaySource(forItem, src.id) }, modifier = Modifier.focusRequester(first))
+                                com.magstrem.core.designsystem.MagButton("Cancel", { needsDebrid = null })
+                            }
+                        } else {
+                            Text("This stream needs a debrid service", style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                "${src.provider} lists it as a torrent. Add your Real-Debrid, TorBox or Premiumize key in Settings → API keys to play it through " +
+                                    "your account, or set one up on ${src.provider}'s own page so it lists direct links. MagStrem does not play torrents itself.",
+                                style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                            )
+                            com.magstrem.core.designsystem.MagButton("OK", { needsDebrid = null }, modifier = Modifier.focusRequester(first))
+                        }
                     }
                 }
             }
@@ -475,6 +492,7 @@ private fun SourceRow(src: VodSource, modifier: Modifier, onClick: () -> Unit, o
                 src.playability.chip?.takeIf { src.kind == SourceKind.ADDON }?.let { chip ->
                     OutlineBadge(chip, color = when (src.playability) { com.magstrem.core.model.StreamPlayability.DIRECT -> MagColors.Sky; com.magstrem.core.model.StreamPlayability.DEBRID_REQUIRED -> MagColors.Amber; else -> MagColors.TextSecondary })
                 }
+                if (src.debridCached == true) OutlineBadge("Cached", color = MagColors.Success)
             }
             Text(src.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val badges = src.tags.badges + listOfNotNull(src.tags.release?.takeIf { it != "REMUX" })

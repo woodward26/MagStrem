@@ -189,4 +189,7 @@ class DetailsViewModel @Inject constructor(
         progress.markWatched(item, watched = item.progress?.completed != true)
         reload()
     }
+
+    /** The viewer's debrid service for torrent streams, or null when none is set. */
+    fun debridService(): com.magstrem.core.data.debrid.DebridProvider? = resolver.debridService()
 }

@@ -62,6 +62,9 @@ data class ApiKeysForm(
     val youtubeResult: String? = null,
     val openSubtitlesKey: String = "",
     val openSubtitlesResult: String? = null,
+    /** Debrid keys being typed, and the last answer, by service. */
+    val debridKeys: Map<com.magstrem.core.data.debrid.DebridProvider, String> = emptyMap(),
+    val debridResult: Map<com.magstrem.core.data.debrid.DebridProvider, String> = emptyMap(),
     val weTrakrKey: String = "",
     val tmdbResult: String? = null,
     val omdbResult: String? = null,
@@ -124,6 +127,18 @@ class ApiKeysViewModel @Inject constructor(
         if (k.isBlank()) return@busy
         vault.setOpenSubtitles(k)
         _form.update { it.copy(openSubtitlesKey = "", openSubtitlesResult = "OpenSubtitles key saved") }
+    }
+
+    fun saveDebrid(p: com.magstrem.core.data.debrid.DebridProvider) = busy {
+        val k = _form.value.debridKeys[p].orEmpty()
+        if (k.isBlank()) return@busy
+        vault.setDebrid(p, k)
+        _form.update { it.copy(debridKeys = it.debridKeys - p, debridResult = it.debridResult + (p to "${p.label} key saved")) }
+    }
+
+    fun clearDebrid(p: com.magstrem.core.data.debrid.DebridProvider) = busy {
+        vault.setDebrid(p, "")
+        _form.update { it.copy(debridResult = it.debridResult + (p to "${p.label} key removed")) }
     }
 
     fun clearOpenSubtitles() = busy { vault.setOpenSubtitles(""); _form.update { it.copy(openSubtitlesResult = "OpenSubtitles key removed") } }
@@ -242,6 +257,22 @@ fun ApiKeysSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrations.Se
                         Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Save", viewModel::saveOpenSubtitles, enabled = !form.busy && form.openSubtitlesKey.isNotBlank())
                             if (keys.openSubtitlesMask != null) MagButton("Clear key", viewModel::clearOpenSubtitles, enabled = !form.busy)
+                        }
+                    }
+                }
+                // Debrid services: torrent streams from add-ons play through the viewer's own account (the first key set is used).
+                com.magstrem.core.data.debrid.DebridProvider.entries.forEach { p ->
+                    item(key = "debrid-${p.name}") {
+                        val mask = keys.debridMasks[p]
+                        KeyCard(
+                            p.label, "Plays add-on torrent streams through your ${p.label} account (asks each time, since it adds them to your list)",
+                            if (mask != null) KeyStatus.SAVED else KeyStatus.NOT_CONFIGURED, listOfNotNull(mask), null, form.debridResult[p],
+                        ) {
+                            TvTextField(form.debridKeys[p].orEmpty(), { v -> viewModel.edit { it.copy(debridKeys = it.debridKeys + (p to v)) } }, "${p.label} API key", Modifier.fillMaxWidth(), isPassword = true, onScreenKeyboard = true)
+                            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MagButton("Save", { viewModel.saveDebrid(p) }, enabled = !form.busy && form.debridKeys[p].orEmpty().isNotBlank())
+                                if (mask != null) MagButton("Clear key", { viewModel.clearDebrid(p) }, enabled = !form.busy)
+                            }
                         }
                     }
                 }

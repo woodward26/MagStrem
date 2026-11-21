@@ -68,8 +68,11 @@ a Retry tile. Removing an add-on deletes its pages.
 ## The sources list on a title page
 
 - **Your library & provider** first (the default Play), then one section per add-on.
-- Chips: **Direct** plays here. **Debrid required** is a torrent: set up a debrid service on the add-on's own page and
-  it will list direct links instead; MagStrem does not play torrents. **Opens externally** opens the TV's browser.
+- Chips: **Direct** plays here. **Debrid required** is a torrent: with a Real-Debrid, TorBox or Premiumize key in
+  Settings → API keys it plays through the viewer's own account after a confirmation (it adds the torrent to their
+  list); the service fetches it and returns an https link. **Cached** marks torrents TorBox/Premiumize already have
+  (Real-Debrid has no cache check any more). Without a key, set up a debrid service on the add-on's own page instead.
+  MagStrem never downloads or shares torrents itself. **Opens externally** opens the TV's browser.
 - **Only playable** is on by default and hides the last two kinds; switch it off to see them with their chips. The
   choice is remembered.
 - YouTube links are never listed (they do not play outside YouTube's own app).
