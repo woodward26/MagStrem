@@ -40,7 +40,7 @@ lint, but has not been run.
   the custom one fails, nothing sent to a public resolver on System default, DNS-JSON parsing, the request shape
   against a local server, switching drops cached answers)] Not tried on a network that blocks DNS.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 672 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.49.0 (2026-11-19): three-pane catch-up guide
 
