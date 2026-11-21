@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.54.0 (2026-11-21): Custom TV — channels made from your film library
+
+- **My channels** (Live guide → groups column → My channels): make a channel from a genre of your film library or a
+  word in the title (e.g. "Christmas"). Each channel loops its films end to end on a fixed schedule that starts when
+  it is made; the order is a shuffle fixed for the channel. The list shows what is on; the detail shows the film on
+  now with its times and the next six. Delete removes it. Room v14 table `custom_channel` stores only the recipe and
+  the start time; the schedule is computed (nothing grows over time).
+- **Watching** opens the on-demand player tuned like live TV: the scheduled film starts at the point the schedule is
+  at, and when it ends the next one comes on. A line in the player says the channel and what is next. Films whose
+  source gives no running time count as 100 minutes and the times are marked approximate. Channel viewing adds
+  nothing to Continue Watching and sends no scrobbles. Channels always use the standard player.
+- **Not built:** custom channels are not rows in the guide grid itself (they are a list beside it), folder recipes
+  have no picker in the UI yet (the data layer supports them), and series/episodes are not used (films only).
+  [TESTED: CustomScheduleTest (slot and offset, loops before/after the start, back-to-back guide slots, fixed shuffle);
+  CustomTvRepositoryTest (create, lineup of playable titles, mid-film tune-in, keyword, rename, delete, empty
+  recipe); MigrationTest v13→v14 and the full chain; ScreenshotTest: My channels from the guide shows the channel on
+  air with what follows, and the New channel form] Playing a channel's film was not exercised by a test (the test
+  harness cannot play the demo films). Not run on a TV.
+
+Gate: GATE_LINE
+
 ## 0.53.0 (2026-11-21): subtitles found and timed on the TV, a keyboard for the remote
 
 - **Subtitle timing without rebuffering:** the player's text renderer is wrapped (Media3 `ForwardingRenderer`) and
