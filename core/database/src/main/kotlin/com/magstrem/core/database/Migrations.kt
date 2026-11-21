@@ -162,3 +162,13 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
         db.execSQL("ALTER TABLE `recording` ADD COLUMN `mode` TEXT NOT NULL DEFAULT 'CONNECTION'")
     }
 }
+
+/** v14: the viewer's own channels made from their library (Custom TV). */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `custom_channel` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`kind` TEXT NOT NULL, `value` TEXT NOT NULL, `sourceId` INTEGER, `label` TEXT, `epochMs` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+        )
+    }
+}

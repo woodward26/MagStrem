@@ -172,15 +172,31 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v13 validates`() {
+    @Test fun `v13 to v14 adds custom channels and keeps recordings`() {
+        helper.createDatabase(DB14, 13).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (1, 'p', 'M3U', 0, 0, 1)")
+            db.execSQL(
+                "INSERT INTO recording (playlistId, channelRemoteId, channelName, title, startMillis, stopMillis, prePaddingMs, postPaddingMs, state, storageId, bytes, recordedMs, createdAt, mode) " +
+                    "VALUES (1, 'c', 'Chan', 'Show', 1, 2, 0, 0, 'COMPLETED', 'internal', 10, 5, 1, 'TAP')",
+            )
+        }
+        helper.runMigrationsAndValidate(DB14, 14, true, MIGRATION_13_14).use { db ->
+            db.execSQL("INSERT INTO custom_channel (name, kind, value, epochMs, createdAt) VALUES ('Horror nights', 'GENRE', 'Horror', 5, 5)")
+            db.query("SELECT name, kind FROM custom_channel").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("Horror nights"); assertThat(c.getString(1)).isEqualTo("GENRE") }
+            db.query("SELECT mode FROM recording").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("TAP") }
+        }
+    }
+
+    @Test fun `full chain v1 to v14 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 13, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 14, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).close()
     }
 
     private companion object {
         const val DB = "migration-test"
         const val DB12 = "migration-test-12"
         const val DB13 = "migration-test-13"
+        const val DB14 = "migration-test-14"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"

@@ -91,6 +91,11 @@ data class MediaKey(val sourceId: Long, val itemId: String) {
         /** A programme from a channel's catch-up archive (the remote id goes last: it may contain anything). */
         fun catchup(playlistId: Long, remoteId: String, startMs: Long, stopMs: Long) = MediaKey(CATCHUP_SOURCE, "$playlistId:$startMs:$stopMs:$remoteId")
 
+        /** Reserved source id for the viewer's own channels (Custom TV): the item is the channel id. */
+        const val CUSTOM_CHANNEL_SOURCE = -4L
+
+        fun customChannel(id: Long) = MediaKey(CUSTOM_CHANNEL_SOURCE, id.toString())
+
         fun decode(raw: String): MediaKey? {
             val i = raw.indexOf(':')
             if (i <= 0) return null

@@ -27,8 +27,9 @@ const val DEFAULT_PROFILE_ID = 1L
         WeTrakrScrobbleEntity::class,
         CatalogPageEntity::class,
         SportsChannelOverrideEntity::class,
+        CustomChannelEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -43,6 +44,7 @@ abstract class MagStremDatabase : RoomDatabase() {
     abstract fun metadataCacheDao(): MetadataCacheDao
     abstract fun sportsDao(): SportsDao
     abstract fun recordingDao(): RecordingDao
+    abstract fun customChannelDao(): CustomChannelDao
     abstract fun watchHistoryDao(): WatchHistoryDao
     abstract fun weTrakrDao(): WeTrakrDao
     abstract fun catalogPageDao(): CatalogPageDao
@@ -59,7 +61,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }
@@ -84,6 +86,7 @@ object DatabaseModule {
     @Provides fun catalogPageDao(db: MagStremDatabase) = db.catalogPageDao()
     @Provides fun sportsDao(db: MagStremDatabase) = db.sportsDao()
     @Provides fun recordingDao(db: MagStremDatabase) = db.recordingDao()
+    @Provides fun customChannelDao(db: MagStremDatabase) = db.customChannelDao()
     @Provides fun watchHistoryDao(db: MagStremDatabase) = db.watchHistoryDao()
     @Provides fun weTrakrDao(db: MagStremDatabase) = db.weTrakrDao()
 }
