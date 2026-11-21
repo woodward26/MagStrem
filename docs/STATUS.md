@@ -23,7 +23,7 @@ lint, but has not been run.
   [TESTED: ScreenshotTest renders of the open header, the folded header on ESPN (ten rows), and a sports group's
   scoreboard header and back to the plain one] Not seen on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 673 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.50.0 (2026-11-19): backup sources, Fix channel, MultiView filters, Highlights, DNS resolver
 
