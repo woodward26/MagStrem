@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.53.0 (2026-11-21): subtitles found and timed on the TV, a keyboard for the remote
+
+- **Subtitle timing without rebuffering:** the player's text renderer is wrapped (Media3 `ForwardingRenderer`) and
+  rendered at the playback position minus the offset, so cues move later or earlier at once, for embedded and
+  sideloaded tracks alike (±60 s; earlier works as far as subtitles are buffered ahead). It replaces the old shifted
+  file copies, which re-prepared the stream. [TESTED: SubtitleShiftTest on a real ExoPlayer: a line due at 3 s shows at
+  ~3 s, ~5 s with +2 s and ~1 s with −2 s; changing the offset mid-play makes no request and keeps the player]
+- **Live player:** with subtitles on, a "CC sync" pill opens Earlier −0.5 s / Later +0.5 s / Reset.
+- **Find subtitles (on demand):** searches OpenSubtitles.com with the viewer's own API key (Settings → API keys; vault,
+  never logged), in the subtitle language set (else the TV's) or all languages: films by TMDB or IMDb id, episodes by
+  show title and numbers. The list shows language, release, downloads, fps, SDH, trusted; OK downloads it
+  (`POST /download`, then the temporary https link) and adds it to the playing title (one short rebuffer for the
+  new track). Files are cached by file id, so picking one again uses no download. A free key without signing in allows
+  5 downloads a day per IP (OpenSubtitles' rule; the limit and reset time are shown). No account sign-in is built.
+  [TESTED: OpenSubtitlesTest against a mock server: parameters, parsing, headers, download, cache, no-key / refused /
+  limit messages] The panel itself is not exercised by an automated test, and nothing was tried against the real
+  service (no key here).
+- **D-pad keyboard:** setup wizard, Add playlist and API key fields no longer open the TV's keyboard. OK on a field
+  opens a keyboard under it: digits, letters (shift), symbols, an address row (http://, https://, www., .com, .net, /,
+  :, ?) for addresses, Show/Hide for passwords, Space, Delete, Clear, Done, and "TV keyboard" to use the system one
+  (voice, phone remote apps). Back closes it and returns to the field. There is no Wi-Fi screen in the app (Android TV
+  owns Wi-Fi settings), so none was changed. [TESTED: DpadKeyboardModelTest; ScreenshotTest: typing in the setup
+  address field with the D-pad, the TV's keyboard stays hidden, Back returns to the field] Not used on a TV.
+
+Gate: GATE_LINE
+
 ## 0.52.0 (2026-11-21): recording without a second connection
 
 - **Record in the live player** now writes the file from the bytes the player already reads: the player's own
