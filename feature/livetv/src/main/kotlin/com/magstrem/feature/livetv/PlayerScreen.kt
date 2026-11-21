@@ -110,7 +110,7 @@ import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
 
-private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, SOURCES, STATS, GAMES, SYNC, CHANNELS }
+private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, SOURCES, STATS, GAMES, SYNC, SUBSYNC, CHANNELS }
 
 
 /**
@@ -514,6 +514,7 @@ fun PlayerScreen(
                 onBoost = viewModel::cycleBoost,
                 onPicture = viewModel::cyclePictureMode,
                 onSync = { panel = Panel.SYNC },
+                onSubtitleSync = { panel = Panel.SUBSYNC },
                 onRetry = viewModel::retry,
                 // Goal marks on the timeline would give the score away in spoiler-free mode.
                 events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
@@ -634,6 +635,7 @@ fun PlayerScreen(
                     externalIntent = viewModel::externalPlayerIntent,
                 )
                 Panel.SYNC -> com.magstrem.core.designsystem.AudioSyncPanel(player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay)
+                Panel.SUBSYNC -> SubtitleSyncPanel(player.subtitleOffsetMs, panelFocus, viewModel::adjustSubtitleOffset)
                 Panel.NONE, Panel.GAMES, Panel.CHANNELS -> Unit
             }
         }
@@ -748,6 +750,26 @@ private fun TopBar(
             OsdLook.streamBadges(player.video).forEach { StatusPill(it) }
             if (channel.isFavorite) StatusPill("★ Favourite")
             player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
+        }
+    }
+}
+
+/** Subtitle timing in the live player: ±0.5 s steps, applied at once (the renderer moves the cues; no rebuffer). */
+@Composable
+private fun SubtitleSyncPanel(offsetMs: Long, focus: FocusRequester, onAdjust: (Long) -> Unit) {
+    GlassPanel(Modifier.width(460.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Subtitle sync", style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (offsetMs == 0L) "On time" else "${"%+.1f".format(offsetMs / 1000.0)} s (${if (offsetMs > 0) "later" else "earlier"})",
+                style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+            )
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagButton("Earlier −0.5 s", { onAdjust(-500) }, Modifier.focusRequester(focus))
+                MagButton("Later +0.5 s", { onAdjust(500) })
+                MagButton("Reset", { onAdjust(0) }, enabled = offsetMs != 0L)
+            }
+            Text("Captions that run ahead of the speech go later; ones that lag go earlier.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
         }
     }
 }
@@ -1106,6 +1128,7 @@ private fun Hud(
     onBoost: () -> Unit,
     onPicture: () -> Unit,
     onSync: () -> Unit,
+    onSubtitleSync: () -> Unit = {},
     onMultiView: () -> Unit,
     onCaptions: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1185,6 +1208,9 @@ private fun Hud(
                     if (onFanView != null) item { MagButton(if (fanViewOpen) "Close Fan View" else "Fan View", onFanView, icon = MagIcons.Sports, compact = true) }
                     item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
                     item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
+                    if (player.subtitlesEnabled) item {
+                        MagButton(if (player.subtitleOffsetMs == 0L) "CC sync" else "CC ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s", onSubtitleSync, compact = true)
+                    }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
                     // The same channel from the viewer's other playlists: switch provider without leaving the player.
                     if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }

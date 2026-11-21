@@ -967,6 +967,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Audio sync: [deltaMs] moves the sound later (positive) or earlier; 0 resets. Remembered. */
+    /** Live subtitle timing: [deltaMs] steps (0 resets). Kept for this player while channels change. */
+    fun adjustSubtitleOffset(deltaMs: Long) {
+        val c = _controller.value ?: return
+        c.setSubtitleOffset(if (deltaMs == 0L) 0 else c.state.value.subtitleOffsetMs + deltaMs)
+    }
+
     fun adjustAudioDelay(deltaMs: Int) {
         val c = _controller.value ?: return
         c.setAudioDelayMs(if (deltaMs == 0) 0 else c.state.value.audioDelayMs + deltaMs)

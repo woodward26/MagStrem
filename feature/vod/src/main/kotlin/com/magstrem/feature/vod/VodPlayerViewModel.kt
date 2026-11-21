@@ -91,6 +91,7 @@ class VodPlayerViewModel @Inject constructor(
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val weTrakr: com.magstrem.core.data.wetrakr.WeTrakrRepository,
     private val skipSegments: com.magstrem.core.data.SkipSegmentsRepository,
+    private val openSubtitles: com.magstrem.core.data.subtitles.OpenSubtitlesRepository,
 ) : ViewModel() {
     /** WeTrakr scrobbling for the title playing (films and episodes; queued, sent when WeTrakr is set up). */
     private var scrobble: com.magstrem.core.data.wetrakr.WeTrakrRepository.ScrobbleSession? = null
@@ -425,6 +426,47 @@ class VodPlayerViewModel @Inject constructor(
     }
 
     fun clearNotice() = _ui.update { it.copy(notice = null) }
+
+    /** "Find subtitles": what OpenSubtitles offers for the title playing. */
+    data class SubtitleSearch(
+        val loading: Boolean = false,
+        val results: List<com.magstrem.core.data.subtitles.SubtitleResult> = emptyList(),
+        val error: String? = null,
+        /** The languages searched (empty: all). */
+        val languages: List<String> = emptyList(),
+        val fetching: Long? = null,
+    )
+    private val _subtitleSearch = MutableStateFlow(SubtitleSearch())
+    val subtitleSearch: StateFlow<SubtitleSearch> = _subtitleSearch.asStateFlow()
+    val hasOpenSubtitlesKey: Boolean get() = openSubtitles.hasKey()
+
+    /** Searches in the viewer's subtitle language (else the TV's), or every language with [allLanguages]. */
+    fun findSubtitles(allLanguages: Boolean = false) = viewModelScope.launch {
+        val item = _ui.value.item ?: return@launch
+        val languages = if (allLanguages) emptyList() else listOf(
+            settings.current().preferredSubtitleLanguage ?: java.util.Locale.getDefault().language.ifBlank { "en" },
+        )
+        _subtitleSearch.value = SubtitleSearch(loading = true, languages = languages)
+        _subtitleSearch.value = runCatching { openSubtitles.search(item, languages) }.fold(
+            { SubtitleSearch(results = it, languages = languages, error = if (it.isEmpty()) "No subtitles found" + (if (languages.isEmpty()) "" else " in ${languages.joinToString()}") else null) },
+            { e -> SubtitleSearch(languages = languages, error = (e as? com.magstrem.core.data.subtitles.SubtitleException)?.message ?: "OpenSubtitles could not be reached") },
+        )
+    }
+
+    /** Downloads [result] (or takes it from the cache) and shows it. */
+    fun pickSubtitle(result: com.magstrem.core.data.subtitles.SubtitleResult) = viewModelScope.launch {
+        val c = _controller.value ?: return@launch
+        _subtitleSearch.update { it.copy(fetching = result.fileId, error = null) }
+        runCatching { openSubtitles.fetch(result) }
+            .onSuccess { sub ->
+                c.addSubtitle(sub)
+                _ui.update { it.copy(externalSubtitles = true, notice = "Subtitles added: ${sub.label}") }
+                _subtitleSearch.update { it.copy(fetching = null) }
+            }
+            .onFailure { e ->
+                _subtitleSearch.update { it.copy(fetching = null, error = (e as? com.magstrem.core.data.subtitles.SubtitleException)?.message ?: "The subtitle could not be downloaded") }
+            }
+    }
 
     fun togglePause() = _controller.value?.togglePause()
     fun seekBy(ms: Long) = _controller.value?.seekBy(ms)

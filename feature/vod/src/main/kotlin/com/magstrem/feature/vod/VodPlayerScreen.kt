@@ -103,7 +103,7 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRout
     }
 }
 
-private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC }
+private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC, FIND }
 
 fun formatTime(ms: Long): String {
     val s = ms / 1000
@@ -273,7 +273,8 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
                     MagButton("Start over", { viewModel.restart() })
                     MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
                     MagButton("Subtitles (${player.textTracks.size})", { panel = VodPanel.SUBTITLES }, enabled = player.textTracks.isNotEmpty())
-                    if (ui.externalSubtitles) MagButton("Subtitle timing", { panel = VodPanel.TIMING })
+                    MagButton("Find subtitles", { panel = VodPanel.FIND; if (viewModel.hasOpenSubtitlesKey) viewModel.findSubtitles() })
+                    if (player.textTracks.isNotEmpty()) MagButton(if (player.subtitleOffsetMs == 0L) "Subtitle timing" else "Subtitles ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s", { panel = VodPanel.TIMING })
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
                     MagButton("Picture · ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
@@ -290,6 +291,11 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
             com.magstrem.core.designsystem.AudioSyncPanel(
                 player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay, Modifier.align(Alignment.CenterEnd),
             )
+        } else if (panel == VodPanel.FIND) {
+            val search by viewModel.subtitleSearch.collectAsStateWithLifecycle()
+            FindSubtitlesPanel(search, viewModel.hasOpenSubtitlesKey, panelFocus, Modifier.align(Alignment.CenterEnd), viewModel::findSubtitles) { r ->
+                viewModel.pickSubtitle(r)
+            }
         } else if (panel == VodPanel.TIMING) {
             GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -343,6 +349,56 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
                     ui.next?.let { Text(it.displayTitle, color = MagColors.TextSecondary) }
                     Text("OK to play now · Back to cancel", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                     MagButton("Play now", { viewModel.playNext() })
+                }
+            }
+        }
+    }
+}
+
+/** OpenSubtitles results for the title playing: language, the release each was timed for, downloads. OK adds it. */
+@Composable
+private fun FindSubtitlesPanel(
+    search: VodPlayerViewModel.SubtitleSearch,
+    hasKey: Boolean,
+    focus: FocusRequester,
+    modifier: Modifier,
+    onSearch: (Boolean) -> Unit,
+    onPick: (com.magstrem.core.data.subtitles.SubtitleResult) -> Unit,
+) {
+    GlassPanel(modifier.fillMaxHeight().width(560.dp).padding(vertical = 24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Find subtitles", style = MaterialTheme.typography.titleLarge)
+            if (!hasKey) {
+                Text("Add your OpenSubtitles API key in Settings → API keys to search opensubtitles.com.", color = MagColors.TextSecondary, modifier = Modifier.focusRequester(focus).focusable())
+                return@Column
+            }
+            Text(
+                "OpenSubtitles · " + (if (search.languages.isEmpty()) "all languages" else search.languages.joinToString { it.uppercase() }),
+                style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+            )
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MagButton(if (search.languages.isEmpty()) "My language" else "All languages", { onSearch(search.languages.isNotEmpty()) }, Modifier.then(if (search.results.isEmpty()) Modifier.focusRequester(focus) else Modifier))
+            }
+            when {
+                search.loading -> Text("Searching…", color = MagColors.TextSecondary)
+                search.error != null -> Text(search.error, color = MagColors.Warning)
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(search.results, key = { it.fileId }) { r ->
+                    ListItem(
+                        selected = false, onClick = { onPick(r) }, enabled = search.fetching == null,
+                        modifier = if (r == search.results.first()) Modifier.focusRequester(focus) else Modifier,
+                        headlineContent = { Text("${r.language.uppercase()} · ${r.release}", maxLines = 1) },
+                        supportingContent = {
+                            Text(
+                                listOfNotNull(
+                                    "${r.downloads} downloads", r.fps?.let { "%.3f fps".format(it) }, "SDH".takeIf { r.hearingImpaired },
+                                    "Trusted".takeIf { r.fromTrusted }, "Downloading…".takeIf { search.fetching == r.fileId },
+                                ).joinToString(" · "),
+                                maxLines = 1,
+                            )
+                        },
+                    )
                 }
             }
         }
