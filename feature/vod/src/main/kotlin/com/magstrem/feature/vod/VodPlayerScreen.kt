@@ -95,7 +95,9 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRout
     composable<VodPlayerRoute> { entry ->
         val route: VodPlayerRoute = entry.toRoute()
         val choice: PlayerChoiceViewModel = hiltViewModel()
-        when (choice.engine.collectAsStateWithLifecycle().value) {
+        // A custom channel follows its schedule in the standard player (mpv opens single titles only).
+        val customChannel = com.magstrem.core.model.MediaKey.decode(route.key)?.sourceId == com.magstrem.core.model.MediaKey.CUSTOM_CHANNEL_SOURCE
+        when (if (customChannel) com.magstrem.core.model.VodEngine.STANDARD else choice.engine.collectAsStateWithLifecycle().value) {
             null -> Box(Modifier.fillMaxSize().background(Color.Black))
             com.magstrem.core.model.VodEngine.MPV -> MpvPlayerScreen(onExit, onUseStandard = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.STANDARD.name, route.source)) })
             com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name, route.source)) })
@@ -244,6 +246,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f)))).padding(horizontal = 56.dp, vertical = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                ui.channelLine?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.Sky) }
                 item?.let {
                     if (it.seriesTitle != null) Text(it.seriesTitle!!, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
                     Text(it.displayTitle, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

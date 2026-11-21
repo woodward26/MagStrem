@@ -109,6 +109,7 @@ class ScreenshotTest {
     @Inject lateinit var dev: com.magstrem.core.data.DeveloperOptions
     @Inject lateinit var vault: com.magstrem.core.data.ByokCredentialStore
     @Inject lateinit var highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository
+    @Inject lateinit var customTv: com.magstrem.core.data.customtv.CustomTvRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -1231,6 +1232,34 @@ class ScreenshotTest {
             }
         }.onFailure { throw AssertionError("saved=$saved rec=${compose.onAllNodesWithText("REC").fetchSemanticsNodes().size} focused=${focused()} seen=$seen", it) }
         assertThat(DemoContent.requested.filter { it.startsWith("/live/") }).isEqualTo(streamsBefore)
+    }
+
+    @Test fun `my channels - a channel made from the film library is on air mid-film, with what comes next`() {
+        seed()
+        waitFor("Live now", 20_000)
+        // The demo library's films (from the add-on catalogue); a channel of the ones with "e" in the title.
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        runBlocking { customTv.create("Demo cinema", com.magstrem.core.data.customtv.ChannelRecipe.Keyword("e")) }
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        press(Key.DirectionLeft) // the groups
+        Thread.sleep(600); compose.waitForIdle()
+        repeat(40) { if (!focused().startsWith("My channels")) { press(Key.DirectionDown); Thread.sleep(80) } }
+        check(focused().startsWith("My channels")) { "the groups should list My channels, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("Demo cinema", 10_000)
+        waitFor("On now", 10_000)
+        waitFor("Coming up", 5_000)
+        assertThat(compose.onAllNodesWithText("Now:", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("37-my-channels")
+        // New channel: the form, with the genres of the library and a word field.
+        activate("New channel")
+        waitFor("Or a word in the title", 5_000)
+        shot("37b-new-channel")
+        press(Key.Back)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Or a word in the title").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `sources - the same channel from another playlist, switched in place without leaving the player`() {

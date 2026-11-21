@@ -48,6 +48,8 @@ data class VodUiState(
     val next: MediaItem? = null,
     /** Seconds left before the next episode starts automatically; null when not counting down. */
     val nextCountdown: Int? = null,
+    /** The custom channel playing, and what comes on next ("Horror nights · Next: The Fog"). */
+    val channelLine: String? = null,
     /** True while a server-transcoded fallback is playing. */
     val transcoded: Boolean = false,
     /** External subtitles exist, so timing tools apply. */
@@ -92,7 +94,10 @@ class VodPlayerViewModel @Inject constructor(
     private val weTrakr: com.magstrem.core.data.wetrakr.WeTrakrRepository,
     private val skipSegments: com.magstrem.core.data.SkipSegmentsRepository,
     private val openSubtitles: com.magstrem.core.data.subtitles.OpenSubtitlesRepository,
+    private val customTv: com.magstrem.core.data.customtv.CustomTvRepository,
 ) : ViewModel() {
+    /** Playing one of the viewer's own channels (Custom TV): titles follow its schedule, tuned in mid-title. */
+    private var customChannel: com.magstrem.core.data.customtv.CustomChannel? = null
     /** WeTrakr scrobbling for the title playing (films and episodes; queued, sent when WeTrakr is set up). */
     private var scrobble: com.magstrem.core.data.wetrakr.WeTrakrRepository.ScrobbleSession? = null
     /** Remapped remote buttons pressed while this player is on screen. */
@@ -123,6 +128,11 @@ class VodPlayerViewModel @Inject constructor(
                 it.setLanguagePreferences(s.preferredAudioLanguage, s.preferredSubtitleLanguage)
             }
             if (key == null) { _ui.update { it.copy(error = "Unknown item") }; return@launch }
+            if (key.sourceId == MediaKey.CUSTOM_CHANNEL_SOURCE) {
+                customChannel = key.itemId.toLongOrNull()?.let { runCatching { customTv.channel(it) }.getOrNull() }
+                if (customChannel == null) _ui.update { it.copy(error = "This channel no longer exists") } else tuneCustom()
+                return@launch
+            }
             runCatching { library.item(key) }.onSuccess { play(it, fromStart) }.onFailure { e -> _ui.update { it.copy(error = e.message ?: "Cannot open this item") } }
         }
         viewModelScope.launch {
@@ -213,22 +223,38 @@ class VodPlayerViewModel @Inject constructor(
         _ui.update { it.copy(activeSkip = null) }
     }
 
-    private suspend fun play(item: MediaItem, fromStart: Boolean) {
+    /**
+     * Tunes the custom channel to what its schedule has on now, that far in (like live TV). [after] is the title that
+     * just ended: if the schedule still shows it (its real length ran short of the listed one), the next one starts.
+     */
+    private suspend fun tuneCustom(after: MediaItem? = null) {
+        val ch = customChannel ?: return
+        var on = runCatching { customTv.onNow(ch) }.getOrNull()
+        if (on != null && after != null && on.item.key == after.key) on = runCatching { customTv.onNow(ch, on.slot.stopMs) }.getOrNull()?.let { it.copy(offsetMs = 0) }
+        if (on == null) { _ui.update { it.copy(error = "Nothing in your library matches ${ch.name} right now") }; return }
+        play(on.item, fromStart = true, startAtMs = on.offsetMs)
+        val nextTitle = on.next?.entry?.title
+        _ui.update { it.copy(channelLine = ch.name + (nextTitle?.let { n -> " · Next: $n" } ?: "") + if (on.slot.entry.estimated) " · times approximate" else "") }
+    }
+
+    private suspend fun play(item: MediaItem, fromStart: Boolean, startAtMs: Long? = null) {
         flushHistory()
         _controller.value?.let { c -> scrobble?.stop(c.positionMs, c.durationMs) }
         // An episode is matched on WeTrakr through its series' ids.
         val show = if (item.type == MediaType.EPISODE) item.seriesKey?.let { k -> runCatching { library.item(k) }.getOrNull() } else null
-        scrobble = weTrakr.session(item, show)
+        // A custom channel is dipped into mid-title: no scrobbles and no Continue Watching from it.
+        scrobble = if (customChannel != null) null else weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
         skipsAsked = false
         skipShow = show
-        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, afr = it.afr, pictureMode = it.pictureMode) }
+        _ui.update { VodUiState(item = item, subtitleStyle = it.subtitleStyle, afr = it.afr, pictureMode = it.pictureMode, channelLine = it.channelLine) }
         val chosen = pendingSource?.also { pendingSource = null }
-        val request = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->
+        val opened = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }
             return
         }
+        val request = if (startAtMs != null) opened.copy(startPositionMs = startAtMs) else opened
         this.request = request
         _ui.update {
             it.copy(
@@ -250,6 +276,7 @@ class VodPlayerViewModel @Inject constructor(
     }
 
     private fun onEnded() {
+        if (customChannel != null) { val ended = _ui.value.item; viewModelScope.launch { tuneCustom(after = ended) }; return }
         viewModelScope.launch { save(PlaybackState.STOPPED) }
         _controller.value?.let { c -> scrobble?.stop(c.durationMs ?: c.positionMs, c.durationMs) }
         val next = _ui.value.next ?: return
@@ -272,6 +299,7 @@ class VodPlayerViewModel @Inject constructor(
     fun cancelAutoplay() = _ui.update { it.copy(nextCountdown = null) }
 
     private suspend fun save(state: PlaybackState) {
+        if (customChannel != null) return
         val item = _ui.value.item ?: return
         val c = _controller.value ?: return
         val position = c.positionMs
@@ -487,7 +515,7 @@ class VodPlayerViewModel @Inject constructor(
         val item = _ui.value.item
         val c = _controller.value
         c?.let { scrobble?.stop(it.positionMs, it.durationMs) }
-        if (item != null && c != null) {
+        if (item != null && c != null && customChannel == null) {
             val pos = c.positionMs
             val dur = c.durationMs ?: item.runtimeMs
             // viewModelScope is already cancelled here: persist on the application scope.

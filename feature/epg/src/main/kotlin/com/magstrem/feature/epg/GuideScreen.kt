@@ -168,7 +168,7 @@ internal fun EpgProgramme.isSport(): Boolean = categories.any { it.contains("spo
  * Play/Pause jumps to now, CH+/CH- page through channels.
  */
 @Composable
-fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, onExit: (() -> Unit)? = null, onCatchupGuide: (Long) -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
+fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCustomize: () -> Unit = {}, onPlayCatchup: (String) -> Unit = {}, onExit: (() -> Unit)? = null, onCatchupGuide: (Long) -> Unit = {}, onCustomTv: () -> Unit = {}, viewModel: GuideViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Marks per channel, rebuilt only when reminders or recordings change (not on every cursor move).
     val reminderIndex = remember(s.reminders) { s.reminders.groupBy({ it.playlistId to it.remoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
@@ -316,6 +316,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         onCustomize = onCustomize,
                         onSearch = viewModel::openSearch,
                         onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
+                        onCustomTv = { viewModel.stopPreview(); onCustomTv() },
                     )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
@@ -775,6 +776,7 @@ private fun CategoryColumn(
     onCustomize: () -> Unit,
     onSearch: () -> Unit,
     onCatchupGuide: () -> Unit = {},
+    onCustomTv: () -> Unit = {},
 ) {
     // The list keeps its full width while the column around it folds, so it slides out instead of squashing.
     Box(modifier.fillMaxHeight()) {
@@ -806,6 +808,7 @@ private fun CategoryColumn(
         item(key = "f-hd") { CategoryItem(MagIcons.Guide, "HD only", null, s.hdOnly, onClick = onHdOnly, toggle = true) }
         item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch, modifier = Modifier.padding(top = 8.dp)) }
         item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
+        item(key = "custom") { CategoryItem(MagIcons.Channels, "My channels", null, false, onClick = onCustomTv) }
         item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize, modifier = Modifier.padding(top = 8.dp)) }
     }
     }

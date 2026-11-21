@@ -587,6 +587,8 @@ private fun MagStremApp(
                     onCustomize = { nav.navigate(com.magstrem.feature.settings.GuideLookRoute) },
                     onPlayCatchup = { key -> nav.navigate(com.magstrem.feature.livetv.CatchupRoute(key)) },
                     onCatchupGuide = { id -> nav.navigate(com.magstrem.feature.epg.CatchupGuideRoute(id)) },
+                    onPlayCustomChannel = { id -> nav.navigate(VodPlayerRoute(MediaKey.customChannel(id).encode())) },
+                    onCustomTv = { nav.navigate(com.magstrem.feature.epg.CustomTvRoute) },
                 )
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },

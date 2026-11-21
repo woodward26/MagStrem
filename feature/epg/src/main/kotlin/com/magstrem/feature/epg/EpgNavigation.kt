@@ -15,8 +15,12 @@ fun NavGraphBuilder.epgScreens(
     onPlayCatchup: (String) -> Unit = {},
     /** Opens the three-pane catch-up guide on a channel (-1: the first). */
     onCatchupGuide: (Long) -> Unit = {},
+    /** Plays one of the viewer's own channels (Custom TV) in the on-demand player. */
+    onPlayCustomChannel: (Long) -> Unit = {},
+    onCustomTv: () -> Unit = {},
 ) {
-    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize, onPlayCatchup = onPlayCatchup, onExit = onBack, onCatchupGuide = onCatchupGuide) }
+    composable<GuideRoute> { GuideScreen(onPlay = onPlay, onAssignGuide = onAssignGuide, onCustomize = onCustomize, onPlayCatchup = onPlayCatchup, onExit = onBack, onCatchupGuide = onCatchupGuide, onCustomTv = onCustomTv) }
+    composable<CustomTvRoute> { CustomTvScreen(onPlay = onPlayCustomChannel, onBack = onBack) }
     composable<CatchupGuideRoute> { CatchupGuideScreen(onPlay = onPlay, onPlayCatchup = onPlayCatchup, onBack = onBack) }
     composable<RecordingsRoute> { RecordingsScreen(onPlay = onPlayRecording) }
     composable<AssignGuideRoute> { AssignGuideScreen(onDone = onBack) }
