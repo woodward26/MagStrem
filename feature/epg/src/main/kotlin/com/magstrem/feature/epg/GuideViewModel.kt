@@ -140,6 +140,7 @@ class GuideViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val handoff: com.magstrem.core.player.PlayerHandoff,
     liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
+    private val sportsRepo: com.magstrem.core.data.sports.SportsRepository,
     private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
     private val parental: com.magstrem.core.data.ParentalLocks,
 ) : ViewModel() {
@@ -161,6 +162,23 @@ class GuideViewModel @Inject constructor(
     }
 
     fun cancelGroupPin() = _locks.update { it.copy(pinForGroup = null, pinError = null) }
+
+    /** Today's games still to start, soonest first, for the header of a sports group (loaded when one is shown). */
+    private val _upcomingGames = MutableStateFlow<List<com.magstrem.core.model.Fixture>>(emptyList())
+    val upcomingGames: StateFlow<List<com.magstrem.core.model.Fixture>> = _upcomingGames.asStateFlow()
+    private var upcomingLoadedAt = 0L
+
+    fun loadUpcomingGames() {
+        val now = System.currentTimeMillis()
+        if (now - upcomingLoadedAt < 5 * 60_000L) return
+        upcomingLoadedAt = now
+        viewModelScope.launch {
+            _upcomingGames.value = runCatching {
+                if (!sportsRepo.isConfigured()) emptyList()
+                else sportsRepo.fixtures(java.time.LocalDate.now()).filter { it.status == com.magstrem.core.model.MatchStatus.SCHEDULED && it.startMillis > now }.sortedBy { it.startMillis }.take(4)
+            }.getOrDefault(emptyList())
+        }
+    }
 
     /** Live games by the channel showing each, for score pills on the programmes airing now. */
     val liveBoard: StateFlow<com.magstrem.core.data.sports.LiveBoard> = liveScoreboard.board
