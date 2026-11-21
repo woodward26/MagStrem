@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.QrCode
 import androidx.compose.foundation.background
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.foundation.focusGroup

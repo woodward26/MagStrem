@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.QrCode
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement

@@ -134,22 +134,9 @@ class TmdbClient(
     }
 
     /**
-     * Films and series a person appeared in or made (`/person/{id}/combined_credits`), each title once, most
-     * popular first. Talk-show and news appearances (no poster, no date) are left out.
-     */
-    fun personCredits(personId: Long): List<TitleDto> {
-        val root = get("person/$personId/combined_credits").jsonObject
-        val all = listOf("cast", "crew").flatMap { k -> root[k]?.jsonArray.orEmpty() }.mapNotNull { el ->
-            val o = el.jsonObject
-            val isTv = o.str("media_type") == "tv"
-            title(o, isTv)?.takeIf { it.posterUrl != null && it.year != null }
-        }
-        return all.distinctBy { it.isTv to it.tmdbId }.sortedByDescending { it.popularity }
-    }
-
-    /**
      * A person's page in one request (`/person/{id}` with `combined_credits,images,external_ids` appended): details,
-     * portraits and every credit, cast and crew, each kept with its role and department.
+     * portraits and every credit, cast and crew, each kept with its role and department. Talk shows and news
+     * (TMDB TV genres 10767 and 10763) are left out.
      */
     fun person(personId: Long): PersonDto {
         val o = get("person/$personId") { addQueryParameter("append_to_response", "combined_credits,images,external_ids") }.jsonObject
@@ -157,6 +144,8 @@ class TmdbClient(
         fun credit(e: JsonElement, cast: Boolean): PersonCreditDto? {
             val c = e.jsonObject
             val isTv = c.str("media_type") == "tv"
+            // Talk-show and news appearances are not part of anyone's filmography.
+            if (isTv && c["genre_ids"]?.jsonArray.orEmpty().any { it.toString().toLongOrNull() in TALK_OR_NEWS }) return null
             val id = c.long("id") ?: return null
             val title = c.str(if (isTv) "name" else "title") ?: return null
             val date = c.str(if (isTv) "first_air_date" else "release_date")
@@ -233,6 +222,9 @@ class TmdbClient(
         }
     }
 }
+
+/** TMDB TV genre ids for Talk (10767) and News (10763). */
+private val TALK_OR_NEWS = setOf(10767L, 10763L)
 
 internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 internal fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull

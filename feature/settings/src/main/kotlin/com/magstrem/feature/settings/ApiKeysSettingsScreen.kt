@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.QrCode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

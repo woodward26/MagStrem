@@ -24,8 +24,8 @@ class PeopleTest {
         item(1, "x", "Blood Diamond", 2006, imdb = "tt0450259"),
     ))
 
-    private fun credit(id: Long, title: String, year: Int?, dep: String = "Acting", job: String? = null, character: String? = "Lead", pop: Double = 1.0, isTv: Boolean = false, backdrop: String? = null) =
-        PersonCreditDto(id, isTv, title, year, year?.let { "$it-01-01" }, "p$id", backdrop, 7.5, 100, pop, if (dep == "Acting") character else null, job, dep)
+    private fun credit(id: Long, title: String, year: Int?, dep: String = "Acting", job: String? = null, character: String? = "Lead", pop: Double = 1.0, isTv: Boolean = false, backdrop: String? = null, votes: Int = 100) =
+        PersonCreditDto(id, isTv, title, year, year?.let { "$it-01-01" }, "p$id", backdrop, 7.5, votes, pop, if (dep == "Acting") character else null, job, dep)
 
     @Test fun `library matching - ids first, exact title and year, never a remake or an ambiguous title`() {
         assertThat(library.match(false, 27205, null, "Inception", 2010)!!.kind).isEqualTo(MatchKind.TMDB_ID)
@@ -45,8 +45,8 @@ class PeopleTest {
         val dto = PersonDto(
             6193, "Leonardo DiCaprio", "Bio", "1974-11-11", null, "Los Angeles", "Acting", "w", "h", null, emptyList<String>(),
             listOf(
-                credit(27205, "Inception", 2010, pop = 80.0, backdrop = "bd-inception"),
-                credit(11324, "Shutter Island", 2010, pop = 50.0),
+                credit(27205, "Inception", 2010, pop = 80.0, backdrop = "bd-inception", votes = 35_000),
+                credit(11324, "Shutter Island", 2010, pop = 50.0, votes = 20_000),
                 credit(11324, "Shutter Island", 2010, dep = "Production", job = "Executive Producer", pop = 50.0),
                 credit(64682, "The Great Gatsby", 2013, pop = 60.0),
                 credit(1, "A Show", 2001, isTv = true, character = "Himself", pop = 5.0),
@@ -61,6 +61,8 @@ class PeopleTest {
         assertThat(p.filmography.single { it.title == "The Great Gatsby" }.inLibrary).isFalse()
         assertThat(p.heroBackdrop).isEqualTo("bd-inception") // their own most popular credit's backdrop
         assertThat(p.departments.first()).isEqualTo("Acting")
+        // Known for: most-voted in their main department, not what happens to be trending.
+        assertThat(p.knownFor.map { it.title }.take(2)).containsExactly("Inception", "Shutter Island").inOrder()
 
         val filters = PersonRepository.filters(p.filmography)
         assertThat(filters).containsExactly(FilmographyFilter.ALL, FilmographyFilter.MOVIES, FilmographyFilter.TV, FilmographyFilter.ACTING, FilmographyFilter.PRODUCTION, FilmographyFilter.IN_LIBRARY).inOrder()
@@ -69,5 +71,21 @@ class PeopleTest {
         assertThat(PersonRepository.sorted(p.filmography, FilmographySort.OLDEST).first().title).isEqualTo("A Show")
         assertThat(PersonRepository.sorted(p.filmography, FilmographySort.IN_LIBRARY).take(2).map { it.title }).containsExactly("Inception", "Shutter Island").inOrder()
         assertThat(PersonRepository.sorted(p.filmography, FilmographySort.TITLE).first().title).isEqualTo("A Show")
+    }
+
+    @Test fun `studio and genre pages match TMDB titles to the library and gather its films by genre`() {
+        val titles = DiscoveryRepository.titles(
+            listOf(com.magstrem.core.model.MetadataTitle(27205, false, "Inception", 2010, null), com.magstrem.core.model.MetadataTitle(597, false, "Titanic", 1997, null)),
+            library,
+        )
+        assertThat(titles.map { it.match != null }).containsExactly(true, false).inOrder()
+        assertThat(titles.first().key).isEqualTo("movie:27205")
+        val films = listOf(
+            MediaItem(MediaKey(1, "h1"), MediaType.MOVIE, "Alien", year = 1979, genres = listOf("Horror", "Science Fiction"), tmdbId = 348),
+            MediaItem(MediaKey(2, "h2"), MediaType.MOVIE, "Alien", year = 1979, genres = listOf(" horror "), tmdbId = 348), // another source's copy
+            MediaItem(MediaKey(1, "h3"), MediaType.MOVIE, "Heat", year = 1995, genres = listOf("Crime")),
+            MediaItem(MediaKey(1, "h4"), MediaType.MOVIE, "Horror Express", year = 1972, genres = listOf("Horror Comedy")), // not the same genre
+        )
+        assertThat(DiscoveryRepository.inGenre(films, "Horror").map { it.key.itemId }).containsExactly("h1")
     }
 }

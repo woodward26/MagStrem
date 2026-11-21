@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -100,8 +102,10 @@ fun NavGraphBuilder.detailsScreen(
     onSearch: (String) -> Unit,
     onPlaySource: (MediaItem, String) -> Unit = { _, _ -> },
     onPerson: (Credit) -> Unit = {},
+    onStudio: (Long, String) -> Unit = { _, _ -> },
+    onGenre: (Long, String) -> Unit = { _, _ -> },
 ) {
-    composable<DetailsRoute> { DetailsScreen(onPlay, onOpen, onSearch, onPlaySource, onPerson) }
+    composable<DetailsRoute> { DetailsScreen(onPlay, onOpen, onSearch, onPlaySource, onPerson, onStudio, onGenre) }
 }
 
 /** Opens a YouTube trailer in the YouTube app, else in a browser; the words to show when neither is on this TV. */
@@ -153,6 +157,8 @@ fun DetailsScreen(
     onSearch: (String) -> Unit,
     onPlaySource: (MediaItem, String) -> Unit = { _, _ -> },
     onPerson: (Credit) -> Unit = {},
+    onStudio: (Long, String) -> Unit = { _, _ -> },
+    onGenre: (Long, String) -> Unit = { _, _ -> },
     viewModel: DetailsViewModel = hiltViewModel(),
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
@@ -231,6 +237,8 @@ fun DetailsScreen(
                         s.details?.let { d ->
                             if (d.cast.isNotEmpty()) item(key = "cast", contentType = "people") { People("Cast", d.cast, onPerson) }
                             if (d.directors.isNotEmpty() || d.writers.isNotEmpty()) item(key = "crew", contentType = "people") { People("Crew", d.directors + d.writers, onPerson) }
+                            val studio = d.studioId?.let { id -> d.studioName?.let { id to it } }
+                            if (studio != null || d.genreIds.isNotEmpty()) item(key = "explore", contentType = "row") { Explore(studio, d.genreIds, onStudio, onGenre) }
                         }
                         if (s.related.isNotEmpty()) item(key = "related", contentType = "row") { Related(s.related, onOpen) }
                         s.details?.similar?.takeIf { it.isNotEmpty() }?.let { similar -> item(key = "similar", contentType = "row") { Similar(similar, onSearch) } }
@@ -647,6 +655,18 @@ private fun Credits(label: String, names: String) {
     }
 }
 
+/** Ways out to the studio's and genres' pages (TMDB ids; films only, where TMDB lists a company). */
+@Composable
+private fun Explore(studio: Pair<Long, String>?, genres: List<Pair<Long, String>>, onStudio: (Long, String) -> Unit, onGenre: (Long, String) -> Unit) {
+    Column {
+        SectionTitle("Explore")
+        Row(Modifier.tvRowGroup().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            studio?.let { (id, name) -> com.magstrem.core.designsystem.MagChip(name, false, { onStudio(id, name) }) }
+            genres.take(4).forEach { (id, name) -> com.magstrem.core.designsystem.MagChip(name, false, { onGenre(id, name) }) }
+        }
+    }
+}
+
 @Composable
 private fun People(title: String, people: List<Credit>, onPerson: (Credit) -> Unit) {
     Column {
@@ -656,7 +676,7 @@ private fun People(title: String, people: List<Credit>, onPerson: (Credit) -> Un
                 Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     MagFocusSurface(
                         onClick = { onPerson(c) }, enabled = c.tmdbPersonId != null, shape = CircleShape, border = null, focusedScale = 1.08f,
-                        container = MagColors.SurfaceRaised, modifier = Modifier.size(80.dp),
+                        container = MagColors.SurfaceRaised, modifier = Modifier.size(80.dp).semantics { contentDescription = c.name },
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             if (c.imageUrl != null) AsyncImage(model = c.imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

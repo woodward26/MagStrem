@@ -31,6 +31,8 @@ data class FilmographyItem(
     val backdropUrl: String?,
     val rating: Double?,
     val popularity: Double,
+    /** TMDB vote count: how widely seen it is (popularity is what is trending now). */
+    val votes: Int = 0,
     /** "Character" for acting, the job for crew ("Director", "Screenplay"); several when they did more than one. */
     val roles: List<String>,
     /** Acting, Directing, Writing, Production… */
@@ -58,6 +60,11 @@ data class PersonProfile(
 ) {
     /** The departments they worked in, most credits first (Acting, Directing…). */
     val departments: List<String> get() = filmography.flatMap { it.departments }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    /** What they are best known for: their most-voted titles in their main department (TMDB's own "Known for" idea). */
+    val knownFor: List<FilmographyItem> get() {
+        val main = knownForDepartment ?: departments.firstOrNull()
+        return filmography.filter { main == null || main in it.departments }.sortedByDescending { it.votes }.take(12)
+    }
     /** Their most popular credits with a backdrop, for the hero; never an unrelated image. */
     val heroBackdrop: String? get() = filmography.filter { it.backdropUrl != null }.maxByOrNull { it.popularity }?.backdropUrl
 }
@@ -120,7 +127,7 @@ class PersonRepository @Inject constructor(
             return FilmographyItem(
                 tmdbId = first.tmdbId, isTv = first.isTv, title = first.title, year = first.year, releaseDate = first.releaseDate,
                 posterUrl = credits.firstNotNullOfOrNull { it.posterUrl }, backdropUrl = credits.firstNotNullOfOrNull { it.backdropUrl },
-                rating = first.rating, popularity = first.popularity, roles = roles, departments = credits.map { it.department }.toSet(),
+                rating = first.rating, popularity = first.popularity, votes = credits.maxOf { it.voteCount }, roles = roles, departments = credits.map { it.department }.toSet(),
                 match = index.match(first.isTv, first.tmdbId, null, first.title, first.year),
             )
         }

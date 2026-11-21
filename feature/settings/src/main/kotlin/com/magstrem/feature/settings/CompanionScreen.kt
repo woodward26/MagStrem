@@ -1,5 +1,6 @@
 package com.magstrem.feature.settings
 
+import com.magstrem.core.designsystem.QrCode
 import com.magstrem.core.designsystem.tvRowGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -149,17 +150,4 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
     }
 }
 
-/** QR (ZXing, Apache-2.0). Callers put only addresses and short-lived codes in it, never a lasting credential. */
-@Composable
-internal fun QrCode(text: String, modifier: Modifier) {
-    val matrix = remember(text) {
-        QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
-    }
-    Canvas(modifier) {
-        val cell = size.minDimension / matrix.width
-        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
-            if (matrix[x, y]) drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-        }
-    }
-}
 

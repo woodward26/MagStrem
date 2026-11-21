@@ -80,7 +80,7 @@ class ScreenshotTest {
 
     @BindValue @JvmField val sportsEndpoints = SportsEndpoints(espn = server.url("/espn/"), mlb = server.url("/mlb/"), nhl = server.url("/nhl/"))
     @BindValue @JvmField val mediaEndpoints = MediaEndpoints(plexApi = server.url("/plex/"))
-    @BindValue @JvmField val metadataEndpoints = MetadataEndpoints()
+    @BindValue @JvmField val metadataEndpoints = MetadataEndpoints(tmdbApi = server.url("/tmdb/3/"), tmdbImages = server.url("/tmdbimg/").toString())
     @BindValue @JvmField val weTrakrEndpoints = com.magstrem.core.data.wetrakr.WeTrakrEndpoints(base = server.url("/wetrakr/"))
     /** Robolectric has no Android Keystore. */
     @BindValue @JvmField val secrets: SecretStore = object : SecretStore {
@@ -1260,6 +1260,96 @@ class ScreenshotTest {
         shot("37b-new-channel")
         press(Key.Back)
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Or a word in the title").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun `profiles - an actor from the cast, filmography with library badges and filters, a title and back, the studio and a genre`() {
+        seed()
+        runBlocking { vault.setTmdb("3f1e2d4c5b6a7980a8f9", null) }
+        waitFor("Live now", 20_000)
+        fun shown(t: String, sub: Boolean = false) = compose.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+        fun click(m: androidx.compose.ui.test.SemanticsMatcher) {
+            compose.waitUntil(20_000) { compose.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(m).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
+        fun back() { compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle(); Thread.sleep(500); compose.waitForIdle() }
+        val clickable = androidx.compose.ui.test.hasClickAction()
+
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        click(androidx.compose.ui.test.hasContentDescription("Sintel") and clickable)
+        // TMDB (here the demo server's stand-in) credits Mara Quill; her circle opens her page.
+        scrollToText("Mara Quill", 30_000)
+        click(androidx.compose.ui.test.hasContentDescription("Mara Quill") and clickable)
+        waitFor("Filmography", 20_000)
+        compose.waitUntil(5_000) { focused().startsWith("Follow") } // the first stop: Follow
+        assertThat(shown("Utrecht, Netherlands")).isTrue()
+        assertThat(shown("Late Talk Tonight")).isFalse() // talk shows are not a filmography
+        assertThat(shown("2 in your library", sub = true)).isTrue() // Sintel and Tears of Steel are in the demo library
+        Thread.sleep(600); compose.waitForIdle()
+        shot("60-actor-overview")
+        scrollToText("In your library", 10_000)
+        assertThat(shown("IN LIBRARY")).isTrue()
+        Thread.sleep(400); compose.waitForIdle()
+        shot("60a-actor-known-for")
+        activate("Read more")
+        waitFor("Show less")
+        shot("60b-actor-biography")
+        // Up from the biography walks back through the tabs to the actions.
+        var ups = 0
+        while (!focused().startsWith("Follow") && ups++ < 6) press(Key.DirectionUp)
+        assertThat(focused()).startsWith("Follow")
+        press(Key.DirectionCenter)
+        waitFor("Following", 5_000)
+
+        // Down from the actions to the tabs, Right to Filmography, OK.
+        press(Key.DirectionDown)
+        assertThat(focused()).startsWith("Overview")
+        press(Key.DirectionRight)
+        assertThat(focused()).startsWith("Filmography")
+        press(Key.DirectionCenter)
+        waitFor("Sort: Popular")
+        assertThat(shown("Directing")).isTrue() // she also directed one
+        Thread.sleep(600); compose.waitForIdle()
+        shot("61-actor-filmography")
+        assertThat(shown("TV shows")).isTrue() // the series is in the list too
+        // Down from the tabs to the filters, Right to "In library", OK.
+        press(Key.DirectionDown)
+        assertThat(focused()).startsWith("All")
+        var rights = 0
+        while (!focused().startsWith("In library") && rights++ < 8) press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { !shown("Elephants Dream") }
+        assertThat(shown("Tears of Steel")).isTrue()
+
+        // A title in the library opens its page; Back lands on it again, the filter kept.
+        val tears = androidx.compose.ui.test.hasContentDescription("Tears of Steel") and clickable
+        compose.onAllNodes(tears).onFirst().requestFocus(); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("Mark watched", 20_000)
+        back()
+        waitFor("Sort: Popular", 10_000)
+        compose.waitUntil(5_000) { focused().contains("Tears of Steel") }
+        assertThat(shown("Elephants Dream")).isFalse()
+
+        // Back to Sintel's page: its studio and genres open their own pages.
+        back()
+        scrollToText("Explore", 20_000)
+        click(androidx.compose.ui.test.hasText("Lumen Open Pictures") and clickable)
+        waitFor("Amsterdam, Netherlands", 20_000)
+        assertThat(shown("A made-up studio", sub = true)).isTrue()
+        assertThat(shown("Read more")).isFalse() // a short description is shown whole, with no button
+        Thread.sleep(600); compose.waitForIdle()
+        shot("62-studio")
+        back()
+        scrollToText("Explore", 20_000)
+        click(androidx.compose.ui.test.hasText("Animation") and clickable)
+        waitFor("Genre", 20_000)
+        // The viewer's own animated films first (Sintel, Big Buck Bunny), then TMDB's popular ones.
+        waitFor("Big Buck Bunny", 10_000)
+        assertThat(shown("2 in your library", sub = true)).isTrue()
+        Thread.sleep(600); compose.waitForIdle()
+        shot("63-genre")
     }
 
     @Test fun `sources - the same channel from another playlist, switched in place without leaving the player`() {

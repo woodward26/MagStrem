@@ -182,6 +182,52 @@ object DemoContent {
         """{"id":"demo$i","type":"movie","name":"${f.title}","poster":"${base}art/poster-$i.jpg","background":"${base}art/back-$i.jpg","releaseInfo":"${f.year}","imdbRating":"${f.rating}","runtime":"${f.minutes} min","genres":[${f.genres}],"description":"${f.plot}"$trailers}"""
     }
 
+    /** TMDB ids of the demo films (9000 + their index). */
+    private fun tmdbId(i: Int) = 9000L + i
+
+    /**
+     * A small stand-in for TMDB, for profile tests: the demo films' details (Sintel credits a made-up actor, a studio
+     * and its genres), that actor's page, the studio, and discover lists. Only what the profile screens read.
+     */
+    private fun tmdb(path: String, url: okhttp3.HttpUrl): String? {
+        fun film(i: Int) = films[i].let { f -> """{"id":${tmdbId(i)},"title":"${f.title}","release_date":"${f.year}-03-01","poster_path":"/poster-$i.jpg","backdrop_path":"/back-$i.jpg","popularity":${50 - i},"vote_average":${f.rating},"vote_count":${(6 - i) * 1000}}""" }
+        return when {
+            path == "configuration" -> "{}"
+            path == "search/movie" -> {
+                val q = url.queryParameter("query").orEmpty()
+                val i = films.indexOfFirst { it.title.equals(q, ignoreCase = true) }
+                """{"results":[${if (i >= 0) film(i) else ""}]}"""
+            }
+            path.startsWith("movie/") -> {
+                val i = (path.removePrefix("movie/").toLongOrNull() ?: return null).minus(9000).toInt().takeIf { it in films.indices } ?: return null
+                val f = films[i]
+                val genres = if (i == 0) """[{"id":16,"name":"Animation"},{"id":14,"name":"Fantasy"}]""" else """[{"id":18,"name":"Drama"}]"""
+                """{"id":${tmdbId(i)},"title":"${f.title}","release_date":"${f.year}-03-01","overview":"${f.plot}","runtime":${f.minutes},"genres":$genres,
+                    "poster_path":"/poster-$i.jpg","backdrop_path":"/back-$i.jpg","vote_average":${f.rating},"vote_count":900,
+                    "production_companies":[{"id":41077,"name":"Lumen Open Pictures","logo_path":null}],
+                    "credits":{"cast":[{"id":6193,"name":"Mara Quill","character":"Sintel","profile_path":"/poster-4.jpg"}],"crew":[]}}"""
+            }
+            path == "person/6193" -> """{"id":6193,"name":"Mara Quill","known_for_department":"Acting","birthday":"1984-05-02","place_of_birth":"Utrecht, Netherlands",
+                "biography":"Mara Quill is a made-up actor for MagStrem's tests. She began on stage in Utrecht before voicing animated shorts, and has since worked in front of and behind the camera on independent features. Her work in open films made her a familiar face for viewers of free cinema. She also directs, and in recent years has produced short films by new directors. ${"Her stage work continues every season. ".repeat(6)}",
+                "profile_path":"/poster-4.jpg","images":{"profiles":[{"file_path":"/poster-4.jpg"},{"file_path":"/back-4.jpg"}]},"external_ids":{"imdb_id":"nm0000001"},
+                "combined_credits":{"cast":[
+                  {"id":9000,"media_type":"movie","title":"Sintel","release_date":"2010-03-01","poster_path":"/poster-0.jpg","backdrop_path":"/back-0.jpg","vote_average":7.4,"vote_count":6000,"popularity":40,"character":"Sintel"},
+                  {"id":9001,"media_type":"movie","title":"Tears of Steel","release_date":"2012-03-01","poster_path":"/poster-1.jpg","backdrop_path":"/back-1.jpg","vote_average":5.5,"vote_count":5000,"popularity":30,"character":"Celia"},
+                  {"id":7001,"media_type":"movie","title":"Elephants Dream","release_date":"2006-03-24","poster_path":"/poster-5.jpg","vote_average":6.1,"vote_count":800,"popularity":12,"character":"Emo"},
+                  {"id":7002,"media_type":"tv","name":"Harbour Lights","first_air_date":"2019-09-01","poster_path":"/poster-3.jpg","vote_average":7.0,"vote_count":300,"popularity":8,"character":"Inspector Vos","genre_ids":[18]},
+                  {"id":7003,"media_type":"tv","name":"Late Talk Tonight","first_air_date":"2015-01-01","genre_ids":[10767],"vote_count":4000,"popularity":90,"character":"Herself"}],
+                "crew":[{"id":7004,"media_type":"movie","title":"Cosmos Laundromat","release_date":"2015-08-10","poster_path":"/poster-2.jpg","vote_average":6.8,"vote_count":400,"popularity":10,"department":"Directing","job":"Director"}]}}"""
+            path == "company/41077" -> """{"id":41077,"name":"Lumen Open Pictures","description":"A made-up studio for MagStrem's tests that makes open films.","headquarters":"Amsterdam, Netherlands","origin_country":"NL","logo_path":null,"parent_company":null}"""
+            path == "discover/movie" -> when {
+                url.queryParameter("with_companies") == "41077" -> """{"results":[${film(0)},${film(1)},${film(2)}]}"""
+                url.queryParameter("with_genres") == "16" -> """{"results":[${film(0)},${film(2)},{"id":7005,"title":"Spring","release_date":"2019-04-04","poster_path":"/poster-5.jpg","popularity":5}]}"""
+                else -> """{"results":[]}"""
+            }
+            path == "discover/tv" -> """{"results":[]}"""
+            else -> null
+        }
+    }
+
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     /** Recorded ESPN payloads (gzipped JSON) from data:sports test resources. */
@@ -247,6 +293,11 @@ object DemoContent {
                 // The trailer file answers slowly (it stays loading), so the expanded panel can be looked at.
                 path == "/trailer/sintel.mp4" -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")
                     .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
+                path.startsWith("/tmdb/3/") -> tmdb(path.removePrefix("/tmdb/3/"), request.url)?.let { ok(it) } ?: MockResponse.Builder().code(404).build()
+                // TMDB image URLs ("/tmdbimg/w342/poster-1.jpg") served from the demo artwork.
+                path.startsWith("/tmdbimg/") -> javaClass.getResourceAsStream("/demo/" + path.substringAfterLast('/'))?.use { input ->
+                    MockResponse.Builder().body(Buffer().readFrom(input)).addHeader("Content-Type", "image/jpeg").build()
+                } ?: MockResponse.Builder().code(404).build()
                 path.startsWith("/art/") -> javaClass.getResourceAsStream("/demo/" + path.removePrefix("/art/"))?.use { input ->
                     MockResponse.Builder().body(Buffer().readFrom(input)).addHeader("Content-Type", "image/jpeg").build()
                 } ?: MockResponse.Builder().code(404).build()

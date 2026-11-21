@@ -20,7 +20,8 @@ class TmdbPeopleTest {
         "images":{"profiles":[{"file_path":"/a.jpg"},{"file_path":"/b.jpg"}]},"external_ids":{"imdb_id":"nm0000138"},
         "combined_credits":{
           "cast":[{"id":27205,"media_type":"movie","title":"Inception","release_date":"2010-07-15","poster_path":"/i.jpg","backdrop_path":"/ib.jpg","vote_average":8.4,"vote_count":35000,"popularity":90.5,"character":"Cobb"},
-                  {"id":1,"media_type":"tv","name":"A Talk Show","first_air_date":"","vote_count":0,"character":"Himself"}],
+                  {"id":1,"media_type":"tv","name":"A Talk Show","first_air_date":"2009-01-01","genre_ids":[10767,35],"vote_count":900,"character":"Himself"},
+                  {"id":2,"media_type":"tv","name":"A Miniseries","first_air_date":"","genre_ids":[18],"vote_count":0,"character":"Jack"}],
           "crew":[{"id":11324,"media_type":"movie","title":"Shutter Island","release_date":"2010-02-14","department":"Production","job":"Executive Producer","vote_average":8.2,"vote_count":20000,"popularity":40.0}]}}"""
 
     @Before fun setUp() {
@@ -62,9 +63,10 @@ class TmdbPeopleTest {
         val crew = p.credits.single { it.tmdbId == 11324L }
         assertThat(crew.job).isEqualTo("Executive Producer")
         assertThat(crew.department).isEqualTo("Production")
-        val talk = p.credits.single { it.isTv }
-        assertThat(talk.year).isNull() // no date
-        assertThat(talk.rating).isNull() // no votes: no rating shown
+        assertThat(p.credits.none { it.title == "A Talk Show" }).isTrue() // talk shows and news are not a filmography
+        val series = p.credits.single { it.isTv }
+        assertThat(series.year).isNull() // no date
+        assertThat(series.rating).isNull() // no votes: no rating shown
     }
 
     @Test fun `company, discover and genres`() {
