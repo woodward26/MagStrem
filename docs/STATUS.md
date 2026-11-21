@@ -31,7 +31,7 @@ lint, but has not been run.
   owns Wi-Fi settings), so none was changed. [TESTED: DpadKeyboardModelTest; ScreenshotTest: typing in the setup
   address field with the D-pad, the TV's keyboard stays hidden, Back returns to the field] Not used on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 701 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.52.0 (2026-11-21): recording without a second connection
 
