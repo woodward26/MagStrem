@@ -156,6 +156,66 @@ class LivePlayerController internal constructor(
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     private var current: PlaybackRequest? = null
+
+    // ---- Single-connection recording: a tap on the player's own reads (see StreamTap) ----
+    /** Sees every byte this player reads from the provider; recording sets its sink. */
+    val streamTap = StreamTap()
+    /** The stream prepared can be recorded from the tap: a progressive live stream (MPEG-TS and the like). */
+    @Volatile var tapCapable: Boolean = false
+        private set
+    private val tapLock = Any()
+    private var tapSink: com.magstrem.core.playback.TapSink? = null
+    private var tapChannelId: Long? = null
+    /**
+     * Told (on a background thread) when a tapped recording ends without [stopTapRecording]: the player moved to
+     * another channel, was released, or the file stopped taking bytes (storage too slow, full or removed).
+     */
+    @Volatile var onTapEnded: ((com.magstrem.core.playback.TapResult) -> Unit)? = null
+
+    init {
+        // The file stopped taking bytes: finish it now rather than at the next stop.
+        streamTap.onSinkFailed = { failed -> detachTap(failed)?.let(::finishInBackground) }
+    }
+
+    /**
+     * Starts recording what this player is reading, into [sink]. No request is made: the bytes come from the
+     * connection already open. False when the stream cannot be tapped (HLS, DASH, DRM, an archive) or a recording
+     * already runs.
+     */
+    fun startTapRecording(sink: com.magstrem.core.playback.TapSink): Boolean = synchronized(tapLock) {
+        val c = current
+        if (!tapCapable || tapSink != null || c == null) return false
+        tapSink = sink
+        tapChannelId = c.channelId
+        streamTap.attach(sink)
+        true
+    }
+
+    /**
+     * Stops the recording started with [startTapRecording], writes what is queued and closes its file; null when
+     * none ran. Blocks until the file is finished, so call it off the main thread.
+     */
+    fun stopTapRecording(reason: String? = null): com.magstrem.core.playback.TapResult? = detachTap(null)?.close(reason)
+
+    val isTapRecording: Boolean get() = synchronized(tapLock) { tapSink != null }
+
+    /** Takes the running sink off the tap (only [expected] when given); the caller finishes its file. */
+    private fun detachTap(expected: com.magstrem.core.playback.TapSink?): com.magstrem.core.playback.TapSink? = synchronized(tapLock) {
+        val s = tapSink ?: return null
+        if (expected != null && s !== expected) return null
+        streamTap.attach(null)
+        tapSink = null
+        tapChannelId = null
+        s
+    }
+
+    private fun finishInBackground(sink: com.magstrem.core.playback.TapSink) {
+        Thread({ val result = sink.close(); onTapEnded?.invoke(result) }, "MagTapClose").apply { isDaemon = true }.start()
+    }
+
+    /** Ends a running recording without blocking the caller (channel change, release). */
+    private fun endTapIfAny() { detachTap(null)?.let(::finishInBackground) }
+
     private var tuneStartedAt = 0L
     private var retryJob: Job? = null
     /** The stream was forced to its lowest quality after repeated stalls (see [watchStalls]). */
@@ -509,6 +569,8 @@ class LivePlayerController internal constructor(
 
     fun play(request: PlaybackRequest) {
         retryJob?.cancel()
+        // A recording belongs to the channel it started on: another channel ends it (its file is finished first).
+        if (synchronized(tapLock) { tapSink != null && tapChannelId != request.channelId }) endTapIfAny()
         ffmpegRetried = false
         // A quality step-down belongs to the stream that needed it, not to the next channel.
         if (qualityCapped && current?.channelId != request.channelId) {
@@ -536,12 +598,18 @@ class LivePlayerController internal constructor(
             .setDefaultRequestProperties(request.headers)
         val cache = vodCache?.cache?.takeIf { !request.isLive && !request.archive && isProgressiveHttp(request.url) }
         // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
+        // A progressive live stream is read through the tap, so a recording can share this connection. HLS and DASH
+        // (playlists, segments, keys, renditions), DRM and archives are not tapped.
+        val tappable = request.isLive && !request.archive && request.drm == null && mimeHint(request.url) == null &&
+            cache == null && openers.none { it.canOpen(request.url) }
+        tapCapable = tappable
         val upstream: androidx.media3.datasource.DataSource.Factory = when {
             openers.any { it.canOpen(request.url) } -> androidx.media3.datasource.DataSource.Factory { SeekableSourceDataSource(openers) }
             cache != null -> androidx.media3.datasource.cache.CacheDataSource.Factory()
                 .setCache(cache)
                 .setUpstreamDataSourceFactory(http)
                 .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            tappable -> TapDataSource.Factory(http, streamTap)
             else -> http
         }
         val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(appContext, upstream)
@@ -747,6 +815,7 @@ class LivePlayerController internal constructor(
     }
 
     fun release() {
+        endTapIfAny()
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         captions.stop()
         retryJob?.cancel()
