@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.51.0 (2026-11-21): cinematic, adaptive guide header
+
+- **Header:** the live preview in a rounded 16:9 window on the left (the programme's artwork, or the channel's logo,
+  while nothing plays; LIVE badge when airing) and a glass card beside it: channel logo and the programme in large
+  type; channel, episode and badges; two lines of description; start, a progress line, end and time left. The clock
+  left the header: the ruler now shows the day ("Fri, Nov 20") beside Now, and the NOW pill shows the time.
+- **Adaptive:** in a sports group (a group named like a sport, or the Live sport filter) the card splits: the
+  programme on the left, LIVE NOW on the right (score pills of the games on the viewer's channels, with the channel)
+  and UP NEXT (today's next kick-offs, when sports data is on).
+- **Density kept:** the header is 168 dp open (18 dp more than before) and folds to its title line (64 dp) on the
+  first move in the grid, as before: ten channel rows while browsing at 1080p. The preview's width folds away with it.
+- **Focus:** the focused programme cell has a soft blue glow (three widening bands drawn outside its clip, no blur)
+  on top of the ring, shadow and lift. "Providers" heads the playlists in the groups column, with channel counts.
+  [TESTED: ScreenshotTest renders of the open header, the folded header on ESPN (ten rows), and a sports group's
+  scoreboard header and back to the plain one] Not seen on a TV.
+
+Gate: GATE_LINE
+
 ## 0.50.0 (2026-11-19): backup sources, Fix channel, MultiView filters, Highlights, DNS resolver
 
 - **Backup sources (live TV):** when the stream playing fails (HTTP 404/403, timeout) or stalls (rebuffering 8 s
