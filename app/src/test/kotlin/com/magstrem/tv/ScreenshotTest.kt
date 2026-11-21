@@ -114,7 +114,11 @@ class ScreenshotTest {
     @After fun stop() = server.close()
 
     private fun waitFor(text: String, timeout: Long = 15_000) =
-        compose.waitUntil(timeout) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        runCatching { compose.waitUntil(timeout) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+            // What was on screen instead, to read the failure without re-running.
+            runCatching { shot("zz-waitfor-failed") }
+            throw it
+        }.getOrThrow()
 
     private fun press(key: Key, times: Int = 1) = repeat(times) { compose.onRoot().performKeyInput { pressKey(key) }; compose.waitForIdle() }
 
@@ -753,6 +757,31 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Update guide now").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    @Test fun `guide adaptive header - a sports group shows the live scores and next games beside the preview`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live sport", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        shot("03j-guide-header-open")
+        // Left to the groups, down to Sports, OK: the header becomes a scoreboard.
+        press(Key.DirectionLeft)
+        Thread.sleep(600); compose.waitForIdle()
+        repeat(10) { if (!focused().startsWith("Sports")) { press(Key.DirectionDown); Thread.sleep(150) } }
+        check(focused().startsWith("Sports")) { "the groups should include Sports, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        assertThat(compose.onAllNodesWithText("LAL", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        shot("03k-guide-sports-header")
+        // Back to All channels: the plain header again.
+        press(Key.DirectionLeft)
+        Thread.sleep(600); compose.waitForIdle()
+        repeat(10) { if (!focused().startsWith("All channels")) { press(Key.DirectionUp); Thread.sleep(150) } }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `guide polish - ESPN focused with the header folded, ended programmes dimmed, the NOW line and its ruler pill`() {
