@@ -21,4 +21,5 @@ abstract class MemoryModule {
     @Binds @IntoSet abstract fun skips(r: SkipSegmentsRepository): Trimmable
     @Binds @IntoSet abstract fun sports(r: SportsRepository): Trimmable
     @Binds @IntoSet abstract fun customTv(r: CustomTvRepository): Trimmable
+    @Binds @IntoSet abstract fun people(r: com.magstrem.core.data.people.PersonRepository): Trimmable
 }

@@ -172,3 +172,10 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
         )
     }
 }
+
+/** v15: people the viewer follows (local list). */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `followed_person` (`personId` INTEGER NOT NULL, `name` TEXT NOT NULL, `profileUrl` TEXT, `followedAt` INTEGER NOT NULL, PRIMARY KEY(`personId`))")
+    }
+}

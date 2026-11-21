@@ -107,6 +107,8 @@ class TmdbClient(
             // SVG logos would need an SVG decoder; TMDB's PNG logos are used, SVG-only ones are skipped.
             studioLogoUrl = studio(o, isTv)?.str("logo_path")?.takeIf { it.endsWith(".png", ignoreCase = true) }?.let { image("w300", it) },
             videos = videos(o),
+            studioId = if (isTv) null else studio(o, false)?.long("id"),
+            genreList = o["genres"]?.jsonArray.orEmpty().mapNotNull { g -> g.jsonObject.let { j -> j.long("id")?.let { id -> GenreDto(id, j.str("name") ?: return@mapNotNull null) } } },
         )
     }
 
@@ -144,6 +146,65 @@ class TmdbClient(
         }
         return all.distinctBy { it.isTv to it.tmdbId }.sortedByDescending { it.popularity }
     }
+
+    /**
+     * A person's page in one request (`/person/{id}` with `combined_credits,images,external_ids` appended): details,
+     * portraits and every credit, cast and crew, each kept with its role and department.
+     */
+    fun person(personId: Long): PersonDto {
+        val o = get("person/$personId") { addQueryParameter("append_to_response", "combined_credits,images,external_ids") }.jsonObject
+        val cc = o["combined_credits"]?.jsonObject
+        fun credit(e: JsonElement, cast: Boolean): PersonCreditDto? {
+            val c = e.jsonObject
+            val isTv = c.str("media_type") == "tv"
+            val id = c.long("id") ?: return null
+            val title = c.str(if (isTv) "name" else "title") ?: return null
+            val date = c.str(if (isTv) "first_air_date" else "release_date")
+            return PersonCreditDto(
+                tmdbId = id, isTv = isTv, title = title, year = date?.take(4)?.toIntOrNull(), releaseDate = date,
+                posterUrl = image("w342", c.str("poster_path")), backdropUrl = image("w1280", c.str("backdrop_path")),
+                rating = c.dbl("vote_average")?.takeIf { (c.int("vote_count") ?: 0) > 0 }, voteCount = c.int("vote_count") ?: 0,
+                popularity = c.dbl("popularity") ?: 0.0,
+                character = if (cast) c.str("character") else null, job = if (cast) null else c.str("job"),
+                department = if (cast) "Acting" else c.str("department") ?: "Crew",
+            )
+        }
+        return PersonDto(
+            id = personId, name = o.str("name") ?: "", biography = o.str("biography"),
+            birthday = o.str("birthday"), deathday = o.str("deathday"), placeOfBirth = o.str("place_of_birth"),
+            knownForDepartment = o.str("known_for_department"),
+            profileUrl = image("w300", o.str("profile_path")), profileUrlLarge = image("h632", o.str("profile_path")),
+            imdbId = o["external_ids"]?.jsonObject?.str("imdb_id") ?: o.str("imdb_id"),
+            images = o["images"]?.jsonObject?.get("profiles")?.jsonArray.orEmpty().mapNotNull { image("h632", it.jsonObject.str("file_path")) }.take(30),
+            credits = cc?.get("cast")?.jsonArray.orEmpty().mapNotNull { credit(it, true) } + cc?.get("crew")?.jsonArray.orEmpty().mapNotNull { credit(it, false) },
+        )
+    }
+
+    /** A production company's details (`/company/{id}`). */
+    fun company(companyId: Long): CompanyDto {
+        val o = get("company/$companyId").jsonObject
+        return CompanyDto(
+            id = companyId, name = o.str("name") ?: "", description = o.str("description"), headquarters = o.str("headquarters"),
+            originCountry = o.str("origin_country"),
+            logoUrl = o.str("logo_path")?.takeIf { it.endsWith(".png", ignoreCase = true) }?.let { image("w300", it) },
+            parentName = (o["parent_company"] as? JsonObject)?.str("name"),
+        )
+    }
+
+    /** Films (or series) by a company or of a genre, most popular first (`/discover/{movie|tv}`), one page of 20. */
+    fun discover(isTv: Boolean, companyId: Long? = null, genreId: Long? = null, page: Int = 1): List<TitleDto> =
+        results(get("discover/${if (isTv) "tv" else "movie"}") {
+            companyId?.let { addQueryParameter("with_companies", it.toString()) }
+            genreId?.let { addQueryParameter("with_genres", it.toString()) }
+            addQueryParameter("sort_by", "popularity.desc")
+            addQueryParameter("include_adult", "false")
+            addQueryParameter("page", page.toString())
+        }, isTv)
+
+    /** TMDB's genres for films or series (`/genre/{movie|tv}/list`). */
+    fun genres(isTv: Boolean): List<GenreDto> =
+        get("genre/${if (isTv) "tv" else "movie"}/list").jsonObject["genres"]?.jsonArray.orEmpty()
+            .mapNotNull { e -> e.jsonObject.let { g -> g.long("id")?.let { id -> GenreDto(id, g.str("name") ?: return@mapNotNull null) } } }
 
     private fun results(root: JsonElement, isTv: Boolean): List<TitleDto> =
         root.jsonObject["results"]?.jsonArray.orEmpty().mapNotNull { title(it.jsonObject, isTv) }

@@ -150,6 +150,8 @@ class MetadataRepository @Inject constructor(
                 metadataSource = "TMDB",
                 studioName = d.studioName,
                 studioLogoUrl = d.studioLogoUrl,
+                studioId = d.studioId,
+                genreIds = if (d.isTv) emptyList() else d.genreList.map { it.id to it.name },
                 trailers = d.videos.map { com.magstrem.core.model.Trailer(it.name, "TMDB", youtubeId = it.key) },
             )
         } catch (e: MetadataException) {
@@ -179,6 +181,29 @@ class MetadataRepository @Inject constructor(
         val tmdb = tmdbClient() ?: return@withContext emptyList()
         runCatching {
             cached("person:$personId:${language()}", DETAILS_TTL, kotlinx.serialization.builtins.ListSerializer(TitleDto.serializer()).nullable) { tmdb.personCredits(personId) }
+        }.getOrNull().orEmpty().map { it.toModel() }
+    }
+
+    /** A person's TMDB page (details, portraits, every credit), kept 7 days; null without a key or when TMDB fails. */
+    suspend fun person(personId: Long): com.magstrem.data.metadata.PersonDto? = withContext(io) {
+        val tmdb = tmdbClient() ?: return@withContext null
+        runCatching { cached("person2:$personId:${language()}", DETAILS_TTL, com.magstrem.data.metadata.PersonDto.serializer().nullable) { tmdb.person(personId) } }.getOrNull()
+    }
+
+    /** A company's details, kept 7 days. */
+    suspend fun company(companyId: Long): com.magstrem.data.metadata.CompanyDto? = withContext(io) {
+        val tmdb = tmdbClient() ?: return@withContext null
+        runCatching { cached("company:$companyId:${language()}", DETAILS_TTL, com.magstrem.data.metadata.CompanyDto.serializer().nullable) { tmdb.company(companyId) } }.getOrNull()
+    }
+
+    /** Popular films (or series) of a company or genre, two pages, kept a day. */
+    suspend fun discover(isTv: Boolean, companyId: Long? = null, genreId: Long? = null): List<com.magstrem.core.model.MetadataTitle> = withContext(io) {
+        val tmdb = tmdbClient() ?: return@withContext emptyList()
+        val key = "discover:${if (isTv) "tv" else "movie"}:c$companyId:g$genreId:${language()}"
+        runCatching {
+            cached(key, 86_400_000L, kotlinx.serialization.builtins.ListSerializer(TitleDto.serializer()).nullable) {
+                (tmdb.discover(isTv, companyId, genreId, 1) + runCatching { tmdb.discover(isTv, companyId, genreId, 2) }.getOrDefault(emptyList())).distinctBy { it.tmdbId }
+            }
         }.getOrNull().orEmpty().map { it.toModel() }
     }
 

@@ -206,6 +206,10 @@ data class MediaDetails(
     val metadataSource: String? = null,
     val studioName: String? = null,
     val studioLogoUrl: String? = null,
+    /** TMDB company id of the studio (films), for the studio's profile. */
+    val studioId: Long? = null,
+    /** TMDB genres (id, name), for genre profiles; films only. */
+    val genreIds: List<Pair<Long, String>> = emptyList(),
     /** Trailers the metadata provider knows (YouTube); the sources' own are added on the title page. */
     val trailers: List<Trailer> = emptyList(),
 )

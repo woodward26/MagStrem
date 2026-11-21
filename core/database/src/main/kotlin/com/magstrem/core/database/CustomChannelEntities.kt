@@ -36,3 +36,20 @@ interface CustomChannelDao {
     @Query("UPDATE custom_channel SET name = :name WHERE id = :id") suspend fun rename(id: Long, name: String)
     @Query("DELETE FROM custom_channel WHERE id = :id") suspend fun delete(id: Long)
 }
+
+/** People the viewer follows (a local list: no notifications service exists for it). */
+@Entity(tableName = "followed_person")
+data class FollowedPersonEntity(
+    @PrimaryKey val personId: Long,
+    val name: String,
+    val profileUrl: String?,
+    val followedAt: Long,
+)
+
+@Dao
+interface FollowedPersonDao {
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun follow(p: FollowedPersonEntity)
+    @Query("DELETE FROM followed_person WHERE personId = :id") suspend fun unfollow(id: Long)
+    @Query("SELECT EXISTS(SELECT 1 FROM followed_person WHERE personId = :id)") fun observeFollowing(id: Long): Flow<Boolean>
+    @Query("SELECT * FROM followed_person ORDER BY followedAt DESC") fun observeAll(): Flow<List<FollowedPersonEntity>>
+}

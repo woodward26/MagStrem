@@ -187,9 +187,18 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v14 validates`() {
+    @Test fun `v14 to v15 adds followed people and keeps custom channels`() {
+        helper.createDatabase(DB15, 14).use { db -> db.execSQL("INSERT INTO custom_channel (name, kind, value, epochMs, createdAt) VALUES ('Horror nights', 'GENRE', 'Horror', 5, 5)") }
+        helper.runMigrationsAndValidate(DB15, 15, true, MIGRATION_14_15).use { db ->
+            db.execSQL("INSERT INTO followed_person (personId, name, profileUrl, followedAt) VALUES (6193, 'Leonardo DiCaprio', NULL, 9)")
+            db.query("SELECT name FROM followed_person").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("Leonardo DiCaprio") }
+            db.query("SELECT COUNT(*) FROM custom_channel").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+        }
+    }
+
+    @Test fun `full chain v1 to v15 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 14, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 15, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).close()
     }
 
     private companion object {
@@ -197,6 +206,7 @@ class MigrationTest {
         const val DB12 = "migration-test-12"
         const val DB13 = "migration-test-13"
         const val DB14 = "migration-test-14"
+        const val DB15 = "migration-test-15"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"
