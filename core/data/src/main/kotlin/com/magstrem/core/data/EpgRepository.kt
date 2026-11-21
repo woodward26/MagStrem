@@ -68,7 +68,7 @@ class EpgRepository @Inject constructor(
     private val xtream: XtreamClient,
     private val profiles: ProfileRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
-) {
+) : com.magstrem.core.common.Trimmable {
     fun observeSources(): Flow<List<EpgSource>> = epgDao.observeSources().map { list ->
         list.map { EpgSource(it.id, it.name, it.url?.let(Redaction::url) ?: "Provider guide (Xtream)", it.enabled, it.lastRefreshedAt, it.lastError, it.playlistId) }
     }
@@ -327,7 +327,11 @@ class EpgRepository @Inject constructor(
         panelListing(playlistId, remoteIds).mapValues { (_, l) -> l.filter { it.stopMillis > from && it.startMillis < to } }.filterValues { it.isNotEmpty() }
     }
 
-    private val panelCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<EpgProgramme>>>()
+    /** Side-panel guide answers by channel; bounded (a long session visits many channels) and dropped on trim. */
+    private val panelCache = com.magstrem.core.common.BoundedMap<String, Pair<Long, List<EpgProgramme>>>(300)
+
+    override val trimName = "Guide side-panel answers"
+    override fun trim(level: com.magstrem.core.common.TrimLevel) = panelCache.clear()
 
     /**
      * Now and next from an Xtream panel's `get_short_epg`, for channels without downloaded guide data. Only for

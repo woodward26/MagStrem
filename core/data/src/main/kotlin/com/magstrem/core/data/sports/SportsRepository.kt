@@ -92,7 +92,7 @@ class SportsRepository @Inject constructor(
     private val profiles: ProfileRepository,
     private val endpoints: SportsEndpoints,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
-) {
+) : com.magstrem.core.common.Trimmable {
     private val keyState = MutableStateFlow(SportsSettings())
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
@@ -100,6 +100,13 @@ class SportsRepository @Inject constructor(
     // Providers are kept (not rebuilt per call) so their rate limiters see every request.
     private var providerCache: Pair<String, List<SportsProvider>>? = null
     private val memory = HashMap<String, Pair<Long, Any>>()
+
+    override val trimName = "Sports answers"
+    override fun trim(level: com.magstrem.core.common.TrimLevel) {
+        if (!level.atLeast(com.magstrem.core.common.TrimLevel.LOW)) return
+        synchronized(memory) { memory.clear() }
+        fanViewCache.clear()
+    }
 
     val settingsFlow: Flow<SportsSettings> = combine(keyState, settings.sportsFeeds, settings.sportsOverlay, settings.espnEnabled, settings.leagueFeedsEnabled) { k, feeds, overlay, espn, leagueFeeds ->
         k.copy(preferredFeeds = feeds, overlayEnabled = overlay, espnEnabled = espn, leagueFeedsEnabled = leagueFeeds)

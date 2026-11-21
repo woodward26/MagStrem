@@ -35,7 +35,7 @@ class LibraryRepository @Inject constructor(
     private val settings: com.magstrem.core.datastore.SettingsRepository? = null,
     /** Catalog pages kept between restarts; null in tests that do not need it. */
     private val catalogCache: com.magstrem.core.database.CatalogPageDao? = null,
-) {
+) : com.magstrem.core.common.Trimmable {
     internal companion object {
         const val POOL_TTL_MS = 10 * 60_000L
         const val CATALOG_TTL_MS = 60 * 60_000L
@@ -94,7 +94,8 @@ class LibraryRepository @Inject constructor(
 
     // ---- Add-on catalogs: one row each ----
 
-    private val catalogPages = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, MediaPage>>()
+    /** Add-on catalogue pages in memory (the database keeps them too); bounded, dropped on trim. */
+    private val catalogPages = com.magstrem.core.common.BoundedMap<String, Pair<Long, MediaPage>>(96)
 
     /**
      * One page of an add-on catalog. Kept in memory for an hour and stored on the TV (titles only), so after a restart
@@ -130,7 +131,7 @@ class LibraryRepository @Inject constructor(
 
     /** Forgets an add-on's stored catalog pages (it was removed). */
     suspend fun forgetCatalogs(sourceId: Long) {
-        catalogPages.keys.removeIf { it.startsWith("$sourceId|") }
+        catalogPages.removeKeysIf { it.startsWith("$sourceId|") }
         catalogCache?.let { d -> withContext(io) { runCatching { d.deleteSource(sourceId) } } }
     }
 
@@ -187,6 +188,13 @@ class LibraryRepository @Inject constructor(
 
     /** Forget the gathered titles (sources added, removed or switched off); Random keeps its seeds. */
     fun clearVodPools() { pools.clear(); shuffle.reset(); catalogPages.clear() }
+
+    override val trimName = "On-demand catalogue snapshots"
+    /** Low memory: drop catalogue pages (the database has them). In the background: also the catalogue snapshots. */
+    override fun trim(level: com.magstrem.core.common.TrimLevel) {
+        if (level.atLeast(com.magstrem.core.common.TrimLevel.LOW)) catalogPages.clear()
+        if (level.atLeast(com.magstrem.core.common.TrimLevel.BACKGROUND)) { pools.clear(); shuffle.reset() }
+    }
 
     suspend fun libraries(sourceId: Long): List<MediaLibrary> = guarded(sourceId) { sources.client(sourceId).libraries() }
 

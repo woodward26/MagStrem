@@ -87,10 +87,13 @@ class CustomTvRepository @Inject constructor(
     private val dao: CustomChannelDao,
     private val source: CustomTvTitles,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
-) {
+) : com.magstrem.core.common.Trimmable {
     internal var clock: () -> Long = System::currentTimeMillis
     private class Lineup(val at: Long, val entries: List<LineupEntry>, val items: Map<String, MediaItem>)
     private val lineups = ConcurrentHashMap<Long, Lineup>()
+
+    override val trimName = "Custom channel line-ups"
+    override fun trim(level: com.magstrem.core.common.TrimLevel) { if (level.atLeast(com.magstrem.core.common.TrimLevel.BACKGROUND)) lineups.clear() }
 
     fun observe(): Flow<List<CustomChannel>> = dao.observeAll().map { rows -> rows.mapNotNull { it.toModel() } }
 

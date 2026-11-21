@@ -16,9 +16,12 @@ import javax.inject.Singleton
 class SkipSegmentsRepository @Inject constructor(
     http: OkHttpClient,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
-) {
+) : com.magstrem.core.common.Trimmable {
     private val client = IntroDbClient(http)
-    private val cache = ConcurrentHashMap<String, List<SkipSegment>>()
+    private val cache = com.magstrem.core.common.BoundedMap<String, List<SkipSegment>>(200)
+
+    override val trimName = "Skip-intro answers"
+    override fun trim(level: com.magstrem.core.common.TrimLevel) { if (level.atLeast(com.magstrem.core.common.TrimLevel.LOW)) cache.clear() }
 
     suspend fun segments(tmdbId: Long?, imdbId: String?, season: Int?, episode: Int?, durationMs: Long?): List<SkipSegment> = withContext(io) {
         if (tmdbId == null && imdbId.isNullOrBlank()) return@withContext emptyList()
