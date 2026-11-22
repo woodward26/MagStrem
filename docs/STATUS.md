@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.57.0 (2026-11-22): the guide in three panes, on demand in the profile look
+
+- **Live guide, three glass panels** (the viewer's reference layout): the groups down the left, always shown by
+  default (All channels and each group with its channel count, then Filters, Providers when there are several
+  playlists, and More: find a programme, catch-up guide, my channels, customise guide; the group shown has a sky
+  outline); the live preview and the programme card on the right; the grid with the date, Now and the time ruler
+  below. The card has **Info**, **Favourite +** and **Record** (Up from the top of the grid; Back returns to the grid;
+  not reachable while the header is folded). Focus coming into the guide always lands in the grid. "Folds away while
+  browsing" is still offered in Customise guide. The preview takes at most ~42% of the header so the card keeps its
+  lines; the header is taller, so about one row fewer fits.
+- **Not as in the reference:** no "More" button (Info opens the panel that has every channel option; Record is there
+  instead); the app menu stays the slim icon rail shared by every screen; the channel column keeps names beside logos.
+- **Movies and TV Shows** in the profiles' look: the hero with the profiles' scrim and larger title, the rating as a
+  chip, the shelves' headings, posters with the rating chip and "year · Film/Series" under the title, and the chosen
+  entry of the category column as a white pill like the profile tabs. Navigation and focus rules are unchanged.
+  [TESTED: ScreenshotTest, all 35 app tests: the guide's Left to the groups, Down to Sports, catch-up guide at the end
+  of the list, My channels, the folding option (now set explicitly), OK playing from the grid, Back walking out;
+  Movies/TV Shows browsing and Back to the poster opened] Not run on a TV.
+
+Gate: GATE_LINE
+
 ## 0.56.0 (2026-11-21): cinematic profiles, and memory that gives back when asked
 
 ### Actor, studio and genre profiles

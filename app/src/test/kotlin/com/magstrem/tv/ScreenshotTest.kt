@@ -1780,7 +1780,7 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Season 1").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Episode 1").fetchSemanticsNodes()).isEmpty()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntil(10_000) { focused().contains(film) } // back on the film it opened
+        compose.waitUntil(10_000) { focused().contains(film.substringAfterLast(", ")) } // back on the film it opened (its label may lead with the rating chip)
         // Switched off for TV Shows in Settings: the open tab gathers again and says it has nothing; Movies is untouched.
         runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, false) }
         railTo("TV Shows")
