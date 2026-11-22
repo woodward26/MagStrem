@@ -122,7 +122,7 @@ import com.magstrem.core.player.PlayerVideoSurface
 import java.text.DateFormat
 import java.util.Date
 
-private val CATEGORY_COLUMN = 204.dp
+private val CATEGORY_COLUMN = 224.dp
 
 /** Sizes that follow the viewer's [com.magstrem.core.model.GuideLook]: row height, and a channel column just wide enough for what it shows. */
 internal data class GuideGeometry(val rowHeight: Dp, val rowGap: Dp, val logoSize: Dp, val numberWidth: Dp, val channelColumn: Dp) {
@@ -185,6 +185,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridFocused by remember { mutableStateOf(false) }
+    // The header's buttons (Info, favourite, record), reached with Up from the top of the grid.
+    var headerFocused by remember { mutableStateOf(false) }
     val categoryFocus = remember { FocusRequester() }
     val categoryList = rememberLazyListState()
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
@@ -244,6 +246,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
         searchPanel != null -> { viewModel.closeSearch(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
+        headerFocused && s.rows.isNotEmpty() -> { scope.launch { gridFocus.requestWhenReady() }; true }
         gridFocused && viewModel.inArchive() -> { viewModel.jumpToNow(); true }
         gridFocused && s.rows.isNotEmpty() -> { focusCategories(); true }
         // On the categories Back leaves the guide, here and explicitly (not left to the back dispatcher, whose callback
@@ -251,7 +254,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         categoriesFocused && onExit != null -> { viewModel.commitCategoryPreview(); onExit(); true }
         else -> false
     }
-    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || ((gridFocused || headerFocused) && s.rows.isNotEmpty())) { guideBack() }
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
@@ -269,7 +272,31 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             s.loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             s.playlists.isEmpty() -> StateMessage("No playlists", "Add a playlist and a guide source in Sources & settings.", Modifier.align(Alignment.Center))
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
-            else -> Column(Modifier.fillMaxSize().padding(end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
+            // Three panes as glass panels: the groups down the left, the programme on the right above the grid.
+            // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
+            else -> Row(Modifier.fillMaxSize().padding(start = 10.dp, top = 12.dp, end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
+                CategoryColumn(
+                    Modifier
+                        .layout { measurable, constraints ->
+                            val w = categoryWidth.value.roundToPx().coerceAtLeast(0)
+                            val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                            layout(w, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .clipToBounds().onFocusChanged { categoriesFocused = it.hasFocus },
+                    s, categoryList, categoryFocus,
+                    onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
+                    onCategory = { viewModel.chooseCategory(it); scope.launch { gridFocus.requestWhenReady() } },
+                    onCategoryFocused = viewModel::previewCategory,
+                    onSportsOnly = viewModel::toggleSportsOnly,
+                    onHdOnly = viewModel::toggleHdOnly,
+                    // Right before the pause on a group is over still opens that group, not the one before.
+                    onRight = { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() } },
+                    onCustomize = onCustomize,
+                    onSearch = viewModel::openSearch,
+                    onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
+                    onCustomTv = { viewModel.stopPreview(); onCustomTv() },
+                )
+                Column(Modifier.weight(1f)) {
                 val row = s.rows.getOrNull(s.focusRow)
                 // A sports group (or the Live sport filter) turns the header into a scoreboard beside the programme.
                 val sportsContext = s.sportsOnly || SPORTS_GROUP.containsMatchIn(s.categories.firstOrNull { it.id == s.categoryId }?.name.orEmpty())
@@ -292,33 +319,25 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                         fmt = timeFmt,
                         sports = sportsHeader,
+                        actions = row?.let { r -> @Composable {
+                            val p = viewModel.focusedSlot()?.programme?.takeUnless { it.synthetic }
+                            HeaderActions(
+                                favorite = r.primary.isFavorite,
+                                recording = p?.let { viewModel.recordingFor(it, r.primary.remoteId) } != null,
+                                canRecord = p != null && p.stopMillis > System.currentTimeMillis(),
+                                onInfo = viewModel::showDetails,
+                                onFavorite = { viewModel.toggleFavorite(r) },
+                                onRecord = { p?.let { viewModel.toggleRecording(r, it) } },
+                            )
+                        } },
+                        onActionsFocused = { headerFocused = it },
                     )
                     com.magstrem.core.model.GuideHeaderMode.COMPACT -> CompactHeader(row, viewModel.focusedSlot()?.programme?.takeUnless { it.synthetic }, timeFmt, look.clock)
                     com.magstrem.core.model.GuideHeaderMode.OFF -> Unit
                 }
-                Row(Modifier.weight(1f)) {
-                    CategoryColumn(
-                        Modifier
-                            .layout { measurable, constraints ->
-                                val w = categoryWidth.value.roundToPx().coerceAtLeast(0)
-                                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                                layout(w, placeable.height) { placeable.place(0, 0) }
-                            }
-                            .clipToBounds().onFocusChanged { categoriesFocused = it.hasFocus },
-                        s, categoryList, categoryFocus,
-                        onPlaylist = { viewModel.selectPlaylist(it); scope.launch { gridFocus.requestWhenReady() } },
-                        onCategory = { viewModel.chooseCategory(it); scope.launch { gridFocus.requestWhenReady() } },
-                        onCategoryFocused = viewModel::previewCategory,
-                        onSportsOnly = viewModel::toggleSportsOnly,
-                        onHdOnly = viewModel::toggleHdOnly,
-                        // Right before the pause on a group is over still opens that group, not the one before.
-                        onRight = { viewModel.commitCategoryPreview(); scope.launch { gridFocus.requestWhenReady() } },
-                        onCustomize = onCustomize,
-                        onSearch = viewModel::openSearch,
-                        onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
-                        onCustomTv = { viewModel.stopPreview(); onCustomTv() },
-                    )
-                    Column(Modifier.weight(1f)) {
+                // The grid's glass panel: the date and time ruler, then the channels.
+                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MagColors.Glass).border(1.dp, MagColors.Line, RoundedCornerShape(16.dp)).padding(top = 4.dp, end = 6.dp, bottom = 4.dp)) {
+                    Column(Modifier.fillMaxSize()) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
                         else s.staleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) }
                         TimeHeader(
@@ -417,6 +436,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -617,6 +637,8 @@ private data class SportsHeader(val live: List<Pair<com.magstrem.core.model.Fixt
 private fun GuideHeader(
     collapsed: Boolean, row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit,
     fmt: DateFormat, sports: SportsHeader? = null,
+    actions: (@Composable () -> Unit)? = null,
+    onActionsFocused: (Boolean) -> Unit = {},
 ) {
     // 0 = open (picture, card), 1 = folded (64 dp: the card's title line).
     val fold = androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, MagMotion.standard(), label = "fold")
@@ -629,7 +651,7 @@ private fun GuideHeader(
             layout(placeable.width, h) { placeable.place(0, 0) }
         },
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 16.dp, top = 10.dp, end = 18.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxSize().padding(start = 12.dp, bottom = 12.dp)) {
             // ---- The live preview: its width folds away with the header, handing the room to the card. ----
             Box(
                 Modifier.fillMaxHeight().clipToBounds().layout { m, c ->
@@ -655,7 +677,14 @@ private fun GuideHeader(
             Row(
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(MagColors.Glass).border(1.dp, MagColors.Line, RoundedCornerShape(16.dp)),
             ) {
-                Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.weight(if (sports != null) 0.46f else 1f)) { (r, p) -> HeaderInfo(r, p, fmt, fold) }
+                Column(Modifier.weight(if (sports != null) 0.46f else 1f)) {
+                    Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.weight(1f)) { (r, p) -> HeaderInfo(r, p, fmt, fold) }
+                    // Info, favourite and record for what the cursor is on; not reachable while the header is folded.
+                    if (actions != null) Box(
+                        Modifier.padding(start = 16.dp, bottom = 12.dp).graphicsLayer { alpha = 1f - fold.value }
+                            .focusProperties { canFocus = !collapsed }.onFocusChanged { onActionsFocused(it.hasFocus) },
+                    ) { actions() }
+                }
                 if (sports != null) {
                     Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 14.dp).background(MagColors.Line))
                     SportsPanel(sports, fmt, Modifier.weight(0.54f).fillMaxHeight().graphicsLayer { alpha = 1f - fold.value })
@@ -688,6 +717,16 @@ private fun SportsPanel(s: SportsHeader, fmt: DateFormat, modifier: Modifier) {
                 }
             }
         }
+    }
+}
+
+/** The header card's buttons: details, favourite and record for the programme under the cursor. */
+@Composable
+private fun HeaderActions(favorite: Boolean, recording: Boolean, canRecord: Boolean, onInfo: () -> Unit, onFavorite: () -> Unit, onRecord: () -> Unit) {
+    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        MagButton("Info", onInfo, icon = MagIcons.Info, compact = true)
+        MagButton(if (favorite) "Favourite" else "Add to favourites", onFavorite, icon = if (favorite) MagIcons.Heart else MagIcons.Star, compact = true)
+        if (canRecord || recording) MagButton(if (recording) "Stop recording" else "Record", onRecord, icon = MagIcons.Recordings, compact = true)
     }
 }
 
@@ -746,15 +785,11 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
     }
 }
 
-private val HEADER_OPEN = 168.dp
+private val HEADER_OPEN = 212.dp
 private val HEADER_FOLDED = 64.dp
 
-/** Index of the shown group in the category list (playlists and their heading come first when there are several). */
-private fun selectedCategoryIndex(s: GuideUiState): Int {
-    val head = if (s.playlists.size > 1) s.playlists.size + 1 else 0
-    val i = s.categories.indexOfFirst { it.id == s.categoryId }
-    return head + if (i < 0) 0 else i + 1
-}
+/** Index of the shown group in the category list: All channels first, then the groups. */
+private fun selectedCategoryIndex(s: GuideUiState): Int = s.categories.indexOfFirst { it.id == s.categoryId } + 1
 
 /**
  * Channel groups, always on screen to the left of the channels, with an icon and the number of channels; the
@@ -783,51 +818,66 @@ private fun CategoryColumn(
     LazyColumn(
         state = list,
         modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true).width(CATEGORY_COLUMN).fillMaxHeight()
-            .hairlineDivider(MagColors.Line, vertical = true)
+            .padding(end = 12.dp).clip(RoundedCornerShape(16.dp)).background(MagColors.Glass).border(1.dp, MagColors.Line, RoundedCornerShape(16.dp))
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false }
             // Up at the top and Down at the bottom stay in the list.
             .focusProperties { onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange() } },
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        if (s.playlists.size > 1) {
-            item(key = "h-pl") { Tag("Providers", Modifier.padding(start = 8.dp, top = 4.dp, bottom = 2.dp)) }
-            items(s.playlists, key = { "pl${it.id}" }) { pl -> CategoryItem(MagIcons.Channels, pl.name, pl.channelCount, pl.id == s.playlistId, onClick = { onPlaylist(pl.id) }) }
-        }
         item(key = "all") {
-            CategoryItem(MagIcons.Channels, "All channels", null, s.categoryId == null, onClick = { onCategory(null) },
+            CategoryItem(null, "All channels", s.playlists.firstOrNull { it.id == s.playlistId }?.channelCount, s.categoryId == null, onClick = { onCategory(null) },
                 modifier = (if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(null) })
         }
         items(s.categories, key = { "c${it.id}" }) { c ->
             // Resting on a group shows its channels in the grid; OK (or Right) then goes into them.
-            CategoryItem(categoryIcon(c.name), c.name, c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) },
+            CategoryItem(null, c.name, c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) },
                 modifier = (if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(c.id) })
         }
-        item(key = "h-filters") { Tag("Filters", Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp)) }
+        item(key = "h-filters") { CategoryHeading("Filters") }
         item(key = "f-sport") { CategoryItem(MagIcons.Sports, "Live sport", null, s.sportsOnly, onClick = onSportsOnly, toggle = true) }
         item(key = "f-hd") { CategoryItem(MagIcons.Guide, "HD only", null, s.hdOnly, onClick = onHdOnly, toggle = true) }
-        item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch, modifier = Modifier.padding(top = 8.dp)) }
+        if (s.playlists.size > 1) {
+            item(key = "h-pl") { CategoryHeading("Providers") }
+            items(s.playlists, key = { "pl${it.id}" }) { pl -> CategoryItem(null, pl.name, pl.channelCount, pl.id == s.playlistId, onClick = { onPlaylist(pl.id) }) }
+        }
+        item(key = "h-tools") { CategoryHeading("More") }
+        item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch) }
         item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
         item(key = "custom") { CategoryItem(MagIcons.Channels, "My channels", null, false, onClick = onCustomTv) }
-        item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize, modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize) }
     }
     }
 }
 
+/** A small heading between the column's parts ("Filters", "Providers"), above a hairline. */
 @Composable
-private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, toggle: Boolean = false) {
+private fun CategoryHeading(text: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(MagColors.Line))
+        Tag(text, Modifier.padding(start = 10.dp, top = 10.dp))
+    }
+}
+
+/**
+ * One line of the groups column: the name and its channel count. The group shown has a sky outline and a faint
+ * sky fill; actions (search, catch-up…) carry an icon.
+ */
+@Composable
+private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector?, name: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, toggle: Boolean = false) {
+    val chosen = selected && !toggle
     MagFocusSurface(
-        onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.05f,
-        container = if (selected && !toggle) MagColors.Sky.copy(alpha = 0.16f) else Color.Transparent,
+        onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(10.dp),
+        border = if (chosen) MagColors.Sky else null, focusedScale = 1.04f,
+        container = if (chosen) MagColors.Sky.copy(alpha = 0.12f) else Color.Transparent,
     ) {
         val focused = LocalMagFocused.current
-        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.Mute })
             // A long group name scrolls while focused instead of staying cut off.
             Text(name, Modifier.weight(1f).then(if (focused) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 600) else Modifier),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-                // Idle groups in the secondary text colour, the one shown in the accent, the focused one in full contrast.
-                color = when { focused -> MagColors.FocusText; selected && !toggle -> MagColors.Sky; else -> MagColors.Mute }, maxLines = 1,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium),
+                color = when { focused -> MagColors.FocusText; chosen -> MagColors.Text; else -> MagColors.TextPrimary }, maxLines = 1,
                 overflow = if (focused) TextOverflow.Clip else TextOverflow.Ellipsis)
             when {
                 toggle && selected -> Text("✓", style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText else MagColors.Sky)

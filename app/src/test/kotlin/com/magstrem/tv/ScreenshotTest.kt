@@ -440,9 +440,13 @@ class ScreenshotTest {
         press(Key.DirectionRight) // back to the grid, group unchanged
         Thread.sleep(600); compose.waitForIdle()
         check(!focused().startsWith("Sports")) { "Right should return to the grid, got ${focused()}" }
-        // The groups fold away while browsing the grid, naming the group shown; Left brings them back.
+        // By default the groups stay on screen beside the grid.
         fun groupsWidth() = compose.onAllNodesWithText("All channels").fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.width } ?: 0f
         Thread.sleep(600); compose.waitForIdle()
+        check(groupsWidth() > 100f) { "the groups column should stay beside the grid, width ${groupsWidth()}" }
+        // "Folds away while browsing": the groups fold in the grid, naming the group shown; Left brings them back.
+        runBlocking { settings.setGuideLook(com.magstrem.core.model.GuideLook(categories = com.magstrem.core.model.GuideCategoryMode.AUTO)) }
+        Thread.sleep(1200); compose.waitForIdle()
         check(groupsWidth() < 1f) { "the groups column should fold away in the grid, width ${groupsWidth()}" }
         assertThat(compose.onAllNodesWithText("‹ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03c-guide-groups-folded")
