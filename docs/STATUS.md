@@ -26,7 +26,7 @@ lint, but has not been run.
   of the list, My channels, the folding option (now set explicitly), OK playing from the grid, Back walking out;
   Movies/TV Shows browsing and Back to the poster opened] Not run on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 728 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.56.0 (2026-11-21): cinematic profiles, and memory that gives back when asked
 
