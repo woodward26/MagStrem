@@ -60,7 +60,7 @@ lint, but has not been run.
   snapshot reads real values, storage kept apart from RAM, Free memory now trims); SubtitleShiftTest checks the live
   player count] Not run on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 728 test results, 1 failure (design rule: two colour literals in the profile components), fixed with theme tokens and DesignRulesTest, design-system and details tests rerun green · lint clean (all modules) · signed release rebuilt after the fix, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.55.0 (2026-11-21): torrent streams through your own debrid account
 
