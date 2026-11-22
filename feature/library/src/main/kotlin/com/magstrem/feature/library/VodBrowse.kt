@@ -71,7 +71,6 @@ import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.MagIcons
 import com.magstrem.core.designsystem.MagType
 import com.magstrem.core.designsystem.OutlineBadge
-import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.StateMessage
 import com.magstrem.core.designsystem.Tag
 import com.magstrem.core.designsystem.TvButtonRow
@@ -388,16 +387,20 @@ private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> U
         Crossfade(item?.backdropUrl ?: item?.posterUrl, animationSpec = tween(250), label = "hero") { url ->
             if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.45f to MagColors.Night.copy(alpha = 0.7f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to (accent ?: MagColors.Night).copy(alpha = 0.25f), 1f to MagColors.Night)))
-        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp).width(460.dp)) {
-            Text(item.title, style = MagType.Hero.copy(fontSize = 28.sp, lineHeight = 33.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                item.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Amber) }
-                Text(listOfNotNull(item.year?.toString(), item.genres.take(2).joinToString(", ").ifBlank { null }).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt)
+        // The profiles' scrim: dark from the left where the text is, fading down into the page.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Background, 0.3f to MagColors.Background.copy(alpha = 0.85f), 0.7f to MagColors.Background.copy(alpha = 0.2f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to (accent ?: MagColors.Background).copy(alpha = 0.3f), 1f to MagColors.Background)))
+        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp).width(520.dp)) {
+            Text(item.title, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                item.serverRating?.takeIf { it > 0 }?.let { com.magstrem.core.designsystem.RatingBadge(it) }
+                Text(
+                    listOfNotNull(item.year?.toString(), item.genres.take(2).joinToString(", ").ifBlank { null }).joinToString("  ·  "),
+                    style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, maxLines = 1,
+                )
                 item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
             }
-            item.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+            item.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
             TvButtonRow(Modifier.padding(top = 8.dp), atScreenEdge = false) {
                 val resumable = item.progress?.let { !it.completed && it.positionMs > 0 } == true
                 MagButton(
@@ -414,7 +417,7 @@ private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> U
 private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit, onRetry: () -> Unit = {}, onNearEnd: () -> Unit = {}) {
     val rowHasFocus = remember { mutableStateOf(false) }
     Column {
-        SectionTitle(row.title, Modifier.padding(start = 2.dp), note = row.note)
+        com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = row.note)
         TvLazyRow(
             Modifier.onFocusChanged { rowHasFocus.value = it.hasFocus },
             // Room above and below for the focused poster to grow without being cut by the row.
@@ -451,13 +454,14 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
     LaunchedEffect(isFocused.value) { if (isFocused.value) onFocused() }
     Column(modifier.width(112.dp).graphicsLayer { alpha = if (rowHasFocus.value && !isFocused.value) 0.75f else 1f }) {
         MagFocusSurface(
-            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(8.dp),
+            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
         ) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (item.posterUrl != null) AsyncImage(model = com.magstrem.core.designsystem.rememberPosterModel(item.posterUrl, item.posterRef()), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Text(item.title, Modifier.align(Alignment.Center).padding(8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(5.dp).background(MagColors.scrim(0.8f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
+                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(6.dp).background(MagColors.scrim(0.8f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
+                item.serverRating?.takeIf { it > 0 }?.let { com.magstrem.core.designsystem.RatingBadge(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
                 item.progress?.takeIf { !it.completed && it.fraction > 0f }?.let { p ->
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).drawBehind {
                         drawRect(MagColors.scrim(0.33f))
@@ -466,6 +470,11 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
                 }
             }
         }
-        Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // As on the profiles: the title, then its year and kind, quieter.
+        Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            listOfNotNull(item.year?.toString(), if (item.type == MediaType.SERIES) "Series" else "Film").joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1,
+        )
     }
 }

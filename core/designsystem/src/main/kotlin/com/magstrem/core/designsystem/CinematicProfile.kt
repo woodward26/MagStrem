@@ -118,12 +118,25 @@ fun LazyGridScope.profileRow(key: Any, contentType: Any = "row", content: @Compo
 
 /** A heading row in a profile grid. */
 fun LazyGridScope.profileHeading(key: Any, title: String, note: String? = null) {
-    profileRow(key, "heading") {
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
-            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 3.dp)) }
-        }
+    profileRow(key, "heading") { ProfileSectionTitle(title, Modifier.padding(top = 10.dp), note) }
+}
+
+/** The profiles' section heading (also used by the on-demand shelves): a semibold title and a quiet note. */
+@Composable
+fun ProfileSectionTitle(title: String, modifier: Modifier = Modifier, note: String? = null) {
+    Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text)
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 3.dp)) }
     }
+}
+
+/** "★ 7.4" on a dark chip, for artwork (posters, heroes). */
+@Composable
+fun RatingBadge(rating: Double, modifier: Modifier = Modifier) {
+    Text(
+        "★ %.1f".format(rating), style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White,
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.scrim(0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @Composable
@@ -236,12 +249,7 @@ fun MediaPosterCard(
                 Text(title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 4, modifier = Modifier.align(Alignment.Center))
             }
             if (libraryCopies > 0) LibraryAvailabilityBadge(libraryCopies, Modifier.align(Alignment.TopStart).padding(8.dp))
-            rating?.let {
-                Text(
-                    "★ %.1f".format(it), style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
+            rating?.let { RatingBadge(it, Modifier.align(Alignment.BottomEnd).padding(8.dp)) }
         }
         Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         meta?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1) }

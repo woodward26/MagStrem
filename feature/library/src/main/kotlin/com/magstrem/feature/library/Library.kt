@@ -480,13 +480,14 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
 
 @Composable
 private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
+    // The profiles' tab look: the chosen entry is a white pill with dark text.
     MagFocusSurface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(8.dp), border = null,
-        container = if (selected) MagColors.overlay(0.09f) else Color.Transparent,
+        onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(22.dp), border = null,
+        container = if (selected) Color.White else Color.Transparent,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = if (selected) MagColors.Night else MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (selected) MagColors.Night.copy(alpha = 0.7f) else MagColors.TextSecondary, maxLines = 1)
         }
     }
 }
