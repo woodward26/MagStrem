@@ -31,6 +31,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -258,7 +259,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
 
     // The grid takes focus when the guide opens and when the details panel closes. Never while the viewer is in
     // the group list: browsing past an empty group and on to a full one must not pull the cursor into the grid.
-    LaunchedEffect(s.loading, s.rows.isNotEmpty()) { if (!s.loading && s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
+    // The first landing always goes to the grid, even when focus came in through the groups column beside it.
+    var landed by remember { mutableStateOf(false) }
+    LaunchedEffect(s.loading, s.rows.isNotEmpty()) {
+        if (!s.loading && s.rows.isNotEmpty() && (!landed || !categoriesFocused)) { gridFocus.requestWhenReady(); landed = true }
+    }
     LaunchedEffect(s.details) { if (s.details != null) detailsFocus.requestWhenReady() else if (!s.loading && s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
     // The focused row holds the third line and the list glides under it, so there is always a row or two of
     // context above and the eye does not have to chase the cursor down the screen.
@@ -274,7 +279,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
             // Three panes as glass panels: the groups down the left, the programme on the right above the grid.
             // The grid stops short of the right and bottom edges (TV safe area); the backdrop still runs to the edge.
-            else -> Row(Modifier.fillMaxSize().padding(start = 10.dp, top = 12.dp, end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)) {
+            // Focus coming into the guide from the menu lands in the grid, not on the groups beside it.
+            else -> Row(
+                Modifier.fillMaxSize().padding(start = 10.dp, top = 12.dp, end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)
+                    .focusProperties { onEnter = { if (s.rows.isNotEmpty()) runCatching { gridFocus.requestFocus() } } }.focusGroup(),
+            ) {
                 CategoryColumn(
                     Modifier
                         .layout { measurable, constraints ->
@@ -656,13 +665,14 @@ private fun GuideHeader(
             Box(
                 Modifier.fillMaxHeight().clipToBounds().layout { m, c ->
                     val h = c.maxHeight
-                    val full = h * 16 / 9
+                    // 16:9 at the header's height, but never more than ~42% of it: the card beside needs the room.
+                    val full = minOf(h * 16 / 9, (c.maxWidth * 0.42f).toInt())
                     val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(full, h))
                     val w = ((full + 16.dp.roundToPx()) * (1f - fold.value)).toInt()
                     layout(w, h) { p.place(0, 0) }
                 }.graphicsLayer { alpha = 1f - fold.value },
             ) {
-                Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(MagColors.S2).border(1.dp, MagColors.Line, RoundedCornerShape(14.dp))) {
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(MagColors.S2).border(1.dp, MagColors.Line, RoundedCornerShape(14.dp))) {
                     Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "art") { key ->
                         if (key != null) AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         else if (!previewing && row != null) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.16f), Color.Transparent)))) {
@@ -725,8 +735,8 @@ private fun SportsPanel(s: SportsHeader, fmt: DateFormat, modifier: Modifier) {
 private fun HeaderActions(favorite: Boolean, recording: Boolean, canRecord: Boolean, onInfo: () -> Unit, onFavorite: () -> Unit, onRecord: () -> Unit) {
     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         MagButton("Info", onInfo, icon = MagIcons.Info, compact = true)
-        MagButton(if (favorite) "Favourite" else "Add to favourites", onFavorite, icon = if (favorite) MagIcons.Heart else MagIcons.Star, compact = true)
-        if (canRecord || recording) MagButton(if (recording) "Stop recording" else "Record", onRecord, icon = MagIcons.Recordings, compact = true)
+        MagButton(if (favorite) "Favourite" else "Favourite +", onFavorite, icon = if (favorite) MagIcons.Heart else MagIcons.Star, compact = true)
+        if (canRecord || recording) MagButton(if (recording) "Stop" else "Record", onRecord, icon = MagIcons.Recordings, compact = true)
     }
 }
 
@@ -775,12 +785,13 @@ private fun HeaderInfo(row: LogicalChannel?, programme: EpgProgramme?, fmt: Date
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp), color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 760.dp).graphicsLayer { alpha = 1f - fold.value },
         )
-        if (programme != null) Row(Modifier.padding(top = 2.dp).graphicsLayer { alpha = 1f - fold.value }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(fmt.format(Date(programme.startMillis)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextOnArt)
-            ProgressLine(if (airing) programme.progressAt(now) else if (programme.stopMillis <= now) 1f else 0f, Modifier.width(220.dp), color = MagColors.Sky, height = 3.dp)
-            Text(fmt.format(Date(programme.stopMillis)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextOnArt)
+        if (programme != null) Row(Modifier.fillMaxWidth().padding(top = 2.dp).graphicsLayer { alpha = 1f - fold.value }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(fmt.format(Date(programme.startMillis)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextOnArt, maxLines = 1, softWrap = false)
+            // The bar takes whatever room the times leave, so they never wrap.
+            ProgressLine(if (airing) programme.progressAt(now) else if (programme.stopMillis <= now) 1f else 0f, Modifier.weight(1f).widthIn(max = 260.dp), color = MagColors.Sky, height = 3.dp)
+            Text(fmt.format(Date(programme.stopMillis)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.TextOnArt, maxLines = 1, softWrap = false)
             val minutes = ((if (airing) programme.stopMillis - now else programme.stopMillis - programme.startMillis) / 60_000).coerceAtLeast(1)
-            Text(if (airing) "· $minutes min left" else if (programme.startMillis > now) "· in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min" else "· $minutes min", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt)
+            Text(if (airing) "· $minutes min left" else if (programme.startMillis > now) "· in ${((programme.startMillis - now) / 60_000).coerceAtLeast(1)} min" else "· $minutes min", style = MaterialTheme.typography.labelLarge, color = MagColors.TextOnArt, maxLines = 1, softWrap = false)
         }
     }
 }
