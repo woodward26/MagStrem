@@ -162,7 +162,7 @@ fun ProfileTabBar(tabs: List<String>, selected: Int, onTab: (Int) -> Unit, focus
             ) {
                 Text(
                     label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (on) Color(0xFF101318) else MagColors.TextPrimary,
+                    color = if (on) MagColors.Night else MagColors.TextPrimary,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 22.dp, vertical = 9.dp),
                 )
             }
@@ -208,7 +208,7 @@ fun ProfileTextCard(title: String, text: String, expanded: Boolean, onToggle: ()
 fun LibraryAvailabilityBadge(copies: Int, modifier: Modifier = Modifier) {
     Text(
         if (copies > 1) "IN LIBRARY ×$copies" else "IN LIBRARY", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-        color = Color(0xFF06210F),
+        color = MagColors.Night,
         modifier = modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.Success).padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
