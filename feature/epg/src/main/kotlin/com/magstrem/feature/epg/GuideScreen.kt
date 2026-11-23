@@ -149,9 +149,6 @@ private val CELL_SHAPE = RoundedCornerShape(8.dp)
 /** Group names that make the header a scoreboard. */
 private val SPORTS_GROUP = Regex("(?i)sport|football|soccer|\\bnba\\b|\\bnfl\\b|\\bnhl\\b|\\bmlb\\b|\\bufc\\b|rugby|cricket|tennis|golf|boxing|racing|motorsport|\\bf1\\b|basketball|hockey|baseball")
 
-/** The remote's OK keys. */
-private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
-
 /** Keys that move the cursor in the grid (and so fold the header). */
 private val GRID_MOVES = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_REWIND)
 
@@ -189,8 +186,6 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val listState = rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var gridFocused by remember { mutableStateOf(false) }
-    // OK pressed in the grid and not yet let go (a long press opens the details).
-    var okDown by remember { mutableStateOf(false) }
     val categoryFocus = remember { FocusRequester() }
     val categoryList = rememberLazyListState()
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
@@ -355,17 +350,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                         .focusRequester(gridFocus)
                                         .onFocusChanged { gridFocused = it.isFocused }
                                         .onKeyEvent { e ->
-                                            val center = e.key.nativeKeyCode in OK_KEYS
-                                            // OK acts when it is let go; held, it opens the programme's details instead.
-                                            if (center && e.type == KeyEventType.KeyDown) {
-                                                if (e.nativeKeyEvent.repeatCount == 0) okDown = true
-                                                else if (okDown) { okDown = false; viewModel.showDetails() }
-                                                return@onKeyEvent true
-                                            }
-                                            if (center && e.type == KeyEventType.KeyUp) {
-                                                if (!okDown) return@onKeyEvent true
-                                                okDown = false
-                                            } else if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                             if (e.key.nativeKeyCode in GRID_MOVES) browsing = true
                                             when (e.key.nativeKeyCode) {
                                                 KeyEvent.KEYCODE_DPAD_UP -> viewModel.moveVertical(-1)

@@ -19,9 +19,9 @@ lint, but has not been run.
 - **Every feature kept:** the groups (and filters, providers, find a programme, catch-up guide, my channels, customise)
   slide in with Left as before ("Always shown" remains an option); scores in the cells, LIVE/NEW/4K badges, catch-up
   marks, dimmed ended programmes, the sports scoreboard header in sports groups, the live preview and its hand-off,
-  the NOW line (thinner, can be turned off), the scores ticker, Back walking out, the archive. **Holding OK** on a
-  programme now opens its details (favourite, record, reminder, channel options); a plain OK acts when released, as
-  before. 0.57.0's header buttons are gone (the details panel has them).
+  the NOW line (thinner, can be turned off), the scores ticker, Back walking out, the archive. The details (favourite,
+  record, reminder, channel options) open with the Menu or Info key, or with OK on a programme that is not on now, as
+  before 0.57.0; 0.57.0's header buttons are gone.
   [TESTED: all app tests, their guide-ready check now the "Live TV" line] Not run on a TV.
 
 Gate: GATE_LINE
