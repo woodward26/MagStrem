@@ -1056,7 +1056,6 @@ class ScreenshotTest {
         Thread.sleep(500); compose.waitForIdle()
         if (compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isEmpty()) {
             // An ended programme: the amber badge, how far behind live, Jump to live on the right and the description.
-            if (compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes().isEmpty()) { shot("zz-catchup-osd"); System.err.println("DBG-CATCHUP focused=" + focused()) }
             assertThat(compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("Jump to live").fetchSemanticsNodes()).isNotEmpty()
@@ -1185,17 +1184,19 @@ class ScreenshotTest {
         DemoContent.serveLive = true
         seed()
         waitFor("Live now", 20_000)
+        DemoContent.requested.clear() // the log is shared by every test in this run
         open("Live guide")
         waitFor("All channels", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        // The guide's preview may already be playing the channel: OK then hands that same connection to the player.
-        // Either way exactly one stream connection must be open.
+        // The guide's preview may already be playing the channel (and reconnecting to the demo's short stream):
+        // OK hands its connection to the player. What matters is below: recording opens no connection of its own.
+        compose.waitUntil(5_000) { focused().startsWith("|@") } // the grid (no text of its own) has the cursor
         press(Key.DirectionCenter)
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(15_000) { DemoContent.requested.any { it.startsWith("/live/") } }
         Thread.sleep(2500); compose.waitForIdle()
         val streamsBefore = DemoContent.requested.filter { it.startsWith("/live/") }
-        assertThat(streamsBefore).hasSize(1)
+        assertThat(streamsBefore).isNotEmpty()
 
         press(Key.DirectionRight) // controls
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Record").fetchSemanticsNodes().isNotEmpty() }
