@@ -35,7 +35,7 @@ data class GuideLook(
     val hoursOnScreen: Float = 2f,
     val textSize: GuideTextSize = GuideTextSize.STANDARD,
     val header: GuideHeaderMode = GuideHeaderMode.FULL,
-    val categories: GuideCategoryMode = GuideCategoryMode.ALWAYS,
+    val categories: GuideCategoryMode = GuideCategoryMode.AUTO,
     /** Start time inside each programme ("7:30 News"). */
     val startTimes: Boolean = false,
     /** Programmes that have ended are greyed out. */

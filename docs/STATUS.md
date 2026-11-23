@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.58.0 (2026-11-23): the guide redone after the viewer's reference
+
+- **One column, as on a TV's own live guide** (replaces 0.57.0's three panes): "Live TV · group" and the clock along
+  the top; a quiet header panel with the channel's logo on a tile, then number, channel and group, LIVE and the
+  channel's badges, the programme in large type, "Today 3:30 PM – 6:00 PM · 61 min left · episode · genre", a white
+  progress bar while it airs and the description, and the picture on the right; then the grid under "Today" and the
+  half-hour marks. Channels sit on tiles (number, logo, name), the cursor's row outlined in red; programmes are dark
+  tiles with the title and, under it, the times; the programme under the cursor is a light tile with dark text.
+  Reminder and recording marks sit in the cell's corner.
+- **Every feature kept:** the groups (and filters, providers, find a programme, catch-up guide, my channels, customise)
+  slide in with Left as before ("Always shown" remains an option); scores in the cells, LIVE/NEW/4K badges, catch-up
+  marks, dimmed ended programmes, the sports scoreboard header in sports groups, the live preview and its hand-off,
+  the NOW line (thinner, can be turned off), the scores ticker, Back walking out, the archive. **Holding OK** on a
+  programme now opens its details (favourite, record, reminder, channel options); a plain OK acts when released, as
+  before. 0.57.0's header buttons are gone (the details panel has them).
+  [TESTED: all app tests, their guide-ready check now the "Live TV" line] Not run on a TV.
+
+Gate: GATE_LINE
+
 ## 0.57.0 (2026-11-22): the guide in three panes, on demand in the profile look
 
 - **Live guide, three glass panels** (the viewer's reference layout): the groups down the left, always shown by
