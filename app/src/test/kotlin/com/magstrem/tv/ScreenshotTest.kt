@@ -1056,6 +1056,7 @@ class ScreenshotTest {
         Thread.sleep(500); compose.waitForIdle()
         if (compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isEmpty()) {
             // An ended programme: the amber badge, how far behind live, Jump to live on the right and the description.
+            if (compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes().isEmpty()) { shot("zz-catchup-osd"); System.err.println("DBG-CATCHUP focused=" + focused()) }
             assertThat(compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("Jump to live").fetchSemanticsNodes()).isNotEmpty()
@@ -1187,7 +1188,8 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("All channels", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        DemoContent.requested.clear()
+        // The guide's preview may already be playing the channel: OK then hands that same connection to the player.
+        // Either way exactly one stream connection must be open.
         press(Key.DirectionCenter)
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(15_000) { DemoContent.requested.any { it.startsWith("/live/") } }
