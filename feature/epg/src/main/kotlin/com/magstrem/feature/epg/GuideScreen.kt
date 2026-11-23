@@ -1137,8 +1137,8 @@ private fun GuideRow(
                     if (p != null && w > 60.dp && (p.startMillis in reminderStarts || p.startMillis in recordStarts)) Row(
                         Modifier.align(Alignment.TopEnd).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (p.startMillis in reminderStarts) Text("🔔", fontSize = 11.sp)
-                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
+                        if (p.startMillis in reminderStarts) Text("🔔", fontSize = 12.sp)
+                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
                     }
                 }
                 }
