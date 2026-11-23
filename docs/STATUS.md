@@ -24,7 +24,7 @@ lint, but has not been run.
   before 0.57.0; 0.57.0's header buttons are gone.
   [TESTED: all app tests, their guide-ready check now the "Live TV" line] Not run on a TV.
 
-Gate: GATE_LINE
+Gate: assembleDebug OK · full run 728 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping. Not run on a TV.
 
 ## 0.57.0 (2026-11-22): the guide in three panes, on demand in the profile look
 
