@@ -112,6 +112,10 @@ jobs:
       - name: Lint
         run: ./gradlew lintDebug
 
+      # Pinned Semgrep engine and rules commit (scripts/semgrep.sh); fails on any finding not in the reviewed baseline.
+      - name: Static security scan (Semgrep)
+        run: scripts/semgrep.sh
+
       - name: Decode signing key
         if: env.SIGNING_AVAILABLE == 'true'
         env:

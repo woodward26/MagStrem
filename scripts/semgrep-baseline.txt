@@ -1,0 +1,20 @@
+# Semgrep findings reviewed and accepted (scripts/semgrep.sh). One per line: rule id (last part) and path.
+# Anything not listed here fails the scan. Keep the reason beside each entry; remove entries that no longer match.
+
+# AES-GCM in use: the rule asks for a manual check of nonce handling. Every encrypt init lets the provider pick a
+# fresh random 96-bit IV (stored in front of the ciphertext); backups also use a fresh PBKDF2 salt per file.
+gcm-detection core/data/src/main/kotlin/com/magstrem/core/data/BackupRepository.kt
+gcm-detection core/datastore/src/main/kotlin/com/magstrem/core/datastore/SecretStore.kt
+
+# Plain sockets on the local network by design (a TV cannot present a certificate a phone trusts). Protection is in
+# the protocol: one-shot 128-bit token (PairingServer), DH + pairing-code-bound encrypt-then-MAC envelope with replay
+# counters (CompanionServer), and the device-transfer protocol (TransferServer). See docs/SECURITY.md.
+unencrypted-socket core/data/src/main/kotlin/com/magstrem/core/data/integrations/PairingServer.kt
+unencrypted-socket data/companion/src/main/kotlin/com/magstrem/data/companion/CompanionServer.kt
+unencrypted-socket data/companion/src/main/kotlin/com/magstrem/data/companion/TransferServer.kt
+
+# IPTV providers serve playlists and streams over plain HTTP and the viewer chooses the provider; user CAs stay untrusted.
+nsc-allows-plaintext-traffic app/src/main/res/xml/network_security_config.xml
+
+# The launcher activity must be exported (LEANBACK_LAUNCHER); it has no other intent filter.
+exported_activity app/src/main/AndroidManifest.xml

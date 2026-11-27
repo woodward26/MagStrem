@@ -17,6 +17,7 @@ export MAGSTREM_KEYSTORE=/secure/magstrem-release.jks
 export MAGSTREM_KEYSTORE_PASSWORD=…  MAGSTREM_KEY_ALIAS=magstrem  MAGSTREM_KEY_PASSWORD=…
 ./gradlew :app:assembleRelease
 scripts/verify-release.sh app/build/outputs/apk/release/app-release.apk
+scripts/semgrep.sh   # static security scan, fails on any finding not in scripts/semgrep-baseline.txt
 ```
 
 Keep the keystore and its passwords outside the project directory and out of shell history (for example, a CI

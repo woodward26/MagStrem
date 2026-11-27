@@ -60,3 +60,16 @@ Every main source file in the repository is scanned for:
 
 See [`RELEASE.md`](RELEASE.md): non-debuggable, exported components, permissions, signing, 16 KB page
 alignment of native libraries.
+
+## Static scan (Semgrep)
+
+`scripts/semgrep.sh` scans the main sources (tests and build output excluded) with Semgrep and the community rules
+for Kotlin, Android and secrets. The engine version and the rules commit are pinned in the script; both are fetched
+into `.semgrep/` (gitignored) on first use, nothing is vendored, metrics are off and the rules are read locally (not
+from the semgrep.dev registry). It runs in CI after lint and in every release gate.
+
+Reviewed, accepted findings are listed with their reason in `scripts/semgrep-baseline.txt` (AES-GCM nonce check, the
+LAN servers' plain sockets, cleartext for IPTV, the exported launcher activity). Any finding not listed there, or any
+scan error, fails the run; baseline entries that stop matching are reported so they can be removed. To accept a new
+finding, review it, then add it to the baseline with its reason in the same change.
+
