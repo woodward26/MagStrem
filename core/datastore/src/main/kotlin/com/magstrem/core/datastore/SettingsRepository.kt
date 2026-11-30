@@ -73,6 +73,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val mpvPicture = stringPreferencesKey("mpv_picture")
         val mpvDeband = booleanPreferencesKey("mpv_deband")
         val mpvScaling = stringPreferencesKey("mpv_scaling")
+        val mpvUpscaler = stringPreferencesKey("mpv_upscaler")
+        val mpvSharpness = intPreferencesKey("mpv_sharpness")
         val pictureInPicture = booleanPreferencesKey("picture_in_picture")
         val pictureMode = stringPreferencesKey("picture_mode")
         val audioDelay = intPreferencesKey("audio_delay_ms")
@@ -166,6 +168,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
                 picture = enumOr(p[Keys.mpvPicture], d.mpv.picture),
                 deband = p[Keys.mpvDeband] ?: d.mpv.deband,
                 scaling = enumOr(p[Keys.mpvScaling], d.mpv.scaling),
+                upscaler = enumOr(p[Keys.mpvUpscaler], d.mpv.upscaler),
+                sharpness = (p[Keys.mpvSharpness] ?: d.mpv.sharpness).coerceIn(0, 100),
             ),
             pictureInPicture = p[Keys.pictureInPicture] ?: d.pictureInPicture,
             pictureMode = enumOr(p[Keys.pictureMode], d.pictureMode),
@@ -282,6 +286,8 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         it[Keys.mpvPicture] = m.picture.name
         it[Keys.mpvDeband] = m.deband
         it[Keys.mpvScaling] = m.scaling.name
+        it[Keys.mpvUpscaler] = m.upscaler.name
+        it[Keys.mpvSharpness] = m.sharpness.coerceIn(0, 100)
     }
     suspend fun setPictureInPicture(enabled: Boolean) = store.edit { it[Keys.pictureInPicture] = enabled }
     suspend fun setPictureMode(mode: com.magstrem.core.model.PictureMode) = store.edit { it[Keys.pictureMode] = mode.name }
