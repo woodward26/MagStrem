@@ -104,7 +104,11 @@ class MpvPlayerViewModel @Inject constructor(
             _ui.update { it.copy(settings = s.mpv, afr = s.frameRate(live = false)) }
             // Bluetooth headphones take decoded sound only; otherwise the formats the viewer has not switched off.
             val passthrough = if (audioPolicy.route() == AudioRoute.BLUETOOTH) emptySet() else PassthroughFormat.entries.toSet() - s.passthroughOff
-            val p = MpvPlayer.create(context, s.mpv, passthrough, s.subtitleStyle)
+            // The upscaler shader (if any) is read from assets and written to the app's folder off the main thread.
+            val shader = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.magstrem.core.mpv.MpvShaders.prepare(context, s.mpv, com.magstrem.core.mpv.MpvShaders.mpvDir(context))
+            }
+            val p = MpvPlayer.create(context, s.mpv, passthrough, s.subtitleStyle, shader)
             if (p == null) {
                 _ui.update { it.copy(error = "mpv can't run on this TV.", offerStandard = true) }
                 return@launch
