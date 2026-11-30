@@ -23,7 +23,7 @@ findings were fixed. Report and waivers: `.unslop-anything/`.
 - **LIVE dots hold still:** the dot in LIVE badges and in the player's LIVE badge no longer pulses forever (the
   shared badge also stopped recomposing every frame).
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 731 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. Card marks not shown in any render (the demo game is basketball). Not run on a TV.
 
 ## 0.58.0 (2026-11-23): the guide redone after the viewer's reference
 
