@@ -91,8 +91,31 @@ fun NavGraphBuilder.personScreen(onOpen: (MediaItem) -> Unit, onSearch: (String)
     composable<PersonRoute> { PersonScreen(onOpen, onSearch) }
 }
 
-/** A screen's load: [loading] until the first answer, then [value] (null when there is nothing to show). */
-data class ProfileLoad<T>(val loading: Boolean = true, val value: T? = null)
+/**
+ * A screen's load: [loading] until the first answer, then [value] (null when there is nothing to show). [noKey] tells
+ * an empty answer because no TMDB key is set apart from one where TMDB was asked and gave nothing (no page, or the
+ * request failed), so the screen never shows a failure as "nothing here".
+ */
+data class ProfileLoad<T>(val loading: Boolean = true, val value: T? = null, val noKey: Boolean = false)
+
+/** Loads [fetch] into a [ProfileLoad]; [hasKey] is only asked when the answer is empty. */
+internal suspend fun <T> loadProfile(hasKey: suspend () -> Boolean, fetch: suspend () -> T?): ProfileLoad<T> {
+    val value = fetch()
+    return ProfileLoad(false, value, noKey = value == null && !hasKey())
+}
+
+/** The empty or failed state of a profile screen: says which it is and what to do next. */
+@Composable
+internal fun ProfileUnavailable(what: String, load: ProfileLoad<*>, onRetry: () -> Unit) {
+    AmbientBackground {
+        if (load.noKey) StateMessage("$what needs a TMDB key", "Add one in Settings → API keys, then open this page again.")
+        else StateMessage(
+            "Couldn't load $what",
+            "TMDB returned nothing for it. It may not be listed there, or the connection failed.",
+            actionLabel = "Retry", onAction = onRetry,
+        )
+    }
+}
 
 @HiltViewModel
 class PersonViewModel @Inject constructor(savedState: SavedStateHandle, private val people: PersonRepository) : ViewModel() {
@@ -105,7 +128,12 @@ class PersonViewModel @Inject constructor(savedState: SavedStateHandle, private 
     /** The title last opened, so Back from it lands on it again. */
     var lastFocusedKey: String? = null
 
-    init { viewModelScope.launch { _state.value = ProfileLoad(false, people.profile(personId)) } }
+    init { retry() }
+
+    fun retry() {
+        _state.value = ProfileLoad()
+        viewModelScope.launch { _state.value = loadProfile(people::hasTmdbKey) { people.profile(personId) } }
+    }
 
     fun toggleFollow() {
         val p = _state.value.value ?: return
@@ -125,9 +153,7 @@ fun PersonScreen(onOpen: (MediaItem) -> Unit, onSearch: (String) -> Unit, viewMo
     val p = s.value
     when {
         s.loading -> ProfileLoading()
-        p == null -> AmbientBackground {
-            StateMessage("No profile for ${viewModel.name}", "TMDB has no page for this person, or no TMDB key is set (Settings → API keys).")
-        }
+        p == null -> ProfileUnavailable("${viewModel.name}'s profile", s, viewModel::retry)
         else -> ActorProfile(p, following, viewModel::toggleFollow, viewModel, onOpen, onSearch)
     }
 }

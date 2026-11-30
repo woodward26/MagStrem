@@ -57,28 +57,36 @@ fun NavGraphBuilder.discoveryScreens(onOpen: (MediaItem) -> Unit, onSearch: (Str
 }
 
 @HiltViewModel
-class StudioViewModel @Inject constructor(savedState: SavedStateHandle, repo: DiscoveryRepository) : ViewModel() {
+class StudioViewModel @Inject constructor(savedState: SavedStateHandle, private val repo: DiscoveryRepository) : ViewModel() {
     val name: String = savedState.get<String>("name").orEmpty()
     private val _state = MutableStateFlow(ProfileLoad<StudioProfile>())
     val state: StateFlow<ProfileLoad<StudioProfile>> = _state.asStateFlow()
     var lastFocusedKey: String? = null
 
-    init {
-        val id = savedState.get<Long>("studioId") ?: 0L
-        viewModelScope.launch { _state.value = ProfileLoad(false, repo.studio(id, name)) }
+    private val id = savedState.get<Long>("studioId") ?: 0L
+
+    init { retry() }
+
+    fun retry() {
+        _state.value = ProfileLoad()
+        viewModelScope.launch { _state.value = loadProfile(repo::hasTmdbKey) { repo.studio(id, name) } }
     }
 }
 
 @HiltViewModel
-class GenreViewModel @Inject constructor(savedState: SavedStateHandle, repo: DiscoveryRepository) : ViewModel() {
+class GenreViewModel @Inject constructor(savedState: SavedStateHandle, private val repo: DiscoveryRepository) : ViewModel() {
     val name: String = savedState.get<String>("name").orEmpty()
     private val _state = MutableStateFlow(ProfileLoad<GenreProfile>())
     val state: StateFlow<ProfileLoad<GenreProfile>> = _state.asStateFlow()
     var lastFocusedKey: String? = null
 
-    init {
-        val id = savedState.get<Long>("genreId") ?: 0L
-        viewModelScope.launch { _state.value = ProfileLoad(false, repo.genre(id, name)) }
+    private val id = savedState.get<Long>("genreId") ?: 0L
+
+    init { retry() }
+
+    fun retry() {
+        _state.value = ProfileLoad()
+        viewModelScope.launch { _state.value = loadProfile(repo::hasTmdbKey) { repo.genre(id, name) } }
     }
 }
 
@@ -89,7 +97,7 @@ fun StudioScreen(onOpen: (MediaItem) -> Unit, onSearch: (String) -> Unit, viewMo
     val p = s.value
     when {
         s.loading -> ProfileLoading()
-        p == null -> AmbientBackground { StateMessage("Nothing for ${viewModel.name}", "TMDB has no page for this studio, or no TMDB key is set (Settings → API keys).") }
+        p == null -> ProfileUnavailable(viewModel.name, s, viewModel::retry)
         else -> {
             val tabs = remember(p) { listOfNotNull("Overview", "Films".takeIf { p.films.isNotEmpty() }, "Series".takeIf { p.series.isNotEmpty() }) }
             val focus = rememberProfileFocus(viewModel.lastFocusedKey)
@@ -126,7 +134,13 @@ fun GenreScreen(onOpen: (MediaItem) -> Unit, onSearch: (String) -> Unit, viewMod
     val p = s.value
     when {
         s.loading -> ProfileLoading()
-        p == null -> AmbientBackground { StateMessage("Nothing in ${viewModel.name}", "No films in your library are filed under it and TMDB returned none (is a TMDB key set?).") }
+        p == null -> AmbientBackground {
+            if (s.noKey) StateMessage("Nothing in ${viewModel.name}", "No films in your library are filed under it. Add a TMDB key in Settings → API keys to see popular ones too.")
+            else StateMessage(
+                "Nothing in ${viewModel.name}", "No films in your library are filed under it, and TMDB returned none (or the connection failed).",
+                actionLabel = "Retry", onAction = viewModel::retry,
+            )
+        }
         else -> {
             val tabs = remember(p) { listOfNotNull("In your library".takeIf { p.library.isNotEmpty() }, "Popular".takeIf { p.popular.isNotEmpty() }) }
             val focus = rememberProfileFocus(viewModel.lastFocusedKey)
