@@ -113,6 +113,7 @@ class ScreenshotTest {
     @Inject lateinit var vault: com.magstrem.core.data.ByokCredentialStore
     @Inject lateinit var highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository
     @Inject lateinit var customTv: com.magstrem.core.data.customtv.CustomTvRepository
+    @Inject lateinit var channelRepo: com.magstrem.core.data.ChannelRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -512,7 +513,8 @@ class ScreenshotTest {
         System.err.println("FOCUSED in sports: " + focused())
         shot("05-sports")
         waitFor("Lakers", 20_000)
-        compose.onAllNodesWithText("Lakers", substring = true).onFirst().requestFocus()
+        // The featured game's scoreboard opens its match centre (the window beside it goes full screen).
+        compose.onNodeWithContentDescription("Scoreboard").requestFocus()
         press(Key.DirectionCenter)
         waitFor("Team stats", 20_000)
         Thread.sleep(800); compose.waitForIdle()
@@ -828,6 +830,32 @@ class ScreenshotTest {
      * Group options, held OK on a group in the guide: the channel order (Name A–Z puts CBS first in Sports), the
      * playlist's guide time, a new name, and hiding the group (it moves to Hidden groups, from where it comes back).
      */
+    @Test fun `guide favourites - opens on Favourites with only those channels, All channels one press up`() {
+        seed()
+        runBlocking {
+            val pid = playlists.observe().first().first().id
+            val all = channelRepo.observeAllChannels(pid).first()
+            listOf("ESPN", "CBS").forEach { n -> all.firstOrNull { it.name == n }?.let { channelRepo.toggleFavorite(it) } }
+        }
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        // Only the two favourites: CBS's programme is there, channel 102 is not; the header names the group.
+        compose.waitUntil(10_000) { shown("60 Minutes") && !shown("Sky Sports Premier League") }
+        assertThat(shown("Favourites")).isTrue()
+        // Left to the groups: on Favourites; Up: All channels and every channel again.
+        repeat(4) { if (!focused().startsWith("Favourites")) press(Key.DirectionLeft) }
+        Thread.sleep(600); compose.waitForIdle()
+        check(focused().startsWith("Favourites")) { "the groups should rest on Favourites, got ${focused()}" }
+        shot("03q-guide-favourites")
+        press(Key.DirectionUp)
+        Thread.sleep(800); compose.waitForIdle()
+        check(focused().startsWith("All channels")) { "Up from Favourites should reach All channels, got ${focused()}" }
+        compose.waitUntil(10_000) { shown("Sky Sports Premier League") }
+    }
+
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {
         // The settings store outlives a test: put the group back as the playlist gives it for the tests after this one.
         try { guideGroups() } finally { runBlocking { settings.updateGuideFixes { com.magstrem.core.model.GuideFixes() } } }
@@ -1267,7 +1295,7 @@ class ScreenshotTest {
         open("Sports")
         waitFor("Hub", 20_000)
         waitFor("Lakers", 20_000)
-        compose.onAllNodesWithText("Lakers", substring = true).onFirst().requestFocus()
+        compose.onNodeWithContentDescription("Scoreboard").requestFocus()
         press(Key.DirectionCenter)
         waitFor("Team stats", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
