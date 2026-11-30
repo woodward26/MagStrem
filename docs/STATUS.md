@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.61.0 (2026-11-30): live guide planes with the D-pad, picture kept in view
+
+The guide has three planes side by side: the channel grid, the categories and the menu. Moving between them now
+behaves the same way every time, and the channel playing in the guide's window stays in view.
+
+- **The picture stays up outside the grid.** The header used to stay folded (picture gone) once the cursor had gone
+  below the second row, even after Left to the categories or the menu. It now folds only while the cursor is in the
+  grid; in the categories or the menu it is open, with the channel still playing.
+- **Right walks back the way Left came.** The guide remembers the plane focus left from: Right from the menu returns
+  to the categories (on the group shown) when you came through them, or to the grid (on its row). Previously focus
+  coming back from the menu always went to the grid.
+- **The categories stay put while the menu has focus**, instead of folding away under it and sliding the grid.
+- New D-pad test (ScreenshotTest "guide planes"): channel playing full screen, Back to the guide, down the grid, Left to
+  the categories, Left to the menu, Up/Down in the menu, Right, Right, then grid → menu → Right. It checks focus at
+  every step, that the picture is visible outside the grid, and that the guide's player is still set to play. It
+  failed on 0.60.0 (picture folded in the categories) and passes now. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.60.0 (2026-11-30): GPU upscalers for the mpv player (from FFmpeg Forge)
 
 FFmpeg Forge (github.com/Aaronstanley78/FFmpeg-Forge-Desktop) is a desktop file converter: almost all of it runs
