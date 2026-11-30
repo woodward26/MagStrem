@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.60.0 (2026-11-30): GPU upscalers for the mpv player (from FFmpeg Forge)
+
+FFmpeg Forge (github.com/Aaronstanley78/FFmpeg-Forge-Desktop) is a desktop file converter: almost all of it runs
+outside programs (ffmpeg.exe, NVIDIA RTX/OptiX helpers, Python/PyTorch, Monkey's Audio, Visual Enhancer) or needs a
+desktop GPU, so it cannot run in a TV app (and launching programs is barred here). The part that fits is its mpv
+user shaders, taken unchanged with their licences (GPL-3.0 ports of MIT/BSD algorithms; Settings → Open-source
+licences).
+
+- **Settings → Player → mpv → Upscaler** (Enhanced picture only): Off (default), FSR 1 (AMD), NIS (NVIDIA),
+  SGSR (Snapdragon), Anime4K (animation); **Upscaler sharpness** 0–100 % for FSR, NIS and SGSR, mapped as FFmpeg
+  Forge maps it. The enlarging passes only run when the picture is smaller than the screen; FSR's sharpening and
+  Anime4K's clean-up run at any size.
+- The shader is filled in and written to the app's own mpv folder off the main thread, then handed to mpv as
+  `glsl-shaders`. If it cannot be prepared, mpv plays without it.
+- Unit-tested: every bundled shader fills in completely at any sharpness, the sharpness formulas, locale-proof
+  numbers, the licences next to the shaders, and that only the GPU mode gets a shader. **Not run on a TV:** whether
+  each shader compiles on a given TV's GPU and how fast it runs are unknown (no hardware here). If playback stutters
+  or the picture fails, set Upscaler to Off.
+
+Gate: GATE_PENDING
+
 ## 0.59.0 (2026-11-30): UI/UX review fixes (unslop-anything method)
 
 Reviewed with the method and static detector of the MIT-licensed unslop-anything skill (read as reference; nothing

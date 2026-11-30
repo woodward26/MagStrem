@@ -80,7 +80,8 @@ screen is open, stays on your network, and needs no account.
 ## Licence
 
 MagStrem AI is free software under the **GNU General Public License v3.0** (see `LICENSE`). It bundles
-the NextLib FFmpeg decoders for Media3 (GPL-3.0 wrapper), FFmpeg 9.0.1 (LGPL-3.0 build) and dav1d (BSD-2);
+the NextLib FFmpeg decoders for Media3 (GPL-3.0 wrapper), FFmpeg 9.0.1 (LGPL-3.0 build), dav1d (BSD-2) and the
+upscaler shaders from FFmpeg Forge (GPL-3.0; ports of AMD FSR 1, NVIDIA NIS, Snapdragon GSR and Anime4K, MIT/BSD);
 their notices are under Settings → Open-source licences. Anyone distributing the APK must also offer
 its complete source code. Software HEVC/AC-3/DTS decoding may carry patent-licensing obligations in
 some countries.
