@@ -86,6 +86,12 @@ data class GuideUiState(
     val message: String? = null,
     val sportsOnly: Boolean = false,
     val hdOnly: Boolean = false,
+    /** The Favourites group: All channels narrowed to the viewer's favourites. */
+    val favouritesOnly: Boolean = false,
+    /** Favourite channels in the playlist (counted while All channels is loaded). */
+    val favouriteCount: Int = 0,
+    /** Typed in "Find a group": the groups column shows only groups whose name contains it. */
+    val groupQuery: String = "",
     /** Channel shown in the preview window (null while nothing is tuned). */
     val previewChannelId: Long? = null,
     /** How the viewer wants the guide to look. */
@@ -112,6 +118,11 @@ data class GuideUiState(
 
     /** Groups to list: hidden ones left out. */
     val visibleCategories: List<ChannelCategory> get() = playlistId?.let { pid -> categories.filterNot { fixes.group(pid, it.name).hidden } } ?: categories
+
+    /** The groups the column lists: the visible ones, narrowed by "Find a group" (by the name shown or the playlist's). */
+    val listedCategories: List<ChannelCategory> get() = groupQuery.trim().takeIf { it.isNotEmpty() }
+        ?.let { q -> visibleCategories.filter { displayGroupName(it).contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) } }
+        ?: visibleCategories
 
     /** Groups the viewer hid in this playlist. */
     val hiddenCategories: List<ChannelCategory> get() = playlistId?.let { pid -> categories.filter { fixes.group(pid, it.name).hidden } }.orEmpty()
@@ -221,6 +232,8 @@ class GuideViewModel @Inject constructor(
         savedState.get<Long>("playlistId")?.takeIf { it >= 0 } to savedState.get<Long>("categoryId")?.takeIf { it >= 0 },
     )
     private val loadMutex = Mutex()
+    /** Whether the guide already chose between Favourites and All channels on opening. */
+    private var favouritesDecided = savedState.get<Long>("categoryId")?.takeIf { it >= 0 } != null
     private val loaded = HashSet<String>()
     private var allRows: List<LogicalChannel> = emptyList()
 
@@ -261,6 +274,17 @@ class GuideViewModel @Inject constructor(
                     val playlistChanged = _state.value.playlistId != selection.value.first
                     if (playlistChanged) loadMutex.withLock { loaded.clear() }
                     allRows = rows.orEmpty()
+                    if (selection.value.second == null) _state.update { it.copy(favouriteCount = allRows.count(::isFavourite)) }
+                    // The guide opens on Favourites (when the viewer has some and wants that), unless it was opened on
+                    // a group, or the picture coming back from full screen is a channel outside the favourites.
+                    if (!favouritesDecided && rows != null) {
+                        favouritesDecided = true
+                        val back = _state.value.previewChannelId
+                        val favs = allRows.filter(::isFavourite)
+                        if (selection.value.second == null && favs.isNotEmpty() && settings.current().guideLook.openOnFavourites &&
+                            (back == null || favs.any { lc -> lc.primary.id == back || lc.variants.any { it.id == back } })
+                        ) _state.update { it.copy(favouritesOnly = true) }
+                    }
                     _state.update {
                         it.copy(
                             loading = false, rows = filtered(allRows, it), playlistId = selection.value.first, categoryId = selection.value.second,
@@ -346,6 +370,7 @@ class GuideViewModel @Inject constructor(
             return
         }
         selection.value = selection.value.first to id; _state.update { it.copy(focusRow = 0) }
+        if (_state.value.favouritesOnly) refilter { it.copy(favouritesOnly = false) }
     }
 
     fun cycleCategory() {
@@ -354,6 +379,19 @@ class GuideViewModel @Inject constructor(
         val i = cats.indexOfFirst { it.id == selection.value.second }
         selection.value = selection.value.first to if (i + 1 >= cats.size) null else cats[i + 1].id
     }
+
+    private fun isFavourite(lc: LogicalChannel) = lc.primary.isFavorite || lc.variants.any { it.isFavorite }
+
+    /** The Favourites group: every favourite channel of the playlist. */
+    fun selectFavourites() {
+        categoryJob?.cancel()
+        pendingCategory = null
+        if (selection.value.second != null) selection.value = selection.value.first to null
+        refilter { it.copy(favouritesOnly = true) }
+    }
+
+    /** "Find a group": only groups whose name contains [query] are listed; empty shows them all. */
+    fun setGroupQuery(query: String) = _state.update { it.copy(groupQuery = query) }
 
     fun toggleSportsOnly() = refilter { it.copy(sportsOnly = !it.sportsOnly) }
     fun toggleHdOnly() = refilter { it.copy(hdOnly = !it.hdOnly) }
@@ -364,6 +402,7 @@ class GuideViewModel @Inject constructor(
     }
 
     private fun filtered(rows: List<LogicalChannel>, s: GuideUiState): List<LogicalChannel> = rows.filter { lc ->
+        (!s.favouritesOnly || isFavourite(lc)) &&
         (!s.sportsOnly || lc.primary.categoryName?.contains("sport", ignoreCase = true) == true || lc.primary.name.contains("sport", ignoreCase = true)) &&
             (!s.hdOnly || lc.variants.any { it.quality.rank >= StreamQuality.HD.rank })
     }.let { com.magstrem.core.model.ChannelSorting.sort(it, s.activeSort, s.recentIds, s.look::displayName) }
@@ -446,7 +485,8 @@ class GuideViewModel @Inject constructor(
     fun previewCategory(id: Long?) {
         categoryJob?.cancel()
         pendingCategory = null
-        if (selection.value.second == id) return
+        // Resting on All channels (same selection as Favourites) widens the list back to every channel.
+        if (selection.value.second == id && !(id == null && _state.value.favouritesOnly)) return
         pendingCategory = id to Unit
         categoryJob = viewModelScope.launch {
             delay(CATEGORY_DELAY_MS)
@@ -729,9 +769,9 @@ class GuideViewModel @Inject constructor(
         if (jumpTo(hit)) return
         val s = _state.value
         val inGroup = selection.value.second != null
-        if (inGroup || s.sportsOnly || s.hdOnly) {
+        if (inGroup || s.sportsOnly || s.hdOnly || s.favouritesOnly) {
             pendingJump = hit
-            _state.update { it.copy(sportsOnly = false, hdOnly = false) }
+            _state.update { it.copy(sportsOnly = false, hdOnly = false, favouritesOnly = false) }
             if (inGroup) selectCategory(null)
             else {
                 _state.update { it.copy(rows = filtered(allRows, it)) }

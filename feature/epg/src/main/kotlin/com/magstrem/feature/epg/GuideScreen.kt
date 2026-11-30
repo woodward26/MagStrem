@@ -383,7 +383,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 }
                 // The header stays put, picture and all, wherever the cursor is (it no longer folds while browsing),
                 // so the channel playing in the window is always in view. The group shown sits in its top-right corner.
-                val groupName = s.categories.firstOrNull { it.id == s.categoryId }?.let { s.displayGroupName(it) } ?: "All channels"
+                val groupName = if (s.favouritesOnly) "Favourites" else s.categories.firstOrNull { it.id == s.categoryId }?.let { s.displayGroupName(it) } ?: "All channels"
                 if (look.header != com.magstrem.core.model.GuideHeaderMode.FULL) GuideTopBar(groupName, look.clock && look.header != com.magstrem.core.model.GuideHeaderMode.COMPACT, timeFmt)
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
@@ -423,6 +423,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
                     onCustomTv = { viewModel.stopPreview(); onCustomTv() },
                     onGroupOptions = viewModel::openGroupOptions,
+                    onFavourites = viewModel::selectFavourites,
+                    onGroupQuery = viewModel::setGroupQuery,
                 )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
@@ -984,7 +986,18 @@ private val HEADER_OPEN = 186.dp
 private val HEADER_FOLDED = 64.dp
 
 /** Index of the shown group in the category list: All channels first, then the groups. */
-private fun selectedCategoryIndex(s: GuideUiState): Int = s.visibleCategories.indexOfFirst { it.id == s.categoryId } + 1
+private fun selectedCategoryIndex(s: GuideUiState): Int {
+    // Above the groups: "Find a group" (on long lists), All channels, and Favourites (when there are some).
+    val top = (if (s.visibleCategories.size >= FIND_GROUP_FROM) 1 else 0) + 1 + (if (s.favouriteCount > 0) 1 else 0)
+    return when {
+        s.favouritesOnly -> top - 1
+        s.categoryId == null -> top - 1 - (if (s.favouriteCount > 0) 1 else 0)
+        else -> s.listedCategories.indexOfFirst { it.id == s.categoryId }.let { if (it < 0) 0 else it + top }
+    }
+}
+
+/** "Find a group" is offered from this many groups up. */
+private const val FIND_GROUP_FROM = 12
 
 /**
  * Channel groups, always on screen to the left of the channels, with an icon and the number of channels; the
@@ -1008,6 +1021,8 @@ private fun CategoryColumn(
     onCatchupGuide: () -> Unit = {},
     onCustomTv: () -> Unit = {},
     onGroupOptions: (com.magstrem.core.model.ChannelCategory?) -> Unit = {},
+    onFavourites: () -> Unit = {},
+    onGroupQuery: (String) -> Unit = {},
 ) {
     // The list keeps its full width while the column around it folds, so it slides out instead of squashing.
     Box(modifier.fillMaxHeight()) {
@@ -1021,11 +1036,24 @@ private fun CategoryColumn(
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        item(key = "all") {
-            CategoryItem(null, "All channels", s.playlists.firstOrNull { it.id == s.playlistId }?.channelCount, s.categoryId == null, onClick = { onCategory(null) }, onLongClick = { onGroupOptions(null) },
-                modifier = (if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(null) })
+        // A long list of groups: type part of a name to narrow it (the playlist's name or the one given here).
+        if (s.visibleCategories.size >= FIND_GROUP_FROM) item(key = "find-group") {
+            TvTextField(s.groupQuery, onGroupQuery, "Find a group", Modifier.fillMaxWidth().padding(bottom = 4.dp), placeholder = "Find a group")
         }
-        items(s.visibleCategories, key = { "c${it.id}" }) { c ->
+        val allSelected = s.categoryId == null && !s.favouritesOnly
+        item(key = "all") {
+            CategoryItem(null, "All channels", s.playlists.firstOrNull { it.id == s.playlistId }?.channelCount, allSelected, onClick = { onCategory(null) }, onLongClick = { onGroupOptions(null) },
+                modifier = (if (allSelected) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(null) })
+        }
+        // The viewer's favourite channels, as a group of their own.
+        if (s.favouriteCount > 0) item(key = "favourites") {
+            CategoryItem(MagIcons.Star, "Favourites", s.favouriteCount, s.favouritesOnly, onClick = onFavourites,
+                modifier = (if (s.favouritesOnly) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onFavourites() })
+        }
+        if (s.groupQuery.isNotBlank() && s.listedCategories.isEmpty()) item(key = "no-group") {
+            Text("No group has \"${s.groupQuery.trim()}\" in its name", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, modifier = Modifier.padding(8.dp))
+        }
+        items(s.listedCategories, key = { "c${it.id}" }) { c ->
             // Resting on a group shows its channels in the grid; OK (or Right) then goes into them; held, its options.
             CategoryItem(null, s.displayGroupName(c), c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) }, onLongClick = { onGroupOptions(c) },
                 modifier = (if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(c.id) })
