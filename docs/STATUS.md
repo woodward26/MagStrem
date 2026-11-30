@@ -7,6 +7,29 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.65.0 (2026-11-30): sports hub with the game playing
+
+Layout from a screenshot the viewer sent; nothing of another app's name or artwork used.
+
+- **Game window** (top left): a live game plays on one of your channels: a favourite team's game first, else the
+  first live game a channel of yours shows. LIVE badge, channel, "away at home · state". OK: full screen; the
+  window's player goes along still running, and Back brings it back to the hub still playing (no re-tune), with the
+  games below.
+- **Scoreboard** (beside it): each side's ranking, crest, name, record, points per period (columns for the periods
+  still to come), and total; then league · state · channel, and the last play. OK opens the match centre.
+  Spoiler-free mode shows who plays and the state only. Line scores, records, rankings, state and last play come
+  from ESPN's scoreboard (other sources do not publish them; the card then shows the totals).
+- **Channels showing the game** (below): every one of your channels matched to it (guide or listed broadcaster, as
+  before; nothing guessed). OK plays one in the window; OK on the one playing goes full screen.
+- **Below:** the sport chips, then "Live now" (in progress · starting soon) and a row per league. OK on a live game
+  with a channel puts it in the window; on any other game, its match centre. Hold OK: match centre (live) or a
+  reminder (to come).
+- Tests: ESPN parsing of line scores, records, rankings, state and last play (two real college games, one edited
+  to half time), the sports cache keeping them, and a D-pad test (window, scoreboard, channels row, chips, rows;
+  OK full screen, Back: the same channel still playing in the window). Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.64.0 (2026-11-30): five fixes taken from ARVIO's latest changes
 
 ARVIO (Apache-2.0) published fixes for the same IPTV problems; read as reference, written here, nothing copied.
