@@ -288,8 +288,10 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.focusRequester(buttons).tvRowGroup().padding(start = 12.dp)) {
                 MagButton("Refresh", { viewModel.refreshPlaylist(p.id) })
                 MagButton("Auto-refresh: " + com.magstrem.core.model.Freshness.intervalLabel(p.autoRefreshHours), { viewModel.cycleRefreshInterval(p.id, p.autoRefreshHours) })
+                MagButton("Backup servers", { viewModel.editBackups(p.id) })
                 MagButton(if (armed) "Press again to delete" else "Delete", { viewModel.deletePlaylist(p.id) })
             }
+            BackupServersEditor(p.id, viewModel)
         }
     }
     item {
@@ -698,4 +700,31 @@ internal fun guideSourceLine(s: com.magstrem.core.model.EpgSource, fmt: java.tex
     s.programmes?.let { parts += "%,d programmes".format(it) }
     if (s.matchedChannels != null && s.playlistChannels != null && s.playlistChannels!! > 0) parts += "%,d of %,d channels matched".format(s.matchedChannels, s.playlistChannels)
     return (listOf(s.url) + parts).joinToString(" · ")
+}
+
+/**
+ * A playlist's backup server addresses, under its buttons while open: other addresses of the same provider, tried
+ * when the main one cannot be loaded, and for playback when a channel fails on every retry.
+ */
+@Composable
+private fun BackupServersEditor(playlistId: Long, viewModel: SettingsViewModel) {
+    val editor by viewModel.backupEditor.collectAsStateWithLifecycle()
+    val e = editor?.takeIf { it.playlistId == playlistId } ?: return
+    Column(Modifier.padding(start = 12.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TvTextField(
+            e.text, viewModel::setBackupText, "Backup servers", Modifier.fillMaxWidth(),
+            placeholder = "http://backup.example:8080, other.example", secretInput = true,
+            imeAction = androidx.compose.ui.text.input.ImeAction.Done, onImeAction = { viewModel.saveBackups() },
+        )
+        Text(
+            "Up to five, separated by commas. A server alone (address and port) uses this playlist's login and path; a whole " +
+                "address is used as typed. The main address is tried first; channels keep its addresses.",
+            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+        )
+        e.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.tvRowGroup()) {
+            MagButton("Save", { viewModel.saveBackups() })
+            MagButton("Close", viewModel::closeBackups)
+        }
+    }
 }

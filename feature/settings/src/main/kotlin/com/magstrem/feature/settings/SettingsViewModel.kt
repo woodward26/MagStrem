@@ -12,6 +12,7 @@ import com.magstrem.core.model.EpgSource
 import com.magstrem.core.model.Playlist
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -109,6 +110,34 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { playlists.setAutoRefreshHours(id, next) }
     }
     fun refreshAll() = scheduler.refreshNow(null)
+
+    /** The backup server addresses being edited for one playlist (comma or space separated); null when closed. */
+    data class BackupEditor(val playlistId: Long, val text: String, val note: String? = null)
+    private val _backupEditor = MutableStateFlow<BackupEditor?>(null)
+    val backupEditor: StateFlow<BackupEditor?> = _backupEditor
+
+    fun editBackups(id: Long) = viewModelScope.launch {
+        _backupEditor.value = if (_backupEditor.value?.playlistId == id) null else BackupEditor(id, playlists.backupServers(id).joinToString(", "))
+    }
+    fun setBackupText(text: String) = _backupEditor.update { it?.copy(text = text, note = null) }
+    fun closeBackups() { _backupEditor.value = null }
+
+    /** Saves the addresses typed; any that is not a server address is named and nothing is saved. */
+    fun saveBackups() = viewModelScope.launch {
+        val e = _backupEditor.value ?: return@launch
+        val typed = com.magstrem.core.playback.ServerFailover.parse(e.text)
+        val bad = typed.firstOrNull { !com.magstrem.core.playback.ServerFailover.isValid(it) }
+        if (bad != null) { _backupEditor.update { it?.copy(note = "Not a server address: $bad") }; return@launch }
+        playlists.setBackupServers(e.playlistId, typed)
+        val kept = playlists.backupServers(e.playlistId).size
+        _backupEditor.update {
+            it?.copy(text = playlists.backupServers(e.playlistId).joinToString(", "), note = when (kept) {
+                0 -> "No backup servers."
+                1 -> "Saved 1 backup server."
+                else -> "Saved $kept backup servers."
+            } + if (kept < typed.size) " Repeats and the playlist's own server were left out." else "")
+        }
+    }
     fun refreshEpg() = scheduler.refreshEpgNow()
 
     /** Deletion is irreversible: first press arms, second press on the same item deletes. */
