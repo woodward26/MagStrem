@@ -55,6 +55,8 @@ data class GuideLook(
     val nameSuffixes: List<String> = emptyList(),
     /** How channels are listed in every group that has no order of its own (see [GroupPrefs.sort]). */
     val channelSort: ChannelSort = ChannelSort.PLAYLIST,
+    /** With favourite channels, the guide opens on Favourites rather than All channels. */
+    val openOnFavourites: Boolean = true,
 ) {
     /** The name to show for a channel called [name]. */
     fun displayName(name: String): String =
@@ -72,7 +74,7 @@ data class GuideLook(
         "num=${b(channelNumbers)}", "logo=${b(channelLogos)}", "name=${b(channelNames)}", "row=${rowSize.name}", "hours=$hoursOnScreen",
         "text=${textSize.name}", "head=${header.name}", "cats=${categories.name}", "times=${b(startTimes)}", "dim=${b(dimEnded)}",
         "sport=${b(sportDots)}", "now=${b(nowLine)}", "clock=${b(clock)}", "okprev=${b(okPreviewFirst)}", "tags=${b(removeNameTags)}",
-        "pre=${list(namePrefixes)}", "suf=${list(nameSuffixes)}", "order=${channelSort.name}",
+        "pre=${list(namePrefixes)}", "suf=${list(nameSuffixes)}", "order=${channelSort.name}", "favopen=${b(openOnFavourites)}",
     ).joinToString(";")
 
     companion object {
@@ -103,6 +105,7 @@ data class GuideLook(
                 namePrefixes = unlist(m["pre"]),
                 nameSuffixes = unlist(m["suf"]),
                 channelSort = ChannelSort.entries.firstOrNull { it.name == m["order"] } ?: d.channelSort,
+                openOnFavourites = bool("favopen", d.openOnFavourites),
             )
         }
 
