@@ -1210,7 +1210,7 @@ class ScreenshotTest {
         press(Key.DirectionDown)
         Thread.sleep(600); compose.waitForIdle()
         check(focused().startsWith("TV Guide")) { "Down from the pills should reach the TV Guide card, got ${focused()}" }
-        assertThat(shown("Recent channels")).isTrue()
+        assertThat(compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("08e-player-recent-channels")
         // Up returns to the pills; Down again, Right to ESPN (the most recent), OK tunes it without leaving the player.
         press(Key.DirectionUp)
