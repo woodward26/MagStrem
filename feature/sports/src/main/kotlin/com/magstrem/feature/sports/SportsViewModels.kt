@@ -52,7 +52,31 @@ data class HubUiState(
     val channels: Map<String, List<ChannelSuggestion>> = emptyMap(),
     /** What the guide update is doing ("Reading … programmes"), while one runs; null otherwise. */
     val guideStatus: String? = null,
+    /** The game the viewer chose for the window at the top; null: the first live game with a channel. */
+    val chosenId: String? = null,
+    /** The channel playing in the window; null when nothing plays there. */
+    val windowChannelId: Long? = null,
+    /** Why the window shows no picture ("locked", "can't be played"); null otherwise. */
+    val windowNote: String? = null,
 ) {
+    /**
+     * The game in the window: the one chosen, else a live game with a channel showing it (a favourite team's first),
+     * else the first live game, else null.
+     */
+    fun featured(isFavourite: (Fixture) -> Boolean = { false }): Fixture? =
+        fixtures.firstOrNull { it.id == chosenId }
+            ?: fixtures.filter { it.status.isLive && channels[it.id].orEmpty().isNotEmpty() }.let { l -> l.firstOrNull(isFavourite) ?: l.firstOrNull() }
+            ?: fixtures.firstOrNull { it.status.isLive }
+
+    /** Games live now, by kick-off. */
+    val liveNow: List<Fixture> get() = visible.filter { it.status.isLive }
+
+    /** Games starting within the next three hours. */
+    val startingSoon: Int get() = System.currentTimeMillis().let { now -> fixtures.count { !it.status.isLive && it.status != com.magstrem.core.model.MatchStatus.FINISHED && it.startMillis in now..(now + 3 * 3_600_000L) } }
+
+    /** The rest of the day's games in league rows (league order as the source lists them), live ones left to [liveNow]. */
+    val byLeague: List<Pair<String, List<Fixture>>> get() = visible.filter { !it.status.isLive }.groupBy { it.league.name }.toList()
+
     val sports: List<Sport> get() = fixtures.map { it.sport }.distinct().sortedBy { it.ordinal }
     val liveCount: Int get() = fixtures.count { it.status.isLive }
     /** Live first, then upcoming by kick-off, then finished. */
@@ -67,6 +91,10 @@ class SportsHubViewModel @Inject constructor(
     private val highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository,
     private val epg: com.magstrem.core.data.EpgRepository,
     private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
+    private val channelRepo: com.magstrem.core.data.ChannelRepository,
+    private val settingsRepo: SettingsRepository,
+    private val playerFactory: com.magstrem.core.player.LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
     private val base = MutableStateFlow(HubUiState())
     val state: StateFlow<HubUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds(), sports.lastError) { s, fav, rem, err ->
@@ -125,10 +153,106 @@ class SportsHubViewModel @Inject constructor(
         base.update { st ->
             st.copy(channels = watch.mapValues { (_, l) -> l.filter { it.evidence != com.magstrem.core.model.MatchEvidence.POSSIBLE } }.filterValues { it.isNotEmpty() })
         }
+        autoPlay()
     }
 
     fun toggleReminder(f: Fixture) = viewModelScope.launch { sports.toggleReminder(f) }
     fun isFavorite(team: Team, favs: List<FavoriteTeam>) = sports.isFavorite(team, favs)
+
+    // ---- The game window at the top ----
+
+    private val _window = MutableStateFlow<com.magstrem.core.player.LivePlayerController?>(null)
+    /** The player in the game window; null when nothing plays there. */
+    val window: StateFlow<com.magstrem.core.player.LivePlayerController?> = _window.asStateFlow()
+    private var windowJob: Job? = null
+    /** The hub is on screen: the window may play. */
+    private var windowActive = false
+
+    private fun favourite(f: Fixture): Boolean = state.value.favorites.let { favs -> sports.isFavorite(f.home, favs) || sports.isFavorite(f.away, favs) }
+
+    /** The game in the window now (see [HubUiState.featured]). */
+    fun featured(): Fixture? = state.value.featured(::favourite)
+
+    /**
+     * The hub is shown: the player that went full screen from the window comes back still running (the picture never
+     * stops), with its game; otherwise the featured game's first channel starts.
+     */
+    fun startWindow() {
+        windowActive = true
+        handoff.takeAny()?.let { c ->
+            _window.value?.release()
+            _window.value = c
+            val id = c.request?.channelId
+            val game = base.value.channels.entries.firstOrNull { (_, l) -> l.any { it.channelId == id } }?.key
+            base.update { it.copy(windowChannelId = id, windowNote = null, chosenId = game ?: it.chosenId) }
+            return
+        }
+        autoPlay()
+    }
+
+    /** Off screen (another screen, not full screen): the window stops so it holds no connection. */
+    fun stopWindow() {
+        windowActive = false
+        windowJob?.cancel()
+        _window.value?.release()
+        _window.value = null
+        base.update { it.copy(windowChannelId = null) }
+    }
+
+    /** A game chosen from the rows: into the window, on its first channel when it has one. */
+    fun choose(f: Fixture) {
+        base.update { it.copy(chosenId = f.id, windowNote = null) }
+        val first = base.value.channels[f.id]?.firstOrNull()
+        if (first != null) playInWindow(first.channelId) else { windowJob?.cancel(); _window.value?.release(); _window.value = null; base.update { it.copy(windowChannelId = null) } }
+    }
+
+    /** Another channel showing the same game, in the window. */
+    fun playInWindow(channelId: Long) {
+        if (!windowActive) return
+        if (base.value.windowChannelId == channelId && _window.value != null) return
+        base.update { it.copy(windowChannelId = channelId, windowNote = null) }
+        windowJob?.cancel()
+        windowJob = viewModelScope.launch {
+            val request = runCatching { channelRepo.playbackRequest(channelId) }.getOrElse { e ->
+                val note = if (e is com.magstrem.core.data.ChannelLockedException) "This channel is locked: OK opens it with the PIN" else "This channel can't be played right now"
+                _window.value?.suspendPlayback()
+                base.update { if (it.windowChannelId == channelId) it.copy(windowNote = note) else it }
+                return@launch
+            }
+            val player = _window.value ?: playerFactory.createPreview(settingsRepo.current().bufferProfile).also { _window.value = it }
+            player.play(request)
+        }
+    }
+
+    /** The featured game starts in the window when nothing plays there yet. */
+    private fun autoPlay() {
+        if (!windowActive || _window.value != null || windowJob?.isActive == true) return
+        val f = featured() ?: return
+        base.value.channels[f.id]?.firstOrNull()?.let { playInWindow(it.channelId) }
+    }
+
+    /**
+     * Full screen for [channelId]: the window's player goes along still running when it shows that channel; otherwise
+     * it stops, so the two never compete for the provider's connection.
+     */
+    fun handOffWindow(channelId: Long) {
+        val p = _window.value
+        windowJob?.cancel()
+        if (p != null && base.value.windowChannelId == channelId) {
+            _window.value = null
+            handoff.park(p)
+        } else {
+            p?.release()
+            _window.value = null
+        }
+        base.update { it.copy(windowChannelId = null) }
+    }
+
+    override fun onCleared() {
+        windowJob?.cancel()
+        _window.value?.release()
+        _window.value = null
+    }
 }
 
 data class FixtureUiState(

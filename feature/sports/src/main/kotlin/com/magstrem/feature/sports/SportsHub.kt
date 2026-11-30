@@ -33,12 +33,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.geometry.Offset
@@ -123,29 +126,40 @@ private fun HighlightsGrid(items: List<com.magstrem.core.data.highlights.Highlig
 
 /** Sports hub: today's games as score cards, filterable by sport or "live now", with the user's channel for each. */
 @Composable
-fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit, onPlayMedia: (String) -> Unit = {}, viewModel: SportsHubViewModel = hiltViewModel()) {
+fun SportsHubScreen(
+    onOpenFixture: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onPlayMedia: (String) -> Unit = {},
+    onPlayChannel: (Long) -> Unit = {},
+    viewModel: SportsHubViewModel = hiltViewModel(),
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
+    val window by viewModel.window.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var note by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(note) { if (note != null) { kotlinx.coroutines.delay(4_000); note = null } }
     val first = remember { FocusRequester() }
-    LaunchedEffect(s.visible.isNotEmpty()) { if (s.visible.isNotEmpty()) first.requestWhenReady() }
+    val channelsEntry = remember { FocusRequester() }
+    val featured = s.featured { f -> viewModel.isFavorite(f.home, s.favorites) || viewModel.isFavorite(f.away, s.favorites) }
+    val featuredChannels = featured?.let { s.channels[it.id] }.orEmpty()
+    val playing = featuredChannels.firstOrNull { it.channelId == s.windowChannelId }
+    LaunchedEffect(featured != null || s.visible.isNotEmpty()) { if (featured != null || s.visible.isNotEmpty()) first.requestWhenReady() }
+
+    // The window plays while the hub is on screen; full screen takes its player along, Back brings it back running.
+    DisposableEffect(Unit) {
+        viewModel.startWindow()
+        onDispose { viewModel.stopWindow() }
+    }
+    val suspended = remember { booleanArrayOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { window?.let { it.suspendPlayback(); suspended[0] = true } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { if (suspended[0]) { suspended[0] = false; window?.resumePlayback() } }
+    val fullScreen: (Long) -> Unit = { id -> viewModel.handOffWindow(id); onPlayChannel(id) }
+
     AmbientBackground {
         Column(Modifier.fillMaxSize().padding(start = Spacing.ContentStart, top = Spacing.SafeVertical, end = Spacing.SafeHorizontal)) {
             val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
             ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
-            Row(Modifier.tvRowGroup().fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagChip("All", selected = s.sport == null && !s.liveOnly && !s.highlightsMode, onClick = { viewModel.selectSport(null) })
-                if (s.liveCount > 0) MagChip("Live now", selected = s.liveOnly, onClick = viewModel::showLiveOnly)
-                MagChip("Highlights", selected = s.highlightsMode, onClick = viewModel::showHighlights)
-                s.sports.forEach { sp -> MagChip(sp.label, selected = s.sport == sp, onClick = { viewModel.selectSport(sp) }) }
-                Spacer(Modifier.weight(1f))
-                MagChip("‹", selected = false, onClick = { viewModel.shiftDay(-1) })
-                MagChip("Today", selected = false, onClick = viewModel::today)
-                MagChip("›", selected = false, onClick = { viewModel.shiftDay(1) })
-                MagChip("Sources", selected = false, onClick = onOpenSettings, icon = MagIcons.Settings)
-            }
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(vertical = 4.dp)) }
             // While the guide downloads, games may not have their channels yet: say so instead of showing none.
             s.guideStatus?.let { status ->
@@ -154,49 +168,136 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                     Text("Updating the TV guide to find the channels showing these games · $status", style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky, maxLines = 1)
                 }
             }
+            val chips: @Composable () -> Unit = {
+                Row(Modifier.tvRowGroup().fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MagChip("All", selected = s.sport == null && !s.liveOnly && !s.highlightsMode, onClick = { viewModel.selectSport(null) })
+                    if (s.liveCount > 0) MagChip("Live now", selected = s.liveOnly, onClick = viewModel::showLiveOnly)
+                    MagChip("Highlights", selected = s.highlightsMode, onClick = viewModel::showHighlights)
+                    s.sports.forEach { sp -> MagChip(sp.label, selected = s.sport == sp, onClick = { viewModel.selectSport(sp) }) }
+                    Spacer(Modifier.weight(1f))
+                    MagChip("‹", selected = false, onClick = { viewModel.shiftDay(-1) })
+                    MagChip("Today", selected = false, onClick = viewModel::today)
+                    MagChip("›", selected = false, onClick = { viewModel.shiftDay(1) })
+                    MagChip("Sources", selected = false, onClick = onOpenSettings, icon = MagIcons.Settings)
+                }
+            }
             when {
-                s.highlightsMode -> HighlightsGrid(highlights, viewModel.hasYouTubeKey) { item ->
-                    // YouTube opens in the YouTube app; an add-on's replay plays in the app's own player.
-                    when (val r = com.magstrem.core.data.highlights.PlaybackRouter.route(item)) {
-                        is com.magstrem.core.data.highlights.PlaybackRouter.Route.OpenYouTubeApp -> note = com.magstrem.core.designsystem.YouTubeHandoff.open(context, r.videoId, "This highlight")
-                        is com.magstrem.core.data.highlights.PlaybackRouter.Route.PlayInPlayer -> onPlayMedia(r.mediaKey)
+                s.highlightsMode -> {
+                    chips()
+                    HighlightsGrid(highlights, viewModel.hasYouTubeKey) { item ->
+                        // YouTube opens in the YouTube app; an add-on's replay plays in the app's own player.
+                        when (val r = com.magstrem.core.data.highlights.PlaybackRouter.route(item)) {
+                            is com.magstrem.core.data.highlights.PlaybackRouter.Route.OpenYouTubeApp -> note = com.magstrem.core.designsystem.YouTubeHandoff.open(context, r.videoId, "This highlight")
+                            is com.magstrem.core.data.highlights.PlaybackRouter.Route.PlayInPlayer -> onPlayMedia(r.mediaKey)
+                        }
                     }
                 }
                 s.configured == false -> StateMessage("Sports data is off", "Turn on ESPN or add a football-data.org / TheSportsDB key in Sources.", actionLabel = "Sports sources", onAction = onOpenSettings)
                 s.loading && s.fixtures.isEmpty() -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
-                s.visible.isEmpty() -> StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.")
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                else -> androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier.fillMaxSize().focusRestorer(),
-                    contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(s.visible, key = { it.id }) { f ->
-                        val chs = s.channels[f.id].orEmpty()
-                        val ch = chs.firstOrNull()
-                        val reminded = f.id in s.reminders
-                        ScoreCard(
-                            fixture = f,
-                            // Channels from the viewer's guide; otherwise what the sports data says, marked as such.
-                            footer = when {
-                                ch != null -> ch.channelName + (if (chs.size > 1) " +${chs.size - 1}" else "") + (if (!ch.fromGuide) " · listed broadcaster" else "")
-                                f.broadcasts.isNotEmpty() -> f.broadcasts.first().name + " · not found in your guide"
-                                else -> f.venue
-                            },
-                            action = when {
-                                f.isLiveNow && ch != null -> "▶ Watch · Stats"
-                                f.isLiveNow -> "Stats"
-                                f.status == MatchStatus.FINISHED -> "Final · Stats"
-                                reminded -> "Reminder set"
-                                else -> "Hold OK: remind"
-                            },
-                            onClick = { onOpenFixture(f.id) },
-                            onLongClick = { if (!f.isLiveNow && f.status != MatchStatus.FINISHED) viewModel.toggleReminder(f) },
-                            modifier = if (f == s.visible.first()) Modifier.focusRequester(first) else Modifier,
+                    // The featured game: playing on the left, its scoreboard on the right, then every channel showing it.
+                    if (featured != null) {
+                        // Down from the window or the scoreboard: the channel playing in the window, in the row below.
+                        val downTo = if (featuredChannels.any { it.channelId == s.windowChannelId }) channelsEntry else FocusRequester.Default
+                        item(key = "top") {
+                            Row(Modifier.fillMaxWidth().height(TOP_HEIGHT), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                GameWindow(
+                                    game = featured, channel = playing,
+                                    video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                                    note = s.windowNote,
+                                    onClick = { s.windowChannelId?.let(fullScreen) ?: onOpenFixture(featured.id) },
+                                    modifier = Modifier.fillMaxHeight().aspectRatio(16f / 9f).focusRequester(first).focusProperties { down = downTo },
+                                )
+                                GameScoreboard(
+                                    featured, playing ?: featuredChannels.firstOrNull(), onClick = { onOpenFixture(featured.id) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight().focusProperties { down = downTo },
+                                )
+                            }
+                        }
+                        if (featuredChannels.isNotEmpty()) item(key = "channels") {
+                            SameGameChannels(featuredChannels, s.windowChannelId, entry = channelsEntry, onPick = { c ->
+                                // The one already playing goes full screen; another starts in the window.
+                                if (c.channelId == s.windowChannelId && window != null) fullScreen(c.channelId) else viewModel.playInWindow(c.channelId)
+                            })
+                        }
+                    }
+                    item(key = "chips") { chips() }
+                    if (s.visible.isEmpty()) item(key = "none") { StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.") }
+                    if (s.liveNow.isNotEmpty()) item(key = "live") {
+                        GameRow(
+                            "Live now", "${s.liveCount} in progress · ${s.startingSoon} starting soon", s.liveNow, s, featured?.id,
+                            onChoose = { f -> if (s.channels[f.id].isNullOrEmpty()) onOpenFixture(f.id) else viewModel.choose(f) },
+                            onHold = { f -> onOpenFixture(f.id) },
+                            firstFocus = if (featured == null) first else null,
                         )
                     }
+                    s.byLeague.forEachIndexed { i, (league, games) ->
+                        item(key = "l:$league") {
+                            GameRow(
+                                league, null, games, s, featured?.id,
+                                onChoose = { f -> if (f.status.isLive && !s.channels[f.id].isNullOrEmpty()) viewModel.choose(f) else onOpenFixture(f.id) },
+                                onHold = { f -> if (f.status != MatchStatus.FINISHED) viewModel.toggleReminder(f) },
+                                firstFocus = if (featured == null && s.liveNow.isEmpty() && i == 0) first else null,
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+private val TOP_HEIGHT = 250.dp
+
+/**
+ * A row of games: a heading (and a count), then the score cards side by side. OK on a live game with a channel puts it
+ * in the window; on any other, its match centre. Held: the match centre for a live game, a reminder for one to come.
+ */
+@Composable
+private fun GameRow(
+    title: String,
+    count: String?,
+    games: List<Fixture>,
+    s: HubUiState,
+    featuredId: String?,
+    onChoose: (Fixture) -> Unit,
+    onHold: (Fixture) -> Unit,
+    firstFocus: FocusRequester?,
+) {
+    Column {
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
+            count?.let { Text("   ${it.uppercase()}", style = MagType.Tag, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 3.dp)) }
+        }
+        // Room on every side for the focused card to grow without being cut by the row.
+        androidx.compose.foundation.lazy.LazyRow(Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+            itemsIndexed(games, key = { _, f -> f.id }) { i, f ->
+                val chs = s.channels[f.id].orEmpty()
+                val ch = chs.firstOrNull()
+                ScoreCard(
+                    fixture = f,
+                    // Channels from the viewer's guide; otherwise what the sports data says, marked as such.
+                    footer = when {
+                        ch != null -> ch.channelName + (if (chs.size > 1) " +${chs.size - 1}" else "") + (if (!ch.fromGuide) " · listed broadcaster" else "")
+                        f.broadcasts.isNotEmpty() -> f.broadcasts.first().name + " · not found in your guide"
+                        else -> f.venue
+                    },
+                    action = when {
+                        f.id == featuredId && ch != null -> "In the window"
+                        f.isLiveNow && ch != null -> "OK: watch here"
+                        f.isLiveNow -> "Stats"
+                        f.status == MatchStatus.FINISHED -> "Final · Stats"
+                        f.id in s.reminders -> "Reminder set"
+                        else -> "Hold OK: remind"
+                    },
+                    onClick = { onChoose(f) },
+                    onLongClick = { onHold(f) },
+                    modifier = Modifier.width(320.dp).then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier),
+                )
             }
         }
     }

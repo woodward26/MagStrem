@@ -74,7 +74,7 @@ fun NavGraphBuilder.sportsScreens(
     /** Plays an add-on title (an encoded media key) in the on-demand player: a highlight or replay. */
     onPlayMedia: (String) -> Unit = {},
 ) {
-    composable<SportsRoute> { SportsHubScreen(onOpenFixture, onOpenSettings, onPlayMedia) }
+    composable<SportsRoute> { SportsHubScreen(onOpenFixture, onOpenSettings, onPlayMedia, onPlayChannel) }
     composable<FixtureRoute> { MatchCentreScreen(onPlayChannel, onOpenTable) }
     composable<LeagueTableRoute> { LeagueTableScreen() }
     composable<SportsSettingsRoute> { SportsSettingsScreen() }
