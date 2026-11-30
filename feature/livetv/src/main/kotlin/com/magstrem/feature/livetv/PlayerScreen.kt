@@ -520,6 +520,7 @@ fun PlayerScreen(
                 // Goal marks on the timeline would give the score away in spoiler-free mode.
                 events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
                 recent = recentChannels, recentNow = recentNow, onRecent = { id -> viewModel.watchChannel(id) },
+                onForgetRecent = viewModel::forgetRecent,
             )
         }
 
@@ -1137,6 +1138,7 @@ private fun Hud(
     recent: List<com.magstrem.core.model.Channel> = emptyList(),
     recentNow: Map<Long, com.magstrem.core.model.EpgProgramme> = emptyMap(),
     onRecent: (Long) -> Unit = {},
+    onForgetRecent: (com.magstrem.core.model.Channel) -> Unit = {},
 ) {
     val channel = ui.channel ?: return
     val now = System.currentTimeMillis()
@@ -1226,7 +1228,7 @@ private fun Hud(
                 }
                 // Below the pills: the TV Guide, then the channels watched lately. Down from the pills enters the row,
                 // Up returns; OK tunes in place (same player, same screen).
-                RecentChannelsRow(recent, recentNow, onGuide, onRecent, Modifier.padding(top = 14.dp))
+                RecentChannelsRow(recent, recentNow, onGuide, onRecent, Modifier.padding(top = 14.dp), onForget = onForgetRecent)
             }
         }
     }
@@ -1240,9 +1242,11 @@ private fun RecentChannelsRow(
     onGuide: () -> Unit,
     onPick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Hold OK on a channel: off the recent list (the channel itself stays). */
+    onForget: (com.magstrem.core.model.Channel) -> Unit = {},
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Recent channels", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
+        Text("Recent channels  ·  hold OK to remove one", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
         com.magstrem.core.designsystem.TvLazyRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1258,7 +1262,7 @@ private fun RecentChannelsRow(
             }
             items(recent, key = { it.id }, contentType = { "recent" }) { c ->
                 val p = nowOn[c.id]
-                RecentCard({ onPick(c.id) }) {
+                RecentCard({ onPick(c.id) }, onLongClick = { onForget(c) }) {
                     Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChannelLogo(c.logoUrl, c.name, size = 24.dp)
@@ -1286,9 +1290,10 @@ private fun RecentChannelsRow(
 }
 
 @Composable
-private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     com.magstrem.core.designsystem.MagFocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.size(width = 180.dp, height = 101.dp),
         shape = RoundedCornerShape(12.dp),
         container = MagColors.Glass,

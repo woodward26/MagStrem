@@ -1017,6 +1017,9 @@ class PlayerViewModel @Inject constructor(
      * picture carries on without reconnecting. Not while playing from the timeshift buffer (that buffer stops
      * with this screen) or after an error.
      */
+    /** Takes [channel] off the recent channels (held OK in the player's recent row). */
+    fun forgetRecent(channel: Channel) { viewModelScope.launch { channels.removeFromRecent(channel) } }
+
     fun handBack() {
         val c = _controller.value ?: return
         if (timeshiftSwitched || c.request?.isLive != true) return
