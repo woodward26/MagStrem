@@ -53,6 +53,8 @@ data class GuideLook(
     /** The viewer's own text to drop from the start or end of channel names (see [ChannelNames]). */
     val namePrefixes: List<String> = emptyList(),
     val nameSuffixes: List<String> = emptyList(),
+    /** How channels are listed in every group that has no order of its own (see [GroupPrefs.sort]). */
+    val channelSort: ChannelSort = ChannelSort.PLAYLIST,
 ) {
     /** The name to show for a channel called [name]. */
     fun displayName(name: String): String =
@@ -70,7 +72,7 @@ data class GuideLook(
         "num=${b(channelNumbers)}", "logo=${b(channelLogos)}", "name=${b(channelNames)}", "row=${rowSize.name}", "hours=$hoursOnScreen",
         "text=${textSize.name}", "head=${header.name}", "cats=${categories.name}", "times=${b(startTimes)}", "dim=${b(dimEnded)}",
         "sport=${b(sportDots)}", "now=${b(nowLine)}", "clock=${b(clock)}", "okprev=${b(okPreviewFirst)}", "tags=${b(removeNameTags)}",
-        "pre=${list(namePrefixes)}", "suf=${list(nameSuffixes)}",
+        "pre=${list(namePrefixes)}", "suf=${list(nameSuffixes)}", "order=${channelSort.name}",
     ).joinToString(";")
 
     companion object {
@@ -100,6 +102,7 @@ data class GuideLook(
                 removeNameTags = bool("tags", d.removeNameTags),
                 namePrefixes = unlist(m["pre"]),
                 nameSuffixes = unlist(m["suf"]),
+                channelSort = ChannelSort.entries.firstOrNull { it.name == m["order"] } ?: d.channelSort,
             )
         }
 
