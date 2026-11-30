@@ -146,6 +146,10 @@ interface WatchProgressDao {
 
     @Query("DELETE FROM watch_progress WHERE profileId = :profileId AND sourceId = :sourceId AND itemId = :itemId")
     suspend fun delete(profileId: Long, sourceId: Long, itemId: String)
+
+    /** Everything started and not finished, for the profile: Continue watching empties (finished titles stay watched). */
+    @Query("DELETE FROM watch_progress WHERE profileId = :profileId AND completed = 0")
+    suspend fun deleteUnfinished(profileId: Long): Int
 }
 
 @Dao

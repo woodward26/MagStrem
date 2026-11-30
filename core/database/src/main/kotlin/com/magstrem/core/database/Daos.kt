@@ -240,6 +240,14 @@ interface ChannelDao {
         upsertPref(current.copy(lastWatchedAt = now))
     }
 
+    /** Takes one channel off the profile's recent list (the channel itself stays). */
+    @Query("UPDATE channel_pref SET lastWatchedAt = NULL WHERE profileId = :profileId AND playlistId = :playlistId AND remoteId = :remoteId")
+    suspend fun forgetWatched(profileId: Long, playlistId: Long, remoteId: String)
+
+    /** Empties the profile's recent channels. */
+    @Query("UPDATE channel_pref SET lastWatchedAt = NULL WHERE profileId = :profileId")
+    suspend fun forgetAllWatched(profileId: Long)
+
     @Query("UPDATE channel_pref SET favoriteOrder = :order WHERE profileId = :profileId AND playlistId = :playlistId AND remoteId = :remoteId")
     suspend fun setFavoriteOrder(profileId: Long, playlistId: Long, remoteId: String, order: Long)
 }
