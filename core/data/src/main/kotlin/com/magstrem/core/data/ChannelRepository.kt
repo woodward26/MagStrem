@@ -221,10 +221,18 @@ class ChannelRepository @Inject constructor(
         val url = if (xtreamChannel) {
             val creds = secrets.xtreamCredentials(ch.playlistId) ?: throw PlaybackUnavailableException("Xtream login missing; edit the playlist")
             val streamId = ch.streamUrl.removePrefix(PlaylistRepository.XTREAM_SCHEME).toLong()
-            // The panel reads archive times in its own time zone, which it reports at sign-in.
-            val zone = panelZones[playlistId] ?: (runCatching { xtream.authenticate(creds).serverTimezone }.getOrNull()
-                ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC).also { panelZones[playlistId] = it }
-            com.magstrem.core.playback.Catchup.xtream(xtream.serverBase(creds), creds.username, creds.password, streamId, archiveStart, stopMs, zone)
+            val base = xtream.serverBase(creds)
+            fun build(zone: java.time.ZoneId) = com.magstrem.core.playback.Catchup.xtream(base, creds.username, creds.password, streamId, archiveStart, stopMs, zone)
+            // The panel reads archive times in its own time zone, which it reports at sign-in (by name, or by its clock).
+            val zone = panelZones[playlistId] ?: runCatching { xtream.authenticate(creds).serverZone }.getOrNull()?.also { panelZones[playlistId] = it }
+            if (zone != null) build(zone) else {
+                // It said neither: try the likely zones and keep the first whose archive answers with a stream.
+                val candidates = com.magstrem.core.playback.Catchup.xtreamZoneCandidates(java.time.ZoneId.systemDefault())
+                val found = candidates.firstOrNull { xtream.answersWithStream(build(it)) }
+                found?.let { panelZones[playlistId] = it }
+                android.util.Log.i("ChannelRepository", "catch-up: panel time zone unknown; ${if (found != null) "archive answered in $found" else "no candidate answered, using UTC"}")
+                build(found ?: java.time.ZoneOffset.UTC)
+            }
         } else {
             com.magstrem.core.playback.Catchup.m3u(ch.streamUrl, ch.catchupType, ch.catchupSource, archiveStart, stopMs, now)
                 ?: throw PlaybackUnavailableException("The playlist marks this channel for catch-up but does not say where its archive is")
