@@ -120,6 +120,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val fanViewSplit = intPreferencesKey("fan_view_split")
         /** Per guide source: "id|fetchedAt|validators", what the server said last time (conditional downloads). */
         val epgValidators = androidx.datastore.preferences.core.stringSetPreferencesKey("epg_validators")
+        val http1Hosts = androidx.datastore.preferences.core.stringSetPreferencesKey("http1_hosts")
         val spEnabled = booleanPreferencesKey("spatial_posters_enabled")
         val spUrl = stringPreferencesKey("spatial_posters_url")
         val spStyle = stringPreferencesKey("spatial_posters_badge_style")
@@ -328,6 +329,15 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** The validators a guide source's server sent with its last full download, and when (epoch ms). */
     suspend fun epgValidators(sourceId: Long): Pair<Long, String>? = store.data.first()[Keys.epgValidators].orEmpty()
         .firstOrNull { it.startsWith("$sourceId|") }?.split('|', limit = 3)?.takeIf { it.size == 3 }?.let { (it[1].toLongOrNull() ?: 0L) to it[2] }
+
+    /** Servers that broke downloads over HTTP/2, each with when that was seen ("host|millis"). */
+    suspend fun http1Hosts(): Map<String, Long> = store.data.first()[Keys.http1Hosts].orEmpty()
+        .mapNotNull { e -> e.split('|', limit = 2).takeIf { it.size == 2 }?.let { (h, t) -> t.toLongOrNull()?.let { h to it } } }.toMap()
+
+    suspend fun setHttp1Host(host: String, at: Long?) = store.edit { prefs ->
+        val rest = prefs[Keys.http1Hosts].orEmpty().filterNot { it.substringBefore('|') == host }.toSet()
+        prefs[Keys.http1Hosts] = if (at == null) rest else rest + "$host|$at"
+    }
 
     suspend fun setEpgValidators(sourceId: Long, fetchedAt: Long, encoded: String?) = store.edit { prefs ->
         val rest = prefs[Keys.epgValidators].orEmpty().filterNot { it.startsWith("$sourceId|") }.toSet()
