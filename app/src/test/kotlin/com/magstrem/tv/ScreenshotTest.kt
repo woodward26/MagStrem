@@ -869,12 +869,13 @@ class ScreenshotTest {
         press(Key.DirectionRight)
         check(focused().startsWith("+30 min")) { "Right from −30 min should reach +30 min, got ${focused()}" }
         press(Key.DirectionCenter)
-        settle()
+        // The setting is saved, then read back: wait for the panel to show it rather than a fixed time.
+        runCatching { compose.waitUntil(8_000) { shown("+30 min. For a guide") } }
         check(shown("+30 min. For a guide")) { "the panel should say the guide is moved by 30 minutes" }
         press(Key.DirectionRight)
         check(focused().startsWith("No change")) { "Right from +30 min should reach No change, got ${focused()}" }
         press(Key.DirectionCenter)
-        settle()
+        runCatching { compose.waitUntil(8_000) { shown("No change. For a guide") } }
         check(shown("No change. For a guide")) { "No change should put the guide time back" }
 
         // A new name, shown in the groups list.
@@ -1337,9 +1338,11 @@ class ScreenshotTest {
         Thread.sleep(500); compose.waitForIdle()
         if (compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isEmpty()) {
             // An ended programme: the amber badge, how far behind live, Jump to live on the right and the description.
-            assertThat(compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes()).isNotEmpty()
-            assertThat(compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes()).isNotEmpty()
-            assertThat(compose.onAllNodesWithText("Jump to live").fetchSemanticsNodes()).isNotEmpty()
+            // The controls fill in as the archive stream reports its position: wait for them, not a fixed time.
+            compose.waitUntil(10_000) {
+                listOf("CATCH-UP", "Jump to live").all { t -> compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } &&
+                    compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
             // The position line ("12:04 / 58:00") follows once the archive stream reports its length.
             compose.waitUntil(10_000) { compose.onAllNodesWithText("/ ", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
