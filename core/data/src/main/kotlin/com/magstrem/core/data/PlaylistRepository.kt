@@ -169,7 +169,14 @@ class PlaylistRepository @Inject constructor(
         var first: Exception? = null
         for (i in 0 until count) {
             try {
-                return load(i).also { servers.use(playlist.id, i); if (i > 0) Log.i(TAG, "Playlist ${playlist.id} loaded from backup server $i") }
+                val result = try {
+                    load(i)
+                } catch (e: Http2FallbackException) {
+                    // The server broke the download over HTTP/2: once more at once, now over HTTP/1.1.
+                    channelDao.discardGeneration(playlist.id, generation)
+                    load(i)
+                }
+                return result.also { servers.use(playlist.id, i); if (i > 0) Log.i(TAG, "Playlist ${playlist.id} loaded from backup server $i") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: java.io.IOException) {

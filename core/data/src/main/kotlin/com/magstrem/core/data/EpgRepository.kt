@@ -37,7 +37,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** [unchanged]: the server said the guide had not changed (HTTP 304), so the stored one was kept as is. */
-data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?, val unchanged: Boolean = false)
+data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?, val unchanged: Boolean = false, val retryOverHttp1: Boolean = false)
 
 /** A guide is downloaded in full at least this often, even when its server keeps answering "not modified". */
 private const val FULL_DOWNLOAD_EVERY_MS = 24 * 3_600_000L
@@ -184,7 +184,15 @@ class EpgRepository @Inject constructor(
         results
     }
 
+    /** A guide whose server broke the download over HTTP/2 is fetched again at once, over HTTP/1.1. */
     private suspend fun refresh(source: EpgSourceEntity, onProgress: suspend (String) -> Unit = {}): EpgRefreshResult {
+        val first = refreshOnce(source, onProgress)
+        if (!first.retryOverHttp1) return first
+        Log.i(TAG, "EPG source ${source.id}: HTTP/2 download broken; trying again over HTTP/1.1")
+        return refreshOnce(source, onProgress)
+    }
+
+    private suspend fun refreshOnce(source: EpgSourceEntity, onProgress: suspend (String) -> Unit = {}): EpgRefreshResult {
         val generation = maxOf(System.nanoTime(), source.activeGeneration + 1)
         val prefs = settings.current()
         val now = System.currentTimeMillis()
@@ -242,7 +250,7 @@ class EpgRepository @Inject constructor(
             val msg = Redaction.text(e.message ?: e.javaClass.simpleName)
             Log.w(TAG, "EPG source ${source.id} failed: $msg")
             epgDao.setSourceError(source.id, msg)
-            EpgRefreshResult(source.id, 0, msg)
+            EpgRefreshResult(source.id, 0, msg, retryOverHttp1 = e is Http2FallbackException)
         }
     }
 
