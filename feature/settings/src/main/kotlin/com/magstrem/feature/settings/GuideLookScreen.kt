@@ -75,6 +75,10 @@ fun GuideLookScreen(viewModel: GuideLookViewModel = hiltViewModel()) {
                     subtitle = if (!l.channelLogos && !l.channelNumbers) "Stays on while numbers and logos are off." else null)
             }
             item {
+                SettingRow("Channel order", l.channelSort.label, { viewModel.change { it.copy(channelSort = com.magstrem.core.model.ChannelSort.entries.after(it.channelSort)) } },
+                    subtitle = "For every group without an order of its own. Hold OK on a group in the guide to give it one, rename it or hide it.")
+            }
+            item {
                 SettingRow("Remove country tags from names", onOff(l.removeNameTags), { viewModel.change { it.copy(removeNameTags = !it.removeNameTags) } },
                     subtitle = "\"UK | Sky Sports 1\" shows as \"Sky Sports 1\", \"[FR] TF1\" as \"TF1\". Only the guide's display changes.")
             }
