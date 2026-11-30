@@ -182,6 +182,9 @@ class PlayerViewModel @Inject constructor(
 
     /** Variants already tried for the current logical channel (failover never loops). */
     private val triedVariants = mutableSetOf<Long>()
+
+    /** Moves to another of the playlist's servers since the viewer last picked a channel (each server tried once). */
+    private var serverSwitches = 0
     private val prefetched = HashMap<Long, Pair<Long, PlaybackRequest>>()
 
     init {
@@ -352,7 +355,7 @@ class PlayerViewModel @Inject constructor(
         tuneJob?.cancel()
         flushSession()
         session = channel to System.currentTimeMillis()
-        if (userInitiated) triedVariants.clear()
+        if (userInitiated) { triedVariants.clear(); serverSwitches = 0 }
         triedVariants += channel.id
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
@@ -462,7 +465,18 @@ class PlayerViewModel @Inject constructor(
     private suspend fun failover() {
         val current = _ui.value.channel ?: return
         val others = _ui.value.otherSources.map { it.first }.ifEmpty { runCatching { channels.otherSources(current) }.getOrDefault(emptyList()) }
-        val next = BackupSources.next(_ui.value.variants, others, triedVariants) ?: return
+        val next = BackupSources.next(_ui.value.variants, others, triedVariants)
+        if (next == null) {
+            // Every version failed here: the playlist's next server (a backup address), once per server, then stop.
+            val count = runCatching { channels.serverCount(current.playlistId) }.getOrDefault(1)
+            if (serverSwitches >= count - 1 || !runCatching { channels.switchServer(current.playlistId) }.getOrDefault(false)) return
+            serverSwitches++
+            prefetched.clear() // made on the previous server
+            triedVariants.clear()
+            Log.i(TAG, "failover: channel ${current.id} on the playlist's next server")
+            tune(current, userInitiated = false, notice = "Switched to the playlist's backup server")
+            return
+        }
         Log.i(TAG, "failover from channel ${current.id} to ${next.id}")
         tune(next, userInitiated = false, notice = "Switched to backup source")
     }
