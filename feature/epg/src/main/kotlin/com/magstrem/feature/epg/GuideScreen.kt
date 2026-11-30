@@ -861,16 +861,20 @@ private fun HeaderInfo(
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontFeatureSettings = "tnum"), color = MagColors.Mute, maxLines = 1,
                 )
             }
-            if (airing) LiveBadge()
-            if (programme?.isNew == true) OutlineBadge("New")
-            if ((row?.primary?.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
         }
             groupLabel()
         }
-        if (row != null) Text(
-            listOfNotNull(row.primary.number.toString() + "  " + look.displayName(row.primary.name), programme?.episodeNumber ?: programme?.subTitle, programme?.categories?.firstOrNull { it.isNotBlank() }).joinToString("  ·  "),
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        // The channel, then what the guide says about the programme (live, new, in the archive), on one full-width line.
+        if (row != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                listOfNotNull(row.primary.number.toString() + "  " + look.displayName(row.primary.name), programme?.episodeNumber ?: programme?.subTitle, programme?.categories?.firstOrNull { it.isNotBlank() }).joinToString("  ·  "),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (airing) LiveBadge()
+            if (programme?.isNew == true) OutlineBadge("New")
+            if ((row.primary.catchupDays ?: 0) > 0) OutlineBadge("Catch-up", color = MagColors.Sky)
+        }
         Text(
             programme?.description ?: if (programme == null && row != null) "No guide information for this channel. The guide shows placeholder blocks for it; check the guide source to get listings." else "",
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp), color = MagColors.TextSecondary, maxLines = descriptionLines, overflow = TextOverflow.Ellipsis,
