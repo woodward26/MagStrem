@@ -296,6 +296,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     // panels and details close; from the archive the cursor returns to now; from the grid it moves to the categories;
     // only Back on the categories leaves the guide. Handled on the key path, before navigation.
     fun guideBack(): Boolean = when {
+        // Closing a group's options goes back to the groups list (on the group shown), where it was opened.
+        s.groupOptions != null -> { viewModel.closeGroupOptions(); focusCategories(); true }
         sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
         searchPanel != null -> { viewModel.closeSearch(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
@@ -307,7 +309,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         categoriesFocused && onExit != null -> { viewModel.commitCategoryPreview(); onExit(); true }
         else -> false
     }
-    BackHandler(enabled = sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = s.groupOptions != null || sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
 
     // OK on the programme under the cursor. On a channel airing now, with "play in the guide window first" on (and the
     // window shown), the first OK plays it in the window and the viewer stays in the guide; OK on the channel already
@@ -381,7 +383,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 }
                 // The header stays put, picture and all, wherever the cursor is (it no longer folds while browsing),
                 // so the channel playing in the window is always in view. The group shown sits in its top-right corner.
-                val groupName = s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels"
+                val groupName = s.categories.firstOrNull { it.id == s.categoryId }?.let { s.displayGroupName(it) } ?: "All channels"
                 if (look.header != com.magstrem.core.model.GuideHeaderMode.FULL) GuideTopBar(groupName, look.clock && look.header != com.magstrem.core.model.GuideHeaderMode.COMPACT, timeFmt)
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
@@ -420,6 +422,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onSearch = viewModel::openSearch,
                     onCatchupGuide = { viewModel.stopPreview(); onCatchupGuide(-1) },
                     onCustomTv = { viewModel.stopPreview(); onCustomTv() },
+                    onGroupOptions = viewModel::openGroupOptions,
                 )
                     Column(Modifier.weight(1f)) {
                         if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
@@ -513,7 +516,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             if (row != null) {
                 val p = slot.programme
                 val lockAction = if (locks.canLock) (if (locks.isMarked(row.primary)) "Unlock channel" else "Lock channel") to { viewModel.toggleChannelLock(row); Unit } else null
-                androidx.compose.runtime.CompositionLocalProvider(LocalChannelLock provides lockAction) {
+                val guideTime = GuideTimeAction(
+                    minutes = s.fixes.offsetMinutes(row.primary.playlistId, row.primary.remoteId),
+                    ownSetting = s.fixes.channelOffsets.containsKey(com.magstrem.core.model.GuideFixes.channelKey(row.primary.playlistId, row.primary.remoteId)),
+                    shift = { d -> viewModel.shiftChannelGuide(row, d) }, reset = { viewModel.resetChannelGuide(row) },
+                )
+                androidx.compose.runtime.CompositionLocalProvider(LocalChannelLock provides lockAction, LocalGuideTime provides guideTime) {
                 ProgrammeDetails(slot, row, p != null && viewModel.reminderFor(p, row.primary.remoteId) != null, detailsFocus, timeFmt,
                     recording = p?.let { viewModel.recordingFor(it, row.primary.remoteId) },
                     onWatch = { play(row.primary.id) },
@@ -560,6 +568,17 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             GuideSearchPanel(
                 ui, onQuery = viewModel::setSearchQuery,
                 onPick = { hit -> viewModel.goToProgramme(hit); scope.launch { gridFocus.requestWhenReady() } },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+        s.groupOptions?.let { target ->
+            GroupOptionsPanel(
+                target, s,
+                onRename = { c, name -> viewModel.renameGroup(c, name) },
+                onCycleSort = { viewModel.cycleGroupSort(target.category) },
+                onShiftGuide = viewModel::shiftPlaylistGuide,
+                onHidden = viewModel::setGroupHidden,
+                onClose = { viewModel.closeGroupOptions(); focusCategories() },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
@@ -632,6 +651,72 @@ private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
                     style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+/**
+ * A group's options (OK held on it in the groups column): its name, how its channels are ordered, the guide time of
+ * the playlist, and hiding it. On All channels: the order of the whole list, the guide time, and the hidden groups
+ * to show again.
+ */
+@Composable
+private fun GroupOptionsPanel(
+    target: GroupTarget,
+    s: GuideUiState,
+    onRename: (com.magstrem.core.model.ChannelCategory, String) -> Unit,
+    onCycleSort: () -> Unit,
+    onShiftGuide: (Int) -> Unit,
+    onHidden: (com.magstrem.core.model.ChannelCategory, Boolean) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestWhenReady() }
+    val pid = s.playlistId ?: return
+    val c = target.category
+    val key = c?.name ?: ALL_GROUP
+    val prefs = s.fixes.group(pid, key)
+    val playlistName = s.playlists.firstOrNull { it.id == pid }?.name ?: "this playlist"
+    val step = com.magstrem.core.model.GuideFixes.OFFSET_STEP_MINUTES
+    GlassPanel(modifier.fillMaxHeight().width(520.dp).padding(vertical = 16.dp, horizontal = 12.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text(c?.let { s.displayGroupName(it) } ?: "All channels", style = MaterialTheme.typography.headlineSmall)
+                Text(playlistName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            }
+            item {
+                com.magstrem.core.designsystem.SettingRow(
+                    "Channel order", prefs.sort?.label ?: "Guide default (${s.look.channelSort.label})", onCycleSort, Modifier.focusRequester(first),
+                    subtitle = "OK to change. Recently watched first follows what you watch.",
+                )
+            }
+            item {
+                Text("Guide time for $playlistName", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    "${com.magstrem.core.model.GuideFixes.offsetLabel(s.fixes.playlistOffsets[pid] ?: 0)}. For a guide that shows programmes too early or too late; catch-up, reminders and recordings follow it.",
+                    style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+                )
+                Row(Modifier.tvRowGroup().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MagButton("−30 min", { onShiftGuide(-step) }, compact = true)
+                    MagButton("+30 min", { onShiftGuide(step) }, compact = true)
+                    if ((s.fixes.playlistOffsets[pid] ?: 0) != 0) MagButton("No change", { onShiftGuide(-(s.fixes.playlistOffsets[pid] ?: 0)) }, compact = true)
+                }
+            }
+            if (c != null) {
+                item {
+                    var draft by remember(c.id) { mutableStateOf(prefs.name ?: "") }
+                    TvTextField(draft, { draft = it; onRename(c, it) }, "Name shown", Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = c.name)
+                    Text("Leave empty for the playlist's own name (${c.name}).", style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary)
+                }
+                item { com.magstrem.core.designsystem.SettingRow("Hide this group", null, { onHidden(c, true) }, subtitle = "It goes to Hidden groups at the end of the list, where you can show it again.") }
+            } else if (s.hiddenCategories.isNotEmpty()) {
+                item { Text("Hidden groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp)) }
+                items(s.hiddenCategories, key = { "h${it.id}" }) { h ->
+                    com.magstrem.core.designsystem.SettingRow(s.displayGroupName(h), "Show", { onHidden(h, false) })
+                }
+            }
+            item { MagButton("Close", onClose, Modifier.padding(top = 8.dp)) }
         }
     }
 }
@@ -899,7 +984,7 @@ private val HEADER_OPEN = 186.dp
 private val HEADER_FOLDED = 64.dp
 
 /** Index of the shown group in the category list: All channels first, then the groups. */
-private fun selectedCategoryIndex(s: GuideUiState): Int = s.categories.indexOfFirst { it.id == s.categoryId } + 1
+private fun selectedCategoryIndex(s: GuideUiState): Int = s.visibleCategories.indexOfFirst { it.id == s.categoryId } + 1
 
 /**
  * Channel groups, always on screen to the left of the channels, with an icon and the number of channels; the
@@ -922,6 +1007,7 @@ private fun CategoryColumn(
     onSearch: () -> Unit,
     onCatchupGuide: () -> Unit = {},
     onCustomTv: () -> Unit = {},
+    onGroupOptions: (com.magstrem.core.model.ChannelCategory?) -> Unit = {},
 ) {
     // The list keeps its full width while the column around it folds, so it slides out instead of squashing.
     Box(modifier.fillMaxHeight()) {
@@ -936,12 +1022,12 @@ private fun CategoryColumn(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         item(key = "all") {
-            CategoryItem(null, "All channels", s.playlists.firstOrNull { it.id == s.playlistId }?.channelCount, s.categoryId == null, onClick = { onCategory(null) },
+            CategoryItem(null, "All channels", s.playlists.firstOrNull { it.id == s.playlistId }?.channelCount, s.categoryId == null, onClick = { onCategory(null) }, onLongClick = { onGroupOptions(null) },
                 modifier = (if (s.categoryId == null) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(null) })
         }
-        items(s.categories, key = { "c${it.id}" }) { c ->
-            // Resting on a group shows its channels in the grid; OK (or Right) then goes into them.
-            CategoryItem(null, c.name, c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) },
+        items(s.visibleCategories, key = { "c${it.id}" }) { c ->
+            // Resting on a group shows its channels in the grid; OK (or Right) then goes into them; held, its options.
+            CategoryItem(null, s.displayGroupName(c), c.channelCount, c.id == s.categoryId, onClick = { onCategory(c.id) }, onLongClick = { onGroupOptions(c) },
                 modifier = (if (c.id == s.categoryId) Modifier.focusRequester(selectedFocus) else Modifier).onFocusChanged { if (it.isFocused) onCategoryFocused(c.id) })
         }
         item(key = "h-filters") { CategoryHeading("Filters") }
@@ -956,6 +1042,7 @@ private fun CategoryColumn(
         item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
         item(key = "custom") { CategoryItem(MagIcons.Channels, "My channels", null, false, onClick = onCustomTv) }
         item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize) }
+        if (s.hiddenCategories.isNotEmpty()) item(key = "hidden") { CategoryItem(MagIcons.Channels, "Hidden groups (${s.hiddenCategories.size})", null, false, onClick = { onGroupOptions(null) }) }
     }
     }
 }
@@ -974,10 +1061,13 @@ private fun CategoryHeading(text: String) {
  * sky fill; actions (search, catch-up…) carry an icon.
  */
 @Composable
-private fun CategoryItem(icon: androidx.compose.ui.graphics.vector.ImageVector?, name: String, count: Int?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, toggle: Boolean = false) {
+private fun CategoryItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?, name: String, count: Int?, selected: Boolean, onClick: () -> Unit,
+    modifier: Modifier = Modifier, toggle: Boolean = false, onLongClick: (() -> Unit)? = null,
+) {
     val chosen = selected && !toggle
     MagFocusSurface(
-        onClick = onClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp),
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp),
         border = null, focusedScale = 1.02f, container = Color.Transparent,
     ) {
         val focused = LocalMagFocused.current
@@ -1219,10 +1309,21 @@ private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: 
     MagButton("Assign guide data", onAssignGuide)
     MagButton("Hide channel", onHide)
     LocalChannelLock.current?.let { (label, onLock) -> MagButton(label, onLock) }
+    // A guide that runs early or late for this channel: move it in half hours (its own setting wins over the playlist's).
+    LocalGuideTime.current?.let { g ->
+        MagButton("Guide −30 min", { g.shift(-com.magstrem.core.model.GuideFixes.OFFSET_STEP_MINUTES) })
+        MagButton("Guide +30 min", { g.shift(com.magstrem.core.model.GuideFixes.OFFSET_STEP_MINUTES) })
+        if (g.ownSetting) MagButton("Guide time: ${com.magstrem.core.model.GuideFixes.offsetLabel(g.minutes)} · reset", g.reset)
+        else if (g.minutes != 0) Text("Guide time ${com.magstrem.core.model.GuideFixes.offsetLabel(g.minutes)} (playlist)", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
+    }
 }
 
 /** The lock button for the channel in the details panel ("Lock channel" / "Unlock channel"); null when locks cannot be set. */
 private val LocalChannelLock = androidx.compose.runtime.staticCompositionLocalOf<Pair<String, () -> Unit>?> { null }
+
+/** The channel's guide time correction in its options: the minutes now, move by a half hour, back to the playlist's. */
+private data class GuideTimeAction(val minutes: Int, val ownSetting: Boolean, val shift: (Int) -> Unit, val reset: () -> Unit)
+private val LocalGuideTime = androidx.compose.runtime.staticCompositionLocalOf<GuideTimeAction?> { null }
 
 @Composable
 private fun ProgrammeDetails(

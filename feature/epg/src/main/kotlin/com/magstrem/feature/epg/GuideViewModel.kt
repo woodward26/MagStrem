@@ -58,6 +58,12 @@ data class GuideLocks(
     fun isMarked(c: com.magstrem.core.model.Channel) = com.magstrem.core.data.ParentalLocks.isMarked(c, channels, groups)
 }
 
+/** The group a group-options panel is for; [category] null = All channels. */
+data class GroupTarget(val category: ChannelCategory?)
+
+/** The key the All channels list keeps its order under in [com.magstrem.core.model.GuideFixes]. */
+const val ALL_GROUP = "*all channels*"
+
 data class GuideUiState(
     val loading: Boolean = true,
     val playlists: List<Playlist> = emptyList(),
@@ -94,7 +100,29 @@ data class GuideUiState(
     val staleNote: String? = null,
     /** Digits typed on the remote to jump to a channel number ("12_"), shown until the jump. */
     val numberEntry: String? = null,
+    /** The viewer's guide corrections: time offsets, group names, order and hidden groups. */
+    val fixes: com.magstrem.core.model.GuideFixes = com.magstrem.core.model.GuideFixes(),
+    /** Channels most recently watched first (ids), for the "recently watched first" order. */
+    val recentIds: List<Long> = emptyList(),
+    /** The options panel open for a group (held OK on it), or null. */
+    val groupOptions: GroupTarget? = null,
 ) {
+    /** The group shown, by its playlist name; null for All channels. */
+    val categoryName: String? get() = categories.firstOrNull { it.id == categoryId }?.name
+
+    /** Groups to list: hidden ones left out. */
+    val visibleCategories: List<ChannelCategory> get() = playlistId?.let { pid -> categories.filterNot { fixes.group(pid, it.name).hidden } } ?: categories
+
+    /** Groups the viewer hid in this playlist. */
+    val hiddenCategories: List<ChannelCategory> get() = playlistId?.let { pid -> categories.filter { fixes.group(pid, it.name).hidden } }.orEmpty()
+
+    /** A group's name as the viewer renamed it (or as the playlist names it). */
+    fun displayGroupName(c: ChannelCategory): String = playlistId?.let { fixes.group(it, c.name).name } ?: c.name
+
+    /** The order the group shown is listed in: its own, else the guide's default. */
+    val activeSort: com.magstrem.core.model.ChannelSort
+        get() = playlistId?.let { pid -> fixes.group(pid, categoryName ?: ALL_GROUP).sort } ?: look.channelSort
+
     /** The local fallback is on screen: some loaded rows show placeholders instead of listings. */
     val fallbackActive: Boolean get() = synthetic.isNotEmpty()
 
@@ -265,7 +293,29 @@ class GuideViewModel @Inject constructor(
                 guideProblem(mine) to staleNote(mine, System.currentTimeMillis())
             }.distinctUntilChanged().collect { (p, stale) -> _state.update { it.copy(guideProblem = p, staleNote = stale) } }
         }
-        viewModelScope.launch { settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l -> _state.update { it.copy(look = l) } } }
+        viewModelScope.launch {
+            settings.settings.map { it.guideLook }.distinctUntilChanged().collect { l ->
+                _state.update { st -> st.copy(look = l).let { n -> if (st.look.channelSort != l.channelSort) n.copy(rows = filtered(allRows, n)) else n } }
+            }
+        }
+        // The viewer's corrections: a new order re-sorts the list; a new time offset reloads the programmes shown.
+        viewModelScope.launch {
+            settings.settings.map { it.guideFixes }.distinctUntilChanged().collect { f ->
+                val old = _state.value.fixes
+                val timesChanged = old.playlistOffsets != f.playlistOffsets || old.channelOffsets != f.channelOffsets
+                _state.update { st -> st.copy(fixes = f).let { n -> n.copy(rows = filtered(allRows, n)) } }
+                if (timesChanged) {
+                    loadMutex.withLock { loaded.clear() }
+                    _state.update { it.copy(programmes = emptyMap(), synthetic = emptySet()) }
+                    ensureLoaded()
+                }
+            }
+        }
+        viewModelScope.launch {
+            channels.observeRecentChannels().map { list -> list.map { it.id } }.distinctUntilChanged().collect { ids ->
+                _state.update { st -> st.copy(recentIds = ids).let { n -> if (n.activeSort == com.magstrem.core.model.ChannelSort.RECENT) n.copy(rows = filtered(allRows, n)) else n } }
+            }
+        }
         viewModelScope.launch { reminders.observeUpcoming().collect { r -> _state.update { it.copy(reminders = r) } } }
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(parental.lockedChannels, parental.lockedGroups, parental.unlocked) { c, g, open -> Triple(c, g, open) }.collect { (c, g, open) ->
@@ -316,7 +366,54 @@ class GuideViewModel @Inject constructor(
     private fun filtered(rows: List<LogicalChannel>, s: GuideUiState): List<LogicalChannel> = rows.filter { lc ->
         (!s.sportsOnly || lc.primary.categoryName?.contains("sport", ignoreCase = true) == true || lc.primary.name.contains("sport", ignoreCase = true)) &&
             (!s.hdOnly || lc.variants.any { it.quality.rank >= StreamQuality.HD.rank })
+    }.let { com.magstrem.core.model.ChannelSorting.sort(it, s.activeSort, s.recentIds, s.look::displayName) }
+
+    // ---- Group options (OK held on a group) and guide time corrections ----
+
+    fun openGroupOptions(category: ChannelCategory?) = _state.update { it.copy(groupOptions = GroupTarget(category)) }
+    fun closeGroupOptions() = _state.update { it.copy(groupOptions = null) }
+
+    private fun fixes(change: (com.magstrem.core.model.GuideFixes) -> com.magstrem.core.model.GuideFixes) = viewModelScope.launch { settings.updateGuideFixes(change) }
+
+    /** Blank restores the playlist's own name. */
+    fun renameGroup(c: ChannelCategory, name: String) = fixes { it.withGroup(c.playlistId, c.name) { g -> g.copy(name = name) } }
+
+    /** Default (the guide's order) → each order in turn → default. */
+    fun cycleGroupSort(c: ChannelCategory?) {
+        val pid = _state.value.playlistId ?: return
+        val key = c?.name ?: ALL_GROUP
+        fixes {
+            val current = it.group(pid, key).sort
+            val next = when (current) {
+                null -> com.magstrem.core.model.ChannelSort.entries.first()
+                com.magstrem.core.model.ChannelSort.entries.last() -> null
+                else -> com.magstrem.core.model.ChannelSort.entries[current.ordinal + 1]
+            }
+            it.withGroup(pid, key) { g -> g.copy(sort = next) }
+        }
     }
+
+    fun setGroupHidden(c: ChannelCategory, hidden: Boolean) {
+        fixes { it.withGroup(c.playlistId, c.name) { g -> g.copy(hidden = hidden) } }
+        // Hiding the group being shown goes back to all channels.
+        if (hidden && _state.value.categoryId == c.id) chooseCategory(null)
+        if (hidden) closeGroupOptions()
+    }
+
+    /** Moves the whole playlist's guide by [deltaMinutes] (half-hour steps, ±12 h). */
+    fun shiftPlaylistGuide(deltaMinutes: Int) {
+        val pid = _state.value.playlistId ?: return
+        fixes { it.withPlaylistOffset(pid, (it.playlistOffsets[pid] ?: 0) + deltaMinutes) }
+    }
+
+    /** Moves one channel's guide by [deltaMinutes], starting from what it shows now (its playlist's offset). */
+    fun shiftChannelGuide(row: LogicalChannel, deltaMinutes: Int) {
+        val c = row.primary
+        fixes { it.withChannelOffset(c.playlistId, c.remoteId, it.offsetMinutes(c.playlistId, c.remoteId) + deltaMinutes) }
+    }
+
+    /** The channel follows its playlist's guide time again. */
+    fun resetChannelGuide(row: LogicalChannel) = fixes { it.withChannelOffset(row.primary.playlistId, row.primary.remoteId, null) }
 
     /**
      * The guide does not play whatever the cursor rests on (browsing stays silent and costs no connection). Its
