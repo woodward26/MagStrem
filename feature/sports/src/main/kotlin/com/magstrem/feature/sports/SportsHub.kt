@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -186,7 +188,7 @@ fun SportsHubScreen(onOpenFixture: (String) -> Unit, onOpenSettings: () -> Unit,
                                 f.isLiveNow && ch != null -> "▶ Watch · Stats"
                                 f.isLiveNow -> "Stats"
                                 f.status == MatchStatus.FINISHED -> "Final · Stats"
-                                reminded -> "⏰ Reminder set"
+                                reminded -> "Reminder set"
                                 else -> "Hold OK: remind"
                             },
                             onClick = { onOpenFixture(f.id) },
@@ -409,10 +411,9 @@ private fun ScoreHeader(d: FixtureDetail) {
 
 @Composable
 private fun EventLine(e: MatchEvent, f: Fixture) {
+    // Theme-coloured marks, not colour emoji: a card is drawn as a card and also named in the label, so colour is
+    // never the only way to tell a yellow from a red.
     val glyph = when (e.kind) {
-        EventKind.GOAL, EventKind.PENALTY_GOAL, EventKind.OWN_GOAL -> "⚽"
-        EventKind.YELLOW_CARD -> "🟨"
-        EventKind.RED_CARD -> "🟥"
         EventKind.SUBSTITUTION -> "⇄"
         EventKind.SCORE -> "●"
         EventKind.PENALTY -> "⚑"
@@ -422,12 +423,24 @@ private fun EventLine(e: MatchEvent, f: Fixture) {
         EventKind.GOAL -> "Goal " + (e.player ?: "")
         EventKind.PENALTY_GOAL -> "Penalty " + (e.player ?: "")
         EventKind.OWN_GOAL -> "Own goal " + (e.player ?: "")
-        EventKind.YELLOW_CARD, EventKind.RED_CARD, EventKind.SUBSTITUTION -> e.player ?: e.text
+        EventKind.YELLOW_CARD -> "Yellow card · " + (e.player ?: e.text)
+        EventKind.RED_CARD -> "Red card · " + (e.player ?: e.text)
+        EventKind.SUBSTITUTION -> e.player ?: e.text
         else -> e.text
     }.trim()
     Row(Modifier.fillMaxWidth().padding(vertical = 2.5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(listOfNotNull(e.period?.takeIf { f.sport != com.magstrem.core.model.Sport.SOCCER }?.let { "P$it" }, e.clock).joinToString(" "), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.Mute, modifier = Modifier.width(52.dp))
-        Text(glyph, fontSize = 12.sp, modifier = Modifier.width(18.dp))
+        Box(Modifier.width(18.dp), contentAlignment = Alignment.CenterStart) {
+            when (e.kind) {
+                EventKind.GOAL, EventKind.PENALTY_GOAL, EventKind.OWN_GOAL ->
+                    androidx.tv.material3.Icon(MagIcons.Sports, contentDescription = null, tint = MagColors.Text, modifier = Modifier.size(13.dp))
+                EventKind.YELLOW_CARD, EventKind.RED_CARD -> Box(
+                    Modifier.size(width = 9.dp, height = 12.dp).clip(RoundedCornerShape(1.5.dp))
+                        .background(if (e.kind == EventKind.RED_CARD) MagColors.Live else MagColors.Warning),
+                )
+                else -> Text(glyph, style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.Text)
+            }
+        }
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         e.side?.let { Text(if (it == TeamSide.HOME) f.home.abbr() else f.away.abbr(), style = MagType.Tag.copy(fontSize = 12.sp), color = if (it == TeamSide.HOME) MagColors.Amber else MagColors.Blue) }
         if (e.homeScore != null && e.awayScore != null && e.kind == EventKind.SCORE) Text("  ${e.homeScore}–${e.awayScore}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = MagColors.Text)

@@ -5,7 +5,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -746,7 +745,7 @@ private fun TopBar(
         androidx.compose.foundation.layout.FlowRow(
             Modifier.widthIn(max = 360.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else PulsingLiveBadge()
+            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else PlayerLiveBadge()
             OsdLook.streamBadges(player.video).forEach { StatusPill(it) }
             if (channel.isFavorite) StatusPill("★ Favourite")
             player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
@@ -792,18 +791,14 @@ private fun RecIndicator(rec: LiveTapRecorder.Active, modifier: Modifier = Modif
     }
 }
 
-/** LIVE with a dot that breathes; the pulse is an alpha read in the graphics layer (repaints only). */
+/** LIVE with a steady dot (it used to pulse forever; motion here would only pull the eye off the picture). */
 @Composable
-private fun PulsingLiveBadge() {
-    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "live").animateFloat(
-        initialValue = 1f, targetValue = 0.35f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "dot",
-    )
+private fun PlayerLiveBadge() {
     Row(
         Modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.Live).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse.value }.clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
         Text("LIVE", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White)
     }
 }
@@ -981,7 +976,7 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
                             val tooFast = ui.throughputKbps?.let { k -> com.magstrem.core.playback.ThroughputRanking.requiredKbps(v.quality) > k * 0.8 } == true
                             Text(
                                 listOfNotNull(
-                                    "📌 Pinned".takeIf { v.remoteId == ui.pinnedRemoteId }, "Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label,
+                                    "Pinned".takeIf { v.remoteId == ui.pinnedRemoteId }, "Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label,
                                     "may exceed your connection".takeIf { tooFast },
                                 ).joinToString(" · "),
                             )

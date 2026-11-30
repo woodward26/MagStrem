@@ -52,6 +52,7 @@ import com.magstrem.core.designsystem.GlassPanel
 import com.magstrem.core.designsystem.LocalMagAccent
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
+import com.magstrem.core.designsystem.MagIcons
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.FrameRateMode
 import com.magstrem.core.playback.MultiViewFallback
@@ -275,11 +276,16 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                     ) {
                         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = if (w.channel == null) Arrangement.Center else Arrangement.Bottom, horizontalAlignment = if (w.channel == null) Alignment.CenterHorizontally else Alignment.Start) {
                             if (w.channel == null) Text("+ Add a channel", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-                            else if (focused == i) Text(
-                                (if (i == s.audioWindow) "🔊 " else "") + w.channel.name + " · OK: sound · long-press: options",
+                            else if (focused == i) Row(
                                 Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (i == s.audioWindow) androidx.tv.material3.Icon(MagIcons.Speaker, contentDescription = "Sound on", tint = MagColors.Text, modifier = Modifier.size(16.dp))
+                                Text(
+                                    w.channel.name + " · OK: sound · long-press: options",
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
