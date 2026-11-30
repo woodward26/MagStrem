@@ -68,6 +68,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
         val guideLook = stringPreferencesKey("guide_look")
+        val guideFixes = stringPreferencesKey("guide_fixes")
         val vodEngine = stringPreferencesKey("vod_engine")
         val remoteButtons = stringPreferencesKey("remote_buttons")
         val mpvPicture = stringPreferencesKey("mpv_picture")
@@ -162,6 +163,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             guideLook = com.magstrem.core.model.GuideLook.decode(p[Keys.guideLook]),
+            guideFixes = com.magstrem.core.model.GuideFixes.decode(p[Keys.guideFixes]),
             vodEngine = enumOr(p[Keys.vodEngine], d.vodEngine),
             remoteButtons = com.magstrem.core.model.RemoteButtons.decode(p[Keys.remoteButtons]),
             mpv = com.magstrem.core.model.MpvSettings(
@@ -275,6 +277,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
     suspend fun setGuideLook(look: com.magstrem.core.model.GuideLook) = store.edit { it[Keys.guideLook] = look.encode() }
+
+    /** Changes the guide corrections in one read-modify-write, so two quick changes never lose one another. */
+    suspend fun updateGuideFixes(change: (com.magstrem.core.model.GuideFixes) -> com.magstrem.core.model.GuideFixes) = store.edit {
+        it[Keys.guideFixes] = change(com.magstrem.core.model.GuideFixes.decode(it[Keys.guideFixes])).encode()
+    }
     suspend fun setVodEngine(engine: com.magstrem.core.model.VodEngine) = store.edit { it[Keys.vodEngine] = engine.name }
     /** Sets what [keyCode] does; null gives the button back its normal use. */
     suspend fun setRemoteButton(keyCode: Int, action: com.magstrem.core.model.RemoteAction?) = store.edit {
