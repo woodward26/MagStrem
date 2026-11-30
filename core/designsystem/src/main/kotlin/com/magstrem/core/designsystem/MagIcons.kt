@@ -52,4 +52,8 @@ object MagIcons {
     val Restart = outline("restart", "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4")
     val Record = outline("record", filled = listOf(circle(12f, 12f, 5f)))
     val Profile = outline("profile", circle(12f, 8f, 4f), "M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6")
+    /** A reminder is set (guide cells). */
+    val Bell = outline("bell", "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0")
+    /** This window has the sound (MultiView). */
+    val Speaker = outline("speaker", "M4 9.5h3.5L12 5.5v13l-4.5-4H4z", "M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11")
 }

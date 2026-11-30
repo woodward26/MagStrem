@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -240,17 +239,15 @@ fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MagColors.Te
     Text(text.uppercase(), style = MagType.Tag, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Red LIVE badge with a pulsing dot. */
+/** Red LIVE badge with a steady dot (no endless pulse: several of these share a screen while a channel plays). */
 @Composable
 fun LiveBadge(modifier: Modifier = Modifier, text: String = "LIVE") {
-    val t = rememberInfiniteTransition(label = "live")
-    val a by t.animateFloat(1f, 0.25f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dot")
     Row(
         modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.size(4.dp).alpha(a).clip(CircleShape).background(Color.White))
+        Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White))
         Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 12.sp), color = Color.White)
     }
 }
