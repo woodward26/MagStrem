@@ -118,6 +118,38 @@ class PlaybackLogicTest {
         assertThat(w.shouldRecover(60_000)).isTrue()
     }
 
+    @Test fun `a live picture whose position stands still while playing is recovered`() {
+        val w = StallWatchdog(frozenMs = 8_000, maxRecoveries = 2)
+        // Moving: never.
+        (0L..20L).forEach { s -> w.onPlayingAt(s * 1_000, s * 1_000); assertThat(w.shouldRecover(s * 1_000)).isFalse() }
+        // Stands still from 21 s (last move at 20 s): frozen counted from the sample that first repeated it.
+        (21L..27L).forEach { s -> w.onPlayingAt(s * 1_000, 20_000); assertThat(w.shouldRecover(s * 1_000)).isFalse() }
+        w.onPlayingAt(28_000, 20_000)
+        assertThat(w.shouldRecover(28_000)).isTrue()
+        assertThat(w.lastWasFrozen).isTrue()
+        // Re-opened: the count starts from the next samples, and a second freeze is allowed once more, then not.
+        (29L..37L).forEach { s -> w.onPlayingAt(s * 1_000, 5_000) }
+        assertThat(w.shouldRecover(37_000)).isTrue()
+        (38L..60L).forEach { s -> w.onPlayingAt(s * 1_000, 6_000) }
+        assertThat(w.shouldRecover(60_000)).isFalse() // limit reached
+        // Moving again resets it.
+        w.onPlayingAt(61_000, 7_000)
+        (62L..70L).forEach { s -> w.onPlayingAt(s * 1_000, 7_000) }
+        assertThat(w.shouldRecover(70_000)).isTrue()
+    }
+
+    @Test fun `pausing or buffering clears a freeze in progress`() {
+        val w = StallWatchdog(frozenMs = 8_000, stallMs = 12_000)
+        (0L..5L).forEach { s -> w.onPlayingAt(s * 1_000, 1_000) }
+        w.onIdle() // paused
+        (6L..10L).forEach { s -> w.onPlayingAt(s * 1_000, 1_000) }
+        assertThat(w.shouldRecover(10_000)).isFalse()
+        w.onBuffering(11_000)
+        assertThat(w.shouldRecover(18_000)).isFalse()
+        assertThat(w.shouldRecover(23_000)).isTrue()
+        assertThat(w.lastWasFrozen).isFalse()
+    }
+
     @Test fun `throughput ranking demotes versions the connection cannot carry`() {
         val q = listOf(StreamQuality.UHD, StreamQuality.HD, StreamQuality.FHD, StreamQuality.SD)
         assertThat(ThroughputRanking.order(q, null)).containsExactly(0, 2, 1, 3).inOrder()

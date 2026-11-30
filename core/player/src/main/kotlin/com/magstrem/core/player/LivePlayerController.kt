@@ -391,12 +391,15 @@ class LivePlayerController internal constructor(
             val now = SystemClock.elapsedRealtime()
             when {
                 player.playbackState == Player.STATE_BUFFERING && player.playWhenReady && retryJob?.isActive != true -> watchdog.onBuffering(now)
-                player.isPlaying -> watchdog.onPlaying()
+                // Live: a picture and sound that freeze while the player still says it plays leave the position
+                // standing still; that is re-opened like a stall.
+                player.isPlaying -> if (current?.isLive == true) watchdog.onPlayingAt(now, player.currentPosition) else watchdog.onPlaying()
                 else -> watchdog.onIdle()
             }
             if (watchdog.shouldRecover(now)) {
                 val c = current ?: continue
-                Log.i(TAG, "stalled while buffering; re-opening (attempt ${watchdog.recoveries})")
+                val frozen = watchdog.lastWasFrozen
+                Log.i(TAG, "${if (frozen) "picture frozen" else "stalled while buffering"}; re-opening (attempt ${watchdog.recoveries})")
                 // A stream that stalls again after being re-opened, and that offers lower qualities: take the lowest.
                 val stepDown = !qualityCapped && _state.value.stallRecoveries >= 1 && hasVideoChoices()
                 if (stepDown) {
@@ -406,7 +409,11 @@ class LivePlayerController internal constructor(
                 _state.update {
                     it.copy(
                         stallRecoveries = it.stallRecoveries + 1, qualityLowered = it.qualityLowered || stepDown,
-                        recoveryNote = if (stepDown) "Stalled again: switching to the lowest quality to keep it playing" else "The stream stalled: opening it again",
+                        recoveryNote = when {
+                            stepDown -> "Stalled again: switching to the lowest quality to keep it playing"
+                            frozen -> "The picture froze: opening the channel again"
+                            else -> "The stream stalled: opening it again"
+                        },
                     )
                 }
                 prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition))

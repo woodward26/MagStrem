@@ -60,31 +60,81 @@ object Gain {
 }
 
 /**
- * Detects playback that is stuck buffering although nothing failed (a stalled CDN connection, a server that
- * stopped sending). After [stallMs] the player should re-open the stream at the same position; at most
- * [maxRecoveries] times until playback runs normally again.
+ * Detects playback that is stuck although nothing failed: buffering that never ends (a stalled CDN connection, a
+ * server that stopped sending), or a live stream whose picture and sound freeze while the player still says it
+ * plays (its position stands still). After [stallMs] buffering, or [frozenMs] frozen, the player should re-open
+ * the stream; at most [maxRecoveries] times until playback runs normally again.
  */
-class StallWatchdog(private val stallMs: Long = 12_000, private val maxRecoveries: Int = 3) {
+class StallWatchdog(private val stallMs: Long = 12_000, private val maxRecoveries: Int = 3, private val frozenMs: Long = 8_000) {
     private var bufferingSince: Long? = null
+    private var frozenSince: Long? = null
+    private var lastPosition: Long? = null
+    private var lastSampleAt: Long? = null
     var recoveries = 0
         private set
 
-    fun onBuffering(now: Long) { if (bufferingSince == null) bufferingSince = now }
+    /** Whether the last recovery [shouldRecover] asked for was for a frozen picture (else for buffering). */
+    var lastWasFrozen = false
+        private set
 
+    fun onBuffering(now: Long) {
+        if (bufferingSince == null) bufferingSince = now
+        clearFrozen()
+    }
+
+    /** Playing, position not watched (on-demand, or a caller without one). */
     fun onPlaying() {
         bufferingSince = null
+        clearFrozen()
         recoveries = 0
     }
 
-    fun onIdle() { bufferingSince = null }
+    /**
+     * Playing at [positionMs]. A position that moves is normal playback (the recovery count starts again); one that
+     * stands still since the previous sample counts as frozen from that sample on.
+     */
+    fun onPlayingAt(now: Long, positionMs: Long) {
+        bufferingSince = null
+        val previous = lastPosition
+        val previousAt = lastSampleAt
+        lastPosition = positionMs
+        lastSampleAt = now
+        if (previous == null) {
+            frozenSince = null // first sample (after a start or a re-open): nothing to compare yet
+        } else if (positionMs != previous) {
+            frozenSince = null
+            recoveries = 0
+        } else if (frozenSince == null) {
+            frozenSince = previousAt ?: now
+        }
+    }
+
+    fun onIdle() {
+        bufferingSince = null
+        clearFrozen()
+    }
 
     /** True once per stall period; the caller then re-prepares the source. */
     fun shouldRecover(now: Long): Boolean {
-        val since = bufferingSince ?: return false
-        if (now - since < stallMs || recoveries >= maxRecoveries) return false
+        val buffering = bufferingSince
+        val frozen = frozenSince
+        val due = when {
+            buffering != null -> now - buffering >= stallMs
+            frozen != null -> now - frozen >= frozenMs
+            else -> false
+        }
+        if (!due || recoveries >= maxRecoveries) return false
         recoveries++
-        bufferingSince = now
+        lastWasFrozen = buffering == null
+        if (buffering != null) bufferingSince = now
+        clearFrozen()
         return true
+    }
+
+    private fun clearFrozen() {
+        frozenSince = null
+        lastPosition = null
+        lastSampleAt = null
     }
 }
 
