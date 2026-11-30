@@ -92,6 +92,8 @@ data class GuideUiState(
     val guideProblem: String? = null,
     /** "Guide may be out of date · updated 18 h ago" when no source of this playlist has refreshed for a while. */
     val staleNote: String? = null,
+    /** Digits typed on the remote to jump to a channel number ("12_"), shown until the jump. */
+    val numberEntry: String? = null,
 ) {
     /** The local fallback is on screen: some loaded rows show placeholders instead of listings. */
     val fallbackActive: Boolean get() = synthetic.isNotEmpty()
@@ -143,6 +145,7 @@ class GuideViewModel @Inject constructor(
     private val sportsRepo: com.magstrem.core.data.sports.SportsRepository,
     private val scheduler: com.magstrem.core.data.work.RefreshScheduler,
     private val parental: com.magstrem.core.data.ParentalLocks,
+    private val playerFactory: com.magstrem.core.player.LivePlayerFactory,
 ) : ViewModel() {
     private val _locks = MutableStateFlow(GuideLocks())
     val locks: StateFlow<GuideLocks> = _locks.asStateFlow()
@@ -378,6 +381,7 @@ class GuideViewModel @Inject constructor(
 
     /** Stops the preview stream (call before opening the full-screen player). */
     fun stopPreview() {
+        previewJob?.cancel()
         _preview.value?.release()
         _preview.value = null
         _state.update { it.copy(previewChannelId = null) }
@@ -395,6 +399,58 @@ class GuideViewModel @Inject constructor(
             _state.update { it.copy(previewChannelId = null) }
             handoff.park(p)
         } else stopPreview()
+    }
+
+    /**
+     * OK on [row] airing now, with "play in the guide window first" on: the channel starts in the guide's window
+     * (the viewer stays in the guide). False when it is already the one playing there (the caller then goes full
+     * screen, handing this player over) or it cannot be previewed (a locked channel: full screen asks the PIN).
+     */
+    fun previewInWindow(row: LogicalChannel): Boolean {
+        val id = row.primary.id
+        if (_state.value.previewChannelId == id && _preview.value != null) return false
+        if (_locks.value.isLocked(row.primary)) return false
+        _state.update { it.copy(previewChannelId = id) }
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            val request = runCatching { channels.playbackRequest(id) }.getOrNull()
+            if (request == null) {
+                if (_state.value.previewChannelId == id) _state.update { it.copy(previewChannelId = null, message = "${row.primary.name} can't be played right now") }
+                return@launch
+            }
+            val player = _preview.value ?: playerFactory.createPreview(settings.current().bufferProfile).also { _preview.value = it }
+            player.play(request)
+        }
+        return true
+    }
+
+    private var previewJob: Job? = null
+
+    /** The cursor is on another time than now (later, or back in the archive): Back first returns it to now. */
+    fun awayFromNow(now: Long = System.currentTimeMillis()): Boolean {
+        val s = _state.value
+        if (s.archive) return true
+        val slot = focusedSlot() ?: return false
+        return slot.start > now
+    }
+
+    private var numberJob: Job? = null
+
+    /** A number key in the grid: after a short pause (more digits may follow) the cursor goes to that channel number. */
+    fun typeDigit(d: Int) {
+        val typed = ((_state.value.numberEntry ?: "") + d).takeLast(5)
+        _state.update { it.copy(numberEntry = typed) }
+        numberJob?.cancel()
+        numberJob = viewModelScope.launch {
+            delay(NUMBER_ENTRY_MS)
+            val n = typed.toIntOrNull()
+            val i = _state.value.rows.indexOfFirst { lc -> lc.primary.number == n }
+            _state.update {
+                if (i >= 0) it.copy(numberEntry = null, focusRow = i, archive = false, focusAnchor = System.currentTimeMillis(), viewStart = GuideLayout.floorToHalfHour(System.currentTimeMillis()).coerceAtLeast(it.from))
+                else it.copy(numberEntry = null, message = "No channel $typed in this list")
+            }
+            if (i >= 0) ensureLoaded()
+        }
     }
 
     override fun onCleared() { stopPreview() }
@@ -726,6 +782,8 @@ class GuideViewModel @Inject constructor(
     companion object {
         /** Two hours of programme time are visible at once. */
         private const val CATEGORY_DELAY_MS = 350L
+        /** Pause after the last digit before jumping to a channel number. */
+        const val NUMBER_ENTRY_MS = 1_200L
         /** A channel the panel had nothing for is asked again after this, when the cursor comes back to it. */
         private const val PANEL_RETRY_MS = 120_000L
         private const val SEARCH_DEBOUNCE_MS = 300L
