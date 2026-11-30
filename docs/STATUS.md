@@ -24,7 +24,7 @@ behaves the same way every time, and the channel playing in the guide's window s
   every step, that the picture is visible outside the grid, and that the guide's player is still set to play. It
   failed on 0.60.0 (picture folded in the categories) and passes now. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 741 test results, 1 failure (MultiView picker test: the long press came before the channel list had put its cursor on a row; timing in the test, not the app. It passed alone twice; the test now waits for a focused channel and passes) · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. Not run on a TV.
 
 ## 0.60.0 (2026-11-30): GPU upscalers for the mpv player (from FFmpeg Forge)
 
