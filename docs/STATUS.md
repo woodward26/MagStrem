@@ -29,7 +29,7 @@ per-playlist guide offset; written here, nothing copied.
   restores the guide), and a D-pad test (hold OK on Sports: Name A–Z puts CBS first, guide time +30 min and back,
   rename, hide, Hidden groups, show again, Back returns to the groups list). Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings · tests: 756 results; the first two runs had 2 failures each, all in the app's screen tests (the new group-options test left a renamed group in the shared settings store, then checks that ran on fixed sleeps under load). Fixed (settings reset after the test; waits instead of sleeps), and the full app suite re-run: 69 of 69 passed. Not run on a TV.
 
 ## 0.62.0 (2026-11-30): the live guide in the classic IPTV-guide layout, with its remote behaviour
 
