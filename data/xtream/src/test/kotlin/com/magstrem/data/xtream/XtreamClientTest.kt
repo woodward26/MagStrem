@@ -79,6 +79,29 @@ class XtreamClientTest {
         assertThat(client.actionStream(creds, "get_vod_streams") { }).isEqualTo(0)
     }
 
+    @Test fun `the panel's time zone by name, else from its clock`() {
+        assertThat(panelZone("Europe/Paris", null, null)).isEqualTo(java.time.ZoneId.of("Europe/Paris"))
+        // No usable name: wall clock 2 h ahead of the real time (seconds off rounded to the quarter hour).
+        val epoch = java.time.LocalDateTime.of(2026, 11, 30, 12, 0).toEpochSecond(java.time.ZoneOffset.UTC)
+        assertThat(panelZone("Not/AZone", "2026-11-30 14:00:07", epoch)).isEqualTo(java.time.ZoneOffset.ofHours(2))
+        assertThat(panelZone(null, "2026-11-30 06:30:00", epoch)).isEqualTo(java.time.ZoneOffset.ofHoursMinutes(-5, -30))
+        assertThat(panelZone(null, "2026-11-30 14:00:00", null)).isNull()
+        assertThat(panelZone(null, "garbled", epoch)).isNull()
+        assertThat(panelZone(null, "2026-12-03 14:00:00", epoch)).isNull() // days off: not a zone
+        enqueue("""{"user_info":{"auth":1,"status":"Active"},"server_info":{"time_now":"2026-11-30 13:00:00","timestamp_now":$epoch}}""")
+        assertThat(client.authenticate(creds).serverZone).isEqualTo(java.time.ZoneOffset.ofHours(1))
+    }
+
+    @Test fun `an archive address answers with a stream, or with an error page`() {
+        server.enqueue(MockResponse.Builder().code(206).addHeader("Content-Type", "video/mp2t").body("G....").build())
+        assertThat(client.answersWithStream(server.url("/timeshift/a/b/60/2026-11-30:12-00/1.ts").toString())).isTrue()
+        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "text/html").body("<html>no</html>").build())
+        assertThat(client.answersWithStream(server.url("/timeshift/x.ts").toString())).isFalse()
+        server.enqueue(MockResponse.Builder().code(404).body("").build())
+        assertThat(client.answersWithStream(server.url("/timeshift/y.ts").toString())).isFalse()
+        assertThat(server.takeRequest().headers["Range"]).isEqualTo("bytes=0-1023")
+    }
+
     @Test fun `empty category returns no streams`() {
         enqueue("{}")
         assertThat(client.liveStreams(creds, "9") { }).isEqualTo(0)

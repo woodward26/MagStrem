@@ -30,6 +30,11 @@ data class XtreamAccountInfo(
     val activeConnections: Int?,
     val allowedOutputFormats: List<String>,
     val serverTimezone: String?,
+    /**
+     * The zone the panel reads archive times in: its named [serverTimezone], else the offset between its wall clock
+     * (`time_now`) and the real time (`timestamp_now`); null when it says neither.
+     */
+    val serverZone: java.time.ZoneId? = null,
 )
 
 data class XtreamCategory(val id: String, val name: String)
@@ -79,7 +84,24 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
             activeConnections = user.int("active_cons"),
             allowedOutputFormats = (user["allowed_output_formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList(),
             serverTimezone = server?.str("timezone"),
+            serverZone = panelZone(server?.str("timezone"), server?.str("time_now"), server?.long("timestamp_now")),
         )
+    }
+
+    /**
+     * Whether an archive address answers with a stream (not an error page): a short request, closed at once. Used to
+     * choose between possible start times when the panel does not say its time zone.
+     */
+    fun answersWithStream(url: String): Boolean {
+        val target = url.toHttpUrlOrNull() ?: return false
+        val quick = http.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+        val request = Request.Builder().url(target).header("Range", "bytes=0-1023").apply { userAgent?.let { header("User-Agent", it) } }.build()
+        return runCatching {
+            quick.newCall(request).execute().use { r ->
+                val type = r.header("Content-Type").orEmpty().lowercase()
+                r.isSuccessful && !type.startsWith("text/html") && !type.contains("json") && r.body.byteStream().read() != -1
+            }
+        }.getOrDefault(false)
     }
 
     fun liveCategories(c: XtreamCredentials): List<XtreamCategory> {
@@ -247,6 +269,21 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
             read(response.body.byteStream())
         }
     }
+}
+
+/**
+ * A panel's time zone: the named [timezone] when it is one; else a fixed offset from its wall clock [timeNow]
+ * ("2026-11-30 14:05:00") against the real time [timestampNow] (Unix seconds), rounded to a quarter hour; null when
+ * neither can be read or the offset is beyond ±18 h.
+ */
+fun panelZone(timezone: String?, timeNow: String?, timestampNow: Long?): java.time.ZoneId? {
+    timezone?.trim()?.takeIf { it.isNotEmpty() }?.let { name -> runCatching { java.time.ZoneId.of(name) }.getOrNull()?.let { return it } }
+    val epoch = timestampNow ?: return null
+    val wall = timeNow?.trim()?.let { runCatching { java.time.LocalDateTime.parse(it, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) }.getOrNull() } ?: return null
+    val offsetSeconds = wall.toEpochSecond(java.time.ZoneOffset.UTC) - epoch
+    val quarters = Math.round(offsetSeconds / 900.0)
+    if (kotlin.math.abs(quarters) > 18 * 4) return null
+    return java.time.ZoneOffset.ofTotalSeconds((quarters * 900).toInt())
 }
 
 /**
