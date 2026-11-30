@@ -1200,9 +1200,13 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle()
         press(Key.DirectionLeft)
         compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
-        Thread.sleep(600); compose.waitForIdle()
+        // The list opens with the cursor on the channel playing; on a busy machine that can take a moment after the
+        // list shows, so wait for a focused channel (one that takes a long press) rather than a fixed pause.
+        val focusedChannel = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
         // Hold OK on the channel: its actions; "Watch in MultiView".
-        compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
         waitFor("Watch in MultiView", 5_000)
         compose.onAllNodesWithText("Watch in MultiView").onFirst().requestFocus()
         press(Key.DirectionCenter)
