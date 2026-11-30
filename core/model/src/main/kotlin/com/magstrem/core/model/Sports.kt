@@ -71,10 +71,20 @@ data class Fixture(
     val venue: String? = null,
     val round: String? = null,
     val broadcasts: List<Broadcast> = emptyList(),
+    /** Score by period, record and ranking of each side, when the source publishes them (ESPN does). */
+    val homeLine: TeamLine? = null,
+    val awayLine: TeamLine? = null,
+    /** The state in words as published ("Halftime", "End of 3rd", "Final/OT"); null when not provided. */
+    val statusDetail: String? = null,
+    /** The last play as published, while the game is on. */
+    val lastPlay: String? = null,
 ) {
     val title: String get() = "${home.name} vs ${away.name}"
     val scoreLine: String? get() = if (homeScore != null && awayScore != null) "$homeScore – $awayScore" else null
 }
+
+/** One side's line on a scoreboard: points per period, season record ("5-6"), poll ranking (null when unranked). */
+data class TeamLine(val periods: List<Int> = emptyList(), val record: String? = null, val rank: Int? = null)
 
 data class MatchStat(val name: String, val home: String, val away: String)
 
