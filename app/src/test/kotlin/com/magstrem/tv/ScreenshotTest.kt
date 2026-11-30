@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -121,6 +122,18 @@ class ScreenshotTest {
             runCatching { shot("zz-waitfor-failed") }
             throw it
         }.getOrThrow()
+
+    /**
+     * OK on the guide's cursor until the channel is full screen: with "play in the guide window first" (the default)
+     * the first OK plays it in the window and a second OK goes full screen.
+     */
+    private fun okFullScreen() {
+        press(Key.DirectionCenter)
+        Thread.sleep(700); compose.waitForIdle()
+        if (compose.onAllNodesWithText("Live TV", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+            compose.onAllNodesWithText("Watch", substring = false).fetchSemanticsNodes().isEmpty()
+        ) press(Key.DirectionCenter)
+    }
 
     private fun press(key: Key, times: Int = 1) = repeat(times) { compose.onRoot().performKeyInput { pressKey(key) }; compose.waitForIdle() }
 
@@ -535,7 +548,7 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle() // let the tune banner hide
         System.err.println("FOCUSED in player: " + focused())
@@ -634,7 +647,7 @@ class ScreenshotTest {
     /**
      * The three planes of the live guide with a channel playing in its window: the channel grid, the categories and the
      * menu. Left walks out one plane at a time, Right walks back in to the plane it left, and the picture stays up
-     * and playing the whole way (it folds away only while the viewer browses the grid itself).
+     * and playing the whole way.
      */
     /** media3's Player interface, by name (the app module does not compile against media3; player classes may be non-public). */
     private val playerApi: Class<*> by lazy { Class.forName("androidx.media3.common.Player") }
@@ -647,7 +660,7 @@ class ScreenshotTest {
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
         // Watch a channel, then Back: it keeps playing in the guide's window.
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(1500); compose.waitForIdle()
         repeat(4) {
@@ -683,10 +696,10 @@ class ScreenshotTest {
         fun settle(ms: Long = 900) { Thread.sleep(ms); compose.waitForIdle() }
 
         check(previewPlaying()) { "the channel should be playing in the guide's window on arrival" }
-        // Down the grid: the header folds to give the rows room.
+        // Down the grid: the header stays, picture and all (it no longer folds while browsing).
         press(Key.DirectionDown, 4)
         settle()
-        check(pictureWidth() < 40f) { "browsing the grid should fold the header, picture width ${pictureWidth()}" }
+        check(pictureWidth() > 100f) { "the picture should stay up while browsing the grid, width ${pictureWidth()}" }
         val gridRow = focused()
 
         // Left out of the grid: the categories, on the group shown, and the picture is back.
@@ -731,6 +744,82 @@ class ScreenshotTest {
         settle()
         check(focused().startsWith("All channels")) { "Right from the menu goes back into the categories it passed through, got ${focused()}" }
         check(previewPlaying())
+    }
+
+    /**
+     * The guide's remote, as a printed-guide style TV guide behaves: OK plays the channel in the guide's window and
+     * the viewer stays; OK on it again goes full screen; holding OK opens the options; Back from another time comes
+     * back to now before it leaves the grid; typing a number goes to that channel.
+     */
+    @Test fun `guide remote - OK previews then full screen, hold OK for options, Back to now, numbers jump`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") } // the grid has the cursor
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun settle(ms: Long = 700) { Thread.sleep(ms); compose.waitForIdle() }
+        val playing = androidx.compose.ui.test.hasContentDescription("Playing in the preview")
+
+        // OK: the channel starts in the window; the guide stays, the cursor's row is the one playing.
+        press(Key.DirectionCenter)
+        settle(1500)
+        check(shown("Live TV")) { "the first OK should keep the guide on screen" }
+        compose.waitUntil(5_000) { compose.onAllNodes(playing).fetchSemanticsNodes().isNotEmpty() }
+        shot("03n-guide-ok-preview")
+
+        // Hold OK: the options for the channel (as the Menu key opens them), not full screen.
+        compose.onRoot().performKeyInput { keyDown(Key.DirectionCenter) }
+        compose.onRoot().performKeyPress(androidx.compose.ui.input.key.KeyEvent(android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 1)))
+        compose.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
+        settle()
+        check(shown("Live TV")) { "holding OK should not leave the guide" }
+        check(shown("Favourites")) { "holding OK should open the channel's options" }
+        shot("03o-guide-hold-ok")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        check(!shown("Add to Favourites") && !shown("Remove from Favourites")) { "Back should close the options" }
+
+        // Right into later programmes, then Back: the cursor comes back to now and stays in the grid.
+        // (The header's title, top right of the picture, names the programme under the cursor.)
+        fun headerTitle() = compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top < 120f && it.boundsInRoot.left > 700f && it.boundsInRoot.left < 900f }
+            .firstNotNullOfOrNull { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.firstOrNull()?.text }
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        val onNow = headerTitle()
+        press(Key.DirectionRight, 3)
+        settle()
+        val later = headerTitle()
+        check(later != onNow) { "Right should move to a later programme (header $later, was $onNow)" }
+        press(Key.Back)
+        settle()
+        check(focused().startsWith("|@")) { "Back from a later programme should stay in the grid (back to now), got ${focused()}" }
+        check(headerTitle() == onNow) { "after Back the header should show the programme on now again: ${headerTitle()} (expected $onNow)" }
+        // From now, Back goes on to the categories as before.
+        press(Key.Back)
+        settle()
+        check(focused().startsWith("All channels")) { "Back from now should reach the categories, got ${focused()}" }
+        press(Key.DirectionRight)
+        settle()
+
+        // Typing 1 0 5 goes to channel 105 after a short pause.
+        compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_1)); pressKey(Key(android.view.KeyEvent.KEYCODE_0)); pressKey(Key(android.view.KeyEvent.KEYCODE_5)) }
+        compose.waitForIdle()
+        check(shown("105_")) { "the number being typed should show" }
+        // The jump comes after a short pause for more digits (the test clock moves while it waits).
+        compose.waitUntil(5_000) { !shown("105_") }
+        settle()
+        check(shown("105  ")) { "typing 105 should put the cursor on channel 105 (its number in the header)" }
+
+        // OK on the channel already in the window goes full screen (the second OK of the first channel is tested by
+        // the helper the other tests use); here: OK twice on 105.
+        press(Key.DirectionCenter)
+        settle(800)
+        check(shown("Live TV")) { "OK on a channel not in the window plays it there first" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Live TV") }
     }
 
     // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
@@ -948,7 +1037,7 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { !shown("Live TV") }
         Thread.sleep(1500); compose.waitForIdle()
         repeat(3) {
@@ -958,7 +1047,7 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         press(Key.DirectionDown)
         Thread.sleep(400); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { !shown("Live TV") }
         Thread.sleep(4500); compose.waitForIdle()
         // The controls: play/pause, Down to the pills, Down again to the recent row on its TV Guide card.
@@ -1195,7 +1284,7 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle()
         press(Key.DirectionLeft)
@@ -1263,7 +1352,7 @@ class ScreenshotTest {
         waitFor("All channels", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
         DemoContent.requested.clear()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
         // The main playlist's stream answers 404; the player opens the backup playlist's copy of the same channel.
         // (The player's retries and the stall wait are timed on the main looper's clock, which Robolectric moves only
@@ -1297,7 +1386,7 @@ class ScreenshotTest {
         // The guide's preview may already be playing the channel (and reconnecting to the demo's short stream):
         // OK hands its connection to the player. What matters is below: recording opens no connection of its own.
         compose.waitUntil(5_000) { focused().startsWith("|@") } // the grid (no text of its own) has the cursor
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(15_000) { DemoContent.requested.any { it.startsWith("/live/") } }
         Thread.sleep(2500); compose.waitForIdle()
@@ -1473,7 +1562,7 @@ class ScreenshotTest {
         // (Waits on the groups as well as the guide line above them.)
         waitFor("All channels", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle()
         fun openSources(): String {
@@ -1773,7 +1862,7 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(20_000) { shown("Live stats for Lakeside Owls at Riverside Comets") }
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
         compose.waitUntil(20_000) { shown("PITCHING") && shown("RIV") }
@@ -1796,7 +1885,7 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        press(Key.DirectionCenter)
+        okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         // Matched from the programme title: offered once, with how to open it.
         compose.waitUntil(20_000) { shown("Live stats for") }
