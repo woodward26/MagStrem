@@ -46,7 +46,19 @@ data class GuideLook(
     val nowLine: Boolean = true,
     /** Date and time in the corner. */
     val clock: Boolean = true,
+    /** OK on a channel airing now plays it in the guide's window first; OK again on it goes full screen. */
+    val okPreviewFirst: Boolean = true,
+    /** Channel names shown without a country or provider tag in front ("UK | Sky Sports 1" as "Sky Sports 1"). */
+    val removeNameTags: Boolean = false,
+    /** The viewer's own text to drop from the start or end of channel names (see [ChannelNames]). */
+    val namePrefixes: List<String> = emptyList(),
+    val nameSuffixes: List<String> = emptyList(),
 ) {
+    /** The name to show for a channel called [name]. */
+    fun displayName(name: String): String =
+        if (!removeNameTags && namePrefixes.isEmpty() && nameSuffixes.isEmpty()) name
+        else ChannelNames.clean(name, removeNameTags, namePrefixes, nameSuffixes)
+
     val spanMillis: Long get() = (hoursOnScreen * 3_600_000L).toLong()
 
     val density: GuideDensity get() = if (rowSize.heightDp <= GuideRowSize.STANDARD.heightDp) GuideDensity.DENSE else GuideDensity.COMFORTABLE
@@ -57,7 +69,8 @@ data class GuideLook(
     fun encode(): String = listOf(
         "num=${b(channelNumbers)}", "logo=${b(channelLogos)}", "name=${b(channelNames)}", "row=${rowSize.name}", "hours=$hoursOnScreen",
         "text=${textSize.name}", "head=${header.name}", "cats=${categories.name}", "times=${b(startTimes)}", "dim=${b(dimEnded)}",
-        "sport=${b(sportDots)}", "now=${b(nowLine)}", "clock=${b(clock)}",
+        "sport=${b(sportDots)}", "now=${b(nowLine)}", "clock=${b(clock)}", "okprev=${b(okPreviewFirst)}", "tags=${b(removeNameTags)}",
+        "pre=${list(namePrefixes)}", "suf=${list(nameSuffixes)}",
     ).joinToString(";")
 
     companion object {
@@ -83,9 +96,18 @@ data class GuideLook(
                 sportDots = bool("sport", d.sportDots),
                 nowLine = bool("now", d.nowLine),
                 clock = bool("clock", d.clock),
+                okPreviewFirst = bool("okprev", d.okPreviewFirst),
+                removeNameTags = bool("tags", d.removeNameTags),
+                namePrefixes = unlist(m["pre"]),
+                nameSuffixes = unlist(m["suf"]),
             )
         }
 
         private fun b(v: Boolean) = if (v) "1" else "0"
+
+        // Lists may hold any text ("UK |", "US:"), so they are URL-encoded inside the ";"/"=" format.
+        private fun list(v: List<String>) = java.net.URLEncoder.encode(v.joinToString("\n"), Charsets.UTF_8)
+        private fun unlist(raw: String?): List<String> =
+            raw?.let { runCatching { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.getOrNull() }?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
     }
 }
