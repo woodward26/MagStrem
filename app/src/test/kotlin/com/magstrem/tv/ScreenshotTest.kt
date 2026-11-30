@@ -822,6 +822,91 @@ class ScreenshotTest {
         compose.waitUntil(15_000) { !shown("Live TV") }
     }
 
+    /**
+     * Group options, held OK on a group in the guide: the channel order (Name A–Z puts CBS first in Sports), the
+     * playlist's guide time, a new name, and hiding the group (it moves to Hidden groups, from where it comes back).
+     */
+    @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun settle(ms: Long = 700) { Thread.sleep(ms); compose.waitForIdle() }
+        fun holdOk() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+
+        // Into the groups, down to Sports, OK: the grid shows Sports in its playlist order (ESPN first).
+        repeat(6) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        settle()
+        press(Key.DirectionDown)
+        settle()
+        check(focused().startsWith("Sports")) { "Down from All channels should reach Sports, got ${focused()}" }
+        press(Key.DirectionCenter)
+        settle(1200)
+        check(shown("101  ESPN")) { "Sports should open on ESPN (playlist order)" }
+
+        // Back to the group, hold OK: its options.
+        repeat(4) { if (!focused().startsWith("Sports")) press(Key.DirectionLeft) }
+        settle()
+        holdOk()
+        waitFor("Channel order", 5_000)
+        shot("03p-guide-group-options")
+        // Order: default → Playlist order → Channel number → Name A–Z.
+        repeat(3) { press(Key.DirectionCenter); settle(400) }
+        check(shown("Name A–Z")) { "three OKs on Channel order should reach Name A–Z" }
+        check(shown("103  CBS")) { "Name A–Z should put CBS first in Sports" }
+
+        // The playlist's guide time: Right along the buttons to +30 min, shown in the panel; No change puts it back.
+        // (Focus into the row of buttons lands on its first, −30 min.)
+        compose.onAllNodesWithText("−30 min").onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionRight)
+        check(focused().startsWith("+30 min")) { "Right from −30 min should reach +30 min, got ${focused()}" }
+        press(Key.DirectionCenter)
+        settle()
+        check(shown("+30 min. For a guide")) { "the panel should say the guide is moved by 30 minutes" }
+        press(Key.DirectionRight)
+        check(focused().startsWith("No change")) { "Right from +30 min should reach No change, got ${focused()}" }
+        press(Key.DirectionCenter)
+        settle()
+        check(shown("No change. For a guide")) { "No change should put the guide time back" }
+
+        // A new name, shown in the groups list.
+        compose.onNodeWithContentDescription("Name shown").performTextInput("Sport & games")
+        settle()
+        press(Key.Back)
+        settle()
+        check(!shown("Channel order")) { "Back should close the group options" }
+        check(shown("Sport & games")) { "the group should show its new name" }
+
+        // Hide it: gone from the list, listed under Hidden groups, and shown again from there.
+        repeat(4) { if (!focused().startsWith("Sport & games")) press(Key.DirectionLeft) }
+        settle()
+        holdOk()
+        waitFor("Hide this group", 5_000)
+        compose.onAllNodesWithText("Hide this group").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        settle(1000)
+        check(!shown("Sport & games")) { "a hidden group should leave the list" }
+        // At the end of the groups list (after More): Down until it.
+        repeat(24) { if (!focused().startsWith("Hidden groups")) { press(Key.DirectionDown); Thread.sleep(120) } }
+        compose.waitForIdle()
+        check(focused().startsWith("Hidden groups (1)")) { "the list should offer the hidden group at its end, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("Show", 5_000)
+        compose.onAllNodesWithText("Show").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        settle(1000)
+        press(Key.Back)
+        settle()
+        check(!shown("Hidden groups (")) { "with nothing hidden, the Hidden groups line goes" }
+        // Back closes the options and returns to the groups list; up it, the group is back under its new name.
+        check(focused().let { f -> f.isNotBlank() && !f.startsWith("|@") }) { "closing the options should return to the groups list, got ${focused()}" }
+        repeat(24) { if (!shown("Sport & games")) { press(Key.DirectionUp); Thread.sleep(120) } }
+        check(shown("Sport & games")) { "Show should bring the group back" }
+    }
+
     // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
 
     private fun focusedNode(): androidx.compose.ui.semantics.SemanticsNode =
