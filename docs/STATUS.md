@@ -26,7 +26,7 @@ licences).
   each shader compiles on a given TV's GPU and how fast it runs are unknown (no hardware here). If playback stutters
   or the picture fails, set Upscaler to Off.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 740 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. Not run on a TV.
 
 ## 0.59.0 (2026-11-30): UI/UX review fixes (unslop-anything method)
 
