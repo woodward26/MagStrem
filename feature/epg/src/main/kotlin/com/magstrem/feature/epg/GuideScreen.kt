@@ -12,6 +12,7 @@ import com.magstrem.core.designsystem.LocalMagFocused
 import com.magstrem.core.designsystem.LiveBadge
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.launch
@@ -200,7 +201,16 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     LaunchedEffect(categoriesFocused) { if (categoriesFocused) browsing = false }
     var opening by remember { mutableStateOf(false) }
     LaunchedEffect(categoriesFocused) { if (categoriesFocused) opening = false }
-    val categoriesOpen = look.categories == com.magstrem.core.model.GuideCategoryMode.ALWAYS || categoriesFocused || opening
+    // The guide's two planes, grid and categories, with the menu to their left. The guide remembers which plane focus
+    // last left from, so Right from the menu walks back into that plane (Left from the categories, Right returns to
+    // them), and the categories stay open while the menu has focus instead of folding under it.
+    var guideFocused by remember { mutableStateOf(false) }
+    var lastPlaneCategories by remember { mutableStateOf(false) }
+    LaunchedEffect(categoriesFocused, gridFocused) {
+        if (categoriesFocused) lastPlaneCategories = true else if (gridFocused) lastPlaneCategories = false
+    }
+    val categoriesOpen = look.categories == com.magstrem.core.model.GuideCategoryMode.ALWAYS || categoriesFocused || opening ||
+        (!guideFocused && lastPlaneCategories)
     // Kept as a State and read only where the column is measured: the fold then re-lays-out the guide on each
     // animation frame without recomposing the whole screen.
     val categoryWidth = androidx.compose.animation.core.animateDpAsState(if (categoriesOpen) CATEGORY_COLUMN else 0.dp, MagMotion.spring(), label = "groups")
@@ -278,7 +288,17 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             // and bottom edges (TV safe area). Focus coming into the guide from the menu lands in the grid.
             else -> Column(
                 Modifier.fillMaxSize().padding(start = 14.dp, top = 10.dp, end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)
-                    .focusProperties { onEnter = { if (s.rows.isNotEmpty()) runCatching { gridFocus.requestFocus() } } }.focusGroup(),
+                    .onFocusChanged { guideFocused = it.hasFocus }
+                    // Coming in from the menu: back into the plane focus left from (the categories, on the group shown,
+                    // or the grid, on its row).
+                    .focusProperties {
+                        onEnter = {
+                            if (s.rows.isNotEmpty()) {
+                                val back = lastPlaneCategories && runCatching { categoryFocus.requestFocus() }.getOrDefault(false)
+                                if (!back) runCatching { gridFocus.requestFocus() }
+                            }
+                        }
+                    }.focusGroup(),
             ) {
                 val row = s.rows.getOrNull(s.focusRow)
                 // A sports group (or the Live sport filter) turns the header into a scoreboard beside the programme.
@@ -289,9 +309,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     val names = s.rows.flatMap { lc -> lc.variants.map { it.id to lc.primary.name } }.toMap()
                     SportsHeader(liveBoard.byChannel.entries.mapNotNull { (id, f) -> names[id]?.let { f to it } }.distinctBy { it.first.id }, upcoming)
                 }
-                // The header folds down to its title line once the viewer moves in the grid (or it scrolls), leaving the rows the room.
+                // The header folds down to its title line while the viewer browses the grid (or the list has scrolled),
+                // leaving the rows the room. Anywhere else (categories, the menu) it is open, so the picture of the
+                // channel playing stays in view while the viewer moves between planes.
                 val scrolled by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-                val collapsed = scrolled || s.focusRow >= 2 || (gridFocused && browsing)
+                val collapsed = gridFocused && (scrolled || s.focusRow >= 2 || browsing)
                 GuideTopBar(s.categories.firstOrNull { it.id == s.categoryId }?.name ?: "All channels", look.clock && look.header != com.magstrem.core.model.GuideHeaderMode.COMPACT, timeFmt)
                 when (look.header) {
                     com.magstrem.core.model.GuideHeaderMode.FULL -> GuideHeader(
@@ -647,7 +669,7 @@ private fun GuideHeader(
             }
             Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.weight(1f).fillMaxHeight()) { (r, p) -> HeaderInfo(r, p, fmt, fold) }
             if (sports != null) SportsPanel(sports, fmt, Modifier.weight(0.8f).fillMaxHeight().graphicsLayer { alpha = 1f - fold.value })
-            Box(Modifier.foldAway(fold).fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MagColors.Night)) {
+            Box(Modifier.foldAway(fold).fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MagColors.Night).testTag("guide-picture")) {
                 // The picture of the channel under the cursor once it plays; its artwork or logo until then.
                 Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "art") { key ->
                     if (key != null) AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
