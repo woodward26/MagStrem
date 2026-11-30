@@ -554,6 +554,22 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
         SettingRow("Clear viewing history", null, viewModel::clearHistory,
             subtitle = "Recommendations are computed on this TV from what this profile watched (kept 180 days, never uploaded). Clearing resets them.")
     }
+    item {
+        SettingRow(
+            if (state.pendingDelete == "cw") "Press again to clear Continue watching" else "Clear Continue watching", null, viewModel::clearContinueWatching,
+            subtitle = "Forgets where this profile stopped in every unfinished film and episode on this TV. Finished titles stay watched; positions kept on a media server are not changed there.",
+        )
+    }
+    item {
+        SettingRow(
+            if (state.pendingDelete == "recent") "Press again to clear recent channels" else "Clear recent channels", null, viewModel::clearRecentChannels,
+            subtitle = "Empties the recent channels list for this profile. To take off one channel, hold OK on it in the player's recent channels.",
+        )
+    }
+    item {
+        val cleared by viewModel.cleared.collectAsStateWithLifecycle()
+        cleared?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky, modifier = Modifier.padding(start = 12.dp)) }
+    }
 }
 
 private fun LazyListScope.backupPane(backup: BackupUi, viewModel: SettingsViewModel, a: SettingsActions) {

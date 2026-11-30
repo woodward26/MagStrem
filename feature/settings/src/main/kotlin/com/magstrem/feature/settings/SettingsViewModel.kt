@@ -48,6 +48,8 @@ class SettingsViewModel @Inject constructor(
     private val sleep: com.magstrem.core.data.SleepTimerState,
     private val developer: com.magstrem.core.data.DeveloperOptions,
     private val dns: com.magstrem.core.data.net.DnsSwitch,
+    private val progress: com.magstrem.core.data.media.ProgressRepository,
+    private val channels: com.magstrem.core.data.ChannelRepository,
 ) : ViewModel() {
     /** The last resolution test (Settings → Playback → Network), null before one is run. */
     private val _dnsTest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -88,6 +90,22 @@ class SettingsViewModel @Inject constructor(
     val historyCleared: StateFlow<Boolean> = _historyCleared
 
     fun clearHistory() = viewModelScope.launch { watchHistory.clear(); _historyCleared.value = true }
+
+    /** What the last clear did ("Continue watching emptied (4 titles)"); null before one. */
+    private val _cleared = MutableStateFlow<String?>(null)
+    val cleared: StateFlow<String?> = _cleared
+
+    /** Press once to arm, again to empty this profile's Continue watching (finished titles stay watched). */
+    fun clearContinueWatching() = confirmThen("cw") {
+        val n = progress.clearContinueWatching()
+        _cleared.value = if (n == 0) "Continue watching was already empty" else "Continue watching emptied ($n ${if (n == 1) "title" else "titles"})"
+    }
+
+    /** Press once to arm, again to empty this profile's recent channels. */
+    fun clearRecentChannels() = confirmThen("recent") {
+        channels.clearRecent()
+        _cleared.value = "Recent channels emptied"
+    }
     private val pendingDelete = MutableStateFlow<String?>(null)
 
     val state: StateFlow<SettingsUiState> = combine(
