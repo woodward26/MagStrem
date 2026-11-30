@@ -36,7 +36,7 @@ artwork is used.
   105); the guide planes test now checks the picture stays up while browsing the grid; tests that open a channel from
   the guide press OK until it is full screen. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 749 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. (A first clean gate was re-run after the renders showed the LIVE badge squeezed on the header's times line; it moved to the channel line.) Not run on a TV.
 
 ## 0.61.0 (2026-11-30): live guide planes with the D-pad, picture kept in view
 
