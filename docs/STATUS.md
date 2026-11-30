@@ -37,7 +37,7 @@ ARVIO (Apache-2.0) published fixes for the same IPTV problems; read as reference
   (main server down: loaded from the backup, stored with main addresses, played from the backup, switched back), and
   a screen test of the Backup servers field. Not run on a TV or against a real panel.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 772 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. Clean on the first run. Not run on a TV or against a real panel.
 
 ## 0.63.0 (2026-11-30): guide time corrections, group options and channel order
 
