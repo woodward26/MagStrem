@@ -631,6 +631,108 @@ class ScreenshotTest {
         shot("08b-guide-after-full-screen")
     }
 
+    /**
+     * The three planes of the live guide with a channel playing in its window: the channel grid, the categories and the
+     * menu. Left walks out one plane at a time, Right walks back in to the plane it left, and the picture stays up
+     * and playing the whole way (it folds away only while the viewer browses the grid itself).
+     */
+    /** media3's Player interface, by name (the app module does not compile against media3; player classes may be non-public). */
+    private val playerApi: Class<*> by lazy { Class.forName("androidx.media3.common.Player") }
+
+    @Test fun `guide planes - grid, categories and menu keep the picture playing`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Watch a channel, then Back: it keeps playing in the guide's window.
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        repeat(4) {
+            if (compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty()) {
+                compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                Thread.sleep(600); compose.waitForIdle()
+            }
+        }
+        waitFor("Live TV", 10_000)
+        val playing = androidx.compose.ui.test.hasContentDescription("Playing in the preview")
+        compose.waitUntil(5_000) { compose.onAllNodes(playing).fetchSemanticsNodes().isNotEmpty() }
+        fun pictureWidth() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("guide-picture")).fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.width } ?: 0f
+        fun groupsWidth() = compose.onAllNodesWithText("All channels").fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.width } ?: 0f
+        // The guide's video view on screen, and its player still set to play (looked up by name: the app module does not see media3).
+        fun previewPlaying(): Boolean {
+            var ok = false
+            compose.activityRule.scenario.onActivity { a ->
+                fun walk(v: android.view.View) {
+                    if (v.javaClass.simpleName == "PlayerView" && v.isAttachedToWindow && v.width > 0) {
+                        val player = runCatching { v.javaClass.getMethod("getPlayer").invoke(v) }.getOrNull()
+                        if (player != null) {
+                            val wants = runCatching { playerApi.getMethod("getPlayWhenReady").invoke(player) as Boolean }.getOrDefault(false)
+                            // Set to play (the demo's short stream reconnects, so the state itself comes and goes).
+                            if (wants) ok = true
+                        }
+                    }
+                    if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                }
+                walk(a.window.decorView)
+            }
+            return ok
+        }
+        fun settle(ms: Long = 900) { Thread.sleep(ms); compose.waitForIdle() }
+
+        check(previewPlaying()) { "the channel should be playing in the guide's window on arrival" }
+        // Down the grid: the header folds to give the rows room.
+        press(Key.DirectionDown, 4)
+        settle()
+        check(pictureWidth() < 40f) { "browsing the grid should fold the header, picture width ${pictureWidth()}" }
+        val gridRow = focused()
+
+        // Left out of the grid: the categories, on the group shown, and the picture is back.
+        repeat(6) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        settle()
+        check(focused().startsWith("All channels")) { "Left from the grid should reach the categories, got ${focused()}" }
+        check(pictureWidth() > 100f) { "outside the grid the picture should show, width ${pictureWidth()}" }
+        check(previewPlaying()) { "the channel should still be playing in the guide" }
+        shot("03l-guide-planes-categories")
+
+        // Left again: the menu, on Live guide. The categories stay where they were and the picture keeps playing.
+        press(Key.DirectionLeft)
+        settle()
+        check(focused().contains("Live guide")) { "Left from the categories should reach the menu on Live guide, got ${focused()}" }
+        check(groupsWidth() > 100f) { "the categories should stay open while the menu has focus, width ${groupsWidth()}" }
+        check(pictureWidth() > 100f) { "the picture should stay up while the menu has focus, width ${pictureWidth()}" }
+        check(previewPlaying()) { "moving to the menu should not stop the channel" }
+        assertThat(compose.onAllNodesWithText("Live TV").fetchSemanticsNodes()).isNotEmpty() // still on the guide
+        shot("03m-guide-planes-menu")
+
+        // Up and Down in the menu only move in the menu (nothing opens without OK); the channel keeps playing.
+        press(Key.DirectionDown); settle(400); press(Key.DirectionUp); settle(400)
+        check(focused().contains("Live guide")) { "Up/Down in the menu should come back to Live guide, got ${focused()}" }
+        check(previewPlaying()) { "moving in the menu should not stop the channel" }
+
+        // Right: back to the categories (the plane it came from), not the grid.
+        press(Key.DirectionRight)
+        settle()
+        check(focused().startsWith("All channels")) { "Right from the menu should return to the categories, got ${focused()}" }
+
+        // Right again: the grid, on the row left there; the header folds again.
+        press(Key.DirectionRight)
+        settle()
+        check(focused().substringBefore("@") == gridRow.substringBefore("@")) { "Right from the categories should return to the grid row, got ${focused()} (was $gridRow)" }
+        check(previewPlaying()) { "the channel should still be playing" }
+
+        // From the grid straight to the menu and back: Right lands in the grid again.
+        repeat(6) { if (!focused().contains("Live guide")) press(Key.DirectionLeft) }
+        settle()
+        check(focused().contains("Live guide")) { "Left twice from the grid should reach the menu, got ${focused()}" }
+        press(Key.DirectionRight)
+        settle()
+        check(focused().startsWith("All channels")) { "Right from the menu goes back into the categories it passed through, got ${focused()}" }
+        check(previewPlaying())
+    }
+
     // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
 
     private fun focusedNode(): androidx.compose.ui.semantics.SemanticsNode =
