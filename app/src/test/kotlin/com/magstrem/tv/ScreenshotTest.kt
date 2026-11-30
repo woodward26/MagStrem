@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import coil3.request.allowHardware
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -911,6 +913,36 @@ class ScreenshotTest {
         check(focused().let { f -> f.isNotBlank() && !f.startsWith("|@") }) { "closing the options should return to the groups list, got ${focused()}" }
         repeat(24) { if (!shown("Sport & games")) { press(Key.DirectionUp); Thread.sleep(120) } }
         check(shown("Sport & games")) { "Show should bring the group back" }
+    }
+
+    @Test fun `settings - backup servers for a playlist - typed, checked, saved, cleared`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        press(Key.DirectionRight)
+        var guard = 0
+        while (!focused().startsWith("Demo IPTV,") && guard++ < 14) press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        guard = 0
+        while (!focused().startsWith("Backup servers") && guard++ < 4) press(Key.DirectionRight)
+        check(focused().startsWith("Backup servers")) { "the playlist's buttons should offer Backup servers, got ${focused()}" }
+        press(Key.DirectionCenter)
+        waitFor("Up to five, separated by commas", 5_000)
+        val field = compose.onNodeWithContentDescription("Backup servers")
+        // Something that is no server address: named, nothing saved.
+        field.performTextInput("ftp://nope")
+        field.performImeAction() // Done on the field saves
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Not a server address: ftp://nope").fetchSemanticsNodes().isNotEmpty() }
+        field.performTextClearance()
+        field.performTextInput("http://backup-one.example:8080, backup-two.example, backup-two.example")
+        field.performImeAction() // Done on the field saves
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Saved 2 backup servers.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("12c-settings-backup-servers")
+        // Emptied and saved: none.
+        field.performTextClearance()
+        field.performImeAction() // Done on the field saves
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("No backup servers.").fetchSemanticsNodes().isNotEmpty() }
     }
 
     // ---- D-pad rules (see TvFocus.kt). The harness declares leanback, so scrolling follows focus as on a TV. ----
@@ -2155,6 +2187,7 @@ class ScreenshotTest {
         assertThat(focusedNode().label()).startsWith("Demo IPTV,")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Refresh")
         assertThat(step(Key.DirectionRight).label()).startsWith("Auto-refresh: ") // the playlist's own refresh interval
+        assertThat(step(Key.DirectionRight).label()).isEqualTo("Backup servers")
         assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
         assertThat(step(Key.DirectionRight).label()).isEqualTo("Delete")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Add M3U playlist")
