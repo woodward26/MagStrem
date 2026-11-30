@@ -105,6 +105,8 @@ class XtreamVodClient(
     // ("added", "last_modified", Unix seconds); they are streamed once and only the newest few kept, then
     // remembered for half an hour.
     private val recentCache = HashMap<MediaType, Pair<Long, List<MediaItem>>>()
+    /** When the full list of a type last came back empty or failed (guarded by [recentCache]). */
+    private val fullListUnusable = HashMap<MediaType, Long>()
 
     override fun recentlyAdded(limit: Int): List<MediaItem> {
         val movies = recentlyAdded(limit, MediaType.MOVIE)
@@ -121,13 +123,30 @@ class XtreamVodClient(
         val keep = maxOf(limit, RECENT_KEEP)
         val newest = java.util.PriorityQueue<Pair<Long, MediaItem>>(keep + 1, compareBy { it.first })
         val (action, dateKey) = if (type == MediaType.SERIES) "get_series" to "last_modified" else "get_vod_streams" to "added"
-        xtream.actionStream(creds, action) { o ->
-            val added = o.long(dateKey) ?: return@actionStream
-            val item = (if (type == MediaType.SERIES) series(o) else movie(o)) ?: return@actionStream
-            newest.add(added to item)
-            if (newest.size > keep) newest.poll()
+        val consume: (JsonObject) -> Unit = { o ->
+            val added = o.long(dateKey)
+            val item = if (added == null) null else if (type == MediaType.SERIES) series(o) else movie(o)
+            if (added != null && item != null) synchronized(newest) {
+                newest.add(added to item)
+                if (newest.size > keep) newest.poll()
+            }
         }
-        val list = newest.sortedByDescending { it.first }.map { it.second }
+        // Some panels answer the full list empty, or too slowly to finish; they still answer per category. Such a
+        // panel is remembered for a while, so the full list is not asked again on every visit.
+        val fullListOk = synchronized(recentCache) { fullListUnusable[type]?.let { System.currentTimeMillis() - it > FULL_LIST_RETRY_MS } ?: true }
+        val full = if (!fullListOk) 0 else try {
+            xtream.actionStream(creds, action, sink = consume)
+        } catch (e: java.io.IOException) {
+            if (!FullListFallback.worthPerCategory(e)) throw e
+            0
+        }
+        if (full == 0) {
+            synchronized(recentCache) { fullListUnusable[type] = System.currentTimeMillis() }
+            val catAction = if (type == MediaType.SERIES) "get_series_categories" else "get_vod_categories"
+            val ids = runCatching { array(xtream.action(creds, catAction)).mapNotNull { it.str("category_id") } }.getOrDefault(emptyList())
+            FullListFallback.perCategory(ids.take(MAX_CATEGORIES)) { id -> runCatching { xtream.actionStream(creds, action, mapOf("category_id" to id), consume) } }
+        }
+        val list = synchronized(newest) { newest.sortedByDescending { it.first }.map { it.second } }
         synchronized(recentCache) { recentCache[type] = System.currentTimeMillis() to list }
         return list.take(limit)
     }
@@ -210,11 +229,13 @@ class XtreamVodClient(
         else -> null
     }
 
-    private fun array(e: JsonElement): List<JsonObject> = (e as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+    private fun array(e: JsonElement): List<JsonObject> = com.magstrem.data.xtream.xtreamList(e)
 
     private companion object {
         const val RECENT_TTL_MS = 30 * 60_000L
         const val RECENT_KEEP = 40
+        const val FULL_LIST_RETRY_MS = 6 * 60 * 60_000L
+        const val MAX_CATEGORIES = 300
     }
 
     /** Xtream says what a title is by the endpoint it comes from. */
@@ -223,4 +244,30 @@ class XtreamVodClient(
             com.magstrem.core.model.VodRaw(com.magstrem.core.model.VodSourceKind.XTREAM, title, endpoint = endpoint, sourceKey = sourceId.toString()),
         ).type
 
+}
+
+/** Loading a panel's catalogue category by category, for panels whose full list is empty or too slow. */
+internal object FullListFallback {
+    const val PARALLEL = 3
+
+    /**
+     * Whether a failed full list is worth retrying per category: a timeout or a broken/garbled answer is; a refused
+     * login or an HTTP error is the same for every category.
+     */
+    fun worthPerCategory(e: java.io.IOException): Boolean = when (e) {
+        is com.magstrem.data.xtream.XtreamException.AuthFailed, is com.magstrem.data.xtream.XtreamException.Http -> false
+        is com.magstrem.data.xtream.XtreamException.InvalidServer -> false
+        else -> true
+    }
+
+    /** Runs [load] for every category id, [PARALLEL] at a time, and waits for all of them. */
+    fun perCategory(ids: List<String>, load: (String) -> Unit) {
+        if (ids.isEmpty()) return
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(PARALLEL, ids.size))
+        try {
+            pool.invokeAll(ids.map { id -> java.util.concurrent.Callable { load(id) } })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }
