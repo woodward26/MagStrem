@@ -128,6 +128,8 @@ fun PlayerScreen(
     onMultiViewMany: (List<Long>) -> Unit = { ids -> ids.firstOrNull()?.let(onMultiView) },
     /** True when Back returns to a screen that can keep the picture playing (the guide). */
     keepsPlayingOnExit: () -> Boolean = { false },
+    /** True when Back returns to the guide itself (the guide key then goes back to it rather than opening another). */
+    backIsGuide: () -> Boolean = keepsPlayingOnExit,
     /** Plays a catch-up item (encoded media key) in the on-demand player: "Start over". */
     onPlayCatchup: (String) -> Unit = {},
     /** A spoken "open movies", "go to settings"… (the guide is opened here, like its key). */
@@ -235,7 +237,7 @@ fun PlayerScreen(
     // The guide this player was opened from is still underneath: go back to it (the picture keeps playing in its
     // preview) instead of stacking another guide, so Back from that guide never skips past it to Home.
     val openGuide = {
-        if (keepsPlayingOnExit()) { viewModel.handBack(); onExit() } else onOpenGuide()
+        if (backIsGuide()) { viewModel.handBack(); onExit() } else onOpenGuide()
     }
 
     var swallowOkUp by remember { mutableStateOf(false) }
