@@ -183,6 +183,15 @@ class SettingsViewModel @Inject constructor(
         settingsRepo.setMpvSettings(m.copy(picture = next(com.magstrem.core.model.MpvPicture.entries, m.picture)))
     }
     fun toggleMpvDeband() = viewModelScope.launch { state.value.settings.mpv.let { settingsRepo.setMpvSettings(it.copy(deband = !it.deband)) } }
+    fun cycleMpvUpscaler() = viewModelScope.launch {
+        val m = state.value.settings.mpv
+        settingsRepo.setMpvSettings(m.copy(upscaler = next(com.magstrem.core.model.MpvUpscaler.entries, m.upscaler)))
+    }
+    /** 0, 10, ... 100, then back to 0. */
+    fun cycleMpvSharpness() = viewModelScope.launch {
+        val m = state.value.settings.mpv
+        settingsRepo.setMpvSettings(m.copy(sharpness = if (m.sharpness >= 100) 0 else (m.sharpness / 10 + 1) * 10))
+    }
     fun cycleMpvScaling() = viewModelScope.launch {
         val m = state.value.settings.mpv
         settingsRepo.setMpvSettings(m.copy(scaling = next(com.magstrem.core.model.MpvScaling.entries, m.scaling)))

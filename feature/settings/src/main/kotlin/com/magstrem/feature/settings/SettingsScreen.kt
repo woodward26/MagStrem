@@ -425,6 +425,13 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
         if (s.mpv.picture == com.magstrem.core.model.MpvPicture.ENHANCED) {
             item { SwitchRow("Debanding", s.mpv.deband, { viewModel.toggleMpvDeband() }, subtitle = "Smooths colour steps in skies and dark scenes. Costs GPU time.") }
             item { SettingRow("Scaling", s.mpv.scaling.label, viewModel::cycleMpvScaling, subtitle = "High quality sharpens lower-resolution video; Fast suits weaker TVs.") }
+            item {
+                SettingRow("Upscaler", s.mpv.upscaler.label, viewModel::cycleMpvUpscaler,
+                    subtitle = "GPU upscaling for video smaller than the screen. FSR also sharpens, and Anime4K (for animation) also cleans up, video already at screen size. Heavier than Scaling: if playback stutters, turn it off.")
+            }
+            if (s.mpv.upscaler.sharpened) item {
+                SettingRow("Upscaler sharpness", "${s.mpv.sharpness} %", viewModel::cycleMpvSharpness, subtitle = "Applies from the next film or episode.")
+            }
         }
     }
     item { SectionTitle("Sleep", Modifier.padding(top = 10.dp)) }
