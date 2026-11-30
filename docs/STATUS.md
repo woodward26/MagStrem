@@ -7,6 +7,37 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.62.0 (2026-11-30): the live guide in the classic IPTV-guide layout, with its remote behaviour
+
+Built from a published user guide for a popular Android TV IPTV player (read as reference: its documented settings
+and remote buttons) and screenshots of that guide. Layout and behaviour only; nothing of that app's name, logo or
+artwork is used.
+
+- **Look:** the header no longer folds: the picture on the left, then the programme title with a star, its times
+  with a small progress bar and its length, "Live TV · group", the channel and the description. A slate time band
+  carries the date and time over the channel column, the half-hour marks and a small marker at now, with a thin
+  line down the grid. Rows are flat with hairlines between them; the channel playing is named in blue with ▶;
+  programmes are flat cells split by hairlines, and the one under the cursor is a band of the selection colour
+  with white text. The groups column is a plain list with the group shown in blue.
+- **OK plays in the guide's window first** (Customise guide → Remote → "OK on a channel"): OK on a channel airing
+  now starts it in the picture and you stay in the guide; OK on it again goes full screen with that player (no
+  reconnection). Locked channels go straight to full screen, which asks the PIN. "Full screen" keeps the old way.
+- **Hold OK** opens the channel's options (record, favourite, hide, guide data…), for remotes with no Menu key;
+  releasing OK after the hold does not press the panel's first button.
+- **Back returns to now first:** Back while the cursor is on a later programme (or back in the archive) brings it to
+  the programme on now; the next Back goes to the groups, as before.
+- **Number keys** jump to that channel number after a short pause (the digits show top right).
+- **Fast-forward** pages down the channel list (Rewind still steps back into the archive).
+- **Channel names:** "Remove country tags from names" ("UK | Sky Sports 1" → "Sky Sports 1", "[FR] TF1" → "TF1";
+  three-letter words such as "BBC:" are left alone), plus your own text to remove from the start or end of names.
+  Only the guide's display changes. Unit-tested.
+- Tests: new "guide remote" D-pad test (OK previews then full screen, hold OK opens the options and its release
+  presses nothing, Back from a later programme returns to now then reaches the groups, typing 105 goes to channel
+  105); the guide planes test now checks the picture stays up while browsing the grid; tests that open a channel from
+  the guide press OK until it is full screen. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.61.0 (2026-11-30): live guide planes with the D-pad, picture kept in view
 
 The guide has three planes side by side: the channel grid, the categories and the menu. Moving between them now
