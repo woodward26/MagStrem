@@ -827,6 +827,11 @@ class ScreenshotTest {
      * playlist's guide time, a new name, and hiding the group (it moves to Hidden groups, from where it comes back).
      */
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {
+        // The settings store outlives a test: put the group back as the playlist gives it for the tests after this one.
+        try { guideGroups() } finally { runBlocking { settings.updateGuideFixes { com.magstrem.core.model.GuideFixes() } } }
+    }
+
+    private fun guideGroups() {
         seed()
         waitFor("Live now", 20_000)
         open("Live guide")
@@ -1335,7 +1340,8 @@ class ScreenshotTest {
             assertThat(compose.onAllNodesWithText("CATCH-UP").fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes()).isNotEmpty()
             assertThat(compose.onAllNodesWithText("Jump to live").fetchSemanticsNodes()).isNotEmpty()
-            assertThat(compose.onAllNodesWithText("/ ", substring = true).fetchSemanticsNodes()).isNotEmpty()
+            // The position line ("12:04 / 58:00") follows once the archive stream reports its length.
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("/ ", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
         shot("03f-catchup-player")
         // Back peels the controls first, then leaves, landing on the guide again (never Home). When the archive could
