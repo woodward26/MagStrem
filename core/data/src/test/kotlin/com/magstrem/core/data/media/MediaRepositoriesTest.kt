@@ -164,9 +164,16 @@ class MediaRepositoriesTest {
         assertThat(progress.syncPending()).isEqualTo(1)
         assertThat(db.watchProgressDao().unsynced()).isEmpty()
 
+        // Clear Continue watching: the unfinished film leaves the row.
+        assertThat(progress.clearContinueWatching()).isEqualTo(1)
+        assertThat(progress.observeContinueWatching().first()).isEmpty()
+
         // Crossing 92 % marks it watched and removes it from Continue Watching.
         progress.save(movie, 7_600_000, 8_160_000, PlaybackState.STOPPED)
         assertThat(progress.observeContinueWatching().first()).isEmpty()
+        // Clearing Continue watching forgets unfinished positions only; a finished title stays watched.
+        assertThat(progress.clearContinueWatching()).isEqualTo(0)
+        assertThat(progress.resolve(movie)?.completed).isTrue()
         // History keeps the finished film (Continue watching drops it), marked as watched.
         val history = progress.observeHistory().first()
         assertThat(history.map { it.title }).containsExactly("The Matrix")

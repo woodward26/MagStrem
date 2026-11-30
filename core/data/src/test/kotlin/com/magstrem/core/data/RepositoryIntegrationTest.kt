@@ -334,6 +334,19 @@ class RepositoryIntegrationTest {
         assertThat(recent.first()).isEqualTo("Channel 3")
         val expected = listOf(3) + order.reversed().filter { it != 3 }.take(RECENT_CHANNELS - 1)
         assertThat(recent).containsExactlyElementsIn(expected.map { "Channel $it" }).inOrder()
+
+        // One taken off the list: gone from it, still in the playlist; the next older one moves up.
+        channels.removeFromRecent(all.getValue("Channel 3"))
+        val after = channels.observeRecentChannels().first().map { it.name }
+        assertThat(after).doesNotContain("Channel 3")
+        assertThat(after.first()).isEqualTo("Channel 7")
+        assertThat(channels.zapList(pid).map { it.name }).contains("Channel 3")
+        // Cleared: empty until something is watched again.
+        channels.clearRecent()
+        assertThat(channels.observeRecentChannels().first()).isEmpty()
+        channels.markWatched(all.getValue("Channel 5"), now = 200_000L)
+        assertThat(channels.observeRecentChannels().first().map { it.name }).containsExactly("Channel 5")
+        Unit
     }
 
     @Test fun `parental locks stop a locked group and channel until the main PIN opens them`() = runBlocking {

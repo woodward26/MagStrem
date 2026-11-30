@@ -89,6 +89,12 @@ class ProgressRepository @Inject constructor(
 
     suspend fun remove(key: MediaKey) = withContext(io) { dao.delete(profiles.activeId(), key.sourceId, key.itemId) }
 
+    /**
+     * Empties Continue watching for this profile: every started, unfinished title forgets its position here (finished
+     * ones stay watched). Positions kept on a media server are not changed there.
+     */
+    suspend fun clearContinueWatching(): Int = withContext(io) { dao.deleteUnfinished(profiles.activeId()) }
+
     /** Retries positions that never reached their server (offline at the time). */
     suspend fun syncPending(): Int = withContext(io) {
         var ok = 0

@@ -107,6 +107,12 @@ class ChannelRepository @Inject constructor(
     suspend fun setHidden(channel: Channel, hidden: Boolean) =
         withContext(io) { channelDao.setHidden(profiles.activeId(), channel.playlistId, channel.remoteId, hidden) }
 
+    /** Takes [channel] off the recent channels (it stays in the playlist and its favourites). */
+    suspend fun removeFromRecent(channel: Channel) = withContext(io) { channelDao.forgetWatched(profiles.activeId(), channel.playlistId, channel.remoteId) }
+
+    /** Empties this profile's recent channels. */
+    suspend fun clearRecent() = withContext(io) { channelDao.forgetAllWatched(profiles.activeId()) }
+
     suspend fun markWatched(channel: Channel, now: Long = System.currentTimeMillis()) = withContext(io) {
         if (profiles.isPrivateViewing()) return@withContext
         channelDao.markWatched(profiles.activeId(), channel.playlistId, channel.remoteId, now)
