@@ -65,6 +65,20 @@ class XtreamClientTest {
         assertThat(out[1].tvArchiveDays).isNull()
     }
 
+    @Test fun `lists sent as index-keyed objects are read like arrays`() {
+        enqueue("""{"1":{"stream_id":"102","name":"Two"},"0":{"stream_id":"101","name":"One"},"2":"junk"}""")
+        val out = mutableListOf<XtreamLiveStream>()
+        assertThat(client.liveStreams(creds) { out += it }).isEqualTo(2)
+        assertThat(out.map { it.name }).containsExactly("One", "Two").inOrder()
+        enqueue("""{"0":{"category_id":"5","category_name":"News"}}""")
+        assertThat(client.liveCategories(creds)).containsExactly(XtreamCategory("5", "News"))
+        // An object that is not a list: nothing, not an error.
+        enqueue("""{"user_info":{"auth":0}}""")
+        assertThat(client.actionStream(creds, "get_vod_streams") { }).isEqualTo(0)
+        enqueue("false")
+        assertThat(client.actionStream(creds, "get_vod_streams") { }).isEqualTo(0)
+    }
+
     @Test fun `empty category returns no streams`() {
         enqueue("{}")
         assertThat(client.liveStreams(creds, "9") { }).isEqualTo(0)

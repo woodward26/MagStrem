@@ -83,9 +83,7 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
     }
 
     fun liveCategories(c: XtreamCredentials): List<XtreamCategory> {
-        val arr = getJson(api(c, "get_live_categories")) as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { el ->
-            val o = el as? JsonObject ?: return@mapNotNull null
+        return xtreamList(getJson(api(c, "get_live_categories"))).mapNotNull { o ->
             val id = o.str("category_id") ?: return@mapNotNull null
             XtreamCategory(id, o.str("category_name") ?: id)
         }
@@ -97,15 +95,8 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
         val url = api(c, "get_live_streams") { if (categoryId != null) addQueryParameter("category_id", categoryId) }
         var count = 0
         execute(url) { body ->
-            val buffered = body.buffered()
-            buffered.mark(1)
-            var first = buffered.read()
-            while (first != -1 && Character.isWhitespace(first)) { buffered.mark(1); first = buffered.read() }
-            buffered.reset()
-            if (first != '['.code) return@execute // panels return {} or "" when a category is empty
-            json.decodeToSequence(buffered, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED).forEach { el ->
-                val o = el as? JsonObject ?: return@forEach
-                val id = o.long("stream_id") ?: return@forEach
+            eachObject(body) { o ->
+                val id = o.long("stream_id") ?: return@eachObject
                 sink(
                     XtreamLiveStream(
                         streamId = id,
@@ -132,15 +123,7 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
         val url = api(c, action) { params.forEach { (k, v) -> addQueryParameter(k, v) } }
         var count = 0
         execute(url) { body ->
-            val buffered = body.buffered()
-            buffered.mark(1)
-            var first = buffered.read()
-            while (first != -1 && Character.isWhitespace(first)) { buffered.mark(1); first = buffered.read() }
-            buffered.reset()
-            if (first != '['.code) return@execute
-            json.decodeToSequence(buffered, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED).forEach { el ->
-                (el as? JsonObject)?.let { sink(it); count++ }
-            }
+            eachObject(body) { sink(it); count++ }
         }
         return count
     }
@@ -200,6 +183,29 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
 
     // --- internals ---
 
+    /**
+     * Each object of a list answer, read one at a time: the usual JSON array, or the object keyed "0", "1", … that
+     * some panels send instead (read whole: those are small). Anything else (`{}`, `""`, `false`, an error object,
+     * an HTML page) is an empty list.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun eachObject(body: InputStream, sink: (JsonObject) -> Unit) {
+        val buffered = body.buffered()
+        buffered.mark(1)
+        var first = buffered.read()
+        while (first != -1 && Character.isWhitespace(first)) { buffered.mark(1); first = buffered.read() }
+        buffered.reset()
+        when (first) {
+            '['.code -> json.decodeToSequence(buffered, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED).forEach { el ->
+                (el as? JsonObject)?.let(sink)
+            }
+            '{'.code -> {
+                val root = runCatching { json.decodeFromStream(JsonElement.serializer(), buffered) }.getOrNull() ?: return
+                xtreamList(root).forEach(sink)
+            }
+        }
+    }
+
     private fun base(c: XtreamCredentials): HttpUrl {
         val normalized = c.serverUrl.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
         val url = normalized.toHttpUrlOrNull() ?: throw XtreamException.InvalidServer(c.serverUrl)
@@ -241,6 +247,18 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
             read(response.body.byteStream())
         }
     }
+}
+
+/**
+ * The objects of an Xtream list answer: a JSON array, or an object whose keys are all indexes ("0", "1", …) as some
+ * panels send. Other objects (`{"user_info": …}`, an error) and other values are no list: empty.
+ */
+fun xtreamList(e: JsonElement): List<JsonObject> = when (e) {
+    is JsonArray -> e.mapNotNull { it as? JsonObject }
+    is JsonObject -> if (e.isNotEmpty() && e.keys.all { k -> k.isNotBlank() && k.trim().all(Char::isDigit) }) {
+        e.entries.sortedBy { it.key.trim().toLongOrNull() ?: Long.MAX_VALUE }.mapNotNull { it.value as? JsonObject }
+    } else emptyList()
+    else -> emptyList()
 }
 
 private fun JsonObject.str(key: String): String? = when (val v = this[key]) {
