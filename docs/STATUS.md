@@ -33,7 +33,7 @@ Read as reference from their published release notes (OpenStrm publishes no sour
   Favourites; Up to All channels shows every channel). Find a group has no screen test (the demo has too few groups).
   Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings · tests: 778 results, 1 failure on the first run (a player test matched the old exact text of the recent channels heading, which now carries its hold-OK hint); test fixed and the full app suite re-run: 72 of 72 passed. Not run on a TV.
 
 ## 0.65.0 (2026-11-30): sports hub with the game playing
 
