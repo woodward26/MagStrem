@@ -7,6 +7,38 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.64.0 (2026-11-30): five fixes taken from ARVIO's latest changes
+
+ARVIO (Apache-2.0) published fixes for the same IPTV problems; read as reference, written here, nothing copied.
+
+- **Frozen picture recovery (live):** a channel whose picture and sound stop while the player still says it plays
+  (the position stands still, no error) is re-opened after 8 seconds, like a stall, with its own note ("The picture
+  froze: opening the channel again"). Same limit as stalls: three tries until playback moves again. Media3 has its
+  own detector for this, but it is marked experimental; the app's one-second watchdog does it instead.
+- **Xtream lists sent as index-keyed objects** (`{"0": {...}, "1": {...}}` instead of an array) are read like arrays:
+  live channels, categories, films and series. Any other object (an error, `{}`) is still an empty list.
+- **Films and series per category:** a panel that answers the full film or series list empty, or too slowly
+  (timeout, broken answer), now has Recently added loaded category by category, three at a time. Such a panel is
+  remembered for six hours. A refused login or an HTTP error is not retried per category.
+- **Backup server addresses per playlist** (Settings → Playlists → Backup servers): up to five other addresses of the
+  same provider. A server alone (host and port) uses the playlist's login and path; a whole address is used as
+  typed. A refresh tries the main address, then each backup; channels always keep main-server addresses, so
+  favourites, guide links and ids never change. Playback uses the server that delivered; when a channel fails on
+  every retry and automatic failover has no other version or playlist left, it is tried once on each other server.
+  Backups are stored encrypted with the playlist's address. Not covered yet: the Xtream guide download and Xtream
+  films/series still use the main address, and the encrypted settings backup does not include backup servers.
+- **Catch-up start time when the panel names no time zone:** the zone is now read from the panel's clock
+  (`time_now` against `timestamp_now`, rounded to a quarter hour); if that is missing too, the device's zone and UTC
+  are tried in turn with a 1 KB request to the archive, and the first that answers with a stream is kept for the
+  playlist. Before, UTC was assumed.
+- Tests: watchdog (freeze, limit, reset on movement, pause and buffering clear it), Xtream client (index-keyed lists,
+  panel zone from the clock, archive answer check), Xtream VOD fallback against a test server (empty full list, a
+  full list that times out and is then skipped, index-keyed categories), server failover rules, an integration test
+  (main server down: loaded from the backup, stored with main addresses, played from the backup, switched back), and
+  a screen test of the Backup servers field. Not run on a TV or against a real panel.
+
+Gate: GATE_PENDING
+
 ## 0.63.0 (2026-11-30): guide time corrections, group options and channel order
 
 The three guide items left over from 0.62.0. The time correction follows the same idea as ARVIO's (Apache-2.0)
