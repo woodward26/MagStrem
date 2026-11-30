@@ -135,4 +135,10 @@ class CatchupFlussonicTest {
         assertThat(Catchup.check(3, now + 1, now)).isEqualTo(ArchiveCheck.NotStarted)
         assertThat(ArchiveCheck.Ok.message).isNull()
     }
+
+    @Test fun `xtream zones to try when the panel says none`() {
+        assertThat(Catchup.xtreamZoneCandidates(java.time.ZoneId.of("America/New_York")))
+            .containsExactly(java.time.ZoneId.of("America/New_York"), java.time.ZoneOffset.UTC).inOrder()
+        assertThat(Catchup.xtreamZoneCandidates(java.time.ZoneId.of("UTC"))).hasSize(1)
+    }
 }

@@ -89,6 +89,13 @@ object Catchup {
         }
     }
 
+    /**
+     * Time zones to try for an Xtream archive when the panel does not say its own, most likely first: the device's
+     * (panels sold for a local market usually run in it), then UTC.
+     */
+    fun xtreamZoneCandidates(device: ZoneId): List<ZoneId> =
+        listOf(device, java.time.ZoneOffset.UTC).distinctBy { it.normalized() }
+
     /** The Xtream Codes archive address for a programme. */
     fun xtream(serverBase: String, user: String, pass: String, streamId: Long, startMs: Long, endMs: Long, serverZone: ZoneId): String {
         val minutes = ((endMs - startMs + 59_999) / 60_000).coerceAtLeast(1)
