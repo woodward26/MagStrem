@@ -243,6 +243,9 @@ class MetadataRepository @Inject constructor(
         runCatching { tmdb.trending(isTv).map { VodShelves.Trend(it.tmdbId, it.title, it.year) } }.getOrNull()
     }
 
+    /** Whether a TMDB credential is set, so an empty answer can say "no key" rather than "nothing there". */
+    suspend fun hasTmdbKey(): Boolean { vault.awaitLoaded(); return vault.tmdbCredential() != null }
+
     /** Null without a TMDB credential: callers then keep the source's own details and artwork, sending nothing. */
     private suspend fun tmdbClient(): TmdbClient? {
         vault.awaitLoaded()

@@ -102,6 +102,9 @@ class PersonRepository @Inject constructor(
         build(dto, libraryIndex())
     }
 
+    /** Whether a TMDB key is set (profiles come from TMDB). */
+    suspend fun hasTmdbKey(): Boolean = metadata.hasTmdbKey()
+
     fun isFollowing(personId: Long): Flow<Boolean> = follows.observeFollowing(personId)
     fun followed(): Flow<List<FollowedPersonEntity>> = follows.observeAll()
 

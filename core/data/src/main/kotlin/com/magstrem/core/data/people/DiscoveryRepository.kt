@@ -46,6 +46,9 @@ class DiscoveryRepository @Inject constructor(
     private val people: PersonRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
+    /** Whether a TMDB key is set (studio and genre pages come from TMDB). */
+    suspend fun hasTmdbKey(): Boolean = metadata.hasTmdbKey()
+
     /** Null when TMDB knows nothing about the company (or no key is set). */
     suspend fun studio(id: Long, name: String): StudioProfile? = withContext(io) {
         coroutineScope {
