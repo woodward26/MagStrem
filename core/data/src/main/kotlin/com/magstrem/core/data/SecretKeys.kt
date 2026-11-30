@@ -8,7 +8,8 @@ internal object SecretKeys {
     fun xtreamServer(id: Long) = "playlist:$id:xtream:server"
     fun xtreamUser(id: Long) = "playlist:$id:xtream:user"
     fun xtreamPass(id: Long) = "playlist:$id:xtream:pass"
-    fun all(id: Long) = listOf(m3uUrl(id), xtreamServer(id), xtreamUser(id), xtreamPass(id))
+    fun backups(id: Long) = "playlist:$id:backups"
+    fun all(id: Long) = listOf(m3uUrl(id), xtreamServer(id), xtreamUser(id), xtreamPass(id), backups(id))
 }
 
 internal suspend fun SecretStore.xtreamCredentials(playlistId: Long): XtreamCredentials? {

@@ -133,6 +133,48 @@ class RepositoryIntegrationTest {
         </tv>"""
     }
 
+    @Test fun `backup servers - a playlist loads from a backup, keeps main addresses, and plays from the server in use`() = runBlocking {
+        val backup = MockWebServer()
+        backup.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                // The backup lists its streams on its own address.
+                "/list.m3u" -> MockResponse.Builder().body("#EXTM3U\n#EXTINF:-1 tvg-id=\"a\" group-title=\"News\",Alpha\n${backup.url("/ok.ts")}\n").build()
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+        backup.start()
+        try {
+            val servers = PlaylistServers(secrets)
+            val http = OkHttpClient()
+            val pl = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, XtreamClient(http), Dispatchers.IO, servers)
+            val ch = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, XtreamClient(http), profiles, Dispatchers.IO, servers = servers)
+            val mainBase = server.url("/").toString().trimEnd('/')
+            val backupBase = backup.url("/").toString().trimEnd('/')
+            playlistCode = 503 // the main server is down
+            val id = pl.addM3u("Two servers", "$mainBase/list.m3u", null, null)
+            pl.setBackupServers(id, listOf(" ", backupBase, backupBase, "$mainBase/"))
+            assertThat(pl.backupServers(id)).containsExactly(backupBase) // blanks, repeats and the main one left out
+
+            assertThat(pl.refresh(id)).isInstanceOf(RefreshOutcome.Success::class.java)
+            val channel = db.channelDao().getByRemoteId(id, "a|Alpha|News")!!
+            // Stored with the main server's address, played from the backup that delivered.
+            assertThat(channel.streamUrl).isEqualTo("$mainBase/ok.ts")
+            assertThat(ch.playbackRequest(channel.id).url).isEqualTo("$backupBase/ok.ts")
+
+            // Failing there on every retry: on to the next server (wrapping to the main one).
+            assertThat(ch.switchServer(id)).isTrue()
+            assertThat(ch.playbackRequest(channel.id).url).isEqualTo("$mainBase/ok.ts")
+
+            // No backups: nothing to switch to.
+            pl.setBackupServers(id, emptyList())
+            assertThat(pl.backupServers(id)).isEmpty()
+            assertThat(ch.switchServer(id)).isFalse()
+        } finally {
+            playlistCode = 200
+            backup.close()
+        }
+    }
+
     @Test fun `refresh keeps prefs, survives failure, and links EPG`() = runBlocking {
         playlistBody = m3u(
             Triple("CNN.us", "CNN HD", "http://s/live/u/token1/1.ts"),

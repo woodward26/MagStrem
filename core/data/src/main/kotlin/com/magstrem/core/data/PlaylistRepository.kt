@@ -46,7 +46,14 @@ class PlaylistRepository @Inject constructor(
     private val parser: PlaylistParser,
     private val xtream: XtreamClient,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+    /** Backup server addresses and the server in use per playlist. */
+    private val servers: PlaylistServers = PlaylistServers(secrets),
 ) {
+
+    suspend fun backupServers(id: Long): List<String> = withContext(io) { servers.backups(id) }
+
+    /** Saves the playlist's backup addresses (one per entry; blank and repeated ones left out). */
+    suspend fun setBackupServers(id: Long, backups: List<String>) = withContext(io) { servers.setBackups(id, backups) }
 
     fun observe(): Flow<List<Playlist>> = playlistDao.observeAll().map { rows -> rows.map { it.toModel() } }
 
@@ -124,9 +131,11 @@ class PlaylistRepository @Inject constructor(
         val generation = System.nanoTime().let { maxOf(it, playlist.activeGeneration + 1) }
         val started = System.currentTimeMillis()
         try {
-            val (count, skipped) = when (PlaylistSourceType.valueOf(playlist.type)) {
-                PlaylistSourceType.XTREAM -> ingestXtream(playlist, generation)
-                PlaylistSourceType.M3U_URL, PlaylistSourceType.M3U_FILE -> ingestM3u(playlist, generation)
+            val (count, skipped) = fromAnyServer(playlist, generation) { server ->
+                when (PlaylistSourceType.valueOf(playlist.type)) {
+                    PlaylistSourceType.XTREAM -> ingestXtream(playlist, generation, server)
+                    PlaylistSourceType.M3U_URL, PlaylistSourceType.M3U_FILE -> ingestM3u(playlist, generation, server)
+                }
             }
             if (count == 0) {
                 channelDao.discardGeneration(id, generation)
@@ -150,9 +159,40 @@ class PlaylistRepository @Inject constructor(
         }
     }
 
-    private suspend fun ingestM3u(playlist: PlaylistEntity, generation: Long): Pair<Int, Int> {
-        val url = secrets.get(SecretKeys.m3uUrl(playlist.id))
+    /**
+     * Loads the playlist from its main address, then from each backup in turn when the main one cannot be reached.
+     * A login refused or an empty answer is not retried elsewhere. Whichever server delivered is the one used for
+     * playback from now on (the main one again once it delivers).
+     */
+    private suspend fun fromAnyServer(playlist: PlaylistEntity, generation: Long, load: suspend (Int) -> Pair<Int, Int>): Pair<Int, Int> {
+        val count = servers.servers(playlist.id).size.coerceAtLeast(1)
+        var first: Exception? = null
+        for (i in 0 until count) {
+            try {
+                return load(i).also { servers.use(playlist.id, i); if (i > 0) Log.i(TAG, "Playlist ${playlist.id} loaded from backup server $i") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                if (e is com.magstrem.data.xtream.XtreamException.AuthFailed || e is com.magstrem.data.xtream.XtreamException.InvalidServer) throw e
+                if (first == null) first = e
+                // What a failed attempt wrote is thrown away before the next server is tried.
+                channelDao.discardGeneration(playlist.id, generation)
+            }
+        }
+        throw first ?: IllegalStateException("No server answered")
+    }
+
+    /** [server]: index into the playlist's servers (0, the main address); channels are stored with main-server addresses. */
+    private suspend fun ingestM3u(playlist: PlaylistEntity, generation: Long, server: Int = 0): Pair<Int, Int> {
+        val main = secrets.get(SecretKeys.m3uUrl(playlist.id))
             ?: throw IllegalStateException("Playlist URL is missing. Edit the playlist and enter it again.")
+        val all = servers.servers(playlist.id)
+        // A backup given as a whole playlist address is loaded as given; a bare server takes the main address's path.
+        val url = when {
+            server == 0 -> main
+            com.magstrem.core.playback.ServerFailover.isBareServer(all[server]) -> com.magstrem.core.playback.ServerFailover.moveTo(main, all, all[server])
+            else -> all[server]
+        }
         val categories = HashMap<String, Long>()
         val seenKeys = HashMap<String, Int>()
         var index = 0
@@ -168,7 +208,8 @@ class PlaylistRepository @Inject constructor(
                         index++
                         val baseKey = "${e.tvgId.orEmpty()}|${e.title}|$group"
                         val occurrence = seenKeys.merge(baseKey, 1, Int::plus)!!
-                        e.toEntity(playlist.id, generation, if (occurrence == 1) baseKey else "$baseKey#$occurrence", categoryId, index)
+                        val stored = if (server == 0) e else e.copy(url = com.magstrem.core.playback.ServerFailover.moveTo(e.url, all, all[0]))
+                        stored.toEntity(playlist.id, generation, if (occurrence == 1) baseKey else "$baseKey#$occurrence", categoryId, index)
                     }
                     channelDao.insertChannels(rows)
                 },
@@ -179,9 +220,10 @@ class PlaylistRepository @Inject constructor(
         return report.entryCount to report.skippedCount
     }
 
-    private suspend fun ingestXtream(playlist: PlaylistEntity, generation: Long): Pair<Int, Int> {
-        val creds = secrets.xtreamCredentials(playlist.id)
+    private suspend fun ingestXtream(playlist: PlaylistEntity, generation: Long, server: Int = 0): Pair<Int, Int> {
+        val mainCreds = secrets.xtreamCredentials(playlist.id)
             ?: throw IllegalStateException("Xtream login is missing. Edit the playlist and enter it again.")
+        val creds = if (server == 0) mainCreds else mainCreds.copy(serverUrl = servers.servers(playlist.id)[server])
         val info = xtream.authenticate(creds)
         playlistDao.setAllowedFormats(playlist.id, info.allowedOutputFormats.joinToString(","))
         val categoryIds = HashMap<String, Long>()

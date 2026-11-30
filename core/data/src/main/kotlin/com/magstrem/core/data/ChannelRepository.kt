@@ -36,6 +36,8 @@ class ChannelRepository @Inject constructor(
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
     /** Parental locks; null in tests that do not need them. */
     private val parental: ParentalLocks? = null,
+    /** Backup server addresses and the server in use per playlist. */
+    private val servers: PlaylistServers = PlaylistServers(secrets),
 ) {
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
     private val profile = profiles.activeProfileId
@@ -180,6 +182,10 @@ class ChannelRepository @Inject constructor(
             val streamId = ch.streamUrl.removePrefix(PlaylistRepository.XTREAM_SCHEME).toLong()
             xtream.liveStreamUrl(creds, streamId, playlist.allowedFormats?.split(',')?.filter { it.isNotBlank() }.orEmpty())
         } else ch.streamUrl
+        return requestOn(ch, playlist, servers.onActive(ch.playlistId, url))
+    }
+
+    private fun requestOn(ch: ChannelEntity, playlist: com.magstrem.core.database.PlaylistEntity, url: String): PlaybackRequest {
         val headers = buildMap {
             ch.headersJson?.let { putAll(Json.decodeFromString(headerJson, it)) }
             ch.referrer?.let { put("Referer", it) }
@@ -237,9 +243,10 @@ class ChannelRepository @Inject constructor(
             com.magstrem.core.playback.Catchup.m3u(ch.streamUrl, ch.catchupType, ch.catchupSource, archiveStart, stopMs, now)
                 ?: throw PlaybackUnavailableException("The playlist marks this channel for catch-up but does not say where its archive is")
         }
+        val onServer = servers.onActive(playlistId, url)
         // The address with its login, tokens and Xtream path parts removed: enough to see which form was built.
         android.util.Log.i("ChannelRepository", "catch-up ${style.name}: ${com.magstrem.core.common.Redaction.url(url)}")
-        CatchupStream(live.copy(url = url, isLive = false, startPositionMs = 0, archive = true), archiveStart, style)
+        CatchupStream(live.copy(url = onServer, isLive = false, startPositionMs = 0, archive = true), archiveStart, style)
     }
 
     /**
@@ -252,6 +259,19 @@ class ChannelRepository @Inject constructor(
         variants(ch).filter { com.magstrem.core.playback.Catchup.available(it.catchupDays, startMs, now) }
             .sortedBy { if (it.remoteId == remoteId) 0 else 1 }
     }
+
+    /**
+     * After a channel failed on every retry: the playlist moves to its next server (a backup, or back to the main one).
+     * True when it did, so the channel can be tried again there; false without backups.
+     */
+    suspend fun switchServer(playlistId: Long): Boolean = withContext(io) {
+        val n = servers.next(playlistId) ?: return@withContext false
+        android.util.Log.i("ChannelRepository", "playlist $playlistId: playing from server ${n + 1} of ${servers.servers(playlistId).size}")
+        true
+    }
+
+    /** How many servers the playlist has (1: no backups). */
+    suspend fun serverCount(playlistId: Long): Int = withContext(io) { servers.servers(playlistId).size.coerceAtLeast(1) }
 
     /** Simultaneous streams the account allows (Xtream `max_connections`); null for M3U or when unknown. */
     suspend fun connectionLimit(playlistId: Long): Int? = withContext(io) {
