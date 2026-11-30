@@ -28,7 +28,7 @@ Layout from a screenshot the viewer sent; nothing of another app's name or artwo
   to half time), the sports cache keeping them, and a D-pad test (window, scoreboard, channels row, chips, rows;
   OK full screen, Back: the same channel still playing in the window). Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: assembleDebug OK · full run 775 test results, 0 failures · lint clean (all modules) · signed release built, verify-release PASS, every Hilt ViewModel present in the release mapping · Semgrep 0 new findings. Clean on the first run. Not run on a TV.
 
 ## 0.64.0 (2026-11-30): five fixes taken from ARVIO's latest changes
 
