@@ -7,6 +7,34 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.66.0 (2026-11-30): ideas from OpenStrm 2.1.5 and PureFusion's release notes
+
+Read as reference from their published release notes (OpenStrm publishes no source); written here, nothing copied.
+
+- **Favourites in the guide** (OpenStrm): with favourite channels, "Favourites (N)" sits under All channels in the
+  groups column, and the guide opens on it (Customise guide → Open on Favourites, on by default). Not when the guide
+  is opened on a group, or when the picture coming back from full screen is a channel outside the favourites. Up to
+  All channels widens the list again.
+- **Find a group** (OpenStrm): from twelve groups up, a field at the top of the groups column narrows the list by the
+  name shown or the playlist's own.
+- **Clear Continue watching** (OpenStrm, PureFusion): Settings → You, press twice. Forgets this profile's position in
+  every unfinished film and episode on this TV; finished titles stay watched; positions kept on a media server are
+  not changed there.
+- **Recent channels** (PureFusion): Settings → You → Clear recent channels (press twice), and hold OK on a channel in
+  the player's recent row to take only that one off (the channel itself stays).
+- **Guide and playlist downloads over HTTP/1.1** (PureFusion): a server that resets a download over HTTP/2 is
+  remembered and the download is tried again at once over HTTP/1.1; that server keeps HTTP/1.1 for seven days after
+  the last time, across restarts. A server already on HTTP/1.1 that fails again fails as before.
+- Not taken: P2P streams (would need a torrent library), Stalker/MAC portals (a device identity the app does not
+  imitate), plugin store and trials (their business model), per-channel picture mode (not chosen).
+- Tests: HTTP/1.1 fallback (a reset download asks for a retry and the host then uses HTTP/1.1 for a week; a second
+  reset on HTTP/1.1 is an ordinary failure), recent channels (remove one, clear, watch again), Continue watching
+  (clear removes unfinished only), and a D-pad test (guide opens on Favourites with only those channels; Left rests on
+  Favourites; Up to All channels shows every channel). Find a group has no screen test (the demo has too few groups).
+  Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.65.0 (2026-11-30): sports hub with the game playing
 
 Layout from a screenshot the viewer sent; nothing of another app's name or artwork used.
