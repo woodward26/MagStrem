@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.magstrem.core.designsystem.TvTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -68,6 +73,33 @@ fun GuideLookScreen(viewModel: GuideLookViewModel = hiltViewModel()) {
             item {
                 SettingRow("Channel names", onOff(l.channelNames), { viewModel.change { it.copy(channelNames = !it.channelNames) } },
                     subtitle = if (!l.channelLogos && !l.channelNumbers) "Stays on while numbers and logos are off." else null)
+            }
+            item {
+                SettingRow("Remove country tags from names", onOff(l.removeNameTags), { viewModel.change { it.copy(removeNameTags = !it.removeNameTags) } },
+                    subtitle = "\"UK | Sky Sports 1\" shows as \"Sky Sports 1\", \"[FR] TF1\" as \"TF1\". Only the guide's display changes.")
+            }
+            // Drafts while typing; each change is saved as the cleaned list.
+            item {
+                var draft by remember { mutableStateOf<String?>(null) }
+                TvTextField(
+                    draft ?: l.namePrefixes.joinToString(", "),
+                    { v -> draft = v; viewModel.change { it.copy(namePrefixes = com.magstrem.core.model.ChannelNames.parseList(v)) } },
+                    "Also remove from the start of names", Modifier.fillMaxWidth(), placeholder = "e.g. NCAAF:, VIP | (commas between)",
+                )
+            }
+            item {
+                var draft by remember { mutableStateOf<String?>(null) }
+                TvTextField(
+                    draft ?: l.nameSuffixes.joinToString(", "),
+                    { v -> draft = v; viewModel.change { it.copy(nameSuffixes = com.magstrem.core.model.ChannelNames.parseList(v)) } },
+                    "Also remove from the end of names", Modifier.fillMaxWidth(), placeholder = "e.g. HD, FHD, (backup)",
+                )
+            }
+
+            item { SectionTitle("Remote", Modifier.padding(top = 16.dp)) }
+            item {
+                SettingRow("OK on a channel", if (l.okPreviewFirst) "Play in the guide window first" else "Full screen", { viewModel.change { it.copy(okPreviewFirst = !it.okPreviewFirst) } },
+                    subtitle = "Guide window first: OK plays the channel in the picture at the top and you stay in the guide; OK again goes full screen without reconnecting. Hold OK for the channel's options.")
             }
 
             item { SectionTitle("Layout", Modifier.padding(top = 16.dp)) }
