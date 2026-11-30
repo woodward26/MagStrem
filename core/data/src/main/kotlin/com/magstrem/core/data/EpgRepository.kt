@@ -292,20 +292,37 @@ class EpgRepository @Inject constructor(
         epgDao.setMappingStatus(playlistId, remoteId, EpgMappingStatus.REJECTED.name, System.currentTimeMillis())
     }
 
+    // ---- The viewer's guide time corrections ([com.magstrem.core.model.GuideFixes]) ----
+    // Programmes are stored as the guide gave them; every read below moves them by the playlist's (or the channel's
+    // own) offset, and widens its time window to match, so the guide, the player, reminders, recordings and catch-up
+    // all see the same corrected times.
+
+    private suspend fun fixes(): com.magstrem.core.model.GuideFixes = settings.current().guideFixes
+
+    private fun EpgProgramme.shifted(ms: Long) = if (ms == 0L) this else copy(startMillis = startMillis + ms, stopMillis = stopMillis + ms)
+
     suspend fun nowNext(playlistId: Long, remoteId: String, now: Long = System.currentTimeMillis()): NowNext = withContext(io) {
-        val list = epgDao.upcoming(playlistId, remoteId, now, 2).map { it.toModel() }
-            .ifEmpty { panelListing(playlistId, listOf(remoteId))[remoteId].orEmpty().filter { it.stopMillis > now }.take(2) }
+        val off = fixes().offsetMillis(playlistId, remoteId)
+        val list = epgDao.upcoming(playlistId, remoteId, now - off, 2).map { it.toModel().shifted(off) }
+            .ifEmpty { panelListing(playlistId, listOf(remoteId))[remoteId].orEmpty().map { it.shifted(off) }.filter { it.stopMillis > now }.take(2) }
         val current = list.firstOrNull()?.takeIf { it.isAiringAt(now) }
         NowNext(current, if (current != null) list.getOrNull(1) else list.firstOrNull())
     }
 
     suspend fun upcoming(playlistId: Long, remoteId: String, limit: Int = 12): List<EpgProgramme> = withContext(io) {
-        epgDao.upcoming(playlistId, remoteId, System.currentTimeMillis(), limit).map { it.toModel() }
+        val off = fixes().offsetMillis(playlistId, remoteId)
+        epgDao.upcoming(playlistId, remoteId, System.currentTimeMillis() - off, limit).map { it.toModel().shifted(off) }
     }
 
     /** Current programme title per channel remoteId, for list rows. One query per playlist. */
     suspend fun nowPlaying(playlistId: Long, now: Long = System.currentTimeMillis()): Map<String, EpgProgramme> = withContext(io) {
-        epgDao.nowPlaying(playlistId, now).associate { it.remoteId to EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title) }
+        val f = fixes()
+        val playlistOff = (f.playlistOffsets[playlistId] ?: 0) * 60_000L
+        val base = epgDao.nowPlaying(playlistId, now - playlistOff).associate { it.remoteId to EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title).shifted(playlistOff) }
+        // Channels with an offset of their own are read again at their own time.
+        val own = f.channelOffsets.keys.filter { it.startsWith("$playlistId:") }.map { it.removePrefix("$playlistId:") }
+        if (own.isEmpty()) return@withContext base
+        base + own.mapNotNull { rid -> nowNext(playlistId, rid, now).now?.let { rid to it } }
     }
 
     /** Programmes overlapping [from, to) keyed by channel remoteId; chunked below SQLite's variable limit. */
@@ -324,7 +341,11 @@ class EpgRepository @Inject constructor(
      * left out, so the caller can try them again later.
      */
     suspend fun panelGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
-        panelListing(playlistId, remoteIds).mapValues { (_, l) -> l.filter { it.stopMillis > from && it.startMillis < to } }.filterValues { it.isNotEmpty() }
+        val f = fixes()
+        panelListing(playlistId, remoteIds).mapValues { (rid, l) ->
+            val off = f.offsetMillis(playlistId, rid)
+            l.map { it.shifted(off) }.filter { it.stopMillis > from && it.startMillis < to }
+        }.filterValues { it.isNotEmpty() }
     }
 
     /** Side-panel guide answers by channel; bounded (a long session visits many channels) and dropped on trim. */
@@ -368,7 +389,11 @@ class EpgRepository @Inject constructor(
      * once and fills the rest with [panelGuide] afterwards, so a slow panel never holds back the whole grid.
      */
     suspend fun storedGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
-        remoteIds.distinct().chunked(900).flatMap { epgDao.guideWindow(playlistId, it, from, to) }
+        val f = fixes()
+        val ids = remoteIds.distinct()
+        // Read a window wide enough for the largest correction among these channels, then move and trim.
+        val widest = ids.maxOfOrNull { kotlin.math.abs(f.offsetMillis(playlistId, it)) } ?: 0L
+        ids.chunked(900).flatMap { epgDao.guideWindow(playlistId, it, from - widest, to + widest) }
             .groupBy({ it.remoteId }) { r ->
                 EpgProgramme(
                     channelId = r.channelId, startMillis = r.startMillis, stopMillis = r.stopMillis, title = r.title,
@@ -376,6 +401,13 @@ class EpgRepository @Inject constructor(
                     categories = r.categories?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
                     episodeNumber = r.episode, iconUrl = r.iconUrl, isLive = r.isLive, isNew = r.isNew,
                 )
+            }
+            .let { byChannel ->
+                if (widest == 0L) byChannel
+                else byChannel.mapValues { (rid, l) ->
+                    val off = f.offsetMillis(playlistId, rid)
+                    l.map { it.shifted(off) }.filter { it.stopMillis > from && it.startMillis < to }
+                }.filterValues { it.isNotEmpty() }
             }
     }
 

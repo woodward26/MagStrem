@@ -1,5 +1,7 @@
 package com.magstrem.core.data.sports
 
+import com.magstrem.core.data.correctedWithin
+import com.magstrem.core.data.widestMillis
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
@@ -360,7 +362,8 @@ class SportsRepository @Inject constructor(
         val nowMs = System.currentTimeMillis()
         val from = minOf(fixtures.minOf { it.startMillis } - 30 * 60_000, if (fixtures.any { it.status.isLive }) nowMs - 60_000 else Long.MAX_VALUE)
         val to = maxOf(fixtures.maxOf { it.startMillis } + 120 * 60_000, if (fixtures.any { it.status.isLive }) nowMs + 60_000 else Long.MIN_VALUE)
-        val guideAll = epgDao.programmesAround(from, to).mapNotNull { p ->
+        val fixes = settings.current().guideFixes
+        val guideAll = epgDao.programmesAround(from - fixes.widestMillis(), to + fixes.widestMillis()).correctedWithin(fixes, from, to).mapNotNull { p ->
             val ch = primaryOf[p.playlistId to p.remoteId] ?: return@mapNotNull null
             SportsGuideEntry(ch.id, p.title, p.subTitle, p.description, p.categories?.split('\n').orEmpty(), p.startMillis, p.stopMillis)
         }
@@ -403,7 +406,8 @@ class SportsRepository @Inject constructor(
         val live = live().ifEmpty { return@withContext null }
         // A game the viewer fixed to this channel wins over anything the guide suggests.
         live.firstOrNull { f -> fixedChannel(f)?.let { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId } == true }?.let { return@withContext it }
-        val guide = epgDao.programmesAround(now - 60_000, now + 60_000)
+        val fixes = settings.current().guideFixes
+        val guide = epgDao.programmesAround(now - 60_000 - fixes.widestMillis(), now + 60_000 + fixes.widestMillis()).correctedWithin(fixes, now - 60_000, now + 60_000)
             .filter { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
             .map { SportsGuideEntry(channel.id, it.title, it.subTitle, it.description, it.categories?.split('\n').orEmpty(), it.startMillis, it.stopMillis) }
         val me = listOf(SportsChannel(channel.id, channel.name, channel.number, channel.logoUrl))
@@ -425,7 +429,8 @@ class SportsRepository @Inject constructor(
      * rest of the programme (a "no game" for 5 minutes, as a game may still start).
      */
     suspend fun fanViewGame(channel: Channel, now: Long = System.currentTimeMillis()): Fixture? = withContext(io) {
-        val programme = epgDao.programmesAround(now - 60_000, now + 60_000)
+        val fixes = settings.current().guideFixes
+        val programme = epgDao.programmesAround(now - 60_000 - fixes.widestMillis(), now + 60_000 + fixes.widestMillis()).correctedWithin(fixes, now - 60_000, now + 60_000)
             .firstOrNull { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId && it.startMillis <= now && it.stopMillis > now }
         val key = "${channel.id}|${programme?.startMillis}"
         val live = live()

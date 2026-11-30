@@ -1,5 +1,7 @@
 package com.magstrem.core.data.recording
 
+import com.magstrem.core.data.corrected
+import com.magstrem.core.data.widestMillis
 import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.data.recording.RecordingEngine.Companion.toPlanned
@@ -233,7 +235,10 @@ class RecordingRepository @Inject constructor(
         var added = 0
         for (rule in rules) {
             val fragment = SeriesMatcher.normalize(rule.title).split(' ').maxByOrNull { it.length } ?: continue
-            val rows = epgDao.upcomingByTitle(rule.playlistId, fragment, now)
+            // Guide times corrected by the viewer (the playlist's or channel's offset), so recordings start on time.
+            val fixes = settings.current().guideFixes
+            val rows = epgDao.upcomingByTitle(rule.playlistId, fragment, now - fixes.widestMillis())
+                .map { it.corrected(fixes) }.filter { it.startMillis > now }
             val guide = rows.map { row ->
                 val tag = epgDao.programmeTag(row.playlistId, row.remoteId, row.startMillis)
                 GuideProgramme(row.playlistId, row.remoteId, row.title, tag?.episode, row.startMillis, row.stopMillis, tag?.isNew ?: false) to row

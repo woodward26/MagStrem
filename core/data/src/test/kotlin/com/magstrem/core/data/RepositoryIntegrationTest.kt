@@ -72,6 +72,8 @@ class RepositoryIntegrationTest {
     private val taggedFull = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var taggedDown = false
 
+    private lateinit var settings: SettingsRepository
+
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, MagStremDatabase::class.java)
@@ -102,7 +104,7 @@ class RepositoryIntegrationTest {
         val fetcher = HttpFetcher(http)
         val xtream = XtreamClient(http)
         playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, fetcher, PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
-        val settings = SettingsRepository(context)
+        settings = SettingsRepository(context)
         profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
         channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
         epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, fetcher, XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
@@ -192,6 +194,21 @@ class RepositoryIntegrationTest {
         assertThat(nowNext.now?.title).isEqualTo("Newsroom")
         assertThat(nowNext.next?.title).isEqualTo("Later")
         assertThat(epg.nowPlaying(id).mapValues { it.value.title }).containsEntry(bbcAfter.remoteId, "BBC Bulletin")
+
+        // The viewer's guide time correction: every read moves the programmes, the stored guide is untouched.
+        val from = System.currentTimeMillis() - 6 * 3_600_000L
+        val to = System.currentTimeMillis() + 12 * 3_600_000L
+        val before = epg.storedGuide(id, listOf(cnn.remoteId), from, to)[cnn.remoteId].orEmpty().associate { it.title to it.startMillis }
+        settings.updateGuideFixes { it.withPlaylistOffset(id, 90) }
+        val after = epg.storedGuide(id, listOf(cnn.remoteId), from, to)[cnn.remoteId].orEmpty().associate { it.title to it.startMillis }
+        assertThat(after.keys).containsAtLeastElementsIn(before.keys)
+        before.forEach { (title, start) -> assertThat(after[title]).isEqualTo(start + 90 * 60_000L) }
+        assertThat(epg.upcoming(id, cnn.remoteId).firstOrNull()?.startMillis).isEqualTo(after["Newsroom"])
+        // The channel's own offset takes the place of the playlist's; removing both restores the guide.
+        settings.updateGuideFixes { it.withChannelOffset(id, cnn.remoteId, -30) }
+        assertThat(epg.storedGuide(id, listOf(cnn.remoteId), from, to)[cnn.remoteId]?.first { it.title == "Later" }?.startMillis).isEqualTo(before["Later"]!! - 30 * 60_000L)
+        settings.updateGuideFixes { it.withChannelOffset(id, cnn.remoteId, null).withPlaylistOffset(id, 0) }
+        assertThat(epg.storedGuide(id, listOf(cnn.remoteId), from, to)[cnn.remoteId].orEmpty().associate { it.title to it.startMillis }).isEqualTo(before)
 
         // Rejecting a link removes it and a rematch does not resurrect it.
         epg.reject(id, bbcAfter.remoteId)
