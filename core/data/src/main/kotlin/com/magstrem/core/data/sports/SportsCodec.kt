@@ -7,6 +7,7 @@ import com.magstrem.core.model.MatchStatus
 import com.magstrem.core.model.Sport
 import com.magstrem.core.model.StandingRow
 import com.magstrem.core.model.Team
+import com.magstrem.core.model.TeamLine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +46,8 @@ internal object SportsCodec {
                 f.clock?.let { put("clock", it) }; f.homeScore?.let { put("hs", it) }; f.awayScore?.let { put("as", it) }
                 f.venue?.let { put("venue", it) }; f.round?.let { put("round", it) }
                 put("bc", buildJsonArray { f.broadcasts.forEach { b -> add(buildJsonObject { put("n", b.name); b.region?.let { put("r", it) } }) } })
+                f.homeLine?.let { put("hl", line(it)) }; f.awayLine?.let { put("al", line(it)) }
+                f.statusDetail?.let { put("detail", it) }; f.lastPlay?.let { put("last", it) }
             })
         }
     }.toString()
@@ -58,8 +61,16 @@ internal object SportsCodec {
             startMillis = o.l("start")!!, status = MatchStatus.valueOf(o.s("status")!!), clock = o.s("clock"),
             homeScore = o.i("hs"), awayScore = o.i("as"), venue = o.s("venue"), round = o.s("round"),
             broadcasts = (o["bc"] as? JsonArray)?.map { b -> b.jsonObject.let { Broadcast(it.s("n")!!, it.s("r")) } }.orEmpty(),
+            homeLine = (o["hl"] as? JsonObject)?.let(::line), awayLine = (o["al"] as? JsonObject)?.let(::line),
+            statusDetail = o.s("detail"), lastPlay = o.s("last"),
         )
     }
+
+    private fun line(l: TeamLine) = buildJsonObject {
+        put("p", buildJsonArray { l.periods.forEach { add(JsonPrimitive(it)) } }); l.record?.let { put("rec", it) }; l.rank?.let { put("rank", it) }
+    }
+
+    private fun line(o: JsonObject) = TeamLine((o["p"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty(), o.s("rec"), o.i("rank"))
 
     fun encodeTable(rows: List<StandingRow>): String = buildJsonArray {
         rows.forEach { r ->
