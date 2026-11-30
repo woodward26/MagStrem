@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.59.0 (2026-11-30): UI/UX review fixes (unslop-anything method)
+
+Reviewed with the method and static detector of the MIT-licensed unslop-anything skill (read as reference; nothing
+copied into the app, no dependency added). Called a light case: the screens are this product's own, so only the
+findings were fixed. Report and waivers: `.unslop-anything/`.
+
+- **Profiles never show a failure as "nothing here":** a person, studio or genre page that comes back empty now says
+  whether no TMDB key is set (and where to add one) or TMDB returned nothing (not listed, or the connection failed),
+  with Retry.
+- **Cards named, not only coloured:** match events read "Yellow card · player" / "Red card · player" beside a drawn
+  card, so colour is not the only signal; goals use the app's ball icon.
+- **No colour emoji standing in for icons:** the guide's reminder mark is a bell icon that follows the cell's focus
+  colours; MultiView's sound window shows a speaker icon; "Pinned" and "Reminder set" are plain words.
+- **LIVE dots hold still:** the dot in LIVE badges and in the player's LIVE badge no longer pulses forever (the
+  shared badge also stopped recomposing every frame).
+
+Gate: GATE_PENDING
+
 ## 0.58.0 (2026-11-23): the guide redone after the viewer's reference
 
 - **One column, as on a TV's own live guide** (replaces 0.57.0's three panes): "Live TV · group" and the clock along
