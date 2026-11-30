@@ -7,6 +7,30 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.63.0 (2026-11-30): guide time corrections, group options and channel order
+
+The three guide items left over from 0.62.0. The time correction follows the same idea as ARVIO's (Apache-2.0)
+per-playlist guide offset; written here, nothing copied.
+
+- **Guide time correction** for a guide that shows programmes too early or too late: per playlist (hold OK on a
+  group → Guide time for <playlist>: −30 / +30 min / No change, up to ±12 h) and per channel (channel options:
+  Guide −30 / +30 min, and reset to the playlist's). The downloaded guide is never rewritten: every read moves the
+  programmes, so the guide grid, now and next in the player, reminders, series recordings, catch-up and the sports
+  matching all use the corrected times, and a change shows at once. Programme search results are not moved yet.
+- **Group options** (hold OK on a group in the guide's groups column): channel order for that group, a name of your
+  own (empty restores the playlist's), and Hide this group. Hidden groups leave the list; "Hidden groups (N)" at the
+  end of the list shows them again. Hold OK on All channels for the order of the whole list and the hidden groups.
+  Renaming does not change what parental locks or sports detection see (they use the playlist's name).
+- **Channel order:** playlist order, channel number, name A–Z (by the name shown, so a removed country tag does not
+  decide it), recently watched first, favourites first. Customise guide → Channel order sets it for every group
+  without one of its own.
+- Tests: GuideFixesTest (offsets, clamping, group settings, saving with awkward names, sorting), an integration test
+  (a playlist offset moves every programme read by 90 minutes, a channel's own offset takes its place, removing both
+  restores the guide), and a D-pad test (hold OK on Sports: Name A–Z puts CBS first, guide time +30 min and back,
+  rename, hide, Hidden groups, show again, Back returns to the groups list). Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.62.0 (2026-11-30): the live guide in the classic IPTV-guide layout, with its remote behaviour
 
 Built from a published user guide for a popular Android TV IPTV player (read as reference: its documented settings
