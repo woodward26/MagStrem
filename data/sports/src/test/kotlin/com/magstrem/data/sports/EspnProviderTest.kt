@@ -30,6 +30,7 @@ class EspnProviderTest {
                 return when (p) {
                     "/apis/site/v2/sports/soccer/eng.1/scoreboard" -> ok(res("soccer_eng.1-scoreboard.json"))
                     "/apis/site/v2/sports/football/nfl/scoreboard" -> ok(res("football_nfl-scoreboard.json"))
+                    "/apis/site/v2/sports/football/college-football/scoreboard" -> ok(res("cfb-scoreboard.json"))
                     "/apis/site/v2/sports/soccer/eng.1/summary" -> ok(res("soccer-summary.json"))
                     "/apis/site/v2/sports/football/nfl/summary" -> ok(NFL_LIVE_SUMMARY)
                     "/apis/v2/sports/soccer/eng.1/standings" -> ok(res("soccer-standings.json"))
@@ -58,6 +59,23 @@ class EspnProviderTest {
         assertThat(upcoming).isNotEmpty()
         assertThat(upcoming.first().homeScore).isNull() // not started: no 0–0 invented
         assertThat(espn().live().map { it.id }).containsExactly("ESPN:soccer/eng.1:401879242")
+    }
+
+    /** cfb-scoreboard.json: two real college games (2026-11-28); the second edited to half time with a last play. */
+    @Test fun `scoreboard lines - points per period, records, rankings, state and last play`() {
+        val cfb = EspnProvider(http, listOf(EspnLeague("football/college-football", "NCAAF", Sport.AMERICAN_FOOTBALL)), server.url("/apis/"))
+        val games = cfb.fixtures(LocalDate.parse("2026-11-28"), ZoneId.of("America/New_York"))
+        val uga = games.first { it.home.name == "Georgia Bulldogs" }
+        assertThat(uga.homeLine).isEqualTo(com.magstrem.core.model.TeamLine(listOf(14, 21, 14, 14), "11-1", 1))
+        assertThat(uga.awayLine).isEqualTo(com.magstrem.core.model.TeamLine(listOf(0, 0, 0, 0), "3-9", null)) // 99: unranked
+        assertThat(uga.statusDetail).isEqualTo("Final")
+        assertThat(uga.lastPlay).isNull()
+        val half = games.first { it.home.name == "Syracuse Orange" }
+        assertThat(half.status).isEqualTo(MatchStatus.HALFTIME)
+        assertThat(half.statusDetail).isEqualTo("Halftime")
+        assertThat(half.lastPlay).isEqualTo("End of Half.")
+        assertThat(half.awayLine?.rank).isEqualTo(4)
+        assertThat(half.awayLine?.periods).containsExactly(21, 14).inOrder()
     }
 
     @Test fun `eastern dates covering a local day`() {

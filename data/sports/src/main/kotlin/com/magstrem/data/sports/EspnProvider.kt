@@ -14,6 +14,7 @@ import com.magstrem.core.model.Sport
 import com.magstrem.core.model.SportsProviderId
 import com.magstrem.core.model.StandingRow
 import com.magstrem.core.model.Team
+import com.magstrem.core.model.TeamLine
 import com.magstrem.core.model.TickerFeed
 import com.magstrem.core.model.TickerItem
 import kotlinx.serialization.json.JsonObject
@@ -320,7 +321,20 @@ class EspnProvider(
             awayScore = if (started) away.int("score") else null,
             venue = comp.obj("venue")?.str("fullName"),
             broadcasts = broadcasts(comp),
+            homeLine = line(home, started),
+            awayLine = line(away, started),
+            statusDetail = type?.str("detail")?.takeIf { it.isNotBlank() },
+            lastPlay = comp.obj("situation")?.obj("lastPlay")?.str("text")?.takeIf { st.isLive && it.isNotBlank() },
         )
+    }
+
+    /** Points per period (once started), the overall record, and the poll ranking (ESPN writes 99 for unranked). */
+    private fun line(c: JsonObject, started: Boolean): TeamLine? {
+        val periods = if (started) c.arr("linescores").mapNotNull { it.str("value")?.toDoubleOrNull()?.toInt() } else emptyList()
+        val records = c.arr("records")
+        val record = (records.firstOrNull { it.str("type") == "total" } ?: records.firstOrNull())?.str("summary")?.takeIf { it.isNotBlank() }
+        val rank = c.obj("curatedRank")?.int("current")?.takeIf { it in 1..50 }
+        return TeamLine(periods, record, rank).takeIf { periods.isNotEmpty() || record != null || rank != null }
     }
 
     private fun broadcasts(comp: JsonObject): List<Broadcast> {
