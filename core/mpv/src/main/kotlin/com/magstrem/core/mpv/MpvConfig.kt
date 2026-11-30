@@ -16,7 +16,13 @@ object MpvConfig {
      * Options set before `init`. [passthrough] are the encoded sound formats the receiver may get untouched
      * (empty when the sound goes to Bluetooth or the viewer turned them all off).
      */
-    fun startOptions(settings: MpvSettings, passthrough: Set<PassthroughFormat>, configDir: String, cacheMegabytes: Int = 96): List<Pair<String, String>> {
+    fun startOptions(
+        settings: MpvSettings,
+        passthrough: Set<PassthroughFormat>,
+        configDir: String,
+        cacheMegabytes: Int = 96,
+        upscalerShader: String? = null,
+    ): List<Pair<String, String>> {
         val base = listOf(
             "config" to "no",
             "config-dir" to configDir,
@@ -45,9 +51,13 @@ object MpvConfig {
                 "deband" to if (settings.deband) "yes" else "no",
                 "tone-mapping" to "auto",
                 "hdr-compute-peak" to "auto",
-            ) + scaling(settings.scaling)
+            ) + scaling(settings.scaling) + upscaler(upscalerShader)
         }
     }
+
+    /** The upscaler shader prepared by [MpvShaders.prepare] (one file, so no list separator is involved). */
+    fun upscaler(shaderPath: String?): List<Pair<String, String>> =
+        if (shaderPath.isNullOrBlank()) emptyList() else listOf("glsl-shaders" to shaderPath)
 
     fun scaling(s: MpvScaling): List<Pair<String, String>> = when (s) {
         MpvScaling.FAST -> listOf("scale" to "bilinear", "dscale" to "bilinear", "cscale" to "bilinear", "correct-downscaling" to "no")

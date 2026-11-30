@@ -176,12 +176,19 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
 
         /**
          * A ready player, or null when mpv cannot run here (library not shipped for this device, or it failed to
-         * start). [passthrough]: sound formats the receiver may get untouched.
+         * start). [passthrough]: sound formats the receiver may get untouched. [upscalerShader]: the file
+         * [MpvShaders.prepare] wrote (prepared off the main thread), or null.
          */
-        fun create(context: Context, settings: MpvSettings, passthrough: Set<PassthroughFormat>, subtitleStyle: SubtitleStyle): MpvPlayer? = try {
+        fun create(
+            context: Context,
+            settings: MpvSettings,
+            passthrough: Set<PassthroughFormat>,
+            subtitleStyle: SubtitleStyle,
+            upscalerShader: String? = null,
+        ): MpvPlayer? = try {
             val lib = MPVLib.create(context) ?: throw IllegalStateException("mpv did not start")
-            val dir = java.io.File(context.filesDir, "mpv").apply { mkdirs() }.absolutePath
-            MpvConfig.startOptions(settings, passthrough, dir).forEach { (k, v) -> lib.setOptionString(k, v) }
+            val dir = MpvShaders.mpvDir(context).absolutePath
+            MpvConfig.startOptions(settings, passthrough, dir, upscalerShader = upscalerShader).forEach { (k, v) -> lib.setOptionString(k, v) }
             MpvConfig.subtitleOptions(subtitleStyle).forEach { (k, v) -> lib.setOptionString(k, v) }
             lib.init()
             MpvPlayer(lib).also { p ->
