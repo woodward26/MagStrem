@@ -79,6 +79,10 @@ fun GuideLookScreen(viewModel: GuideLookViewModel = hiltViewModel()) {
                     subtitle = "For every group without an order of its own. Hold OK on a group in the guide to give it one, rename it or hide it.")
             }
             item {
+                SettingRow("Open on Favourites", onOff(l.openOnFavourites), { viewModel.change { it.copy(openOnFavourites = !it.openOnFavourites) } },
+                    subtitle = "With favourite channels, the guide opens on them; All channels is one press up.")
+            }
+            item {
                 SettingRow("Remove country tags from names", onOff(l.removeNameTags), { viewModel.change { it.copy(removeNameTags = !it.removeNameTags) } },
                     subtitle = "\"UK | Sky Sports 1\" shows as \"Sky Sports 1\", \"[FR] TF1\" as \"TF1\". Only the guide's display changes.")
             }
