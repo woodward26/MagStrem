@@ -1289,6 +1289,51 @@ class ScreenshotTest {
         shot("05d-fix-channel-saved")
     }
 
+    @Test fun `sports hub - the game plays top left beside its scoreboard, its channels below, full screen and Back keep it playing`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sports")
+        waitFor("Hub", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        // The featured game is live with a channel: it starts in the window, the scoreboard beside it, the channels below.
+        compose.waitUntil(30_000) { shown("Playing above") }
+        compose.waitUntil(10_000) { focused().contains("Game window") }
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(shown("of your channels")).isTrue()
+        Thread.sleep(1200); compose.waitForIdle()
+        shot("05-sports-hub")
+        val playing = compose.onAllNodesWithText("Playing above", substring = true).fetchSemanticsNodes().first()
+            .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString()
+
+        // Right from the window: the scoreboard; Down: the channels showing the game; further down: the chips and rows.
+        press(Key.DirectionRight)
+        check(focused().contains("Scoreboard")) { "Right from the window should reach the scoreboard, got ${focused()}" }
+        press(Key.DirectionDown)
+        check(focused().contains("Playing above")) { "Down from the scoreboard should reach the channel playing in the window, got ${focused()}" }
+        repeat(6) { if (!focused().startsWith("All")) { press(Key.DirectionDown); Thread.sleep(150) } }
+        check(focused().startsWith("All")) { "the chips should follow the channels, got ${focused()}" }
+        press(Key.DirectionDown)
+        Thread.sleep(500); compose.waitForIdle()
+        shot("05a-sports-hub-rows")
+
+        // Back up to the window, OK: full screen, the window's player going along.
+        compose.onNodeWithContentDescription("Game window").requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Hub") }
+        Thread.sleep(1500); compose.waitForIdle()
+        // Back: the hub again, the same channel still playing in the window, the games below.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Hub", 15_000)
+        compose.waitUntil(15_000) { shown("Playing above") }
+        val after = compose.onAllNodesWithText("Playing above", substring = true).fetchSemanticsNodes().first()
+            .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString()
+        assertThat(after).isEqualTo(playing)
+        assertThat(shown("Live now")).isTrue()
+        assertThat(shown("can't be played")).isFalse()
+    }
+
     @Test fun `highlights - YouTube and add-on replays in one grid with their badges`() {
         seed()
         runBlocking {
@@ -1301,8 +1346,8 @@ class ScreenshotTest {
         waitFor("Hub", 20_000)
         waitFor("Lakers", 20_000)
         Thread.sleep(800); compose.waitForIdle()
-        // Up from the first game to the chips (on All), Right to Highlights, OK.
-        repeat(3) { if (!focused().startsWith("All")) { press(Key.DirectionUp); Thread.sleep(200) } }
+        // Down from the game window to the chips (on All), Right to Highlights, OK.
+        repeat(6) { if (!focused().startsWith("All")) { press(Key.DirectionDown); Thread.sleep(200) } }
         repeat(4) { if (!focused().startsWith("Highlights")) { press(Key.DirectionRight); Thread.sleep(150) } }
         check(focused().startsWith("Highlights")) { "the chips should reach Highlights, got ${focused()}" }
         press(Key.DirectionCenter)

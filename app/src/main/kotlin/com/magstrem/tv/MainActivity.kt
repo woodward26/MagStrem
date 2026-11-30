@@ -571,8 +571,9 @@ private fun MagStremApp(
                     onMultiViewMany = { ids ->
                         nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(ids.first(), ids.drop(1).joinToString(","))) { popUpTo<PlayerRoute> { inclusive = true } }
                     },
-                    // Back from full screen into the guide keeps the picture running in its preview window.
-                    keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
+                    // Back from full screen into the guide, or the sports hub, keeps the picture running in its window.
+                    keepsPlayingOnExit = { nav.previousBackStackEntry?.destination?.let { it.hasRoute<GuideRoute>() || it.hasRoute<SportsRoute>() } == true },
+                    backIsGuide = { nav.previousBackStackEntry?.destination?.hasRoute<GuideRoute>() == true },
                     // Catch-up has its own player: archive-aware seeking on the programme's clock, Watch live.
                     onPlayCatchup = { key -> nav.navigate(com.magstrem.feature.livetv.CatchupRoute(key)) },
                     onExitCatchup = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
