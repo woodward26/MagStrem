@@ -60,7 +60,8 @@ class SportsRepositoryTest {
     private lateinit var channels: ChannelRepository
     private lateinit var epg: EpgRepository
     private lateinit var context: Context
-    private val kickoff = System.currentTimeMillis() - 20 * 60_000
+    // 20 min ago, kept 5 min clear of UTC midnight so the NBA game a minute later falls on the same UTC date.
+    private val kickoff = (System.currentTimeMillis() - 20 * 60_000).let { k -> if (k % 86_400_000 > 86_400_000 - 5 * 60_000) k - 5 * 60_000 else k }
     private var fdCalls = 0
 
     private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
