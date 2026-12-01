@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What a custom channel plays: films of a genre, films whose title has a word, or a folder of a source. */
+/** What a custom channel plays: films of a genre, films whose title has a word, a folder of a source, or a series. */
 sealed interface ChannelRecipe {
     val summary: String
 
@@ -26,16 +26,24 @@ sealed interface ChannelRecipe {
     data class Keyword(val word: String) : ChannelRecipe { override val summary get() = "Films with \"$word\" in the title" }
     data class Folder(val sourceId: Long, val libraryId: String, val label: String) : ChannelRecipe { override val summary get() = "Everything in $label" }
 
+    /** Every episode of one series from a source: in order from the first (specials left out), or shuffled. */
+    data class Series(val sourceId: Long, val seriesId: String, val title: String, val shuffled: Boolean) : ChannelRecipe {
+        override val summary get() = if (shuffled) "Episodes of $title, shuffled" else "Every episode of $title, in order"
+    }
+
     companion object {
         fun of(kind: String, value: String, sourceId: Long?, label: String?): ChannelRecipe? = when (kind) {
             GENRE -> Genre(value)
             KEYWORD -> Keyword(value)
             FOLDER -> sourceId?.let { Folder(it, value, label ?: value) }
+            SERIES, SERIES_SHUFFLED -> sourceId?.let { Series(it, value, label ?: value, kind == SERIES_SHUFFLED) }
             else -> null
         }
         const val GENRE = "GENRE"
         const val KEYWORD = "KEYWORD"
         const val FOLDER = "FOLDER"
+        const val SERIES = "SERIES"
+        const val SERIES_SHUFFLED = "SERIES_SHUFFLED"
     }
 }
 
@@ -55,7 +63,7 @@ interface CustomTvTitles {
     suspend fun titles(recipe: ChannelRecipe): List<MediaItem>
 }
 
-/** Titles from [LibraryRepository]: films by genre or title word from the movie catalogue, or a source's folder. */
+/** Titles from [LibraryRepository]: films by genre or title word from the movie catalogue, a source's folder, or a series' episodes. */
 class LibraryCustomTvTitles @Inject constructor(private val library: LibraryRepository) : CustomTvTitles {
     override suspend fun titles(recipe: ChannelRecipe): List<MediaItem> = when (recipe) {
         is ChannelRecipe.Genre -> library.getByGenre(VodContentType.MOVIE, recipe.genre)
@@ -72,6 +80,24 @@ class LibraryCustomTvTitles @Inject constructor(private val library: LibraryRepo
                 offset = page.nextOffset?.takeIf { page.items.isNotEmpty() }
             }
             out
+        }
+        is ChannelRecipe.Series -> {
+            val show = library.item(com.magstrem.core.model.MediaKey(recipe.sourceId, recipe.seriesId))
+            episodesInOrder(library.children(show)) { season -> runCatching { library.children(season) }.getOrDefault(emptyList()) }
+        }
+    }
+
+    companion object {
+        /**
+         * A series' episodes from first to last: [top] is what the source lists under the series (seasons, or the
+         * episodes themselves); [episodes] lists a season. Season 0 (specials) is left out; episodes keep the source's
+         * order where they have no number.
+         */
+        suspend fun episodesInOrder(top: List<MediaItem>, episodes: suspend (MediaItem) -> List<MediaItem>): List<MediaItem> {
+            val seasons = top.filter { it.type == com.magstrem.core.model.MediaType.SEASON && it.seasonNumber != 0 }
+            val all = if (seasons.isEmpty()) top else seasons.sortedBy { it.seasonNumber ?: Int.MAX_VALUE }.flatMap { episodes(it) }
+            return all.filter { it.type == com.magstrem.core.model.MediaType.EPISODE && it.seasonNumber != 0 }
+                .sortedWith(compareBy({ it.seasonNumber ?: Int.MAX_VALUE }, { it.episodeNumber ?: Int.MAX_VALUE }))
         }
     }
 }
@@ -106,6 +132,7 @@ class CustomTvRepository @Inject constructor(
             is ChannelRecipe.Genre -> Quad(ChannelRecipe.GENRE, recipe.genre, null, null)
             is ChannelRecipe.Keyword -> Quad(ChannelRecipe.KEYWORD, recipe.word.trim(), null, null)
             is ChannelRecipe.Folder -> Quad(ChannelRecipe.FOLDER, recipe.libraryId, recipe.sourceId, recipe.label)
+            is ChannelRecipe.Series -> Quad(if (recipe.shuffled) ChannelRecipe.SERIES_SHUFFLED else ChannelRecipe.SERIES, recipe.seriesId, recipe.sourceId, recipe.title)
         }
         dao.insert(CustomChannelEntity(name = name.trim().ifEmpty { recipe.summary }, kind = kind, value = value, sourceId = folderSource, label = label, epochMs = now, createdAt = now))
     }
@@ -122,12 +149,17 @@ class CustomTvRepository @Inject constructor(
     private suspend fun lineupFull(channel: CustomChannel, refresh: Boolean): Lineup = withContext(io) {
         val now = clock()
         lineups[channel.id]?.takeIf { !refresh && now - it.at < LINEUP_TTL_MS }?.let { return@withContext it }
-        val items = titles(channel.recipe).filter { it.isPlayable }
-        val entries = items.map { LineupEntry(it.key.encode(), it.title, it.runtimeMs?.takeIf { r -> r > 0 } ?: CustomSchedule.DEFAULT_DURATION_MS, it.runtimeMs == null) }
-        Lineup(now, CustomSchedule.order(entries, channel.id * 7919 + channel.epochMs), items.associateBy { it.key.encode() }).also { lineups[channel.id] = it }
+        val recipe = channel.recipe
+        val items = titles(recipe).filter { it.isPlayable }
+        // An episode without a listed length counts as 45 minutes, a film as 100; both marked approximate.
+        val fallback = if (recipe is ChannelRecipe.Series) EPISODE_DURATION_MS else CustomSchedule.DEFAULT_DURATION_MS
+        val entries = items.map { LineupEntry(it.key.encode(), it.displayTitle, it.runtimeMs?.takeIf { r -> r > 0 } ?: fallback, it.runtimeMs?.takeIf { r -> r > 0 } == null) }
+        // A series in order plays S1 E1 onwards as listed; everything else is a fixed shuffle.
+        val ordered = if (recipe is ChannelRecipe.Series && !recipe.shuffled) entries.distinctBy { it.id } else CustomSchedule.order(entries, channel.id * 7919 + channel.epochMs)
+        Lineup(now, ordered, items.associateBy { it.key.encode() }).also { lineups[channel.id] = it }
     }
 
-    private suspend fun titles(recipe: ChannelRecipe): List<MediaItem> = source.titles(recipe).take(MAX_TITLES)
+    private suspend fun titles(recipe: ChannelRecipe): List<MediaItem> = source.titles(recipe).take(if (recipe is ChannelRecipe.Series) MAX_EPISODES else MAX_TITLES)
 
     /** What is on [channel] at [nowMs]; null when its recipe matches nothing. */
     suspend fun onNow(channel: CustomChannel, nowMs: Long = clock()): OnCustomChannel? {
@@ -147,5 +179,7 @@ class CustomTvRepository @Inject constructor(
     companion object {
         private const val LINEUP_TTL_MS = 6 * 3_600_000L
         internal const val MAX_TITLES = 600
+        private const val MAX_EPISODES = 3_000
+        private const val EPISODE_DURATION_MS = 45 * 60_000L
     }
 }

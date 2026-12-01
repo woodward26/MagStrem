@@ -35,9 +35,12 @@ class CustomTvRepositoryTest {
                 is ChannelRecipe.Genre -> films
                 is ChannelRecipe.Keyword -> films.filter { it.title.lowercase().contains(recipe.word.lowercase()) }
                 is ChannelRecipe.Folder -> emptyList()
+                is ChannelRecipe.Series -> episodes
             }
         }
     }
+    private fun ep(s: Int, e: Int, min: Long?) = MediaItem(MediaKey(1, "e$s-$e"), MediaType.EPISODE, "Episode $e", runtimeMs = min?.let { it * this.min }, seasonNumber = s, episodeNumber = e)
+    private val episodes = listOf(ep(1, 1, 30), ep(1, 2, 30), ep(1, 3, null), ep(2, 1, 30))
     private lateinit var repo: CustomTvRepository
     private var now = 1_700_000_000_000L
 
@@ -82,5 +85,45 @@ class CustomTvRepositoryTest {
         repo.delete(fog)
         assertThat(repo.observe().first().map { it.name }).containsExactly("Nothing")
         Unit
+    }
+
+    @Test fun `a series channel plays every episode in order from S1 E1, looping`() = runBlocking {
+        val id = repo.create("", ChannelRecipe.Series(1, "s9", "Harbour Lights", shuffled = false))
+        val ch = repo.channel(id)!!
+        assertThat(ch.recipe).isEqualTo(ChannelRecipe.Series(1, "s9", "Harbour Lights", false)) // kept as it was made
+        assertThat(ch.name).isEqualTo("Every episode of Harbour Lights, in order")
+        val lineup = repo.lineup(ch)
+        assertThat(lineup.map { it.title }).containsExactly("S1 E1 · Episode 1", "S1 E2 · Episode 2", "S1 E3 · Episode 3", "S2 E1 · Episode 1").inOrder()
+        assertThat(lineup[2].durationMs).isEqualTo(45 * min) // no length listed: 45 min, marked approximate
+        assertThat(lineup[2].estimated).isTrue()
+        assertThat(repo.onNow(ch, now + 10 * min)!!.item.key.itemId).isEqualTo("e1-1")
+        assertThat(repo.onNow(ch, now + 70 * min)!!.item.key.itemId).isEqualTo("e1-3") // 30 + 30 min in
+        // After the last episode (30 + 30 + 45 + 30 = 135 min) it starts again from S1 E1.
+        assertThat(repo.onNow(ch, now + 136 * min)!!.item.key.itemId).isEqualTo("e1-1")
+        Unit
+    }
+
+    @Test fun `a shuffled series channel keeps its order and comes back shuffled`() = runBlocking {
+        val id = repo.create("Lights all night", ChannelRecipe.Series(1, "s9", "Harbour Lights", shuffled = true))
+        val ch = repo.channel(id)!!
+        assertThat((ch.recipe as ChannelRecipe.Series).shuffled).isTrue()
+        assertThat(ch.name).isEqualTo("Lights all night")
+        assertThat(repo.lineup(ch).map { it.id }).containsExactlyElementsIn(episodes.map { it.key.encode() })
+        assertThat(repo.lineup(ch, refresh = true)).isEqualTo(repo.lineup(ch))
+        Unit
+    }
+
+    @Test fun `episodes in order across seasons, specials left out`() = runBlocking {
+        fun season(n: Int) = MediaItem(MediaKey(1, "s/$n"), MediaType.SEASON, "Season $n", seasonNumber = n)
+        val bySeason = mapOf(
+            1 to listOf(ep(1, 2, 30), ep(1, 1, 30)),
+            2 to listOf(ep(2, 1, 30)),
+            0 to listOf(ep(0, 1, 30)),
+        )
+        val out = LibraryCustomTvTitles.episodesInOrder(listOf(season(2), season(0), season(1))) { bySeason.getValue(it.seasonNumber!!) }
+        assertThat(out.map { it.key.itemId }).containsExactly("e1-1", "e1-2", "e2-1").inOrder()
+        // A source that lists episodes straight under the series.
+        assertThat(LibraryCustomTvTitles.episodesInOrder(listOf(ep(1, 2, 30), ep(1, 1, 30))) { emptyList() }.map { it.key.itemId })
+            .containsExactly("e1-1", "e1-2").inOrder()
     }
 }
