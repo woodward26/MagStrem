@@ -7,6 +7,22 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.71.0 (2026-12-01): Movies and TV Shows in the glass style, with search
+
+- **Search** at the top of each tab (Movies: films, TV Shows: series), across every source. Titles the sources already
+  listed are matched on the TV (case and accents ignored, every word typed must appear, titles starting with it
+  first), and sources that can search are asked too.
+- **Titles under posters are no longer cut off:** the wall keeps the focused row at its top, with its title and year
+  in full; the row before leaves no stray captions and the next row's posters show below.
+- **Glass and a cinematic look:** the title under the cursor fills the screen behind glass panels (the group list and
+  the poster wall), on the browse page too; a larger title; its facts as glass chips (rating in the accent, year,
+  length, genres, picture class); the open group a tonal pill.
+- The header no longer shows the year twice when the title already has it ("… (2025) (2025)").
+- Tests: title matching (3), the wall and search by remote (captions in sight, a film found, nothing found), the
+  existing Movies / TV Shows screen tests. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.70.0 (2026-12-01): the side rail in the glass style
 
 - The side rail is a floating glass capsule (the same glass as the live player's panel), as tall as its icons,
