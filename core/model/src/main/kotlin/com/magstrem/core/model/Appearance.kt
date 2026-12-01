@@ -49,7 +49,8 @@ data class AppearanceSettings(
     val nightMode: NightMode = NightMode.FORCE_OFF,
     val channelRows: ChannelRowDensity = ChannelRowDensity.STANDARD,
     val homeRows: HomeRowDensity = HomeRowDensity.FOUR_UP,
-    val osdPosition: OsdPosition = OsdPosition.TOP,
+    /** The channel details: in the glass sheet with the controls (Bottom, the default) or on a card at the top. */
+    val osdPosition: OsdPosition = OsdPosition.BOTTOM,
     val osdBackdrop: OsdBackdrop = OsdBackdrop.LIGHT,
     val osdInfo: OsdInfo = OsdInfo(),
     /** Text size, 0.85–1.25 × (only text is resized, not layouts). */
