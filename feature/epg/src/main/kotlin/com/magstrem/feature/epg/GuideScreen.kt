@@ -427,7 +427,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onGroupQuery = viewModel::setGroupQuery,
                 )
                     Column(Modifier.weight(1f)) {
-                        if (s.fallbackActive) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
+                        if (s.placeholderWarning) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
                         else s.staleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) }
                         TimeHeader(
                             s.viewStart, s.span, timeFmt, geometry, onNow = viewModel::jumpToNow,
@@ -639,8 +639,8 @@ private fun GuideSearchPanel(ui: GuideSearchUi, onQuery: (String) -> Unit, onPic
  */
 @Composable
 private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
-    // A slim translucent pill above the grid, not a banner: OK on it opens the guide source panel.
-    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 6.dp)) {
+    // A slim translucent pill at the right above the grid, out of the way of the listings: OK on it opens the guide source panel.
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.End) {
         MagFocusSurface(
             onClick = onSource, shape = RoundedCornerShape(50), border = null, focusedScale = 1.03f,
             container = MagColors.Warning.copy(alpha = 0.14f), modifier = Modifier.height(32.dp),
@@ -649,7 +649,7 @@ private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
                 val focused = LocalMagFocused.current
                 Text("⚠", style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Warning)
                 Text(
-                    "Placeholder guide" + (problem?.let { " · $it" } ?: "") + " · Check guide source",
+                    (problem ?: "Placeholder guide") + " · Check guide source",
                     style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1037,6 +1037,12 @@ private fun CategoryColumn(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // A long list of groups: type part of a name to narrow it (the playlist's name or the one given here).
+        item(key = "h-tools") { CategoryHeading("More") }
+        item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch) }
+        item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
+        item(key = "custom") { CategoryItem(MagIcons.Channels, "My channels", null, false, onClick = onCustomTv) }
+        item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize) }
+        item(key = "h-groups") { CategoryHeading("Groups") }
         if (s.visibleCategories.size >= FIND_GROUP_FROM) item(key = "find-group") {
             TvTextField(s.groupQuery, onGroupQuery, "Find a group", Modifier.fillMaxWidth().padding(bottom = 4.dp), placeholder = "Find a group")
         }
@@ -1065,11 +1071,6 @@ private fun CategoryColumn(
             item(key = "h-pl") { CategoryHeading("Providers") }
             items(s.playlists, key = { "pl${it.id}" }) { pl -> CategoryItem(null, pl.name, pl.channelCount, pl.id == s.playlistId, onClick = { onPlaylist(pl.id) }) }
         }
-        item(key = "h-tools") { CategoryHeading("More") }
-        item(key = "find") { CategoryItem(MagIcons.Search, "Find a programme", null, false, onClick = onSearch) }
-        item(key = "catchup") { CategoryItem(MagIcons.History, "Catch-up guide", null, false, onClick = onCatchupGuide) }
-        item(key = "custom") { CategoryItem(MagIcons.Channels, "My channels", null, false, onClick = onCustomTv) }
-        item(key = "look") { CategoryItem(MagIcons.Settings, "Customise guide", null, false, onClick = onCustomize) }
         if (s.hiddenCategories.isNotEmpty()) item(key = "hidden") { CategoryItem(MagIcons.Channels, "Hidden groups (${s.hiddenCategories.size})", null, false, onClick = { onGroupOptions(null) }) }
     }
     }

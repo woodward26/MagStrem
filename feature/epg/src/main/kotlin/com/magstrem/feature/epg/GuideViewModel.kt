@@ -138,6 +138,13 @@ data class GuideUiState(
     val fallbackActive: Boolean get() = synthetic.isNotEmpty()
 
     /**
+     * The warning above the grid: only when the guide itself is the problem (no address, the address failing, nothing
+     * downloaded). Channels the provider simply has no listings for show their name blocks without it; the header says
+     * so for the channel under the cursor.
+     */
+    val placeholderWarning: Boolean get() = fallbackActive && guideProblem != null
+
+    /**
      * Where a row starts: channels with catch-up reach back as far as their archive goes (Left walks into
      * the past); the others start at [from], so Left at their first programme still reaches the groups.
      */
@@ -312,7 +319,7 @@ class GuideViewModel @Inject constructor(
         }
         // What is wrong with this playlist's guide, for the fallback badge: drawn from the stored source state.
         viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(selection.map { it.first }.distinctUntilChanged(), epg.observeSources()) { pid, sources ->
+            kotlinx.coroutines.flow.combine(selection.map { it.first }.distinctUntilChanged(), epg.observeSourcesWithStats()) { pid, sources ->
                 val mine = sources.filter { it.enabled && (it.playlistId == pid || it.playlistId == null) }
                 guideProblem(mine) to staleNote(mine, System.currentTimeMillis())
             }.distinctUntilChanged().collect { (p, stale) -> _state.update { it.copy(guideProblem = p, staleNote = stale) } }
@@ -664,7 +671,7 @@ class GuideViewModel @Inject constructor(
     private fun guideProblem(sources: List<com.magstrem.core.model.EpgSource>): String? = when {
         sources.isEmpty() -> "No guide address"
         sources.all { it.lastError != null } -> "Guide address failed"
-        sources.all { it.lastRefreshedAt == null } -> "Guide not downloaded yet"
+        sources.all { it.lastRefreshedAt == null } && sources.sumOf { it.programmes ?: 0 } == 0 -> "Guide not downloaded yet"
         else -> null
     }
 
