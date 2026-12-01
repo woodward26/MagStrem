@@ -92,6 +92,8 @@ data class AppSettings(
     val dnsProvider: DnsProvider = DnsProvider.SYSTEM,
     /** Skip intro / recap / credits buttons from TheIntroDB (one lookup per title played). */
     val skipSegments: Boolean = true,
+    /** Ad breaks found in finished recordings: a Skip ad button (default), skipped by themselves, or not looked for. */
+    val adBreaks: AdBreakMode = AdBreakMode.BUTTON,
     /** Seconds the channel banner stays up after a zap (2–10), or 0: it stays until Back or Info. */
     val osdTimeoutSeconds: Int = 4,
     /** Theme, densities, banner and text size (Settings → Appearance & themes). */
@@ -215,6 +217,13 @@ enum class DnsProvider(val label: String) {
     SYSTEM("System default"),
     CLOUDFLARE("Cloudflare (1.1.1.1)"),
     GOOGLE("Google (8.8.8.8)"),
+}
+
+/** What the player does with the ad breaks found in a recording. */
+enum class AdBreakMode(val label: String) {
+    BUTTON("Skip ad button"),
+    AUTO("Skip by itself"),
+    OFF("Off"),
 }
 
 /** OK while just watching a live channel, with nothing open over the picture. */
