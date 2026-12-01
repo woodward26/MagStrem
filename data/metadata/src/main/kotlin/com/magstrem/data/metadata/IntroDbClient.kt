@@ -11,7 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** A part of a film or episode a viewer may want to skip. */
-enum class SkipKind(val label: String) { INTRO("Skip intro"), RECAP("Skip recap"), CREDITS("Skip credits"), PREVIEW("Skip preview") }
+enum class SkipKind(val label: String) { INTRO("Skip intro"), RECAP("Skip recap"), CREDITS("Skip credits"), PREVIEW("Skip preview"), AD("Skip ad") }
 
 /** One segment, in milliseconds from the start; an open end in the source is the end of the media. */
 data class SkipSegment(val kind: SkipKind, val startMs: Long, val endMs: Long)
@@ -43,7 +43,7 @@ class IntroDbClient(private val http: OkHttpClient, private val apiBase: HttpUrl
         fun parse(body: String, durationMs: Long?): List<SkipSegment> {
             val o = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return emptyList()
             val out = ArrayList<SkipSegment>()
-            for (kind in SkipKind.entries) {
+            for (kind in SkipKind.entries - SkipKind.AD) { // ads are found in recordings on this TV, not here
                 val arr = o[kind.name.lowercase()] as? JsonArray ?: continue
                 for (e in arr) {
                     val seg = e as? JsonObject ?: continue
