@@ -1654,7 +1654,7 @@ class ScreenshotTest {
         Thread.sleep(1200); compose.waitForIdle()
         press(Key.DirectionLeft) // the groups
         Thread.sleep(600); compose.waitForIdle()
-        repeat(40) { if (!focused().startsWith("My channels")) { press(Key.DirectionDown); Thread.sleep(80) } }
+        repeat(40) { if (!focused().startsWith("My channels")) { press(Key.DirectionUp); Thread.sleep(80) } } // More is at the top
         check(focused().startsWith("My channels")) { "the groups should list My channels, got ${focused()}" }
         press(Key.DirectionCenter)
         waitFor("Demo cinema", 10_000)
