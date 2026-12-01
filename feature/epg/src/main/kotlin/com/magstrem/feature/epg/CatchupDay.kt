@@ -55,8 +55,11 @@ object CatchupDay {
         val end = nextDay(dayStartMs, zone)
         val sorted = programmes.distinctBy { it.startMillis }.sortedBy { it.startMillis }
         fun item(p: EpgProgramme) = CatchupEntry.Item(p, state(p, nowMs, catchupDays))
-        val out = sorted.filter { it.startMillis in dayStartMs until end }.map(::item).toMutableList<CatchupEntry>()
-        if (nowMs in dayStartMs until end) {
+        val today = nowMs in dayStartMs until end
+        // Today also opens on the programme on now when it began before midnight (just after midnight it is the one live).
+        val out = sorted.filter { it.startMillis in dayStartMs until end || (today && it.startMillis < dayStartMs && it.stopMillis > nowMs) }
+            .map(::item).toMutableList<CatchupEntry>()
+        if (today) {
             val tomorrowEnd = nextDay(end, zone)
             val tomorrow = sorted.filter { it.startMillis in end until tomorrowEnd }
             if (tomorrow.isNotEmpty()) {

@@ -51,6 +51,18 @@ class CatchupDayTest {
         assertThat(CatchupDay.lookupEnd(at(18, 0), now, zone)).isEqualTo(at(19, 0))
     }
 
+    @Test fun `just after midnight today opens on the programme on now that began before it`() {
+        val late = listOf(p("Late film", at(19, 23, 30), 90), p("News", at(20, 1), 30), p("Overnight", at(20, 1, 30), 120))
+        val now = at(20, 0, 20)
+        val e = CatchupDay.entries(late, at(20, 0), now, zone, catchupDays = 2)
+        assertThat(e.filterIsInstance<CatchupEntry.Item>().map { it.programme.title + ":" + it.state })
+            .containsExactly("Late film:LIVE", "News:UPCOMING", "Overnight:UPCOMING").inOrder()
+        assertThat(CatchupDay.landing(e)).isEqualTo(0)
+        // Once it has ended it belongs to yesterday only.
+        assertThat(CatchupDay.entries(late, at(20, 0), at(20, 1, 10), zone, catchupDays = 2).filterIsInstance<CatchupEntry.Item>().map { it.programme.title })
+            .containsExactly("News", "Overnight").inOrder()
+    }
+
     @Test fun `without an archive nothing aired is replayable`() {
         val e = CatchupDay.entries(listing, at(19, 0), now, zone, catchupDays = null)
         assertThat((e.first() as CatchupEntry.Item).state).isEqualTo(CatchupEntry.State.GONE)
