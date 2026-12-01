@@ -450,7 +450,7 @@ fun PlayerScreen(
         val scoreShown = scoreboard != null && !ui.hideScores && !fanOpen && panel == Panel.NONE && (hudVisible || bannerVisible || scoresVisible || scoreFlash)
         // The score sits under the title bar when that is up, measured, so it never covers the channel details
         // however many lines they take.
-        val topBarShown = (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS
+        val topBarShown = !osdAtBottom && (hudVisible || bannerVisible) && panel != Panel.GAMES && panel != Panel.CHANNELS
         var topBarPx by remember { mutableStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         val belowTopBar = if (topBarShown && topBarPx > 0) with(density) { topBarPx.toDp() } - 30.dp else if (topBarShown) 120.dp else 24.dp
@@ -461,19 +461,15 @@ fun PlayerScreen(
         ) {
             scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar)) }
         }
-        scoreboard?.takeIf { hudVisible && panel == Panel.NONE && !ui.hideScores && !fanOpen }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
+        // The live stats card, top right, only when it fits above the controls' glass sheet (never over it).
+        val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        val statsFit = hudPx == 0 || screenDp - with(density) { hudPx.toDp() } - belowTopBar >= STATS_CARD_ROOM
+        scoreboard?.takeIf { hudVisible && statsFit && panel == Panel.NONE && !ui.hideScores && !fanOpen }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
         // The channel and programme details sit at the top, or just above the controls at the bottom.
-        val hudDp = with(density) { hudPx.toDp() }
-        AnimatedVisibility(
-            visible = topBarShown, enter = fadeIn(), exit = fadeOut(),
-            modifier = if (osdAtBottom) Modifier.align(Alignment.BottomCenter).padding(bottom = hudDp) else Modifier.align(Alignment.TopCenter),
-        ) {
-            val clock by produceState(initialValue = clockText()) { while (true) { kotlinx.coroutines.delay(1_000); value = clockText() } }
-            TopBar(
-                ui, player, scoreboard?.fixture, Modifier.onSizeChanged { if (!osdAtBottom) topBarPx = it.height },
-                shade = osdShade, atBottom = osdAtBottom,
-                quickInfo = OsdLook.quickInfo(appearance.osdInfo, player.video, player.audioSummary, player.bandwidthKbps, (ui.channel?.catchupDays ?: 0) > 0, clock),
-            )
+        val clock by produceState(initialValue = clockText()) { while (true) { kotlinx.coroutines.delay(1_000); value = clockText() } }
+        val quickInfo = OsdLook.quickInfo(appearance.osdInfo, player.video, player.audioSummary, player.bandwidthKbps, (ui.channel?.catchupDays ?: 0) > 0, clock)
+        AnimatedVisibility(visible = topBarShown, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
+            TopBar(ui, player, scoreboard?.fixture, Modifier.onSizeChanged { topBarPx = it.height }, shade = osdShade, quickInfo = quickInfo)
         }
 
         AnimatedVisibility(
@@ -521,6 +517,7 @@ fun PlayerScreen(
                 events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
                 recent = recentChannels, recentNow = recentNow, onRecent = { id -> viewModel.watchChannel(id) },
                 onForgetRecent = viewModel::forgetRecent,
+                header = if (osdAtBottom) ({ ChannelHeader(ui, player, scoreboard?.fixture, quickInfo) }) else null,
             )
         }
 
@@ -706,52 +703,71 @@ private fun LiveStatsCard(d: com.magstrem.core.model.FixtureDetail, modifier: Mo
 @Composable
 private fun TopBar(
     ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, modifier: Modifier = Modifier,
-    shade: Float = 0.87f, atBottom: Boolean = false, quickInfo: List<String> = emptyList(),
+    shade: Float = 0.87f, quickInfo: List<String> = emptyList(),
 ) {
+    if (ui.channel == null) return
+    // The channel details on a glass card at the top of the picture (Channel details: Top). With Bottom they sit in
+    // the glass sheet with the controls instead (see [ChannelHeader]).
+    Box(
+        modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(MagColors.scrim(shade * 0.55f), Color.Transparent)))
+            .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 24.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().clip(GlassShape).background(MagColors.Glass).border(1.dp, MagColors.Line, GlassShape).padding(horizontal = 22.dp, vertical = 16.dp)) {
+            ChannelHeader(ui, player, game, quickInfo)
+        }
+    }
+}
+
+/** Height the live stats card needs to sit above the controls' sheet. */
+private val STATS_CARD_ROOM = 230.dp
+
+/** The glass panels' corners. */
+private val GlassShape = RoundedCornerShape(26.dp)
+
+/**
+ * The channel and what is on: logo tile, the programme title, LIVE with the channel and its times, the description,
+ * stream and quick info, and the status chips on the right. Inside the player's glass panel.
+ */
+@Composable
+private fun ChannelHeader(ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, quickInfo: List<String>) {
     val channel = ui.channel ?: return
     val now = ui.nowNext.now
     val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
-    // The info banner: logo and channel, what is on (one line) and its description (two, muted) on the left; the
-    // stream's badges on the right (LIVE with a pulsing dot, picture class, HDR, frame rate: only what is reported).
-    // 48 dp from the sides; the shade runs from the edge to clear of the text.
-    Row(
-        modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(if (atBottom) listOf(Color.Transparent, MagColors.scrim(shade)) else listOf(MagColors.scrim(shade), MagColors.scrim(shade * 0.75f), Color.Transparent)))
-            .padding(start = 48.dp, end = 48.dp, top = if (atBottom) 30.dp else 24.dp, bottom = if (atBottom) 4.dp else 40.dp),
-        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
-            ChannelLogo(channel.logoUrl, channel.name, size = 40.dp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
+            ChannelLogo(channel.logoUrl, channel.name, size = 42.dp)
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(channel.name, style = MaterialTheme.typography.titleLarge, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            // The programme leads in the display face; under it one line: LIVE (or Paused), the channel, its number,
+            // the times and what is left. The description takes one line; the rest sits in the chips on the right.
+            Text(show ?: channel.name, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = com.magstrem.core.designsystem.MagFonts.Display, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else PlayerLiveBadge()
+                Text(channel.name, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text("Ch ${channel.number}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1)
+                val detail = listOfNotNull(
+                    now?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))}" },
+                    now?.let { p -> ((p.stopMillis - System.currentTimeMillis()) / 60_000).takeIf { it > 0 }?.let { "$it min left" } },
+                    now?.subTitle ?: now?.episodeNumber,
+                )
+                if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (show != null) Text(show, style = MaterialTheme.typography.titleMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            val detail = listOfNotNull(
-                now?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))}" },
-                now?.let { p -> ((p.stopMillis - System.currentTimeMillis()) / 60_000).takeIf { it > 0 }?.let { "$it min left" } },
-                now?.subTitle ?: now?.episodeNumber,
-            )
-            if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             now?.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 760.dp))
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 900.dp))
             }
             if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true)
-            // Quick info as the viewer chose it; wraps onto a second line rather than running off the banner.
-            if (quickInfo.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(
-                Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) { quickInfo.forEach { StatusPill(it) } }
         }
+        // Chips on the right: the picture's class, favourite, tune time and the quick info the viewer chose.
         androidx.compose.foundation.layout.FlowRow(
-            Modifier.widthIn(max = 360.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.widthIn(max = 380.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (player.phase == PlaybackPhase.PAUSED) StatusPill("Paused") else PlayerLiveBadge()
             OsdLook.streamBadges(player.video).forEach { StatusPill(it) }
             if (channel.isFavorite) StatusPill("★ Favourite")
             player.lastStartupMs?.let { StatusPill("Tuned in ${it} ms") }
+            quickInfo.forEach { StatusPill(it) }
         }
     }
 }
@@ -1139,16 +1155,21 @@ private fun Hud(
     recentNow: Map<Long, com.magstrem.core.model.EpgProgramme> = emptyMap(),
     onRecent: (Long) -> Unit = {},
     onForgetRecent: (com.magstrem.core.model.Channel) -> Unit = {},
+    /** The channel details, at the top of the sheet (Channel details: Bottom); null when they are at the top. */
+    header: (@Composable () -> Unit)? = null,
 ) {
     val channel = ui.channel ?: return
     val now = System.currentTimeMillis()
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    // One glass sheet over the bottom of the picture: the channel details, the timeline and the controls. A light
+    // shade under it keeps the edges readable on bright pictures.
     Box(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to MagColors.scrim(shade * 0.92f), 1f to MagColors.scrim(shade)))
-            .padding(start = 48.dp, end = 48.dp, top = 45.dp, bottom = 24.dp),
+            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to MagColors.scrim(shade * 0.6f)))
+            .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 26.dp),
     ) {
-        Column {
+        Column(Modifier.fillMaxWidth().clip(GlassShape).background(MagColors.Glass).border(1.dp, MagColors.Line, GlassShape).padding(horizontal = 24.dp, vertical = 18.dp)) {
+            header?.let { it(); Spacer(Modifier.height(14.dp)) }
             if (timeshiftActive && timeshift is com.magstrem.core.data.recording.TimeshiftState.Buffering) {
                 var behind by remember { mutableLongStateOf(behindLiveMs()) }
                 LaunchedEffect(Unit) { while (true) { behind = behindLiveMs(); kotlinx.coroutines.delay(1_000) } }
@@ -1294,7 +1315,7 @@ private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, onLon
     com.magstrem.core.designsystem.MagFocusSurface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.size(width = 180.dp, height = 101.dp),
+        modifier = modifier.size(width = 180.dp, height = 84.dp),
         shape = RoundedCornerShape(12.dp),
         container = MagColors.Glass,
         border = MagColors.Line,
@@ -1353,9 +1374,9 @@ private fun SeekBar(position: Float, marks: List<Pair<Float, Color>>) {
         val h = 4.dp.toPx()
         val y = size.height / 2
         drawRoundRect(MagColors.overlay(0.3f), topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
-        drawRoundRect(MagColors.Sky, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+        drawRoundRect(MagColors.Text, topLeft = androidx.compose.ui.geometry.Offset(0f, y - h / 2), size = androidx.compose.ui.geometry.Size(size.width * position, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
         marks.forEach { (x, c) -> drawRoundRect(c, topLeft = androidx.compose.ui.geometry.Offset(size.width * x - 1.dp.toPx(), y - 6.dp.toPx()), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), 12.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())) }
-        drawCircle(MagColors.Sky.copy(alpha = 0.4f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
+        drawCircle(MagColors.Text.copy(alpha = 0.3f), radius = 9.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
         drawCircle(Color.White, radius = 6.5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * position, y))
     }
 }
