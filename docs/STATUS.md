@@ -7,6 +7,23 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.72.0 (2026-12-01): guide groups and the guide warning
+
+- **More at the top** of the guide's groups column: Find a programme, Catch-up guide, My channels, Customise guide;
+  then a Groups heading, All channels, Favourites and the groups.
+- **The yellow "Placeholder guide" strip** no longer sits across the guide for channels the provider simply sends no
+  listings for (such as some adult or 24/7 groups): those show their name blocks, and the header line says there is no
+  guide information for that channel. The strip shows only when the guide itself is the problem (no guide address,
+  the address failing, nothing downloaded), as a pill at the right that names it.
+- "Guide not downloaded yet" only when no listings were saved at all (it was shown when no source recorded a download
+  time, even with listings present).
+- Catch-up guide: just after midnight, today opens on the programme on now even though it began before midnight (it
+  was missing from today's list, and the cursor landed on the next one).
+- Tests: the guide walk to Find a programme and Catch-up guide, no strip on a working guide, the strip naming a failed
+  guide address, the catch-up day across midnight (unit). Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.71.0 (2026-12-01): Movies and TV Shows in the glass style, with search
 
 - **Search** at the top of each tab (Movies: films, TV Shows: series), across every source. Titles the sources already
