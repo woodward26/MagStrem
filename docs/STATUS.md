@@ -22,7 +22,7 @@ lint, but has not been run.
 - Tests: the guide walk to Find a programme and Catch-up guide, no strip on a working guide, the strip naming a failed
   guide address, the catch-up day across midnight (unit). Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: 799 tests, 797 passed in the full run; the two failures were tests, fixed and their suites re-run: the My channels walk went down (More is now at the top), 1/1; the companion tamper check overwrote a ciphertext byte with 00, a no-op 1 time in 256, now flips it, 6/6. Lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.71.0 (2026-12-01): Movies and TV Shows in the glass style, with search
 
