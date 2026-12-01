@@ -337,6 +337,11 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleSkipSegments() = viewModelScope.launch { settingsRepo.setSkipSegments(!state.value.settings.skipSegments) }
 
+    fun cycleAdBreaks() = viewModelScope.launch {
+        val all = com.magstrem.core.model.AdBreakMode.entries
+        settingsRepo.setAdBreaks(all[(state.value.settings.adBreaks.ordinal + 1) % all.size])
+    }
+
     fun toggleSoftwareAudio() = viewModelScope.launch { settingsRepo.setSoftwareAudioDecoder(!state.value.settings.softwareAudioDecoder) }
 
     // ---------- Backup ----------

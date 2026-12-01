@@ -389,6 +389,10 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
         SwitchRow("Show Skip intro / credits", s.skipSegments, { viewModel.toggleSkipSegments() },
             subtitle = "Films and episodes: a Skip button during the intro, recap and credits, from TheIntroDB's community timings (asked once per title, by its TMDB or IMDb id; no account).")
     }
+    item {
+        SettingRow("Ad breaks in recordings", s.adBreaks.label, viewModel::cycleAdBreaks,
+            subtitle = "When a recording finishes, this TV looks it over for ad breaks (nothing is sent anywhere). The channel's own ad markers are used when the stream kept them; otherwise breaks are guessed from black frames with silence between ad-length spots, so a guess can be wrong. Skip by itself jumps each break once; Off stops looking.")
+    }
     item { SectionTitle("Network", Modifier.padding(top = 10.dp)) }
     item {
         SettingRow("DNS resolver", s.dnsProvider.label, viewModel::cycleDns,
