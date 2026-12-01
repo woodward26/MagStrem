@@ -1,7 +1,6 @@
 package com.magstrem.tv
 
 import androidx.compose.animation.AnimatedVisibility
-import com.magstrem.core.designsystem.hairlineDivider
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,9 +70,13 @@ internal data class RailItem(val label: String, val icon: ImageVector, val route
 internal val RailCollapsed = 56.dp
 private val RailItemHeight = 34.dp
 private val RailItemGap = 4.dp
+private val RailGlassWidth = 42.dp
+private val RailGlassShape = RoundedCornerShape(21.dp)
+private val RailLabelShape = RoundedCornerShape(10.dp)
 
 /**
- * Side rail: a narrow strip of icons that never widens and never covers the screen. The item under the
+ * Side rail: a floating glass capsule of icons (the same glass as the player's panel) that never widens and never
+ * covers the screen. The item under the
  * remote shows its name in a small label beside it, and the section on screen keeps an amber marker that
  * slides between items. Entering the rail always lands on the current section's item, so Left then OK never
  * jumps somewhere unexpected.
@@ -89,19 +92,26 @@ internal fun SideRail(
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
     val marker by animateDpAsState((RailItemHeight + RailItemGap) * current.coerceAtLeast(0), MagMotion.spring(), label = "marker")
-    Column(
+    Box(
         modifier
             .width(RailCollapsed)
             .fillMaxHeight()
-            .background(Brush.horizontalGradient(0f to MagColors.Night, 0.8f to MagColors.panel(0.93f), 1f to Color.Transparent))
-            .hairlineDivider(MagColors.overlay(0.06f), vertical = true)
             .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
-            .focusGroup()
-            .padding(horizontal = 8.dp, vertical = 17.dp),
+            .focusGroup(),
+    ) {
+    Column(
+        Modifier
+            .padding(start = 7.dp, top = 14.dp)
+            // A capsule as tall as its icons, painted, not clipped: the focused item's name and lift reach past its edge.
+            .width(RailGlassWidth)
+            .background(MagColors.Glass, RailGlassShape)
+            .border(1.dp, MagColors.Line, RailGlassShape)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.padding(start = 11.dp, top = 7.dp, bottom = 15.dp).size(18.dp)
+            Modifier.padding(top = 2.dp, bottom = 12.dp).size(18.dp)
                 .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
                 .background(Brush.radialGradient(listOf(MagColors.AccentLight, MagColors.Sky, MagColors.AccentDeep), center = Offset(18f, 14f), radius = 40f)),
         )
@@ -118,7 +128,7 @@ internal fun SideRail(
                             shape = RoundedCornerShape(9.dp),
                             border = null,
                             focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE,
-                            container = if (i == current) MagColors.overlay(0.06f) else Color.Transparent,
+                            container = if (i == current) MagColors.overlay(0.10f) else Color.Transparent,
                             interactionSource = source,
                             modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i]),
                         ) {
@@ -136,13 +146,14 @@ internal fun SideRail(
                         ) {
                             Text(
                                 item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Text,
-                                modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(MagColors.S1.copy(alpha = 0.95f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)).padding(horizontal = 9.dp, vertical = 5.dp),
+                                modifier = Modifier.clip(RailLabelShape).background(MagColors.Glass).border(1.dp, MagColors.Line, RailLabelShape).padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
