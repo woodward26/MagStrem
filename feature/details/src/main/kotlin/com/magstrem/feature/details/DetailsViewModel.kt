@@ -64,6 +64,7 @@ class DetailsViewModel @Inject constructor(
     private val settings: com.magstrem.core.datastore.SettingsRepository,
     private val tester: com.magstrem.core.data.media.SourceTester,
     @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    private val customTv: com.magstrem.core.data.customtv.CustomTvRepository,
 ) : ViewModel() {
     private lateinit var trailerAudio: com.magstrem.core.playback.TrailerAudio
     private var autoUnmute = true
@@ -192,4 +193,21 @@ class DetailsViewModel @Inject constructor(
 
     /** The viewer's debrid service for torrent streams, or null when none is set. */
     fun debridService(): com.magstrem.core.data.debrid.DebridProvider? = resolver.debridService()
+
+    /**
+     * Makes a 24/7 channel of this series (in order from S1 E1, or [shuffled]) and reports the new channel's id with
+     * what it shows now; a null id when the source listed no episodes (then no channel is kept).
+     */
+    fun makeSeriesChannel(shuffled: Boolean, done: (Long?, String) -> Unit) = viewModelScope.launch {
+        val show = (_state.value.details?.item ?: _state.value.item)?.takeIf { it.type == MediaType.SERIES } ?: return@launch
+        val recipe = com.magstrem.core.data.customtv.ChannelRecipe.Series(show.key.sourceId, show.key.itemId, show.title, shuffled)
+        val id = customTv.create("${show.title} 24/7", recipe)
+        val on = runCatching { customTv.channel(id)?.let { customTv.onNow(it) } }.getOrNull()
+        if (on == null) {
+            customTv.delete(id)
+            done(null, "No episodes of ${show.title} could be listed from its source, so no channel was made.")
+        } else {
+            done(id, "${show.title} 24/7 is in My channels (Guide → My channels). On now: ${on.item.displayTitle}" + if (on.slot.entry.estimated) " (times approximate)" else "")
+        }
+    }
 }

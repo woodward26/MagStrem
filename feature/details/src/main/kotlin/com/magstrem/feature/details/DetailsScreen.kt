@@ -178,6 +178,8 @@ fun DetailsScreen(
     var needsDebrid by remember { mutableStateOf<Pair<MediaItem, VodSource>?>(null) }
     val debridService = remember { viewModel.debridService() }
     var externalNote by remember { mutableStateOf<String?>(null) }
+    // The 24/7 channel panel: asking (null id, no note), making it, then the result.
+    var channelPanel by remember { mutableStateOf<SeriesChannelPanel?>(null) }
     var trailerNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(trailerNote) { if (trailerNote != null) { kotlinx.coroutines.delay(5_000); trailerNote = null } }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -223,6 +225,7 @@ fun DetailsScreen(
                                         if (item.type == MediaType.MOVIE) sourcesFocus.requestFocusSafely()
                                         else playTarget?.let(viewModel::showSources)
                                     },
+                                    onChannel = { channelPanel = SeriesChannelPanel() },
                                     onTrailer = {
                                         val t = s.trailer ?: s.trailers.firstOrNull()
                                         when {
@@ -300,6 +303,51 @@ fun DetailsScreen(
                     }
                 }
             }
+            channelPanel?.let { panel ->
+                val first = remember { FocusRequester() }
+                LaunchedEffect(panel.busy, panel.note) { if (!panel.busy) first.requestWhenReady() }
+                androidx.activity.compose.BackHandler { channelPanel = null }
+                Box(Modifier.fillMaxSize().background(MagColors.scrim(0.85f))) // the page dims behind the panel so its text reads
+                com.magstrem.core.designsystem.GlassPanel(Modifier.align(Alignment.Center).width(640.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            panel.note != null -> {
+                                Text(if (panel.channelId != null) "Channel made" else "No channel made", style = MaterialTheme.typography.headlineSmall)
+                                Text(panel.note, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+                                Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    panel.channelId?.let { id ->
+                                        MagButton("Watch now", {
+                                            channelPanel = null
+                                            onPlay(MediaItem(com.magstrem.core.model.MediaKey.customChannel(id), MediaType.VIDEO, "${item?.title ?: ""} 24/7"), false)
+                                        }, Modifier.focusRequester(first), icon = MagIcons.Play)
+                                    }
+                                    MagButton("Done", { channelPanel = null }, if (panel.channelId == null) Modifier.focusRequester(first) else Modifier)
+                                }
+                            }
+                            panel.busy -> Text("Listing the episodes…", style = MaterialTheme.typography.titleMedium)
+                            else -> {
+                                Text("A 24/7 channel of ${item?.title ?: "this series"}", style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    "It plays the series around the clock from now, like a TV channel: tune in and an episode is already running. " +
+                                        "Episodes come from this series' source; specials (season 0) are left out. An episode without a listed length " +
+                                        "counts as 45 minutes, so its times are approximate.",
+                                    style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                                )
+                                Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    val make = { shuffled: Boolean ->
+                                        channelPanel = SeriesChannelPanel(busy = true)
+                                        viewModel.makeSeriesChannel(shuffled) { id, note -> channelPanel = SeriesChannelPanel(channelId = id, note = note) }
+                                        Unit
+                                    }
+                                    MagButton("In order from S1 E1", { make(false) }, Modifier.focusRequester(first))
+                                    MagButton("Shuffled", { make(true) })
+                                    MagButton("Cancel", { channelPanel = null })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             externalNote?.let { note ->
                 LaunchedEffect(note) { kotlinx.coroutines.delay(4_000); externalNote = null }
                 Text(note, color = MagColors.Amber, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
@@ -337,6 +385,7 @@ private fun Header(
     onToggleWatched: (MediaItem) -> Unit,
     onSources: () -> Unit,
     onTrailer: () -> Unit = {},
+    onChannel: (() -> Unit)? = null,
 ) {
     val d = s.details
     Column(Modifier.padding(top = 14.dp)) {
@@ -391,6 +440,7 @@ private fun Header(
                     onTrailer, icon = MagIcons.Play,
                 )
             }
+            onChannel?.takeIf { item.type == MediaType.SERIES }?.let { MagButton("24/7 channel", it, icon = MagIcons.Channels) }
         }
         if (d != null) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -725,3 +775,6 @@ private fun hdrNote(hdr: com.magstrem.core.model.HdrFormat?): String? {
     }
     return if (needed in types) null else "This TV does not report ${hdr.label} support, so the picture will not be shown in ${hdr.label}."
 }
+
+/** The 24/7 channel panel on a series' page: asking, [busy] making it, or the result ([note], with the new channel's id). */
+private data class SeriesChannelPanel(val busy: Boolean = false, val channelId: Long? = null, val note: String? = null)
