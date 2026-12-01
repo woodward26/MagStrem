@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.67.0 (2026-12-01): the live player in the glass style
+
+From the hybrid concept (Apple-style glass and depth, Material colour and pills), for the live player only.
+
+- **One glass sheet** at the bottom of the picture: the channel and programme details, the timeline (now white, with
+  the event marks), the buttons and the recent channels. Zapping (a channel without the controls) shows the same
+  sheet with the details and timeline only.
+- **Details:** the programme title in the display face; under it LIVE (or Paused), channel, number, times and time
+  left on one line; the description on one more. Picture class, favourite, tune time and the quick info the viewer
+  chose are chips on the right.
+- **Channel details: Top** (Settings → Appearance) puts the details on a glass card of their own at the top; Bottom,
+  in the sheet, is now the default.
+- The score bug stays top left; the live stats card shows only when it fits above the sheet; recent channel cards
+  are shorter. Every button, remote path and panel is as before. The glass is a translucent panel, not a blur of the
+  picture behind (Android does not blur a video behind a panel cheaply).
+- Tests: the player screen tests and remote-navigation tests pass unchanged apart from the renders. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.66.0 (2026-11-30): ideas from OpenStrm 2.1.5 and PureFusion's release notes
 
 Read as reference from their published release notes (OpenStrm publishes no source); written here, nothing copied.
