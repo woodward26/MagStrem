@@ -7,6 +7,21 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.69.0 (2026-12-01): a 24/7 channel from a series
+
+- **On a series' page**, 24/7 channel makes one of your own channels (Guide → My channels) that plays the series
+  around the clock from that moment: **In order from S1 E1** (to the last episode, then from the start again) or
+  **Shuffled**. Tune in and an episode is already running, like live TV; Watch now opens it straight away.
+- Works with any source that lists a series' seasons and episodes (your IPTV provider's series section, media
+  servers, add-ons). Specials (season 0) are left out. Episode lengths come from the source; an episode without one
+  counts as 45 minutes and the channel's times say they are approximate. Up to 3,000 episodes.
+- If the source lists no episodes, no channel is kept and the page says so.
+- Tests: the line-up in order and shuffled, looping, 45-minute stand-in, seasons sorted and specials left out, the
+  recipe stored and read back; the title page panel by remote (24/7 channel → In order → Channel made → Done).
+  Not run on a TV or against a real provider's series.
+
+Gate: GATE_PENDING
+
 ## 0.68.0 (2026-12-01): skip ads in recordings
 
 - **When a recording finishes**, this TV looks it over for ad breaks (nothing is sent anywhere); a recording made
