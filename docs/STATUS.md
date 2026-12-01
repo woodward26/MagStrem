@@ -7,6 +7,16 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.73.0 (2026-12-01): the live guide in the glass style
+
+- The guide's groups column and grid sit on rounded glass panels (the same glass as the player, side bar, Movies and
+  TV Shows); the time band is translucent; programmes are rounded glass tiles with a small gap; the programme under
+  the cursor keeps its blue tile.
+- Layout, sizes, the channel column and every remote path are unchanged.
+- Tests: the guide screen tests and renders pass unchanged. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.72.0 (2026-12-01): guide groups and the guide warning
 
 - **More at the top** of the guide's groups column: Find a programme, Catch-up guide, My channels, Customise guide;
