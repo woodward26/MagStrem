@@ -17,6 +17,7 @@ import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.ScheduleResult
 import com.magstrem.core.model.SeriesRecordingRule
 import com.magstrem.core.model.StorageLocation
+import com.magstrem.data.recording.AdBreakFinder
 import com.magstrem.data.recording.GuideProgramme
 import com.magstrem.data.recording.RecordingPlanner
 import com.magstrem.data.recording.SeriesMatcher
@@ -197,7 +198,7 @@ class RecordingRepository @Inject constructor(
         dao.delete(id)
         taps.requestStop(id)
         engine.stop(id)
-        r.filePath?.let { File(it).delete() }
+        r.filePath?.let { File(it).delete(); File(AdBreakFinder.sidecarPath(it)).delete() }
         scheduler.sync(now = clock())
     }
 

@@ -56,6 +56,8 @@ class RecordingEngine @Inject constructor(
     baseHttp: OkHttpClient,
     private val storage: StorageLocations,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+    /** Looks finished recordings over for ad breaks (null in tests that do not need it). */
+    private val adBreaks: AdBreakRepository? = null,
 ) {
     private val http = baseHttp.forStreaming() // a recording is one call lasting the whole programme
     internal var clock: () -> Long = System::currentTimeMillis
@@ -207,6 +209,7 @@ class RecordingEngine @Inject constructor(
         }
         val message = if (state == RecordingState.FAILED) error ?: "No data was received" else error
         dao.update(current.copy(state = state.name, bytes = bytes, recordedMs = recordedMs, error = message))
+        if (state == RecordingState.COMPLETED) adBreaks?.scanLater(id)
     }
 
     internal fun newFile(row: RecordingEntity): File {
