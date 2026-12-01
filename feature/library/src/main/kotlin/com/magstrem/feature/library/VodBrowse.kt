@@ -307,7 +307,13 @@ fun emptyTitle(kind: LibraryKind) = if (kind == LibraryKind.SERIES) "No TV shows
  * (done in the draw phase, not by recomposing). Coming back from a title lands on the poster opened.
  */
 @Composable
-fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, onManageSources: () -> Unit = {}, onAddTmdbKey: () -> Unit = {}, viewModel: VodBrowseViewModel = hiltViewModel()) {
+fun VodBrowse(
+    kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem) -> Unit, onManageSources: () -> Unit = {}, onAddTmdbKey: () -> Unit = {},
+    /** The title the hero shows, for a screen that paints its artwork behind everything ([artBehind]). */
+    onHero: (MediaItem?) -> Unit = {},
+    artBehind: Boolean = false,
+    viewModel: VodBrowseViewModel = hiltViewModel(),
+) {
     LaunchedEffect(kind) { viewModel.load(kind) }
     val s by viewModel.state.collectAsStateWithLifecycle()
     val invite by viewModel.tmdbInvite.collectAsStateWithLifecycle()
@@ -316,6 +322,7 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
     var hero by remember(kind) { mutableStateOf<MediaItem?>(null) }
     LaunchedEffect(kind) { snapshotFlow { focused.value }.debounce(120).collect { if (it != null) hero = it } }
     val shownHero = (hero ?: s.rows.firstOrNull()?.items?.firstOrNull())?.takeIf { s.kind == kind && kind.holds(it) }
+    LaunchedEffect(shownHero?.key) { onHero(shownHero) }
     val restore = remember { FocusRequester() }
     val restoreTarget = viewModel.lastOpened
     // Once per return to the page, when its rows are there: a later reload must not pull the cursor back here.
@@ -331,7 +338,7 @@ fun VodBrowse(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onPlay: (MediaItem
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = maxHeight * 0.38f
-        Hero(shownHero, Modifier.fillMaxWidth().height(heroHeight), onPlay = { it?.let { item -> viewModel.lastOpened = null; if (item.type == MediaType.SERIES) onOpen(item) else onPlay(item) } }, onOpen = { it?.let(onOpen) })
+        Hero(shownHero, Modifier.fillMaxWidth().height(heroHeight), drawArt = !artBehind, onPlay = { it?.let { item -> viewModel.lastOpened = null; if (item.type == MediaType.SERIES) onOpen(item) else onPlay(item) } }, onOpen = { it?.let(onOpen) })
         LazyColumn(
             Modifier.fillMaxSize().padding(top = heroHeight),
             contentPadding = PaddingValues(bottom = 30.dp),
@@ -379,27 +386,23 @@ private fun TmdbInviteBanner(onAdd: () -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Hero(item: MediaItem?, modifier: Modifier, onPlay: (MediaItem?) -> Unit, onOpen: (MediaItem?) -> Unit) {
+private fun Hero(item: MediaItem?, modifier: Modifier, drawArt: Boolean = true, onPlay: (MediaItem?) -> Unit, onOpen: (MediaItem?) -> Unit) {
     // Artwork colour only when the viewer chose it, and only once the cursor has rested on a title.
     val fromArt = com.magstrem.core.designsystem.LocalAppearance.current.accent == com.magstrem.core.model.AccentSource.FromArtwork
     val accent = rememberArtworkAccent((item?.posterUrl ?: item?.backdropUrl).takeIf { fromArt }, debounceMs = 800)
     Box(modifier) {
-        Crossfade(item?.backdropUrl ?: item?.posterUrl, animationSpec = tween(250), label = "hero") { url ->
-            if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-        }
-        // The profiles' scrim: dark from the left where the text is, fading down into the page.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Background, 0.3f to MagColors.Background.copy(alpha = 0.85f), 0.7f to MagColors.Background.copy(alpha = 0.2f), 1f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to (accent ?: MagColors.Background).copy(alpha = 0.3f), 1f to MagColors.Background)))
-        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp).width(520.dp)) {
-            Text(item.title, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                item.serverRating?.takeIf { it > 0 }?.let { com.magstrem.core.designsystem.RatingBadge(it) }
-                Text(
-                    listOfNotNull(item.year?.toString(), item.genres.take(2).joinToString(", ").ifBlank { null }).joinToString("  ·  "),
-                    style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, maxLines = 1,
-                )
-                item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
+        // With the screen painting the artwork full-bleed behind its glass, the hero is only the words and buttons.
+        if (drawArt) {
+            Crossfade(item?.backdropUrl ?: item?.posterUrl, animationSpec = tween(250), label = "hero") { url ->
+                if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
             }
+            // The profiles' scrim: dark from the left where the text is, fading down into the page.
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Background, 0.3f to MagColors.Background.copy(alpha = 0.85f), 0.7f to MagColors.Background.copy(alpha = 0.2f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.8f to (accent ?: MagColors.Background).copy(alpha = 0.3f), 1f to MagColors.Background)))
+        }
+        if (item != null) Column(Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 6.dp).width(560.dp)) {
+            Text(item.title, style = MaterialTheme.typography.displaySmall.copy(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MetaChips(item, Modifier.padding(top = 8.dp), withRuntime = false)
             item.overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
             TvButtonRow(Modifier.padding(top = 8.dp), atScreenEdge = false) {
                 val resumable = item.progress?.let { !it.completed && it.positionMs > 0 } == true

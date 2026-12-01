@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -130,12 +132,18 @@ data class LibraryUiState(
     val kind: LibraryKind = LibraryKind.MOVIES,
     /** The browse page (hero and shelves across every source) rather than one collection's wall. */
     val browse: Boolean = true,
+    /** Search in this tab (films in Movies, series in TV Shows) across every source. */
+    val showSearch: Boolean = false,
+    val query: String = "",
+    /** Titles found for [query]; null before two letters are typed. */
+    val results: List<MediaItem>? = null,
+    val searching: Boolean = false,
 ) {
     /** The open source's collections of the chosen [kind]. */
     val kindLibraries: List<MediaLibrary> get() = libraries.filter { kind.holds(it.kind) }
 
     /** Calendar and History replace the title wall. */
-    val special: Boolean get() = showCalendar || showHistory
+    val special: Boolean get() = showCalendar || showHistory || showSearch
 
     val browsing: Boolean get() = browse && !special
 
@@ -204,7 +212,7 @@ class LibraryViewModel @Inject constructor(
     private var historyJob: Job? = null
 
     fun showHistory() {
-        _state.update { it.copy(showHistory = true, showCalendar = false, sourceId = null, libraryId = null) }
+        _state.update { it.copy(showHistory = true, showCalendar = false, showSearch = false, sourceId = null, libraryId = null) }
         if (historyJob?.isActive == true) return
         historyJob = viewModelScope.launch { progress.observeHistory().collect { list -> _state.update { it.copy(history = list) } } }
     }
@@ -214,10 +222,37 @@ class LibraryViewModel @Inject constructor(
     /** The title opened last from the wall, so coming back lands on it. */
     var lastOpened: String? = null
 
-    fun setBrowse(on: Boolean) = _state.update { it.copy(browse = on, showCalendar = if (on) false else it.showCalendar, showHistory = if (on) false else it.showHistory) }
+    fun setBrowse(on: Boolean) = _state.update {
+        it.copy(browse = on, showCalendar = if (on) false else it.showCalendar, showHistory = if (on) false else it.showHistory, showSearch = if (on) false else it.showSearch)
+    }
+
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    /** Search in this tab: the field takes the cursor; what was typed before is kept. */
+    fun showSearch() = _state.update { it.copy(showSearch = true, showHistory = false, showCalendar = false, browse = false) }
+
+    /** Searches this tab's titles (films or series) from every source once typing pauses. */
+    fun setQuery(query: String) {
+        _state.update { it.copy(query = query) }
+        searchJob?.cancel()
+        val text = query.trim()
+        if (text.length < 2) { _state.update { it.copy(results = null, searching = false) }; return }
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(SEARCH_SETTLE_MS)
+            _state.update { it.copy(searching = true) }
+            val kind = _state.value.kind
+            // The titles the sources already listed, matched here (many sources cannot search), then what sources that
+            // can search answer; each title once.
+            val listed = runCatching { library.vodPool(kind.contentType) }.getOrNull()?.all.orEmpty()
+            val local = TitleSearch.find(text, listed)
+            val remote = runCatching { library.search(text) }.getOrDefault(emptyList()).filter { kind.holds(it) }
+            val found = (local + remote).distinctBy { it.key }
+            _state.update { if (it.query.trim() == text) it.copy(results = found, searching = false) else it }
+        }
+    }
 
     fun showCalendar() {
-        _state.update { it.copy(showCalendar = true, showHistory = false, sourceId = null, libraryId = null) }
+        _state.update { it.copy(showCalendar = true, showHistory = false, showSearch = false, sourceId = null, libraryId = null) }
         viewModelScope.launch {
             val list = runCatching { library.upcoming() }.getOrDefault(emptyList())
             _state.update { it.copy(calendar = list) }
@@ -239,7 +274,7 @@ class LibraryViewModel @Inject constructor(
 
     fun selectLibrary(libraryId: String) {
         val sid = _state.value.sourceId ?: return
-        _state.update { it.copy(libraryId = libraryId, folders = emptyList(), items = emptyList(), nextOffset = null, loading = true, error = null, showCalendar = false, showHistory = false) }
+        _state.update { it.copy(libraryId = libraryId, folders = emptyList(), items = emptyList(), nextOffset = null, loading = true, error = null, showCalendar = false, showHistory = false, showSearch = false) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             runCatching { library.page(sid, libraryId, 0) }
@@ -311,21 +346,29 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                 val hero = remember(heroItem, shown) { heroItem?.takeIf { f -> shown.any { it.key == f.key } } ?: shown.firstOrNull() }
                 // A filter can leave few of the loaded titles: fetch on until the wall has something to show.
                 LaunchedEffect(s.filter, shown.size, s.nextOffset, s.loading) { if (s.filter != LibraryFilter.ALL && shown.size < 24 && !s.loading) viewModel.loadMore() }
-                if (!s.browsing) Crossfade(hero?.backdropUrl ?: hero?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.66f).height(330.dp)) { url ->
+                // The title under the cursor fills the screen behind the glass panels, on the browse page and on a wall alike.
+                var browseHero by remember { mutableStateOf<MediaItem?>(null) }
+                val art = when { s.special -> null; s.browsing -> browseHero; else -> hero }
+                Crossfade(art?.backdropUrl ?: art?.posterUrl, animationSpec = MagMotion.slow(), label = "backdrop", modifier = Modifier.fillMaxWidth().fillMaxHeight(0.74f)) { url ->
                     if (url != null) Box(Modifier.fillMaxSize()) {
                         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.45f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to MagColors.Night)))
+                        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.9f), 0.34f to MagColors.Night.copy(alpha = 0.72f), 0.72f to MagColors.Night.copy(alpha = 0.12f), 1f to Color.Transparent)))
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to MagColors.Night)))
                     }
                 }
                 Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 0.dp)) {
-                    // Groups: a plain list, the open one marked; the focused one lifts into a pill.
-                    Column(Modifier.width(220.dp).fillMaxHeight()) {
-                        Tag(kind.label, Modifier.padding(start = 14.dp, top = 24.dp, bottom = 4.dp))
+                    // Groups on a glass panel (the player's glass), the open one a tonal pill; the focused one lifts into a white pill.
+                    Column(
+                        Modifier.width(220.dp).fillMaxHeight().padding(top = 14.dp, bottom = 14.dp)
+                            .background(LibraryGlass, LibraryGlassShape).border(1.dp, MagColors.Line, LibraryGlassShape)
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        Tag(kind.label, Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp))
                         Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
                             // This tab's own home (hero and shelves); Movies and TV Shows are separate tabs on the rail.
-                            item(key = "browse") { Pick("Browse", if (kind == LibraryKind.SERIES) "Shows from every source" else "Movies from every source", s.browsing) { viewModel.setBrowse(true) } }
+                            item(key = "search") { Pick("Search", if (kind == LibraryKind.SERIES) "Find a show" else "Find a film", s.showSearch) { viewModel.showSearch() } }
+                            item(key = "browse") { Pick("Browse", "Every source", s.browsing) { viewModel.setBrowse(true) } }
                             item(key = "sources") { Tag("Sources", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(sources, key = { "s${it.id}" }) { src ->
                                 Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectSource(src.id) }
@@ -343,10 +386,10 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                     }
                     Spacer(Modifier.width(18.dp))
                     if (s.browsing) Box(Modifier.weight(1f).fillMaxHeight().padding(end = 24.dp, top = 18.dp)) {
-                        VodBrowse(kind, onOpen = onOpen, onPlay = onPlay, onManageSources = onAddSource, onAddTmdbKey = onAddTmdbKey)
+                        VodBrowse(kind, onOpen = onOpen, onPlay = onPlay, onManageSources = onAddSource, onAddTmdbKey = onAddTmdbKey, onHero = { browseHero = it }, artBehind = true)
                     } else Column(Modifier.weight(1f)) {
                         if (!s.special) {
-                            Box(Modifier.fillMaxWidth().height(238.dp).padding(top = 24.dp, end = 60.dp)) {
+                            Box(Modifier.fillMaxWidth().height(192.dp).padding(top = 22.dp, end = 60.dp)) {
                                 Crossfade(hero, animationSpec = MagMotion.quick(), label = "hero") { m -> if (m != null) TitleHeader(m) }
                             }
                         }
@@ -355,6 +398,7 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                             SectionTitle(if (s.filter == LibraryFilter.ALL) it.name else "${it.name} · ${s.filter.label}", Modifier.padding(start = 2.dp))
                         }
                         when {
+                            s.showSearch -> SearchPane(s, viewModel::setQuery, onOpen)
                             s.showCalendar -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { Calendar(s.calendar, onOpen) }
                             s.showHistory -> Box(Modifier.padding(top = 24.dp, end = 24.dp)) { History(s.history, onOpen) }
                             s.error != null && s.items.isEmpty() -> StateMessage("Source unavailable", s.error)
@@ -364,28 +408,8 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                             )
                             (s.loading || (s.filter != LibraryFilter.ALL && s.nextOffset != null)) && shown.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                             shown.isEmpty() -> StateMessage(if (s.filter == LibraryFilter.ALL) "Empty" else s.filter.label, s.filter.empty)
-                            else -> LazyVerticalGrid(
-                                columns = GridCells.Adaptive(118.dp),
-                                contentPadding = PaddingValues(start = 2.dp, end = Spacing.SafeHorizontal, top = 6.dp, bottom = 30.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                itemsIndexed(shown, key = { _, it -> it.key.encode() }, contentType = { _, _ -> "poster" }) { index, item ->
-                                    if (index >= shown.size - 12) LaunchedEffect(s.items.size) { viewModel.loadMore() }
-                                    com.magstrem.core.designsystem.ComposedPoster(
-                                        title = item.title,
-                                        imageUrl = item.posterUrl,
-                                        art = item.posterRef(),
-                                        badges = item.quality?.badges.orEmpty().take(1),
-                                        rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
-                                        subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
-                                        progress = item.progress?.takeIf { !it.completed }?.fraction,
-                                        width = 118.dp,
-                                        onClick = { if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else { viewModel.lastOpened = item.key.encode(); onOpen(item) } },
-                                        modifier = (if (item.key.encode() == viewModel.lastOpened) Modifier.focusRequester(wallRestore) else Modifier)
-                                            .onFocusChanged { if (it.hasFocus) focusedItem.value = item },
-                                    )
-                                }
+                            else -> PosterWall(shown, restoreKey = viewModel.lastOpened, restore = wallRestore, onNearEnd = viewModel::loadMore, onFocused = { focusedItem.value = it }) { item ->
+                                if (item.type == MediaType.FOLDER) viewModel.openFolder(item) else { viewModel.lastOpened = item.key.encode(); onOpen(item) }
                             }
                         }
                     }
@@ -395,28 +419,92 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
     }
 }
 
+/**
+ * A poster wall on a glass panel. The focused row rides at the top of the wall, so the titles under its posters are
+ * never cut off and the row before leaves no stray captions; the next row's posters show below it.
+ */
+@Composable
+private fun PosterWall(
+    items: List<MediaItem>,
+    restoreKey: String? = null,
+    restore: androidx.compose.ui.focus.FocusRequester? = null,
+    onNearEnd: () -> Unit = {},
+    onFocused: (MediaItem) -> Unit = {},
+    onClick: (MediaItem) -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize().padding(top = 6.dp, end = Spacing.SafeHorizontal, bottom = 10.dp)
+            .background(LibraryGlass, LibraryGlassShape).border(1.dp, MagColors.Line, LibraryGlassShape),
+    ) {
+        com.magstrem.core.designsystem.ProvideTvScroll(remember { com.magstrem.core.designsystem.TvScroll.anchored(0f) }) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(118.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 30.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                itemsIndexed(items, key = { _, it -> it.key.encode() }, contentType = { _, _ -> "poster" }) { index, item ->
+                    if (index >= items.size - 12) LaunchedEffect(items.size) { onNearEnd() }
+                    com.magstrem.core.designsystem.ComposedPoster(
+                        title = item.title,
+                        imageUrl = item.posterUrl,
+                        art = item.posterRef(),
+                        badges = item.quality?.badges.orEmpty().take(1),
+                        rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
+                        subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
+                        progress = item.progress?.takeIf { !it.completed }?.fraction,
+                        width = 118.dp,
+                        onClick = { onClick(item) },
+                        modifier = (if (restore != null && item.key.encode() == restoreKey) Modifier.focusRequester(restore) else Modifier)
+                            .onFocusChanged { if (it.hasFocus) onFocused(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Search in this tab: a field (OK opens the keyboard), what is happening, and the titles found as a wall. */
+@Composable
+private fun SearchPane(s: LibraryUiState, onQuery: (String) -> Unit, onOpen: (MediaItem) -> Unit) {
+    val field = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { field.requestWhenReady() }
+    Column(Modifier.fillMaxSize().padding(top = 24.dp)) {
+        Text(
+            if (s.kind == LibraryKind.SERIES) "Search TV shows" else "Search movies",
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp), color = MagColors.Text,
+        )
+        com.magstrem.core.designsystem.TvTextField(
+            s.query, onQuery, "Title", Modifier.width(520.dp).padding(top = 12.dp).focusRequester(field),
+            placeholder = if (s.kind == LibraryKind.SERIES) "A show's name" else "A film's name",
+            imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+        )
+        val text = s.query.trim()
+        val results = s.results
+        Text(
+            when {
+                text.length < 2 -> "Type at least two letters; every source is searched."
+                s.searching || results == null -> "Searching…"
+                results.isEmpty() -> "Nothing found for \u201c$text\u201d."
+                else -> "${results.size} found for \u201c$text\u201d"
+            },
+            style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+        )
+        if (!results.isNullOrEmpty()) PosterWall(results, onClick = onOpen)
+    }
+}
+
 /** What the focused title is: name, rating, year, length, genres and the start of the plot. */
 @Composable
 private fun TitleHeader(m: MediaItem) {
     Column(Modifier.widthIn(max = 640.dp)) {
         Text(
-            listOfNotNull(m.title, m.year?.let { "($it)" }).joinToString(" "), style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
+            listOfNotNull(m.title, m.year?.takeIf { y -> !m.title.contains(y.toString()) }?.let { "($it)" }).joinToString(" "), style = MaterialTheme.typography.displaySmall.copy(fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold),
             color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            m.serverRating?.takeIf { it > 0 }?.let {
-                Text("%.1f".format(it), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Night,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(MagColors.Text).padding(horizontal = 6.dp, vertical = 2.dp))
-            }
-            m.contentRating?.let { OutlineBadge(it) }
-            Text(
-                listOfNotNull(m.year?.toString(), m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" } }, m.genres.take(3).joinToString(", ").ifBlank { null }).joinToString("  •  "),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextOnArt, maxLines = 1,
-            )
-            m.quality?.badges.orEmpty().take(2).forEach { OutlineBadge(it, color = MagColors.Sky) }
-        }
+        MetaChips(m, Modifier.padding(top = 10.dp))
         m.overview?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = MagColors.Mute, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+            Text(it, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, lineHeight = 19.sp), color = MagColors.TextOnArt, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -480,17 +568,29 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
 
 @Composable
 private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: () -> Unit) {
-    // The profiles' tab look: the chosen entry is a white pill with dark text.
+    // Glass style: the chosen entry is a tonal pill in the accent; the focused one is the usual white pill.
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     MagFocusSurface(
         onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(22.dp), border = null,
-        container = if (selected) Color.White else Color.Transparent,
+        container = if (selected) MagColors.Sky.copy(alpha = 0.18f) else Color.Transparent, interactionSource = source,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium), color = if (selected) MagColors.Night else MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (selected) MagColors.Night.copy(alpha = 0.7f) else MagColors.TextSecondary, maxLines = 1)
+            Text(
+                title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                color = when { focused -> MagColors.FocusText; selected -> MagColors.Sky; else -> MagColors.TextPrimary }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (focused) MagColors.FocusText.copy(alpha = 0.7f) else MagColors.TextSecondary, maxLines = 1)
         }
     }
 }
+
+/** The glass panels of the Movies and TV Shows tabs (the player's glass), a little lighter so the artwork reads through. */
+private val LibraryGlassShape = RoundedCornerShape(22.dp)
+private val LibraryGlass get() = MagColors.Glass.copy(alpha = 0.78f)
+
+/** How long typing pauses before a search goes out. */
+private const val SEARCH_SETTLE_MS = 350L
 
 /** How long the cursor rests on a title before the header and backdrop change to it. */
 private const val HERO_SETTLE_MS = 130L
