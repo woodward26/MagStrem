@@ -426,7 +426,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onFavourites = viewModel::selectFavourites,
                     onGroupQuery = viewModel::setGroupQuery,
                 )
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).clip(GuideGlassShape).background(GuideGlass).border(1.dp, MagColors.Line, GuideGlassShape)) {
                         if (s.placeholderWarning) FallbackStrip(s.guideProblem, onSource = viewModel::openSourcePanel)
                         else s.staleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) }
                         TimeHeader(
@@ -1029,7 +1029,7 @@ private fun CategoryColumn(
     LazyColumn(
         state = list,
         modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true).width(CATEGORY_COLUMN).fillMaxHeight()
-            .padding(end = 10.dp).clip(RoundedCornerShape(12.dp)).background(MagColors.S1.copy(alpha = 0.9f))
+            .padding(end = 10.dp).clip(GuideGlassShape).background(GuideGlass).border(1.dp, MagColors.Line, GuideGlassShape)
             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false }
             // Up at the top and Down at the bottom stay in the list.
             .focusProperties { onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange() } },
@@ -1139,7 +1139,7 @@ private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: G
     val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() } }
     // One band across the guide: the date and time over the channels, then the half-hour marks, and a small marker
     // where now is (the line under it runs down the grid).
-    Row(Modifier.fillMaxWidth().height(34.dp).background(MagColors.S2), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(34.dp).background(MagColors.overlay(0.05f)), verticalAlignment = Alignment.CenterVertically) {
         val today = dayLabel(viewStart, now) == "Today"
         Text(
             group ?: if (today) dateTimeLabel(now, fmt) else dayLabel(viewStart, now),
@@ -1228,7 +1228,7 @@ private fun GuideRow(
             .drawBehind { val h = 1.dp.toPx(); drawRect(MagColors.Line, topLeft = Offset(0f, size.height - h), size = Size(size.width, h)) },
     ) {
         Row(
-            Modifier.width(geometry.channelColumn).fillMaxHeight().background(if (rowFocused) MagColors.overlay(0.07f) else MagColors.S1.copy(alpha = 0.6f))
+            Modifier.width(geometry.channelColumn).fillMaxHeight().background(if (rowFocused) MagColors.overlay(0.07f) else Color.Transparent)
                 .padding(start = 8.dp, end = 8.dp, bottom = 1.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1265,9 +1265,9 @@ private fun GuideRow(
                 val ended = p != null && p.stopMillis <= now
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
                 val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
-                // Flat cells split by a hairline; the cursor's programme is a band of the selection colour with white
+                // Rounded glass tiles with a small gap; the cursor's programme is a tile of the selection colour with white
                 // text. The fill fades from cell to cell and is read while drawing, so a move repaints without recomposing.
-                val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.55f) else MagColors.S2.copy(alpha = 0.5f), MagMotion.quick(), label = "cell")
+                val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.55f) else MagColors.overlay(0.07f), MagMotion.quick(), label = "cell")
                 // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
                 val dimmed = !focused && p != null && ended && look.dimEnded && !replayable
                 Box(
@@ -1277,7 +1277,13 @@ private fun GuideRow(
                             clip = true
                             alpha = if (dimmed) com.magstrem.core.designsystem.ActiveTheme.tokens.pastProgramDim else 1f
                         }
-                        .drawBehind { drawRect(fill.value) }
+                        .drawBehind {
+                            val gx = 2.dp.toPx(); val gy = 3.dp.toPx()
+                            drawRoundRect(
+                                fill.value, topLeft = Offset(gx, gy), size = Size((size.width - 2 * gx).coerceAtLeast(0f), (size.height - 2 * gy).coerceAtLeast(0f)),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                            )
+                        }
                         .padding(horizontal = 10.dp),
                 ) {
                     Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1458,3 +1464,7 @@ private fun CellBadge(text: String, color: Color) {
         modifier = Modifier.border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
     )
 }
+
+/** The guide's glass panels (the player's glass), a little lighter so the screen behind reads through. */
+private val GuideGlassShape = RoundedCornerShape(22.dp)
+private val GuideGlass get() = MagColors.Glass.copy(alpha = 0.78f)
