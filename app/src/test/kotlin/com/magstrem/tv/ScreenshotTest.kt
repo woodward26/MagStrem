@@ -2184,6 +2184,42 @@ class ScreenshotTest {
         runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, true) }
     }
 
+    @Test fun `tv shows - a series becomes a 24-7 channel from its title page`() {
+        seed()
+        runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
+        waitFor("Live now", 20_000)
+        open("TV Shows")
+        waitFor("The Lighthouse Keepers", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        waitFor("Featured shows", 20_000)
+        step(Key.DirectionRight)
+        step(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        waitFor("Season 2", 20_000)
+        waitFor("24/7 channel", 10_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // From Play along the hero's buttons to 24/7 channel, as on the remote.
+        compose.waitUntil(10_000) { focused().contains("Play S1 E1") }
+        step(Key.DirectionRight) // Sources
+        assertThat(step(Key.DirectionRight).label()).contains("24/7 channel")
+        press(Key.DirectionCenter)
+        waitFor("In order from S1 E1", 10_000)
+        compose.waitUntil(5_000) { focused().contains("In order from S1 E1") } // the panel takes the cursor
+        shot("10c-series-channel-ask")
+        press(Key.DirectionCenter)
+        waitFor("Channel made", 20_000)
+        // The first episode is on from the moment the channel is made.
+        assertThat(compose.onAllNodesWithText("On now: S1 E1", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        compose.waitUntil(5_000) { focused().contains("Watch now") }
+        shot("10d-series-channel-made")
+        val made = runBlocking { customTv.observe().first() }
+        assertThat(made.map { it.name }).contains("The Lighthouse Keepers 24/7")
+        step(Key.DirectionRight)
+        press(Key.DirectionCenter) // Done
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Channel made").fetchSemanticsNodes().isEmpty() }
+        runBlocking { made.forEach { customTv.delete(it.id) } }
+    }
+
     @Test fun `d-pad - live guide, on demand and settings`() {
         seed()
         waitFor("Live now", 20_000)
