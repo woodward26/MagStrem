@@ -15,7 +15,7 @@ lint, but has not been run.
 - Layout, sizes, the channel column and every remote path are unchanged.
 - Tests: the guide screen tests and renders pass unchanged. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: 799 tests, 0 failures; lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.72.0 (2026-12-01): guide groups and the guide warning
 
