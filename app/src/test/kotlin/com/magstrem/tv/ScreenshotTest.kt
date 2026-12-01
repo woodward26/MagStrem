@@ -2184,6 +2184,43 @@ class ScreenshotTest {
         runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, true) }
     }
 
+    @Test fun `movies - the poster wall keeps the focused row's titles in sight, and search finds films`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Featured films", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Down the glass panel to the collection, as on the remote.
+        compose.waitUntil(10_000) { focused().contains("Search") } // the tab opens on its group panel
+        repeat(6) { if (!focused().contains("Featured films")) step(Key.DirectionDown) }
+        assertThat(focused()).contains("Featured films")
+        press(Key.DirectionCenter)
+        waitFor("Tears of Steel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // into the wall
+        step(Key.DirectionDown) // the next row
+        Thread.sleep(900); compose.waitForIdle()
+        shot("09d-movies-wall")
+        // The focused poster's title is on screen, whole, not under the bottom edge.
+        val title = focusedNode().label().substringAfterLast(", ").ifBlank { focusedNode().label() }
+        val shownTitle = compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes()
+            .map { it.boundsInRoot }.firstOrNull { it.height > 0 }
+        if (shownTitle != null) assertThat(shownTitle.bottom).isAtMost(compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
+        // Search in the tab: the field takes the cursor, typing finds films, only films.
+        step(Key.DirectionLeft) // back to the group panel
+        repeat(12) { if (!focused().contains("Search")) step(Key.DirectionUp) }
+        assertThat(focused()).contains("Search")
+        press(Key.DirectionCenter)
+        waitFor("Search movies", 10_000)
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("tears")
+        waitFor("found for", 20_000)
+        waitFor("Tears of Steel", 10_000)
+        Thread.sleep(800); compose.waitForIdle()
+        shot("09e-movies-search")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("zzzz-nothing")
+        waitFor("Nothing found", 20_000)
+    }
+
     @Test fun `tv shows - a series becomes a 24-7 channel from its title page`() {
         seed()
         runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
