@@ -104,7 +104,7 @@ internal fun LazyListScope.appearancePane(state: SettingsUiState, viewModel: Set
         val t = state.settings.osdTimeoutSeconds
         SettingRow("On screen after changing channel", osdTimeoutLabel(t), onClick = { viewModel.setOsdTimeout(OSD_TIMEOUTS[(OSD_TIMEOUTS.indexOf(t).coerceAtLeast(0) + 1) % OSD_TIMEOUTS.size]) })
     }
-    item { SettingRow("Channel details", a.osdPosition.label, onClick = { set { it.copy(osdPosition = it.osdPosition.next(OsdPosition.entries)) } }, subtitle = "At the top of the picture, or just above the controls at the bottom.") }
+    item { SettingRow("Channel details", a.osdPosition.label, onClick = { set { it.copy(osdPosition = it.osdPosition.next(OsdPosition.entries)) } }, subtitle = "In the glass panel with the controls at the bottom, or on their own card at the top of the picture.") }
     item {
         SettingRow(
             "Shade behind the banner", a.osdBackdrop.label, onClick = { set { it.copy(osdBackdrop = it.osdBackdrop.next(OsdBackdrop.entries)) } },
