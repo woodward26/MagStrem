@@ -21,7 +21,7 @@ lint, but has not been run.
 - Tests: title matching (3), the wall and search by remote (captions in sight, a film found, nothing found), the
   existing Movies / TV Shows screen tests. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: 798 tests, 0 failures; lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.70.0 (2026-12-01): the side rail in the glass style
 
