@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.68.0 (2026-12-01): skip ads in recordings
+
+- **When a recording finishes**, this TV looks it over for ad breaks (nothing is sent anywhere); a recording made
+  before this version is looked over the first time it is played. One recording at a time, in the background.
+- **How breaks are found:** the channel's own SCTE-35 ad markers when the stream kept them (exact; many IPTV panels
+  strip them). Otherwise a guess: a moment of black picture (a keyframe far smaller than the recording's usual one)
+  that lines up with silence marks a boundary, and two or more ad-length spots in a row (whole multiples of 5 s,
+  20 s to 10 min in all) make a break. When the TV has no decoder for the recording's sound, the picture alone is
+  used. A programme cut that looks the same can be mistaken for a break.
+- **In the player:** a Skip ad button during a break (the same button as Skip intro). Settings → Timing → Ad
+  breaks in recordings: Skip ad button (default), Skip by itself (each break once, with a notice saying how long
+  it was), or Off. The result is kept in a small file beside the recording and deleted with it.
+- Tests: the detector on a real ffmpeg recording (black + silence around two 15 s spots) and on built SCTE-35
+  streams (splice_insert, time_signal); spot rules; the saved file; silence spans; the repository end to end under
+  Robolectric (picture-only, as Robolectric has no audio decoder). Not run on a TV: the audio decode step, the
+  button and skipping by itself in the player.
+
+Gate: GATE_PENDING
+
 ## 0.67.0 (2026-12-01): the live player in the glass style
 
 From the hybrid concept (Apple-style glass and depth, Material colour and pills), for the live player only.
