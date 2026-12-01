@@ -95,6 +95,7 @@ class VodPlayerViewModel @Inject constructor(
     private val skipSegments: com.magstrem.core.data.SkipSegmentsRepository,
     private val openSubtitles: com.magstrem.core.data.subtitles.OpenSubtitlesRepository,
     private val customTv: com.magstrem.core.data.customtv.CustomTvRepository,
+    private val adBreaks: com.magstrem.core.data.recording.AdBreakRepository,
 ) : ViewModel() {
     /** Playing one of the viewer's own channels (Custom TV): titles follow its schedule, tuned in mid-title. */
     private var customChannel: com.magstrem.core.data.customtv.CustomChannel? = null
@@ -141,6 +142,7 @@ class VodPlayerViewModel @Inject constructor(
                 val c = _controller.value ?: continue
                 if (c.isPlaying) playedMs += 1_000
                 _ui.update { it.copy(positionMs = c.positionMs, durationMs = c.durationMs, activeSkip = com.magstrem.data.metadata.IntroDbClient.active(it.skips, c.positionMs)) }
+                autoSkipAd(c)
                 // Once the duration is known (it tells the database which cut this is): look the title's segments up.
                 if (!skipsAsked && (c.durationMs ?: 0) > 0) { skipsAsked = true; lookUpSkips(c.durationMs) }
                 scrobble?.tick(c.isPlaying, c.positionMs, c.durationMs)
@@ -207,8 +209,9 @@ class VodPlayerViewModel @Inject constructor(
     private var skipShow: MediaItem? = null
 
     private fun lookUpSkips(durationMs: Long?) = viewModelScope.launch {
-        if (!settings.current().skipSegments) return@launch
         val item = _ui.value.item ?: return@launch
+        if (item.key.sourceId == MediaKey.RECORDINGS_SOURCE) { lookUpAdBreaks(item); return@launch }
+        if (!settings.current().skipSegments) return@launch
         val episode = item.type == MediaType.EPISODE
         // An episode is looked up through its series' ids, with its season and number.
         val ids = if (episode) skipShow else item
@@ -216,7 +219,30 @@ class VodPlayerViewModel @Inject constructor(
         _ui.update { if (it.item?.key == item.key) it.copy(skips = found) else it }
     }
 
-    /** Jumps past the intro / recap / credits the playhead is in. */
+    /** Skip ad by itself (Settings → Ad breaks in recordings); each break once, so seeking back into one stays. */
+    private var autoSkipAds = false
+    private val adsSkipped = HashSet<Long>()
+
+    /** A recording's ad breaks, found on this TV after it finished; an older recording is looked over on its first play. */
+    private suspend fun lookUpAdBreaks(item: MediaItem) {
+        val mode = settings.current().adBreaks
+        if (mode == com.magstrem.core.model.AdBreakMode.OFF) return
+        val scan = runCatching { adBreaks.breaks(item.key.itemId.toLong()) }.getOrNull() ?: return
+        autoSkipAds = mode == com.magstrem.core.model.AdBreakMode.AUTO
+        adsSkipped.clear()
+        val found = scan.breaks.map { com.magstrem.data.metadata.SkipSegment(com.magstrem.data.metadata.SkipKind.AD, it.startMs, it.endMs) }
+        _ui.update { if (it.item?.key == item.key) it.copy(skips = found) else it }
+    }
+
+    private fun autoSkipAd(c: LivePlayerController) {
+        val seg = _ui.value.activeSkip ?: return
+        if (!autoSkipAds || seg.kind != com.magstrem.data.metadata.SkipKind.AD || !adsSkipped.add(seg.startMs)) return
+        c.seekTo(seg.endMs)
+        val s = (seg.endMs - seg.startMs) / 1000
+        _ui.update { it.copy(activeSkip = null, notice = "Skipped an ad break (${s / 60}:${"%02d".format(s % 60)})") }
+    }
+
+    /** Jumps past the intro / recap / credits (or, in a recording, the ad break) the playhead is in. */
     fun skipSegment() {
         val seg = _ui.value.activeSkip ?: return
         _controller.value?.seekTo(seg.endMs)
