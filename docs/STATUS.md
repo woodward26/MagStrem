@@ -20,7 +20,7 @@ lint, but has not been run.
   recipe stored and read back; the title page panel by remote (24/7 channel → In order → Channel made → Done).
   Not run on a TV or against a real provider's series.
 
-Gate: GATE_PENDING
+Gate: 794 tests, 0 failures; lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.68.0 (2026-12-01): skip ads in recordings
 
