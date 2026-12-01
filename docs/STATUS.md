@@ -24,7 +24,7 @@ lint, but has not been run.
   Robolectric (picture-only, as Robolectric has no audio decoder). Not run on a TV: the audio decode step, the
   button and skipping by itself in the player.
 
-Gate: GATE_PENDING
+Gate: 790 tests, 0 failures; lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.67.0 (2026-12-01): the live player in the glass style
 
