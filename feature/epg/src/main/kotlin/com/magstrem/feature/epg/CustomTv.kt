@@ -133,7 +133,7 @@ fun CustomTvScreen(onPlay: (Long) -> Unit, onBack: () -> Unit, viewModel: Custom
     ) {
         Column(Modifier.width(420.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("My channels", style = MaterialTheme.typography.headlineMedium)
-            Text("Channels made from your film library. They play around the clock: tune in and the film is already running.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            Text("Channels made from your library: films by genre or a word in the title, or a whole series (open the series and choose 24/7 channel). They play around the clock: tune in and it is already running.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
             MagButton("New channel", viewModel::startCreating, Modifier.then(if (ui.rows.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(ui.rows, key = { it.channel.id }) { row ->
