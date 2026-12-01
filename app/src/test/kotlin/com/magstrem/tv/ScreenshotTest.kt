@@ -481,12 +481,15 @@ class ScreenshotTest {
         press(Key.DirectionRight)
         Thread.sleep(1200); compose.waitForIdle()
         shot("04-guide-moved")
+        // A working guide: channels the provider has no listings for show name blocks, with no warning strip.
+        assertThat(compose.onAllNodesWithText("Check guide source", substring = true).fetchSemanticsNodes()).isEmpty()
         // Find a programme: from the groups column, type part of a title, pick it, and the grid is on it.
         repeat(8) { if (!focused().contains("All channels") && !focused().startsWith("Sports")) press(Key.DirectionLeft) }
         Thread.sleep(700); compose.waitForIdle()
         var findGuard = 0
-        while (!focused().startsWith("Find a programme") && findGuard++ < 24) press(Key.DirectionDown)
-        check(focused().startsWith("Find a programme")) { "Down the groups column should reach Find a programme, got ${focused()}" }
+        // "More" is at the top of the groups column.
+        while (!focused().startsWith("Find a programme") && findGuard++ < 24) press(Key.DirectionUp)
+        check(focused().startsWith("Find a programme")) { "Up the groups column should reach Find a programme, got ${focused()}" }
         press(Key.DirectionCenter)
         waitFor("Part of the title", 5_000)
         compose.onNodeWithContentDescription("Part of the title").performTextInput("dune")
@@ -1116,7 +1119,9 @@ class ScreenshotTest {
         runBlocking { epg.observeSources().first().filter { it.lastError == null }.forEach { epg.setSourceEnabled(it.id, false) } }
         waitFor("Live now", 20_000)
         open("Live guide")
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // The guide itself is the problem here, so the strip says what is wrong.
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Check guide source", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("Guide address failed", substring = true).fetchSemanticsNodes()).isNotEmpty()
         Thread.sleep(1200); compose.waitForIdle()
         // Every row is filled with placeholder blocks named after the channel; nothing claims to be a programme.
         assertThat(compose.onAllNodesWithText("Guide address failed", substring = true).fetchSemanticsNodes()).isNotEmpty()
@@ -1132,7 +1137,7 @@ class ScreenshotTest {
         press(Key.Back)
         Thread.sleep(600); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Update guide now").fetchSemanticsNodes()).isEmpty()
-        assertThat(compose.onAllNodesWithText("Placeholder guide", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("Check guide source", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
     @Test fun `guide adaptive header - a sports group shows the live scores and next games beside the preview`() {
@@ -1235,11 +1240,11 @@ class ScreenshotTest {
         open("Live guide")
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        // Left to the groups, down to "Catch-up guide" at the end of the list, OK.
+        // Left to the groups, up to "Catch-up guide" in More at the top of the list, OK.
         press(Key.DirectionLeft)
         Thread.sleep(600); compose.waitForIdle()
-        repeat(40) { if (!focused().startsWith("Catch-up guide")) { press(Key.DirectionDown); Thread.sleep(80) } }
-        check(focused().startsWith("Catch-up guide")) { "the groups should end with Catch-up guide, got ${focused()}" }
+        repeat(40) { if (!focused().startsWith("Catch-up guide")) { press(Key.DirectionUp); Thread.sleep(80) } }
+        check(focused().startsWith("Catch-up guide")) { "More at the top should hold Catch-up guide, got ${focused()}" }
         press(Key.DirectionCenter)
         waitFor("Catch-up channels", 15_000)
         Thread.sleep(1500); compose.waitForIdle()
@@ -1280,6 +1285,12 @@ class ScreenshotTest {
         check(focused().contains("LIVE")) { "entering the list should land on the programme on now, got ${focused()}" }
         press(Key.DirectionUp)
         Thread.sleep(400); compose.waitForIdle()
+        // Just after midnight the programme on now is today's first (it began yesterday), so nothing aired sits above it
+        // today: the archive playback below is then checked on another run.
+        if (!focused().contains("Replay") && java.time.LocalTime.now().hour == 0) {
+            System.err.println("Catch-up guide: just after midnight, nothing aired above the programme on now today; replay not checked")
+            return
+        }
         check(focused().contains("Replay")) { "the programme before the one on now should be replayable, got ${focused()}" }
         System.err.println("FOCUSED before OK: " + focused())
         press(Key.DirectionCenter)
