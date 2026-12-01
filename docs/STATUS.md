@@ -7,6 +7,16 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.70.0 (2026-12-01): the side rail in the glass style
+
+- The side rail is a floating glass capsule (the same glass as the live player's panel), as tall as its icons,
+  instead of a dark band down the whole side. The section on screen is a tonal pill with its marker; the focused
+  item's name shows in a small glass label beside it.
+- Width, focus, the remote paths in and out of the rail, and every screen beside it are unchanged.
+- Tests: the main screens and rail renders and their remote-navigation checks pass. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.69.0 (2026-12-01): a 24/7 channel from a series
 
 - **On a series' page**, 24/7 channel makes one of your own channels (Guide → My channels) that plays the series
