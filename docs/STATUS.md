@@ -15,7 +15,7 @@ lint, but has not been run.
 - Width, focus, the remote paths in and out of the rail, and every screen beside it are unchanged.
 - Tests: the main screens and rail renders and their remote-navigation checks pass. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: 794 tests, 0 failures; lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.69.0 (2026-12-01): a 24/7 channel from a series
 
