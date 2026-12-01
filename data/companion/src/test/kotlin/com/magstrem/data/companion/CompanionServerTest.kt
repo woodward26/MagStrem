@@ -115,7 +115,8 @@ class CompanionServerTest {
 
         val old = c.envelope("echo", counter = 1) // counter already used
         assertThat(http("POST", "/api/rpc", old).code).isEqualTo(409)
-        val tampered = json(c.envelope("echo")).let { o -> buildJsonObject { o.forEach { (k, v) -> if (k == "ct") put(k, "00" + v.jsonPrimitive.content.drop(2)) else put(k, v) } } }
+        // One ciphertext byte flipped (always a change: overwriting it with 00 left it as it was 1 time in 256).
+        val tampered = json(c.envelope("echo")).let { o -> buildJsonObject { o.forEach { (k, v) -> if (k == "ct") v.jsonPrimitive.content.let { ct -> put(k, "%02x".format(ct.take(2).toInt(16) xor 0xff) + ct.drop(2)) } else put(k, v) } } }
         assertThat(http("POST", "/api/rpc", tampered.toString()).code).isEqualTo(401)
 
         // The code pairs one device only: it was replaced after success.
