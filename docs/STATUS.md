@@ -24,7 +24,7 @@ From the hybrid concept (Apple-style glass and depth, Material colour and pills)
   picture behind (Android does not blur a video behind a panel cheaply).
 - Tests: the player screen tests and remote-navigation tests pass unchanged apart from the renders. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate: 778 tests, 777 passed in the full run; the one failure (SportsRepositoryTest) was the test itself at 00:19 UTC (a fixture one minute after kickoff crossed midnight), fixed and its suite re-run 4/4. Lint, release build, 16 KB alignment, Hilt mapping and semgrep (0 new) clean.
 
 ## 0.66.0 (2026-11-30): ideas from OpenStrm 2.1.5 and PureFusion's release notes
 
