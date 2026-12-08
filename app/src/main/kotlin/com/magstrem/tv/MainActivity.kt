@@ -217,8 +217,13 @@ class MainActivity : ComponentActivity() {
                 if (com.magstrem.core.designsystem.ActiveTheme.tokens != tokens) com.magstrem.core.designsystem.ActiveTheme.tokens = tokens
                 if (com.magstrem.core.designsystem.TypeScale.scale != fontScale) com.magstrem.core.designsystem.TypeScale.scale = fontScale
             }
+            // Screen density: the whole interface is drawn at this share of its designed size, so more fits on the TV.
+            val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+            val scale = appearance.screenDensity.scale
+            val density = remember(baseDensity, scale) { androidx.compose.ui.unit.Density(baseDensity.density * scale, baseDensity.fontScale) }
             MagStremTheme {
                 androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides density,
                     com.magstrem.core.designsystem.LocalAppearance provides appearance,
                     com.magstrem.core.designsystem.LocalChannelRowDensity provides appearance.channelRows,
                     com.magstrem.core.designsystem.LocalHomeRowDensity provides appearance.homeRows,
