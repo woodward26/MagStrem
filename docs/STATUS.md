@@ -7,6 +7,26 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.74.0 (2026-12-08): the guide redesigned
+
+- **Day tabs** over the guide: Live TV and the group, then the days it holds (up to two back into the catch-up archive,
+  four ahead); OK jumps the grid to that day at the same time of day. The clock sits at the right.
+- **The header:** the programme's artwork behind the words, the title, its times with a progress bar and the minutes
+  left ("~3 min left"), the channel line and two lines of plot.
+- **On the right:** the picture (the channel playing in the guide) and the cursor's channel as a timeline from its
+  programme on: times and titles, the one on now with its progress.
+- **Cleaner rows with more in them:** channel number and logo (the name is in the header and the side panel, and
+  read out as a label), programmes as two-line glass tiles with their times, the cursor's tile outlined in white,
+  and a red now line with the time in a red pill. Rows are taller by default (Standard 46 dp; Compact stays one line).
+- **Back in time on catch-up channels:** Left walks back into what has aired, one programme per press, to the start
+  of the channel's archive; OK plays it from the archive. Back returns to now, and Back again opens the groups.
+- **Smooth scrolling:** moving in time slides the grid to its new start (a quarter of a second) instead of jumping.
+- Fixed: the groups column did not land on the group shown on a long list since More moved to the top (0.72.0).
+- Tests: day tabs (unit); the guide screen and remote tests updated for the new layout and the new Left; 15 guide
+  screen tests pass. Not run on a TV.
+
+Gate: GATE_PENDING
+
 ## 0.73.0 (2026-12-01): the live guide in the glass style
 
 - The guide's groups column and grid sit on rounded glass panels (the same glass as the player, side bar, Movies and
