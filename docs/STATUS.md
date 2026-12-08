@@ -25,7 +25,11 @@ lint, but has not been run.
 - Tests: day tabs (unit); the guide screen and remote tests updated for the new layout and the new Left; 15 guide
   screen tests pass. Not run on a TV.
 
-Gate: GATE_PENDING
+Gate (local, on a fresh build machine): 801 tests, 800 passed in the full run; the one failure (main screens: the
+Sports hub's scoreboard not yet shown, timing of the demo game) passed on a re-run with the Sports hub test (2/2). Lint
+found one error in the new day tabs (LocalDate.ofInstant needs Android 14), fixed; the guide's lint re-run is clean.
+Release build OK; semgrep 0 new. The release APK is signed by the GitHub workflow (release key in the repository's
+secrets), which is fixed in this version to build its generated code before the tests.
 
 ## 0.73.0 (2026-12-01): the live guide in the glass style
 
