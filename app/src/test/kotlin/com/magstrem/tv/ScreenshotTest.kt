@@ -119,6 +119,9 @@ class ScreenshotTest {
 
     @After fun stop() { DemoContent.serveLive = false; server.close() }
 
+    /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
+    private fun guideToGroups() = repeat(3) { if (focused().startsWith("|@")) { press(Key.Back); Thread.sleep(300); compose.waitForIdle(); System.err.println("GROUPS-BACK focused=" + focused()) } }
+
     private fun waitFor(text: String, timeout: Long = 15_000) =
         runCatching { compose.waitUntil(timeout) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             // What was on screen instead, to read the failure without re-running.
@@ -462,9 +465,10 @@ class ScreenshotTest {
         check(groupsWidth() < 1f) { "the groups column should fold away in the grid, width ${groupsWidth()}" }
         assertThat(compose.onAllNodesWithText("  ·  ", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03c-guide-groups-folded")
-        repeat(4) { if (!focused().contains("All channels") && !focused().startsWith("Sports")) press(Key.DirectionLeft) }
+        // ESPN has a catch-up archive, so Left walks back in time there; Back (to now, then the groups) brings them back.
+        repeat(4) { if (groupsWidth() < 100f) { press(Key.Back); Thread.sleep(300); compose.waitForIdle() } }
         Thread.sleep(700); compose.waitForIdle()
-        check(groupsWidth() > 100f) { "Left should unfold the groups, width ${groupsWidth()}, focused ${focused()}" }
+        check(groupsWidth() > 100f) { "Back should unfold the groups, width ${groupsWidth()}, focused ${focused()}" }
         press(Key.DirectionRight)
         Thread.sleep(700); compose.waitForIdle()
         // A look of the viewer's own: no numbers, compact rows, three hours, start times, one-line header.
@@ -484,7 +488,7 @@ class ScreenshotTest {
         // A working guide: channels the provider has no listings for show name blocks, with no warning strip.
         assertThat(compose.onAllNodesWithText("Check guide source", substring = true).fetchSemanticsNodes()).isEmpty()
         // Find a programme: from the groups column, type part of a title, pick it, and the grid is on it.
-        repeat(8) { if (!focused().contains("All channels") && !focused().startsWith("Sports")) press(Key.DirectionLeft) }
+        guideToGroups()
         Thread.sleep(700); compose.waitForIdle()
         var findGuard = 0
         // "More" is at the top of the groups column.
@@ -792,7 +796,7 @@ class ScreenshotTest {
         // Right into later programmes, then Back: the cursor comes back to now and stays in the grid.
         // (The header's title, top right of the picture, names the programme under the cursor.)
         fun headerTitle() = compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.top < 120f && it.boundsInRoot.left > 700f && it.boundsInRoot.left < 900f }
+            .filter { it.boundsInRoot.top in 95f..200f && it.boundsInRoot.left < 320f }
             .firstNotNullOfOrNull { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.firstOrNull()?.text }
         compose.waitUntil(5_000) { focused().startsWith("|@") }
         val onNow = headerTitle()
@@ -856,7 +860,7 @@ class ScreenshotTest {
         press(Key.DirectionUp)
         Thread.sleep(800); compose.waitForIdle()
         check(focused().startsWith("All channels")) { "Up from Favourites should reach All channels, got ${focused()}" }
-        compose.waitUntil(10_000) { shown("Sky Sports Premier League") }
+        compose.waitUntil(10_000) { shown("Sky Sports Premier League") || compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sky Sports Premier League")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {
@@ -874,8 +878,10 @@ class ScreenshotTest {
         fun settle(ms: Long = 700) { Thread.sleep(ms); compose.waitForIdle() }
         fun holdOk() = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
 
-        // Into the groups, down to Sports, OK: the grid shows Sports in its playlist order (ESPN first).
-        repeat(6) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        // Into the groups (Back: Left walks back in time on a catch-up channel), down to Sports, OK: the grid shows Sports
+        // in its playlist order (ESPN first).
+        guideToGroups()
+        repeat(6) { if (!focused().startsWith("All channels")) press(Key.DirectionUp) }
         settle()
         press(Key.DirectionDown)
         settle()
@@ -1158,7 +1164,7 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("LAL", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03k-guide-sports-header")
         // Back to All channels: the plain header again.
-        press(Key.DirectionLeft)
+        guideToGroups()
         Thread.sleep(600); compose.waitForIdle()
         repeat(10) { if (!focused().startsWith("All channels")) { press(Key.DirectionUp); Thread.sleep(150) } }
         press(Key.DirectionCenter)
@@ -1179,7 +1185,7 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         repeat(9) { press(Key.DirectionUp) }
         Thread.sleep(1200); compose.waitForIdle()
-        val selected = compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("ESPN")))
+        val selected = compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("ESPN") or androidx.compose.ui.test.hasContentDescription("ESPN")))
         assertThat(selected.fetchSemanticsNodes()).isNotEmpty()
         // The header has folded to its title line: the description under it is gone.
         shot("03i-guide-polish-espn")
@@ -1403,7 +1409,7 @@ class ScreenshotTest {
         shot("05e-sports-highlights")
     }
 
-    @Test fun `catch-up - Left on a catch-up channel reaches the categories, Back walks up the guide, the archive opens from the details`() {
+    @Test fun `catch-up - Left on a catch-up channel walks back in time, Back returns to now then the categories, the archive opens from the details`() {
         seed()
         waitFor("Live now", 20_000)
         open("Live guide")
@@ -1413,15 +1419,17 @@ class ScreenshotTest {
         repeat(9) { press(Key.DirectionDown) }
         Thread.sleep(800); compose.waitForIdle()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
-        // Left from the programme on now goes to the categories at once: never back through the archive.
+        // Left from the programme on now walks back into what has aired (the channel has an archive): the cursor stays
+        // in the grid, on a programme marked as playable from the archive.
         press(Key.DirectionLeft)
         Thread.sleep(800); compose.waitForIdle()
-        check(focused().startsWith("All channels")) { "Left on a catch-up channel should reach the categories, got ${focused()}" }
+        check(!focused().startsWith("All channels")) { "Left on a catch-up channel should walk back in time, got ${focused()}" }
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Catch-up")).fetchSemanticsNodes()).isNotEmpty()
         shot("03e-guide-catchup-left")
-        // Right returns to the grid; Back from the grid moves to the categories and stays in the guide.
-        press(Key.DirectionRight)
+        // Back returns to now; Back again moves to the categories and stays in the guide.
+        press(Key.Back)
         Thread.sleep(800); compose.waitForIdle()
-        check(!focused().startsWith("All channels")) { "Right should return to the grid, got ${focused()}" }
+        check(!focused().startsWith("All channels")) { "Back in the archive should return to now, got ${focused()}" }
         press(Key.Back)
         Thread.sleep(800); compose.waitForIdle()
         check(focused().startsWith("All channels")) { "Back in the grid should move to the categories, got ${focused()}" }
