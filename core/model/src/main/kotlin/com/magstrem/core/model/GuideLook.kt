@@ -1,7 +1,7 @@
 package com.magstrem.core.model
 
 /** Height of a guide row. */
-enum class GuideRowSize(val label: String, val heightDp: Int) { COMPACT("Compact", 30), STANDARD("Standard", 36), LARGE("Large", 46), EXTRA_LARGE("Extra large", 58) }
+enum class GuideRowSize(val label: String, val heightDp: Int) { COMPACT("Compact", 30), STANDARD("Standard", 46), LARGE("Large", 54), EXTRA_LARGE("Extra large", 64) }
 
 /**
  * How much the guide fits on screen, independent of the channel-list rows: Dense (more rows, one-line titles)
