@@ -1,7 +1,6 @@
 package com.magstrem.feature.epg
 
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -22,7 +21,7 @@ internal object GuideDays {
     /** "Now" for today, "Yesterday", "Tomorrow", else the weekday and date ("Wed 10"). */
     fun label(dayStart: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         val day = Instant.ofEpochMilli(dayStart).atZone(zone).toLocalDate()
-        return when (ChronoUnit.DAYS.between(LocalDate.ofInstant(Instant.ofEpochMilli(now), zone), day)) {
+        return when (ChronoUnit.DAYS.between(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), day)) {
             0L -> "Now"
             -1L -> "Yesterday"
             1L -> "Tomorrow"
