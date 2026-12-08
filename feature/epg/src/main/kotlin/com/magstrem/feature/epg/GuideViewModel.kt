@@ -829,11 +829,12 @@ class GuideViewModel @Inject constructor(
         val slots = slotsFor(s.focusRow)
         val i = GuideLayout.indexAt(slots, s.focusAnchor)
         val target = slots.getOrNull(i + delta) ?: return false
-        // Left never walks from the present into the past (a catch-up archive can reach back days): from the programme on
-        // now it returns false, and the screen moves to the categories. The archive is entered on purpose
-        // ([browseArchive]: the details panel's "Earlier programmes", or the rewind key) and browsed from there.
+        // On a channel with a catch-up archive Left walks on into what has aired, one programme per press, back to the start
+        // of the archive (then it returns false and the screen moves to the categories). A channel without one has no past
+        // to show: from the programme on now Left returns false at once.
         val now = System.currentTimeMillis()
-        if (delta < 0 && target.stop <= now && !s.archive) return false
+        val catchup = (s.rows.getOrNull(s.focusRow)?.primary?.catchupDays ?: 0) > 0
+        if (delta < 0 && target.stop <= now && !s.archive && !catchup) return false
         _state.update { it.copy(archive = target.stop <= now, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
     }
@@ -854,6 +855,22 @@ class GuideViewModel @Inject constructor(
         val target = slots.getOrNull(i - 1)?.takeIf { it.stop <= System.currentTimeMillis() } ?: return false
         _state.update { it.copy(details = null, archive = true, focusAnchor = target.start, viewStart = GuideLayout.viewStartFor(target, it.viewStart, it.span, minOf(it.archiveFrom, it.from), it.to)) }
         return true
+    }
+
+    /**
+     * The day tabs: the same time of day as now on the day starting at [dayStartMs] (today: now itself), kept inside what
+     * the guide holds, from the oldest catch-up archive to the last day downloaded.
+     */
+    fun jumpToDay(dayStartMs: Long) {
+        val now = System.currentTimeMillis()
+        val zone = java.time.ZoneId.systemDefault()
+        val todayStart = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        if (dayStartMs == todayStart) { jumpToNow(); return }
+        val s = _state.value
+        val lo = minOf(s.archiveFrom, s.from)
+        val anchor = (dayStartMs + (now - todayStart)).coerceIn(lo, maxOf(lo, s.to - 1))
+        _state.update { it.copy(archive = anchor < now, focusAnchor = anchor, viewStart = GuideLayout.floorToHalfHour(anchor).coerceIn(lo, maxOf(lo, it.to - it.span))) }
+        ensureLoaded()
     }
 
     fun jumpToNow() {
