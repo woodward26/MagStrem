@@ -898,7 +898,7 @@ class ScreenshotTest {
         shot("03p-guide-group-options")
         // Order: default → Playlist order → Channel number → Name A–Z.
         repeat(3) { press(Key.DirectionCenter); settle(400) }
-        check(shown("Name A–Z")) { "three OKs on Channel order should reach Name A–Z" }
+        check(shown("Name A–Z")) { shot("zz-group-order"); "three OKs on Channel order should reach Name A–Z, focused ${focused()}" }
         check(shown("103  CBS")) { "Name A–Z should put CBS first in Sports" }
 
         // The playlist's guide time: Right along the buttons to +30 min, shown in the panel; No change puts it back.
@@ -1025,7 +1025,7 @@ class ScreenshotTest {
         assertWithMessage("$what: landed on '${n.label()}', the line starts with '${line(n).first().label()}'").that(n.label()).isEqualTo(line(n).first().label())
 
     /**
-     * Densities and themes rendered: six cards per row on Home (Netflix-style dense option), compact channel rows,
+     * Densities and themes rendered: six cards per row on Home (the dense option), compact channel rows,
      * a comfortable guide with two-line titles, and a ring-focus theme.
      */
     @Test fun `appearance - six per row, compact channel rows, comfortable guide, ring theme`() {
@@ -1043,7 +1043,9 @@ class ScreenshotTest {
         // Cards of this shelf fully on screen: exactly six fit between the safe-area paddings.
         val shelf = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
             .filter { kotlin.math.abs(it.boundsInRoot.center.y - card.boundsInRoot.center.y) < 14f && kotlin.math.abs(it.size.width - card.size.width) < 8 }
-        val visible = shelf.filter { it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= 1920f - 96f + 4f }
+        // The safe-area padding is 48 dp at the screen density in use.
+        val pad = 48f * compose.density.density * com.magstrem.core.model.ScreenDensity.STANDARD.scale
+        val visible = shelf.filter { it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= 1920f - pad + 4f }
         assertWithMessage("cards on the first shelf: ${shelf.map { it.boundsInRoot }}").that(visible.size).isEqualTo(6)
         shot("30-home-six-up-classic-teal")
         open("Live guide")
@@ -1708,6 +1710,7 @@ class ScreenshotTest {
         assertThat(shown("IN LIBRARY")).isTrue()
         Thread.sleep(400); compose.waitForIdle()
         shot("60a-actor-known-for")
+        scrollToText("Read more") // the biography is above: back up to it
         activate("Read more")
         waitFor("Show less")
         shot("60b-actor-biography")
