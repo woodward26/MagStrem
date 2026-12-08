@@ -118,6 +118,15 @@ internal fun LazyListScope.appearancePane(state: SettingsUiState, viewModel: Set
     info("Catch-up available", a.osdInfo.catchupTag) { it.copy(catchupTag = !it.catchupTag) }
     info("Clock", a.osdInfo.clock) { it.copy(clock = !it.clock) }
 
+    item { SectionTitle("Screen") }
+    item {
+        val all = com.magstrem.core.model.ScreenDensity.entries
+        SettingRow(
+            "Screen density", a.screenDensity.label,
+            onClick = { set { it.copy(screenDensity = all[(it.screenDensity.ordinal + 1) % all.size]) } },
+            subtitle = "How much fits on the TV: Dense shows the most channels and titles at once, Large draws everything bigger. Applies to every screen.",
+        )
+    }
     item { SectionTitle("Text") }
     item {
         val scales = AppearanceSettings.FONT_SCALES
