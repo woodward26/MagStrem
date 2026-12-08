@@ -7,6 +7,21 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.75.0 (2026-12-08): more on screen, sized for the remote
+
+- **Screen density** (Settings → Appearance → Screen): the whole interface is drawn smaller so more fits on the TV.
+  Dense (72 %), Standard (82 %, the new default) and Large (100 %, the size of earlier versions). At Standard on a
+  1080p screen the guide shows eight channel rows under its header, Movies shows six posters a row, and the Sports
+  hub's featured game, its channel and the first games fit without scrolling. Text sizes keep their 12 sp floor in the
+  design; the setting scales everything together.
+- Fixed: Back from a title page could leave the cursor on the first poster instead of the one opened (the app's
+  rule that focus is never lost entered the page first). The page now asks again until the opened poster has focus.
+- Tests: screen tests follow the density (safe-area margin, the actor biography scrolled back into view).
+  Not run on a TV.
+
+Gate (local): 801 tests, 0 failures; lint clean; release build OK; semgrep 0 new. The release APK is signed by the
+GitHub workflow.
+
 ## 0.74.0 (2026-12-08): the guide redesigned
 
 - **Day tabs** over the guide: Live TV and the group, then the days it holds (up to two back into the catch-up archive,
