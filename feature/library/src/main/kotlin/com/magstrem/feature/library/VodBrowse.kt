@@ -329,7 +329,13 @@ fun VodBrowse(
     LaunchedEffect(restoreTarget) {
         if (restoreTarget == null) return@LaunchedEffect
         snapshotFlow { viewModel.state.value.rows.isNotEmpty() }.first { it }
-        restore.requestWhenReady()
+        // A request can be overtaken in the same frames by the app's rule that focus is never lost (which enters
+        // the page at its first poster): ask again until the poster opened is the one under the cursor.
+        repeat(10) {
+            restore.requestWhenReady()
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            if (focused.value?.let { restoreTarget.endsWith("|" + it.key.encode()) } == true) return@LaunchedEffect
+        }
     }
     val open: (String, MediaItem) -> Unit = { rowId, item ->
         viewModel.lastOpened = "$rowId|${item.key.encode()}"
