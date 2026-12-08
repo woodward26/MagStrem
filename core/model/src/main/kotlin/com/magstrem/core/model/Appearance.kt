@@ -22,6 +22,13 @@ enum class HomeRowDensity(val label: String, val perRow: Int) {
     FOUR_UP("Large: 4 per row", 4), SIX_UP("Dense: 6 per row", 6), POSTER("Posters", 7),
 }
 
+/**
+ * How much fits on the screen: everything (spacing, tiles, artwork and text) is drawn at this share of its designed
+ * size, so a TV shows more channels, programmes and titles at once, as remote-control TV apps do. Large is the size
+ * the screens were designed at.
+ */
+enum class ScreenDensity(val label: String, val scale: Float) { DENSE("Dense", 0.72f), STANDARD("Standard", 0.82f), LARGE("Large", 1f) }
+
 enum class NightMode(val label: String) { FOLLOW_SYSTEM("Follow the TV"), FORCE_ON("Extra contrast"), FORCE_OFF("Normal") }
 
 enum class OsdPosition(val label: String) { BOTTOM("Bottom"), TOP("Top") }
@@ -57,12 +64,14 @@ data class AppearanceSettings(
     val fontScale: Float = 1f,
     /** Layered artwork moves slightly with focus (cards with layered art only). */
     val parallax: Boolean = true,
+    /** How much fits on screen (see [ScreenDensity]). */
+    val screenDensity: ScreenDensity = ScreenDensity.STANDARD,
 ) {
     fun encode(): String = listOf(
         "theme=$themeId", "accent=${accentCode(accent)}", "night=${nightMode.name}", "rows=${channelRows.name}", "home=${homeRows.name}",
         "osdpos=${osdPosition.name}", "osdbg=${osdBackdrop.name}",
         "osdinfo=" + listOf(osdInfo.audioCodec, osdInfo.resolution, osdInfo.bitrate, osdInfo.clock, osdInfo.catchupTag).joinToString("") { if (it) "1" else "0" },
-        "font=$fontScale", "parallax=${if (parallax) 1 else 0}",
+        "font=$fontScale", "parallax=${if (parallax) 1 else 0}", "density=${screenDensity.name}",
     ).joinToString(";")
 
     companion object {
@@ -101,6 +110,7 @@ data class AppearanceSettings(
                 osdInfo = info?.let { OsdInfo(it[0], it[1], it[2], it[3], it[4]) } ?: d.osdInfo,
                 fontScale = m["font"]?.toFloatOrNull()?.coerceIn(0.85f, 1.25f) ?: d.fontScale,
                 parallax = m["parallax"]?.let { it == "1" } ?: d.parallax,
+                screenDensity = m["density"]?.let { n -> ScreenDensity.entries.firstOrNull { it.name == n } } ?: d.screenDensity,
             )
         }
     }
