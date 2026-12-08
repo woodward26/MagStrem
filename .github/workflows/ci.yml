@@ -91,8 +91,14 @@ jobs:
           fi
 
       # The SMB (real Samba) and live ESPN tests need MAGSTREM_SMB_TEST / MAGSTREM_ESPN_LIVE and are skipped here.
+      # The Hilt code each feature module generates (KSP) is built first: on a clean checkout the app's tests could
+      # otherwise compile before it exists, and its screens' view models fail to construct (NoSuchMethodException).
+      # Unit tests run on the debug variant only (the release variant would run the same tests a second time).
+      - name: Generate Hilt and Room code (KSP)
+        run: ./gradlew kspDebugKotlin
+
       - name: Unit and Robolectric tests
-        run: ./gradlew test --continue
+        run: ./gradlew test -x testReleaseUnitTest --continue
 
       - name: Test summary
         if: ${{ !cancelled() }}
