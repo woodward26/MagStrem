@@ -118,13 +118,18 @@ jobs:
         run: |
           python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           import glob, xml.etree.ElementTree as ET
-          tests = failed = 0; skipped = []
+          tests = failed = 0; skipped = []; failures = []
           for f in glob.glob('**/build/test-results/**/TEST-*.xml', recursive=True):
               suite = ET.parse(f).getroot()
               tests += int(suite.get('tests')); failed += int(suite.get('failures')) + int(suite.get('errors'))
               skipped += [c.get('classname').split('.')[-1] + ' > ' + c.get('name') for c in suite.iter('testcase') if c.find('skipped') is not None]
+              for c in suite.iter('testcase'):
+                  e = c.find('failure') if c.find('failure') is not None else c.find('error')
+                  if e is not None: failures.append((c.get('classname').split('.')[-1] + ' > ' + c.get('name'), (e.get('message') or '')[:2000]))
           print(f"### Tests: {tests} run, {failed} failed, {len(skipped)} skipped")
           for s in sorted(skipped): print(f"- skipped: {s}")
+          # The reports artifact is not always at hand; the message of each failure is printed here too.
+          for name, msg in failures: print(f"- FAILED {name}\n\n```\n{msg}\n```")
           EOF
           cat "$GITHUB_STEP_SUMMARY"
 
