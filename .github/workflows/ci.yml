@@ -110,8 +110,10 @@ jobs:
       - name: Generate Hilt and Room code (KSP)
         run: ./gradlew kspDebugKotlin
 
+      # Robolectric downloads its Android jars at test time; Maven Central answers runners with HTTP 429 at busy times
+      # (33 test classes failed to start that way). Google's official mirror of Maven Central serves the same files.
       - name: Unit and Robolectric tests
-        run: ./gradlew test --continue
+        run: ./gradlew test --continue -Probolectric.repoUrl=https://maven-central.storage-download.googleapis.com/maven2/
 
       - name: Test summary
         if: ${{ !cancelled() }}
