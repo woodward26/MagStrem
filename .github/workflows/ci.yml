@@ -107,8 +107,21 @@ jobs:
       # The Hilt code each feature module generates (KSP) is built first: on a clean checkout the app's tests could
       # otherwise compile before it exists, and its screens' view models fail to construct (NoSuchMethodException).
       # Unit tests run on the debug variant only (the release variant would run the same tests a second time).
+      # KSP now and then writes no Hilt output for a module (seen for livetv locally and sports here); the app's tests
+      # then fail with "Cannot create an instance of ...ViewModel". Any feature module with Hilt classes and no
+      # generated aggregated deps is generated again, once; still none fails the step.
       - name: Generate Hilt and Room code (KSP)
-        run: ./gradlew kspDebugKotlin
+        run: |
+          ./gradlew kspDebugKotlin
+          deps() { find "feature/$1/build" -path '*ksp/debug/java/hilt_aggregated_deps/*' 2>/dev/null | wc -l; }
+          for m in $(ls feature); do
+            grep -rqE '@HiltViewModel|@AndroidEntryPoint' "feature/$m/src/main" 2>/dev/null || continue
+            if [ "$(deps "$m")" -eq 0 ]; then
+              echo "::warning::KSP wrote no Hilt output for feature/$m; generating it again"
+              ./gradlew ":feature:$m:kspDebugKotlin" --rerun
+              [ "$(deps "$m")" -gt 0 ] || { echo "::error::feature/$m still has no Hilt output"; exit 1; }
+            fi
+          done
 
       # Robolectric downloads its Android jars at test time; Maven Central answers runners with HTTP 429 at busy times
       # (33 test classes failed to start that way). Google's official mirror of Maven Central serves the same files.
