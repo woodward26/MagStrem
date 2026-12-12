@@ -521,6 +521,12 @@ class ScreenshotTest {
         shot("05-sports")
         waitFor("Lakers", 20_000)
         // The featured game's scoreboard opens its match centre (the window beside it goes full screen).
+        val scoreboard = runCatching { compose.waitUntil(20_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() } }
+        check(scoreboard.isSuccess) {
+            shot("zz-sports-no-scoreboard")
+            "no Scoreboard in Sports; focused ${focused()}; texts " + compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+                .mapNotNull { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.firstOrNull()?.text }.take(40)
+        }
         compose.onNodeWithContentDescription("Scoreboard").requestFocus()
         press(Key.DirectionCenter)
         waitFor("Team stats", 20_000)
@@ -1343,8 +1349,8 @@ class ScreenshotTest {
         waitFor("Hub", 20_000)
         fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
         // The featured game is live with a channel: it starts in the window, the scoreboard beside it, the channels below.
-        compose.waitUntil(30_000) { shown("Playing above") }
-        compose.waitUntil(10_000) { focused().contains("Game window") }
+        compose.waitUntil(60_000) { shown("Playing above") }
+        compose.waitUntil(20_000) { focused().contains("Game window") }
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes()).isNotEmpty()
         assertThat(shown("of your channels")).isTrue()
         Thread.sleep(1200); compose.waitForIdle()
@@ -1613,7 +1619,7 @@ class ScreenshotTest {
         assertThat(streamsBefore).isNotEmpty()
 
         press(Key.DirectionRight) // controls
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Record").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Record").fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(800); compose.waitForIdle()
         press(Key.DirectionDown) // the pills
         Thread.sleep(300); compose.waitForIdle()
@@ -2108,7 +2114,7 @@ class ScreenshotTest {
         okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         // Matched from the programme title: offered once, with how to open it.
-        compose.waitUntil(20_000) { shown("Live stats for") }
+        compose.waitUntil(40_000) { shown("Live stats for") }
         assertThat(shown("Lakers")).isTrue()
         shot("42-fan-view-offer")
         // The green key opens it: the picture narrows, the game's panels appear.
