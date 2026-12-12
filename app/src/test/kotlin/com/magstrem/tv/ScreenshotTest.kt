@@ -122,8 +122,11 @@ class ScreenshotTest {
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
     private fun guideToGroups() = repeat(3) { if (focused().startsWith("|@")) { press(Key.Back); Thread.sleep(300); compose.waitForIdle(); System.err.println("GROUPS-BACK focused=" + focused()) } }
 
+    /** The GitHub runner (CI=true) has 2 cores and runs these UI tests several times slower than a workstation. */
+    private val ciSlowdown = if (System.getenv("CI") == "true") 3 else 1
+
     private fun waitFor(text: String, timeout: Long = 15_000) =
-        runCatching { compose.waitUntil(timeout) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+        runCatching { compose.waitUntil(timeout * ciSlowdown) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             // What was on screen instead, to read the failure without re-running.
             runCatching { shot("zz-waitfor-failed") }
             throw it
