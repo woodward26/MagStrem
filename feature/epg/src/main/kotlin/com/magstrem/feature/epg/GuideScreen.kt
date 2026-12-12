@@ -1523,7 +1523,7 @@ private fun GuideTop(
 @Composable
 private fun GuideKeyHints(catchup: Boolean) {
     val hints = buildList {
-        add("OK" to "Watch")
+        add("OK" to "Play")
         add("Hold OK" to "Options")
         add("LEFT" to "Groups")
         add("PLAY" to "Back to now")
