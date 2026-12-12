@@ -794,9 +794,8 @@ class ScreenshotTest {
         check(!shown("Add to Favourites") && !shown("Remove from Favourites")) { "Back should close the options" }
 
         // Right into later programmes, then Back: the cursor comes back to now and stays in the grid.
-        // (The header's title, top right of the picture, names the programme under the cursor.)
-        fun headerTitle() = compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.top in 95f..200f && it.boundsInRoot.left < 320f }
+        // (The header's title, beside the picture, names the programme under the cursor.)
+        fun headerTitle() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("guide-header-title"), useUnmergedTree = true).fetchSemanticsNodes()
             .firstNotNullOfOrNull { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.firstOrNull()?.text }
         compose.waitUntil(5_000) { focused().startsWith("|@") }
         val onNow = headerTitle()
