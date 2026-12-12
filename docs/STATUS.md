@@ -7,6 +7,22 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.76.0 (2026-12-12): the guide laid out for the remote
+
+- **The top of the guide:** the picture on the left (the channel playing in the guide; until then the programme's
+  artwork or the channel's logo, with "OK to watch here"), and beside it the programme under the cursor: title, times
+  with a progress bar and the minutes left, the channel with LIVE, and two lines of plot.
+- **The grid runs the full width** under the group line and day tabs, so the rows show number, logo and name again.
+  The column of the channel's next programmes on the right is gone; the details panel (hold OK) still lists them.
+- **Flatter cells:** a hairline gap between programmes, and the cursor's programme tinted and outlined in the accent
+  colour.
+- **The remote's keys** along the bottom: OK Play, Hold OK Options, LEFT Groups, PLAY Back to now, CH +/− Page,
+  REW Earlier (on catch-up channels), 0–9 Channel number.
+- Tests: the guide's header title is found by a test tag; guide and main screen tests pass. Not run on a TV.
+
+Gate (local): 801 tests, 0 failures; lint clean; release build OK; semgrep 0 new. The release APK is signed by the
+GitHub workflow.
+
 ## 0.75.0 (2026-12-08): more on screen, sized for the remote
 
 - **Screen density** (Settings → Appearance → Screen): the whole interface is drawn smaller so more fits on the TV.
