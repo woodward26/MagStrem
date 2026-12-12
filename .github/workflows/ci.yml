@@ -125,7 +125,9 @@ jobs:
               skipped += [c.get('classname').split('.')[-1] + ' > ' + c.get('name') for c in suite.iter('testcase') if c.find('skipped') is not None]
               for c in suite.iter('testcase'):
                   e = c.find('failure') if c.find('failure') is not None else c.find('error')
-                  if e is not None: failures.append((c.get('classname').split('.')[-1] + ' > ' + c.get('name'), (e.get('message') or '')[:2000]))
+                  if e is not None:
+                      at = [l.strip() for l in (e.text or '').splitlines() if 'Test.kt:' in l][:3]
+                      failures.append((c.get('classname').split('.')[-1] + ' > ' + c.get('name'), ((e.get('message') or '')[:2000] + '\n' + '\n'.join(at)).strip()))
           print(f"### Tests: {tests} run, {failed} failed, {len(skipped)} skipped")
           for s in sorted(skipped): print(f"- skipped: {s}")
           # The reports artifact is not always at hand; the message of each failure is printed here too.
