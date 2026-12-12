@@ -1,5 +1,6 @@
 # Builds and checks MagStrem AI on every push to main and every pull request.
-# Pushing a tag such as v0.7.0 also publishes a GitHub Release with the signed APK.
+# Pushing a tag such as v0.7.0 also publishes a GitHub Release with the signed APK, and so does a push to main whose
+# versionName has no v<versionName> tag yet (the release then creates that tag on the pushed commit).
 #
 # Release signing (optional for branches, required for tags) uses these repository secrets:
 #   MAGSTREM_KEYSTORE_BASE64   the keystore file, base64-encoded (base64 -w0 magstrem-release.jks)
@@ -40,6 +41,7 @@ jobs:
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g\ -XX:MaxMetaspaceSize=768m\ -XX:+UseParallelGC -Dkotlin.daemon.jvm.options=-Xmx1536m -Dorg.gradle.workers.max=2
     outputs:
       version: ${{ steps.version.outputs.name }}
+      release: ${{ steps.version.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +82,8 @@ jobs:
 
       - name: Version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -89,6 +93,15 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* && "$SIGNING_AVAILABLE" != "true" ]]; then
             echo "::error::Releases need the MAGSTREM_KEYSTORE_* signing secrets"; exit 1
           fi
+          # A new versionName pushed to main is released too, once (the tag it creates stops the next push).
+          release=false
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            release=true
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" && "$SIGNING_AVAILABLE" == "true" ]] \
+              && ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$name" >/dev/null 2>&1; then
+            release=true
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
 
       # The SMB (real Samba) and live ESPN tests need MAGSTREM_SMB_TEST / MAGSTREM_ESPN_LIVE and are skipped here.
       # The Hilt code each feature module generates (KSP) is built first: on a clean checkout the app's tests could
@@ -171,7 +184,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -186,11 +199,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         # A release published from the GitHub website creates its tag, which starts this run: attach the APK to it.
+        # From a push to main, the release creates the v<version> tag on the commit that was built.
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v$VERSION"; fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber \
               "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+              --title "MagStrem AI $VERSION" "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
           else
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes \
               --title "MagStrem AI $VERSION" "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
           fi
