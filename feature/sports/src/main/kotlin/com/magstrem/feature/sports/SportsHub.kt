@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -145,6 +146,22 @@ fun SportsHubScreen(
     val featuredChannels = featured?.let { s.channels[it.id] }.orEmpty()
     val playing = featuredChannels.firstOrNull { it.channelId == s.windowChannelId }
     LaunchedEffect(featured != null || s.visible.isNotEmpty()) { if (featured != null || s.visible.isNotEmpty()) first.requestWhenReady() }
+    // The hub opens on the game window. On a slow device the app's rule that focus is never lost can enter the page
+    // first, on the filter chips below the window, and the list scrolls the window and scoreboard off the top. The
+    // first time a featured game is shown: back to the top and into the window, asking again until it has the cursor.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var featuredShown by remember { mutableStateOf(false) }
+    var windowFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(featured != null) {
+        if (featured == null || featuredShown) return@LaunchedEffect
+        featuredShown = true
+        repeat(10) {
+            listState.scrollToItem(0)
+            first.requestWhenReady()
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            if (windowFocused) return@LaunchedEffect
+        }
+    }
 
     // The window plays while the hub is on screen; full screen takes its player along, Back brings it back running.
     DisposableEffect(Unit) {
@@ -195,6 +212,7 @@ fun SportsHubScreen(
                 s.configured == false -> StateMessage("Sports data is off", "Turn on ESPN or add a football-data.org / TheSportsDB key in Sources.", actionLabel = "Sports sources", onAction = onOpenSettings)
                 s.loading && s.fixtures.isEmpty() -> Box(Modifier.fillMaxSize()) { LoadingSpinner(Modifier.align(Alignment.Center)) }
                 else -> androidx.compose.foundation.lazy.LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize().focusRestorer(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -210,7 +228,8 @@ fun SportsHubScreen(
                                     video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                                     note = s.windowNote,
                                     onClick = { s.windowChannelId?.let(fullScreen) ?: onOpenFixture(featured.id) },
-                                    modifier = Modifier.fillMaxHeight().aspectRatio(16f / 9f).focusRequester(first).focusProperties { down = downTo },
+                                    modifier = Modifier.fillMaxHeight().aspectRatio(16f / 9f).focusRequester(first).focusProperties { down = downTo }
+                                        .onFocusChanged { windowFocused = it.hasFocus },
                                 )
                                 GameScoreboard(
                                     featured, playing ?: featuredChannels.firstOrNull(), onClick = { onOpenFixture(featured.id) },
