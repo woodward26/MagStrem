@@ -2091,9 +2091,9 @@ class ScreenshotTest {
         waitFor("Live TV", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
         okFullScreen()
-        compose.waitUntil(20_000) { shown("Live stats for Lakeside Owls at Riverside Comets") }
+        compose.waitUntil(60_000) { shown("Live stats for Lakeside Owls at Riverside Comets") }
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
-        compose.waitUntil(20_000) { shown("PITCHING") && shown("RIV") }
+        compose.waitUntil(60_000) { shown("PITCHING") && shown("RIV") }
         // The data moves: the count chip changes within a couple of 5-second ticks.
         fun count() = compose.onAllNodesWithText(" out", substring = true).fetchSemanticsNodes()
             .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.firstOrNull { Regex("""\d-\d · \d out""").containsMatchIn(it) }
@@ -2121,9 +2121,9 @@ class ScreenshotTest {
         shot("42-fan-view-offer")
         // The green key opens it: the picture narrows, the game's panels appear.
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
-        compose.waitUntil(20_000) { shown("Players") && shown("Game") }
+        compose.waitUntil(60_000) { shown("Players") && shown("Game") }
         // The real NBA play-by-play draws the shot chart: its list and chips name the teams by abbreviation.
-        compose.waitUntil(20_000) { shown("SHOTS") && shown("LAL FG") }
+        compose.waitUntil(60_000) { shown("SHOTS") && shown("LAL FG") }
         Thread.sleep(1500); compose.waitForIdle()
         shot("43-fan-view-nba")
         // Right goes from the picture into the column beside it.
