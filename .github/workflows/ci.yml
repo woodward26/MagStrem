@@ -185,6 +185,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
+        # A release published from the GitHub website creates its tag, which starts this run: attach the APK to it.
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            --title "MagStrem AI $VERSION" "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+              "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+              --title "MagStrem AI $VERSION" "dist/magstrem-ai-$VERSION.apk" dist/SHA256SUMS
+          fi
