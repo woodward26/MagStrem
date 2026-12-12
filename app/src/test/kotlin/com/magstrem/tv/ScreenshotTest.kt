@@ -521,7 +521,9 @@ class ScreenshotTest {
         shot("05-sports")
         waitFor("Lakers", 20_000)
         // The featured game's scoreboard opens its match centre (the window beside it goes full screen).
-        val scoreboard = runCatching { compose.waitUntil(20_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() } }
+        // The app keeps ESPN to 60 requests a minute; after the guide and home, the hub's day of games (two Eastern days
+        // × 14 leagues) can wait for that window to open, so allow longer than a minute.
+        val scoreboard = runCatching { compose.waitUntil(90_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() } }
         check(scoreboard.isSuccess) {
             shot("zz-sports-no-scoreboard")
             "no Scoreboard in Sports; focused ${focused()}; texts " + compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
