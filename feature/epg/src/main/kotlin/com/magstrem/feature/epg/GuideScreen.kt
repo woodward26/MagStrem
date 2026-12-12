@@ -240,12 +240,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val categoryList = rememberLazyListState()
     val timeFmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val look = s.look
-    // The full guide names the cursor's channel in its header and side panel, so its rows show number and logo only
-    // (as long as logos are on), and the programmes get the room.
-    val rowLook = remember(look) {
-        val full = look.header == com.magstrem.core.model.GuideHeaderMode.FULL
-        if (full && look.channelLogos) look.copy(channelNames = false) else look
-    }
+    // The grid runs the full width under the picture and the programme, so its rows show number, logo and name.
+    val rowLook = look
     val geometry = remember(rowLook) { GuideGeometry.of(rowLook) }
     // Moving in time slides the grid to its new start (a quarter of a second) instead of jumping there.
     val slide = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -413,17 +409,18 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     val i = days.indexOf(today).coerceAtLeast(0)
                     days.subList((i - 2).coerceAtLeast(0), minOf(days.size, i + 5))
                 }
+                // The top of the full guide: the picture (the channel playing in the guide) on the left, the programme
+                // under the cursor beside it.
+                if (full) GuideTop(
+                    row, headerProgramme, previewing = preview != null && s.previewChannelId == row?.primary?.id,
+                    video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                    okHint = look.okPreviewFirst, fmt = timeFmt, look = look, sports = sportsHeader,
+                )
                 GuideDayBar(
                     groupName, shownDays, selected = GuideDays.dayOf(s.focusAnchor), clock = look.clock, fmt = timeFmt,
                     onDay = { d -> viewModel.jumpToDay(d); scope.launch { gridFocus.requestWhenReady() } },
                 )
-                Row(Modifier.weight(1f)) {
-                Column(Modifier.weight(1f)) {
-                when (look.header) {
-                    com.magstrem.core.model.GuideHeaderMode.FULL -> GuideInfoHeader(row, headerProgramme, timeFmt, look, sportsHeader)
-                    com.magstrem.core.model.GuideHeaderMode.COMPACT -> CompactHeader(row, headerProgramme, timeFmt, clock = false)
-                    com.magstrem.core.model.GuideHeaderMode.OFF -> Unit
-                }
+                if (look.header == com.magstrem.core.model.GuideHeaderMode.COMPACT) CompactHeader(row, headerProgramme, timeFmt, clock = false)
                 Row(Modifier.weight(1f)) {
                 CategoryColumn(
                     Modifier
@@ -534,21 +531,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                         }
                     }
                 }
-                }
-                // The picture (the channel playing in the guide), and what is on the cursor's channel from its programme on.
-                if (full) {
-                    val sideSlots = remember(s.focusRow, s.focusAnchor, s.programmes, s.rows) {
-                        val all = viewModel.slotsFor(s.focusRow)
-                        all.drop(GuideLayout.indexAt(all, s.focusAnchor).coerceAtLeast(0)).take(5)
-                    }
-                    GuideSideColumn(
-                        row, headerProgramme, previewing = preview != null && s.previewChannelId == row?.primary?.id,
-                        video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
-                        upcoming = sideSlots, fmt = timeFmt, look = look,
-                        modifier = Modifier.padding(start = 14.dp).width(SIDE_COLUMN).fillMaxHeight(),
-                    )
-                }
-                }
+                // What the remote's keys do here, along the bottom.
+                GuideKeyHints(catchup = (row?.primary?.catchupDays ?: 0) > 0)
             }
         }
         s.details?.let { slot ->
@@ -882,6 +866,7 @@ private fun CompactHeader(row: LogicalChannel?, programme: EpgProgramme?, fmt: D
 private fun HeaderInfo(
     row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, look: com.magstrem.core.model.GuideLook,
     star: @Composable () -> Unit, groupLabel: @Composable () -> Unit, descriptionLines: Int = 3,
+    titleSize: androidx.compose.ui.unit.TextUnit = 26.sp,
 ) {
     val now = System.currentTimeMillis()
     val airing = programme?.isAiringAt(now) == true
@@ -889,8 +874,8 @@ private fun HeaderInfo(
         // What is on, large; then its times, how far in it is and how long it runs; then what it is about.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                programme?.title ?: row?.primary?.name?.let(look::displayName) ?: "", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                programme?.title ?: row?.primary?.name?.let(look::displayName) ?: "", style = MaterialTheme.typography.headlineMedium.copy(fontSize = titleSize, fontWeight = FontWeight.Bold),
+                color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("guide-header-title"),
             )
             star()
         }
@@ -946,9 +931,6 @@ internal fun dayLabel(at: Long, now: Long): String {
     }
 }
 
-private val HEADER_OPEN = 186.dp
-/** The full header without a sports panel: title, times, channel line and two lines of plot. */
-private val HEADER_INFO = 150.dp
 
 /** Index of the shown group in the category list: All channels first, then the groups. */
 private fun selectedCategoryIndex(s: GuideUiState): Int {
@@ -1241,9 +1223,9 @@ private fun GuideRow(
                 val ended = p != null && p.stopMillis <= now
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
                 val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
-                // Rounded glass tiles with a small gap; the cursor's programme is a tile of the selection colour with white
-                // text. The fill fades from cell to cell and is read while drawing, so a move repaints without recomposing.
-                val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.55f) else MagColors.overlay(0.07f), MagMotion.quick(), label = "cell")
+                // Flat cells with a hairline gap; the cursor's programme is tinted and outlined in the accent colour.
+                // The fill fades from cell to cell and is read while drawing, so a move repaints without recomposing.
+                val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.2f) else MagColors.overlay(0.06f), MagMotion.quick(), label = "cell")
                 // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
                 val dimmed = !focused && p != null && ended && look.dimEnded && !replayable
                 Box(
@@ -1254,12 +1236,12 @@ private fun GuideRow(
                             alpha = if (dimmed) com.magstrem.core.designsystem.ActiveTheme.tokens.pastProgramDim else 1f
                         }
                         .drawBehind {
-                            val gx = 2.dp.toPx(); val gy = 3.dp.toPx()
+                            val gx = 1.dp.toPx(); val gy = 1.5.dp.toPx()
                             val tile = Size((size.width - 2 * gx).coerceAtLeast(0f), (size.height - 2 * gy).coerceAtLeast(0f))
-                            val corner = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx())
+                            val corner = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
                             drawRoundRect(fill.value, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner)
                             if (focused) drawRoundRect(
-                                Color.White, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner,
+                                MagColors.Sky, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner,
                                 style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
                             )
                         }
@@ -1448,8 +1430,9 @@ private fun CellBadge(text: String, color: Color) {
 private val GuideGlassShape = RoundedCornerShape(22.dp)
 private val GuideGlass get() = MagColors.Glass.copy(alpha = 0.78f)
 
-/** The right-hand column of the full guide: the picture, and the cursor's channel from its programme on. */
-private val SIDE_COLUMN = 280.dp
+/** The top of the full guide (picture and programme), and its height with a sports group's scores. */
+private val TOP_HEIGHT = 168.dp
+private val TOP_SPORTS = 204.dp
 /** Moves in time further than this jump straight there (a day tab, a search result) instead of sliding. */
 private const val SLIDE_MAX_MS = 6 * 3_600_000L
 
@@ -1487,95 +1470,75 @@ private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: 
     }
 }
 
-/** What is under the cursor: the programme's artwork behind the words, its title, times, time left and plot. */
+/**
+ * The top of the full guide. Left, the picture: the channel playing in the guide, or until then the programme's
+ * artwork or the channel's logo, with what OK does. Right, the programme under the cursor: its title, the channel,
+ * times and time left with a progress bar, and the plot; a sports group adds the scores of the games on now.
+ */
 @Composable
-private fun GuideInfoHeader(row: LogicalChannel?, programme: EpgProgramme?, fmt: DateFormat, look: com.magstrem.core.model.GuideLook, sports: SportsHeader?) {
-    Box(Modifier.fillMaxWidth().height(if (sports != null) HEADER_OPEN else HEADER_INFO).padding(bottom = 10.dp)) {
-        // The artwork from the right, fading into the page where the words are.
-        Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "art", modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.6f)) { url ->
-            if (url != null) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))) {
-                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.5f to MagColors.Night.copy(alpha = 0.55f), 1f to Color.Transparent)))
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to MagColors.Night.copy(alpha = 0.85f))))
+private fun GuideTop(
+    row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, okHint: Boolean,
+    fmt: DateFormat, look: com.magstrem.core.model.GuideLook, sports: SportsHeader?,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().height(if (sports != null) TOP_SPORTS else TOP_HEIGHT).padding(bottom = 8.dp)) {
+        Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(shape).background(MagColors.Night).border(1.dp, MagColors.Line, shape).testTag("guide-picture")) {
+            Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "picture") { key ->
+                if (key != null) AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else if (!previewing && row != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ChannelLogo(row.primary.logoUrl, row.primary.name, size = 52.dp, alternates = row.logoAlternates)
+                }
             }
+            video()
+            if (!previewing && row != null) Text(
+                if (okHint) "OK to watch here" else "OK to watch",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(CircleShape).background(MagColors.scrim(0.7f)).padding(horizontal = 10.dp, vertical = 3.dp),
+            )
         }
-        Column(Modifier.fillMaxSize().padding(start = 4.dp)) {
-            val star: @Composable () -> Unit = {
-                Icon(
-                    MagIcons.Star, contentDescription = if (row?.primary?.isFavorite == true) "Favourite" else null,
-                    tint = if (row?.primary?.isFavorite == true) MagColors.Amber else MagColors.Mute, modifier = Modifier.padding(start = 12.dp).size(20.dp),
-                )
+        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier.weight(1f).fillMaxHeight().clip(shape).background(GuideGlass).border(1.dp, MagColors.Line, shape)
+                // An accent edge on the left, as the cursor's colour.
+                .drawBehind { drawRect(MagColors.Sky, size = Size(3.dp.toPx(), size.height)) }
+                .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                val star: @Composable () -> Unit = {
+                    Icon(
+                        MagIcons.Star, contentDescription = if (row?.primary?.isFavorite == true) "Favourite" else null,
+                        tint = if (row?.primary?.isFavorite == true) MagColors.Amber else MagColors.Mute, modifier = Modifier.padding(start = 12.dp).size(18.dp),
+                    )
+                }
+                Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth()) { (r, p) ->
+                    HeaderInfo(r, p, fmt, look, star, groupLabel = {}, descriptionLines = if (sports != null) 1 else 2, titleSize = 22.sp)
+                }
+                if (sports != null) SportsPanel(sports, fmt, Modifier.fillMaxWidth().weight(1f))
             }
-            Crossfade(targetState = row to programme, animationSpec = MagMotion.quick(), label = "info", modifier = Modifier.fillMaxWidth()) { (r, p) ->
-                HeaderInfo(r, p, fmt, look, star, groupLabel = {}, descriptionLines = if (sports != null) 1 else 2)
-            }
-            if (sports != null) SportsPanel(sports, fmt, Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
 
-/**
- * The right-hand column: the picture of the channel playing in the guide (its artwork or logo until then), and the
- * cursor's channel from its programme on, as a timeline: times, titles, and how far the one on now has got.
- */
+/** The remote's keys in the guide and what they do, in one quiet line along the bottom. */
 @Composable
-private fun GuideSideColumn(
-    row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit,
-    upcoming: List<GuideSlot>, fmt: DateFormat, look: com.magstrem.core.model.GuideLook, modifier: Modifier,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(modifier) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).background(MagColors.Night).border(1.dp, MagColors.Line, shape).testTag("guide-picture")) {
-            Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "picture") { key ->
-                if (key != null) AsyncImage(model = key, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else if (!previewing && row != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ChannelLogo(row.primary.logoUrl, row.primary.name, size = 56.dp, alternates = row.logoAlternates)
-                }
-            }
-            video()
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(
-            Modifier.fillMaxWidth().weight(1f).clip(GuideGlassShape).background(GuideGlass).border(1.dp, MagColors.Line, GuideGlassShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            if (row != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChannelLogo(row.primary.logoUrl, row.primary.name, size = 24.dp, alternates = row.logoAlternates)
-                Text(
-                    look.displayName(row.primary.name), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val now = System.currentTimeMillis()
-            upcoming.forEachIndexed { i, slot ->
-                val p = slot.programme
-                val onNow = p != null && p.isAiringAt(now)
-                val last = i == upcoming.lastIndex
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                    // A dot per programme on a line down the timeline; the one on now is filled.
-                    Box(
-                        Modifier.width(18.dp).fillMaxHeight().drawBehind {
-                            val cx = 6.dp.toPx(); val cy = 8.dp.toPx()
-                            if (!last) drawRect(MagColors.Line, topLeft = Offset(cx - 1.dp.toPx() / 2, cy), size = Size(1.dp.toPx(), size.height - cy + 8.dp.toPx()))
-                            drawCircle(if (onNow) MagColors.Sky else MagColors.Mute, radius = if (onNow) 5.dp.toPx() else 3.5.dp.toPx(), center = Offset(cx, cy))
-                        },
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            (if (p != null && !p.synthetic) fmt.format(Date(p.startMillis)) + " – " + fmt.format(Date(p.stopMillis)) else fmt.format(Date(slot.start))) + if (onNow) "  ·  NOW" else "",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                            color = if (onNow) MagColors.Sky else MagColors.Mute, maxLines = 1,
-                        )
-                        Text(
-                            p?.title ?: "No information", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = if (onNow) FontWeight.SemiBold else FontWeight.Medium),
-                            color = if (p?.synthetic == true || p == null) MagColors.Mute else MagColors.Text,
-                        )
-                        if (onNow && p != null) Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(MagColors.overlay(0.15f))) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth(p.progressAt(now)).clip(CircleShape).background(MagColors.Sky))
-                        }
-                    }
-                }
+private fun GuideKeyHints(catchup: Boolean) {
+    val hints = buildList {
+        add("OK" to "Watch")
+        add("Hold OK" to "Options")
+        add("LEFT" to "Groups")
+        add("PLAY" to "Back to now")
+        add("CH +/−" to "Page")
+        if (catchup) add("REW" to "Earlier")
+        add("0–9" to "Channel number")
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp).height(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        hints.forEach { (key, action) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(key, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.TextSecondary, maxLines = 1)
+                Text(action, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1)
             }
         }
     }
