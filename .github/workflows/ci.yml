@@ -183,8 +183,14 @@ jobs:
         if: env.SIGNING_AVAILABLE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.MAGSTREM_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.MAGSTREM_KEYSTORE_PASSWORD }}
+        # Accepts the secret as "base64 -w0" writes it, and also wrapped, with Windows line ends, or as Windows
+        # certutil writes it (between -----BEGIN/END----- lines). The result must open as a keystore.
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | sed 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks" || {
+            echo "::error::MAGSTREM_KEYSTORE_BASE64 is not base64 text. Make it with: base64 -w0 magstrem-release.jks (macOS: base64 -i magstrem-release.jks) and paste the whole output."; exit 1; }
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env STOREPASS > /dev/null || {
+            echo "::error::The decoded MAGSTREM_KEYSTORE_BASE64 does not open as a keystore with MAGSTREM_KEYSTORE_PASSWORD."; exit 1; }
           echo "MAGSTREM_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build APKs
