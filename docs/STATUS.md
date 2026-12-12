@@ -7,6 +7,18 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.76.1 (2026-12-12): release build fixes (no app changes)
+
+- **CI:** the unit-test step no longer excludes a task this build does not have (every run had failed there). A
+  release published from the GitHub website now gets the signed APK attached instead of failing because the release
+  already exists.
+- **Tests:** the main-screens test waits for the Sports scoreboard instead of looking the moment "Lakers" appears (a
+  race that reproduced locally). Waits that ran out on the 2-core CI runner were lengthened: sports hub, record in the
+  player, fan view.
+- App code is the same as 0.76.0.
+
+Gate (local): ScreenshotTest class 43 tests, 0 failures on the final code; the rest unchanged since the 0.76.0 gate.
+
 ## 0.76.0 (2026-12-12): the guide laid out for the remote
 
 - **The top of the guide:** the picture on the left (the channel playing in the guide; until then the programme's
