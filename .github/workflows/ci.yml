@@ -125,8 +125,30 @@ jobs:
 
       # Robolectric downloads its Android jars at test time; Maven Central answers runners with HTTP 429 at busy times
       # (33 test classes failed to start that way). Google's official mirror of Maven Central serves the same files.
+      # The Robolectric UI tests (ScreenshotTest) depend on timing and a different one runs out of time on the 2-core
+      # runner from run to run. When only they fail (at most 5), those tests run once more; a warning names each one,
+      # and a test failing twice still fails the build. Any other failure fails at once.
       - name: Unit and Robolectric tests
-        run: ./gradlew test --continue -Probolectric.repoUrl=https://maven-central.storage-download.googleapis.com/maven2/
+        run: |
+          repo=-Probolectric.repoUrl=https://maven-central.storage-download.googleapis.com/maven2/
+          if ./gradlew test --continue "$repo"; then exit 0; fi
+          python3 - > "$RUNNER_TEMP/retry.txt" <<'EOF'
+          import glob, re, xml.etree.ElementTree as ET
+          ui, other = [], False
+          for f in glob.glob('**/build/test-results/**/TEST-*.xml', recursive=True):
+              for c in ET.parse(f).getroot().iter('testcase'):
+                  if c.find('failure') is None and c.find('error') is None: continue
+                  if c.get('classname') == 'com.magstrem.tv.ScreenshotTest' and c.get('name') != 'classMethod': ui.append(c.get('name'))
+                  else: other = True
+          print('NO' if other or not ui or len(ui) > 5 else '\n'.join(ui))
+          EOF
+          if [ "$(head -1 "$RUNNER_TEMP/retry.txt")" = NO ]; then exit 1; fi
+          filters=()
+          while IFS= read -r name; do
+            echo "::warning::Running again after a failure: ScreenshotTest > $name"
+            filters+=(--tests "com.magstrem.tv.ScreenshotTest.$(printf '%s' "$name" | sed 's/[^A-Za-z0-9 ]/*/g')")
+          done < "$RUNNER_TEMP/retry.txt"
+          ./gradlew :app:testDebugUnitTest "${filters[@]}" "$repo"
 
       - name: Test summary
         if: ${{ !cancelled() }}
