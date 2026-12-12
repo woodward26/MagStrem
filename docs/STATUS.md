@@ -14,12 +14,16 @@ lint, but has not been run.
   The app keeps ESPN to 60 requests a minute, so the copies queued and the hub could stay empty for minutes. Now a
   screen asking during a load waits for it and shares its result (per day and per provider). Test: three days-lists
   and three live-score requests at once fetch each ESPN scoreboard exactly once. Not run on a TV.
+- **Fix: the Sports hub opens on the game window on a slow device.** The app's rule that focus is never lost could
+  enter the page first, on the filter chips below the window; the list then scrolled the window and scoreboard off the
+  top (seen on the 2-core CI runner). The hub now goes back to the top and asks for the window until it has the
+  cursor, as the Movies page does since 0.75.0. Not run on a TV.
 - **CI:** a push to main with a new versionName builds, signs and publishes the v<version> release itself; each
   failing test's message is printed in the build log.
-- **Tests:** waits for the Sports scoreboard allow more time on the 2-core CI runner.
+- **Tests:** waits for the Sports scoreboard and the Fan View panel allow more time on the 2-core CI runner.
 
-Gate (local): ScreenshotTest 43 tests, 0 failures; core:data and feature:sports unit tests pass, including the new
-one. Full suite, lint, semgrep and the signed build run in the GitHub workflow.
+Gate (local): ScreenshotTest 43 tests, 0 failures; core:data, core:common (design and security rules) and
+feature:sports unit tests pass, including the new one; feature:sports lint clean. Full suite, lint, semgrep and the signed build run in the GitHub workflow.
 
 ## 0.76.1 (2026-12-12): release build fixes (no app changes)
 
