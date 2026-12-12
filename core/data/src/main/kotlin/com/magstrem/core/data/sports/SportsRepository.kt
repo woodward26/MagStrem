@@ -5,6 +5,7 @@ import com.magstrem.core.data.widestMillis
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import com.magstrem.core.model.TickerItem
 import com.magstrem.core.model.TickerFeed
 import android.content.Context
@@ -102,6 +103,13 @@ class SportsRepository @Inject constructor(
     // Providers are kept (not rebuilt per call) so their rate limiters see every request.
     private var providerCache: Pair<String, List<SportsProvider>>? = null
     private val memory = HashMap<String, Pair<Long, Any>>()
+    /**
+     * One load per key at a time: screens opening together (home, the guide's sports header, the hub) ask for the same
+     * day and the same live scores at once, and each copy of a load is a dozen or more requests to a provider whose
+     * limiter then queues them for minutes. A caller arriving during a load waits for it and reads its result.
+     */
+    private val listLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private val memoLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     override val trimName = "Sports answers"
     override fun trim(level: com.magstrem.core.common.TrimLevel) {
@@ -465,7 +473,10 @@ class SportsRepository @Inject constructor(
 
     private fun norm(name: String) = NameNormalizer.normalize(name).tokens.filter { it !in setOf("fc", "afc", "cf", "sc", "ac", "club") }.joinToString(" ")
 
-    private suspend fun cachedList(key: String, ttl: Long, load: () -> List<Fixture>): List<Fixture> {
+    private suspend fun cachedList(key: String, ttl: Long, load: () -> List<Fixture>): List<Fixture> =
+        listLocks.getOrPut(key) { kotlinx.coroutines.sync.Mutex() }.withLock { cachedListOnce(key, ttl, load) }
+
+    private suspend fun cachedListOnce(key: String, ttl: Long, load: () -> List<Fixture>): List<Fixture> {
         val cached = dao.cached(key)
         if (cached != null && System.currentTimeMillis() - cached.fetchedAt < ttl) return SportsCodec.decodeFixtures(cached.json)
         val fresh = guarded(load) ?: return cached?.let { SportsCodec.decodeFixtures(it.json) }.orEmpty() // stale beats nothing when offline
@@ -474,11 +485,11 @@ class SportsRepository @Inject constructor(
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T : Any> memoize(key: String, ttl: Long, load: () -> T?): T? {
+    private fun <T : Any> memoize(key: String, ttl: Long, load: () -> T?): T? = synchronized(memoLocks.getOrPut(key) { Any() }) {
         synchronized(memory) { memory[key] }?.takeIf { System.currentTimeMillis() - it.first < ttl }?.let { return it.second as T }
         val v = load() ?: return null
         synchronized(memory) { memory[key] = System.currentTimeMillis() to v }
-        return v
+        v
     }
 
     private fun <T> guarded(block: () -> T): T? = try {

@@ -23,6 +23,8 @@ import com.magstrem.data.playlists.PlaylistParser
 import com.magstrem.data.xmltv.XmltvParser
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
@@ -63,6 +65,9 @@ class SportsRepositoryTest {
     // 20 min ago, kept 5 min clear of UTC midnight so the NBA game a minute later falls on the same UTC date.
     private val kickoff = (System.currentTimeMillis() - 20 * 60_000).let { k -> if (k % 86_400_000 > 86_400_000 - 5 * 60_000) k - 5 * 60_000 else k }
     private var fdCalls = 0
+    /** ESPN requests by path and query; [slowEspn] holds each answer back so callers overlap. */
+    private val espnCalls = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    @Volatile private var slowEspn = false
 
     private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
     private fun xmltv(ms: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
@@ -75,6 +80,10 @@ class SportsRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val p = request.url.encodedPath
+                if (p.startsWith("/espn/")) {
+                    espnCalls.merge(p + "?" + request.url.encodedQuery.orEmpty(), 1, Int::plus)
+                    if (slowEspn) Thread.sleep(40)
+                }
                 return when {
                     p == "/fd/matches" -> { fdCalls++; ok("""{"matches":[${fdMatch()}]}""") }
                     p == "/espn/site/v2/sports/soccer/eng.1/scoreboard" -> ok("""{"events":[${espnArsenal()}]}""")
@@ -227,6 +236,25 @@ class SportsRepositoryTest {
         assertThat(match.id).startsWith("ESPN:")
         assertThat(match.broadcasts.map { it.name }).containsExactly("NBC")
         assertThat(match.clock).isEqualTo("63'")
+    }
+
+    @Test fun `screens asking at the same moment share one fetch of each ESPN scoreboard`() = runBlocking<Unit> {
+        // Home, the guide's sports header and the Sports hub all ask for today's games and the live scores as they
+        // open. Each scoreboard must be fetched once: the app keeps ESPN to 60 requests a minute, and duplicates
+        // queued behind that limit left the hub empty for minutes.
+        sports.setEspnEnabled(true)
+        slowEspn = true
+        val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
+        val results = kotlinx.coroutines.coroutineScope {
+            val fx = List(3) { async(Dispatchers.IO) { sports.fixtures(date, ZoneOffset.UTC) } }
+            val live = List(3) { async(Dispatchers.IO) { sports.live() } }
+            fx.awaitAll() to live.awaitAll()
+        }
+        assertThat(results.first.map { l -> l.map { it.id } }.distinct()).hasSize(1)
+        assertThat(results.first.first().map { it.home.name }).contains("Arsenal")
+        assertThat(results.second.map { l -> l.map { it.id } }.distinct()).hasSize(1)
+        assertThat(espnCalls).isNotEmpty()
+        assertThat(espnCalls.filterValues { it > 1 }).isEmpty()
     }
 
     @Test fun `overlay detection, favourites across providers and kick-off reminders`() = runBlocking<Unit> {
