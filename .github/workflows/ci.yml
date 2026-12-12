@@ -98,7 +98,7 @@ jobs:
         run: ./gradlew kspDebugKotlin
 
       - name: Unit and Robolectric tests
-        run: ./gradlew test -x testReleaseUnitTest --continue
+        run: ./gradlew test --continue
 
       - name: Test summary
         if: ${{ !cancelled() }}
