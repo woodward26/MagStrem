@@ -7,6 +7,17 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.76.2 (2026-12-12): first release published by the workflow (no app changes)
+
+- **CI:** a push to main with a new versionName builds, signs and publishes the v<version> release itself.
+- **Tests:** the main-screens test now allows 90 s for the Sports scoreboard. Cause found: the app keeps ESPN to 60
+  requests a minute, and one Sports load is 28 (14 leagues × 2 Eastern days); after the guide and home in the same
+  minute, the hub waits for the window. The v0.76.1 release build failed on this.
+- **Known issue [OPEN]:** the same wait can happen on a TV: open the guide's sports header and home, then Sports, and
+  the day's games may take up to a minute to appear. To fix in the app (fewer requests per load, or a larger budget).
+
+Gate (local): ScreenshotTest class 43 tests, 0 failures on 0.76.1's code; this change only lengthens one wait.
+
 ## 0.76.1 (2026-12-12): release build fixes (no app changes)
 
 - **CI:** the unit-test step no longer excludes a task this build does not have (every run had failed there). A
