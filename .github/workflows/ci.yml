@@ -172,7 +172,24 @@ jobs:
             echo "::warning::Running again after a failure: ScreenshotTest > $name"
             filters+=(--tests "com.magstrem.tv.ScreenshotTest.$(printf '%s' "$name" | sed 's/[^A-Za-z0-9 ]/*/g')")
           done < "$RUNNER_TEMP/retry.txt"
-          ./gradlew :app:testDebugUnitTest "${filters[@]}" "$repo"
+          # The retry rewrites the app's report with only the tests it ran: keep the first run's and put the retried
+          # results into it, so the summary still counts every test.
+          xml=app/build/test-results/testDebugUnitTest/TEST-com.magstrem.tv.ScreenshotTest.xml
+          cp "$xml" "$RUNNER_TEMP/first.xml"
+          status=0; ./gradlew :app:testDebugUnitTest "${filters[@]}" "$repo" || status=$?
+          python3 - "$RUNNER_TEMP/first.xml" "$xml" <<'EOF'
+          import sys, xml.etree.ElementTree as ET
+          first, again = ET.parse(sys.argv[1]), ET.parse(sys.argv[2])
+          redo = {c.get('name'): c for c in again.getroot().iter('testcase')}
+          root = first.getroot()
+          for i, c in enumerate(list(root)):
+              if c.tag == 'testcase' and c.get('name') in redo: root.remove(c); root.insert(i, redo[c.get('name')])
+          cases = list(root.iter('testcase'))
+          root.set('failures', str(sum(c.find('failure') is not None for c in cases)))
+          root.set('errors', str(sum(c.find('error') is not None for c in cases)))
+          first.write(sys.argv[2], encoding='utf-8', xml_declaration=True)
+          EOF
+          exit $status
 
       - name: Test summary
         if: ${{ !cancelled() }}
