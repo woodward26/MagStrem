@@ -54,6 +54,30 @@ jobs:
 
       # Validates the Gradle wrapper jar. The open-source "basic" cache is used: the default "enhanced"
       # provider is proprietary and only a free preview for private repositories.
+      # Checked first, so a wrong signing secret shows in minutes, not after the tests. Accepts the keystore as
+      # "base64 -w0" writes it, and also wrapped, with Windows line ends, or as Windows certutil writes it. It must open
+      # with the password and hold the alias; the error says which part is wrong (keytool's message has no secrets).
+      - name: Decode signing key
+        if: env.SIGNING_AVAILABLE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MAGSTREM_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.MAGSTREM_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.MAGSTREM_KEY_ALIAS }}
+        run: |
+          jks="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | sed 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t' | base64 -d > "$jks" || {
+            echo "::error::The keystore secret is not base64 text. Make it with: base64 -w0 magstrem-release.jks (macOS: base64 -i magstrem-release.jks; Windows PowerShell, in the key's folder: [Convert]::ToBase64String([IO.File]::ReadAllBytes(\"\$PWD\\magstrem-release.jks\")) | Set-Clipboard) and paste the whole output as its value."; exit 1; }
+          trimmed() { printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
+          if ! out=$(keytool -list -keystore "$jks" -storepass:env STOREPASS 2>&1); then
+            echo "::error::The keystore ($(stat -c%s "$jks") bytes) does not open with the keystore password secret: $(printf '%s' "$out" | grep -m1 -i 'error' | sed 's/^keytool error: //')"
+            [ "$STOREPASS" = "$(trimmed "$STOREPASS")" ] || echo "::error::The keystore password secret starts or ends with a space or line break; paste it again without them."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$jks" -storepass:env STOREPASS -alias "$ALIAS" > /dev/null 2>&1; then
+            echo "::error::The keystore opens, but holds no key under the alias secret. Its aliases: $(printf '%s' "$out" | grep 'PrivateKeyEntry' | cut -d, -f1 | paste -sd ' ')"; exit 1
+          fi
+          echo "MAGSTREM_KEYSTORE=$jks" >> "$GITHUB_ENV"
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
@@ -178,20 +202,6 @@ jobs:
       # Pinned Semgrep engine and rules commit (scripts/semgrep.sh); fails on any finding not in the reviewed baseline.
       - name: Static security scan (Semgrep)
         run: scripts/semgrep.sh
-
-      - name: Decode signing key
-        if: env.SIGNING_AVAILABLE == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.MAGSTREM_KEYSTORE_BASE64 }}
-          STOREPASS: ${{ secrets.MAGSTREM_KEYSTORE_PASSWORD }}
-        # Accepts the secret as "base64 -w0" writes it, and also wrapped, with Windows line ends, or as Windows
-        # certutil writes it (between -----BEGIN/END----- lines). The result must open as a keystore.
-        run: |
-          printf '%s' "$KEYSTORE_BASE64" | sed 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t' | base64 -d > "$RUNNER_TEMP/release.jks" || {
-            echo "::error::The keystore secret is not base64 text. Make it with: base64 -w0 magstrem-release.jks (macOS: base64 -i magstrem-release.jks; Windows PowerShell, in the key's folder: [Convert]::ToBase64String([IO.File]::ReadAllBytes(\"\$PWD\\magstrem-release.jks\")) | Set-Clipboard) and paste the whole output as its value."; exit 1; }
-          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass:env STOREPASS > /dev/null || {
-            echo "::error::The decoded MAGSTREM_KEYSTORE_BASE64 does not open as a keystore with MAGSTREM_KEYSTORE_PASSWORD."; exit 1; }
-          echo "MAGSTREM_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build APKs
         env:
