@@ -76,7 +76,9 @@ jobs:
           if ! keytool -list -keystore "$jks" -storepass:env STOREPASS -alias "$ALIAS" > /dev/null 2>&1; then
             echo "::error::The keystore opens, but holds no key under the alias secret. Its aliases: $(printf '%s' "$out" | grep 'PrivateKeyEntry' | cut -d, -f1 | paste -sd ' ')"; exit 1
           fi
-          echo "MAGSTREM_KEYSTORE=$jks" >> "$GITHUB_ENV"
+          # Not MAGSTREM_KEYSTORE here: the app's build reads that in every Gradle step and would then want the
+          # passwords, which only the Build APKs step is given.
+          echo "SIGNING_KEYSTORE_PATH=$jks" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -222,6 +224,7 @@ jobs:
 
       - name: Build APKs
         env:
+          MAGSTREM_KEYSTORE: ${{ env.SIGNING_KEYSTORE_PATH }}
           MAGSTREM_KEYSTORE_PASSWORD: ${{ secrets.MAGSTREM_KEYSTORE_PASSWORD }}
           MAGSTREM_KEY_ALIAS: ${{ secrets.MAGSTREM_KEY_ALIAS }}
           MAGSTREM_KEY_PASSWORD: ${{ secrets.MAGSTREM_KEY_PASSWORD }}
