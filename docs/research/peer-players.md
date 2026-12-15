@@ -32,7 +32,7 @@ automatic failover, Sports hub with channels per game, phone setup by QR, backup
 "still watching" / sleep timer, Xtream + M3U, catch-up guide, stream info, auto frame rate, picture-in-picture,
 open in another installed player, guide up to 14 days (default 3).
 
-## Backlog for the daily improvement run
+## Features backlog
 
 Each item must be checked against the code first (it may already exist), then built in the app's own design, with
 tests, and released only when the gate passes. Highest value first; tick and date an item when it ships.
@@ -53,6 +53,40 @@ tests, and released only when the gate passes. Highest value first; tick and dat
 8. [ ] **Guide density options.** More rows on screen for big lists; check the guide against the reference density.
 9. [ ] **Guide sanity check against sports calendars.** Flag guide entries whose sports fixture time disagrees
     with the fixture feed, and prefer the fixture time in the Sports hub.
+
+## How they look (screens from their public pages, 2026-12-15)
+
+- **Guide**: a full-width grid with the channel number, logo and name in a narrow column; flat programme cells, the
+  focused one filled; a small preview window and the programme's title, time, progress and description above. Five to
+  six rows of channels visible under the preview; the sidebar of playlists/groups folds away.
+- **Home / Movies**: full-bleed key art behind the focused title ("#1 in trending" kicker, title, year, genre, length,
+  rating, one Details button); poster rows with a count in the header ("All movies (110)") and a "See all" tile;
+  continue-watching posters carry a thin progress bar; a Top 10 row with large outlined numerals behind the posters.
+- **Title page**: a version picker listing language, quality badges and source, the recommended one first.
+- **Search**: one field, suggestion chips under it, results grouped as Movies / Channels rows.
+- **Settings**: one column of large rows with an icon and a chevron, grouped under small headings.
+- **Personalisation**: accent colour picker (one tap changes every highlight).
+
+Our own look compared (ScreenshotTest screens, 2026-12-15): guide, home and Sports hub are on par or denser; the
+weak spots are in the backlog below. Changes are made in the app's own design (MagColors tokens, every theme preset),
+never copying another app's layout pixel for pixel or its branding.
+
+## Looks backlog
+
+1. [x] **Movie/TV wall: no leftover sliver of the row above.** A short wall could not scroll its last row to the
+   top, leaving the previous row cut to a strip of poster over whole captions. Fixed 2026-12-15 in 0.77.1.
+2. [ ] **Player controls: nothing overlaps or runs off the edge.** A Dec 12 screenshot showed the "Live stats…"
+   hint covering the score chip and the action pills running past the right edge ("Picture-" cut). Re-check with
+   the current build; fix with a scrolling pill row that keeps the focused pill whole, and hints placed clear of
+   the score.
+3. [ ] **Row headers with counts and a "See all" end tile** on Home and Movies/TV rows.
+4. [ ] **Version picker on the title page** (pairs with backlog item 3): language, quality badges, source,
+   recommended first.
+5. [ ] **Top 10 row** only from an honest source: what this profile watches most, or a trending list from the
+   user's own TMDB key, labelled as such. Never invented rankings.
+6. [ ] **Full-bleed backdrop on Home and Movies** when real art exists (fall back to the current composed art).
+7. [ ] **Search suggestions** as chips under the field, and results grouped Live / Movies / TV shows.
+8. [ ] **Settings rows**: icon, title, one-line value and chevron, grouped, for faster scanning.
 
 Not planned: Stalker/MAC portals (needs device-identity imitation), a cloud account required for use (cloud must stay
 optional; the TV app stays fully usable without one).
