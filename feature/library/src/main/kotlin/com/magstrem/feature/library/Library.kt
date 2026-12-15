@@ -419,6 +419,9 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
     }
 }
 
+/** One wall row: a 118 dp poster (2:3), its two-line title and the year, with a little air. */
+private val WallRowHeight = 118.dp * 1.5f + 80.dp
+
 /**
  * A poster wall on a glass panel. The focused row rides at the top of the wall, so the titles under its posters are
  * never cut off and the row before leaves no stray captions; the next row's posters show below it.
@@ -432,14 +435,17 @@ private fun PosterWall(
     onFocused: (MediaItem) -> Unit = {},
     onClick: (MediaItem) -> Unit,
 ) {
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().padding(top = 6.dp, end = Spacing.SafeHorizontal, bottom = 10.dp)
             .background(LibraryGlass, LibraryGlassShape).border(1.dp, MagColors.Line, LibraryGlassShape),
     ) {
+        // Room under the last row so it, too, can ride at the top: without it a short wall cannot scroll that far,
+        // and the row before is left cut to a sliver of poster above its captions.
+        val tail = (maxHeight - WallRowHeight).coerceAtLeast(30.dp)
         com.magstrem.core.designsystem.ProvideTvScroll(remember { com.magstrem.core.designsystem.TvScroll.anchored(0f) }) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(118.dp),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 30.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = tail),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
