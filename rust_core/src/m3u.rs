@@ -236,7 +236,9 @@ fn write_map<K: AsRef<str>, V: AsRef<str>>(out: &mut Wire, m: &[(K, V)]) {
 const SCHEMES: [&str; 12] = ["http", "https", "rtmp", "rtmps", "rtsp", "rtp", "udp", "srt", "mms", "mmsh", "file", "content"];
 
 /// Kotlin `StreamUrls.problem`: null when usable, otherwise the reason (same words).
-pub fn url_problem(url: &str) -> Option<String> {
+pub fn url_problem(line: &str) -> Option<String> {
+    // `address|User-Agent=…&Referer=…`: only the address is checked (the headers often hold spaces).
+    let url = line.split('|').next().unwrap_or(line).trim_end();
     let scheme = match url.find("://") {
         Some(i) => url[..i].to_lowercase(),
         None => String::new(),
@@ -251,7 +253,8 @@ pub fn url_problem(url: &str) -> Option<String> {
     if url.len() > 8192 && url.encode_utf16().count() > 8192 {
         return Some("URL too long".to_string());
     }
-    if url.bytes().any(|b| b == b' ' || b == b'\n' || b == b'\r') {
+    // A space inside the address is sent encoded (%20), as other players do; a line break never belongs in one.
+    if url.bytes().any(|b| b == b'\n' || b == b'\r') {
         return Some("URL contains whitespace".to_string());
     }
     None
@@ -417,15 +420,24 @@ mod tests {
 
     #[test]
     fn malformed_lines_are_skipped_with_kotlin_reasons_and_line_numbers() {
-        let r = parse("#EXTM3U\n#EXTINF no colon\n#EXTINF:-1,Orphan\n#EXTINF:-1,Next\nnot a url\nftp://x\nhttp://has space\n#EXTINF:-1,Last\n");
+        let r = parse("#EXTM3U\n#EXTINF no colon\n#EXTINF:-1,Orphan\n#EXTINF:-1,Next\nnot a url\nftp://x\n#EXTINF:-1,Last\n");
         assert_eq!(&r[1..], &[
             Rec::Skip(2, "malformed #EXTINF".into()),
             Rec::Skip(3, "#EXTINF without a URL".into()),
             Rec::Skip(5, "not a URL".into()),
             Rec::Skip(6, "unsupported scheme 'ftp'".into()),
-            Rec::Skip(7, "URL contains whitespace".into()),
-            Rec::Skip(8, "#EXTINF without a URL at end of file".into()),
+            Rec::Skip(7, "#EXTINF without a URL at end of file".into()),
         ]);
+    }
+
+    #[test]
+    fn spaces_in_the_address_and_pipe_headers_are_kept_for_kotlin_to_split() {
+        assert_eq!(url_problem("http://h/a b.ts"), None);
+        assert_eq!(url_problem("http://h/1.ts|User-Agent=Mozilla/5.0 (Linux; Android 12)&Referer=http://s/"), None);
+        assert_eq!(url_problem("ftp://h/1.ts|User-Agent=x"), Some("unsupported scheme 'ftp'".to_string()));
+        assert_eq!(url_problem("not a url|User-Agent=http://x"), Some("not a URL".to_string()));
+        let r = parse("#EXTINF:-1,One\nhttp://h/1.ts|User-Agent=A B\n");
+        assert_eq!(r[0], Rec::Entry { url: "http://h/1.ts|User-Agent=A B".into(), title: Some("One".into()), duration: Some(-1), attrs: vec![], group: None, dirs: vec![] });
     }
 
     #[test]
