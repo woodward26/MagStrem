@@ -7,6 +7,19 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.77.1 (2026-12-15): movie and TV walls without leftover slivers; peer-player research
+
+- **Fix: Movies/TV poster walls no longer leave a strip of the row above.** Moving down to the last row of a short
+  wall (a collection of six films) scrolled only part way, so the row above stayed as a thin cut of poster sitting on
+  top of its whole titles and years. The wall now leaves room under its last row, so every focused row rides at the
+  top like the others. UI test: Featured films, second row focused, no caption of the first row is on screen (the
+  test fails without the fix).
+- **Research:** docs/research/peer-players.md compares established Android TV players' features and looks with ours,
+  with a features backlog and a looks backlog that the daily improvement run works through.
+- Gate (local): ScreenshotTest "movies - the poster wall keeps the focused row's titles in sight…" and "movies and
+  tv shows - each tab keeps its own back stack…" pass; feature:library unit tests (13) pass; core:common tests (incl. DesignRulesTest, SecurityGuardsTest) pass.
+  Not run on a TV.
+
 ## 0.77.0 (2026-12-15): guide hand-off without a pause, Back returns to the channel playing, more channels imported, Sports filters, theme fixes
 
 - **Fix: OK from the guide's window to full screen no longer pauses.** The guide removed its picture before the
