@@ -136,6 +136,19 @@ class MediaSourceRepository @Inject constructor(
     }
 
     /** Every installed add-on (for collecting streams and subtitles); ones that cannot be reached are skipped. */
+    /**
+     * What each installed add-on offers, from its manifest: how many catalogs (rows on Movies / TV Shows), whether it
+     * finds video links, subtitles. Add-ons that cannot be read right now are left out.
+     */
+    suspend fun addonAbilities(): Map<Long, AddonAbilities> = addonClients().associate { c ->
+        val p = AddonManifests.permissions(c.manifest)
+        c.sourceId to AddonAbilities(
+            movieCatalogs = c.manifest.catalogs.count { it.type == "movie" },
+            seriesCatalogs = c.manifest.catalogs.count { it.type == "series" },
+            links = p.streams, subtitles = p.subtitles,
+        )
+    }
+
     suspend fun addonClients(): List<StremioAddonClient> = withContext(io) {
         dao.getAll().filter { it.type == MediaSourceType.ADDON.name }.mapNotNull { runCatching { addonClient(it.id) }.getOrNull() }
     }
@@ -214,4 +227,16 @@ class MediaSourceRepository @Inject constructor(
         fun userKey(id: Long) = "media:$id:user"
         fun passwordKey(id: Long) = "media:$id:password"
     }
+}
+
+/** What one add-on offers: catalog rows per tab, video links ("streams"), subtitles. */
+data class AddonAbilities(val movieCatalogs: Int, val seriesCatalogs: Int, val links: Boolean, val subtitles: Boolean) {
+    /** One plain line for the add-ons list: "2 Movies rows · 1 TV Shows row · Finds links". */
+    val summary: String
+        get() = listOfNotNull(
+            movieCatalogs.takeIf { it > 0 }?.let { "$it Movies row" + if (it == 1) "" else "s" },
+            seriesCatalogs.takeIf { it > 0 }?.let { "$it TV Shows row" + if (it == 1) "" else "s" },
+            "Finds links".takeIf { links },
+            "Subtitles".takeIf { subtitles },
+        ).joinToString(" · ").ifEmpty { "Titles and details only" }
 }

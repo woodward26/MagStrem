@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -52,6 +53,20 @@ class LibraryRepository @Inject constructor(
 
     /** Changes when the viewer switches a source on or off for a tab, so open tabs gather again. */
     val vodExclusions: kotlinx.coroutines.flow.Flow<Set<String>> = settings?.vodExcluded ?: kotlinx.coroutines.flow.flowOf(emptySet())
+    /**
+     * The sources a tab lists, in the viewer's order of sources: switched-off sources and add-ons with no catalog of
+     * [type] left out (see [TabSources]). Updates when sources, the order or the switches change.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun tabSources(type: com.magstrem.core.model.VodContentType): kotlinx.coroutines.flow.Flow<List<com.magstrem.core.model.MediaSourceInfo>> =
+        kotlinx.coroutines.flow.combine(sources.observe(), settings?.sourceOrder ?: kotlinx.coroutines.flow.flowOf(emptyList()), vodExclusions) { all, order, excluded -> Triple(all, order, excluded) }
+            .mapLatest { (all, order, excluded) ->
+                val addonTypes = all.filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }.associate { src ->
+                    src.id to runCatching { libraries(src.id).mapNotNull { CatalogShelf.typeOf(it.kind) }.toSet() }.getOrNull()
+                }
+                TabSources.arrange(all, order, excluded, type, addonTypes)
+            }
+
     private val poolLocks = com.magstrem.core.model.VodContentType.entries.associateWith { kotlinx.coroutines.sync.Mutex() }
     private val shuffle = SessionShuffle()
 

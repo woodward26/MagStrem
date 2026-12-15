@@ -25,4 +25,19 @@ class SourceResolverRulesTest {
         ).sortedWith(SourceResolver.ORDER)
         assertThat(sorted.map { it.id }).containsExactly("e", "b", "c", "d", "a").inOrder()
     }
+
+    @Test fun `with add-on links first, an add-on stream wins a tie with a library copy, never better picture`() {
+        fun src(id: String, kind: SourceKind, name: String) = VodSource(id, kind, "p", name, null, StreamTags.parse(name), null)
+        val sorted = listOf(src("c", SourceKind.LIBRARY, "1080p"), src("d", SourceKind.ADDON, "1080p"), src("e", SourceKind.LIBRARY, "2160p"))
+            .sortedWith(SourceResolver.order(com.magstrem.core.model.VodLinks.ADDONS_FIRST))
+        assertThat(sorted.map { it.id }).containsExactly("e", "d", "c").inOrder()
+    }
+
+    @Test fun `the link choice cycles through all four and reads back from its name`() {
+        val seen = generateSequence(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) { it.next() }.take(5).toList()
+        assertThat(seen.first()).isEqualTo(seen.last())
+        assertThat(seen.take(4).toSet()).hasSize(4)
+        assertThat(com.magstrem.core.model.VodLinks.of("ADDONS_ONLY")).isEqualTo(com.magstrem.core.model.VodLinks.ADDONS_ONLY)
+        assertThat(com.magstrem.core.model.VodLinks.of(null)).isEqualTo(com.magstrem.core.model.VodLinks.PROVIDER_FIRST)
+    }
 }

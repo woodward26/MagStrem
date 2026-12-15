@@ -76,26 +76,31 @@ class SourceResolver @Inject constructor(
     /** The debrid service torrent streams play through, or null when the viewer set none. */
     fun debridService(): com.magstrem.core.data.debrid.DebridProvider? = debrid.active()
 
-    fun resolve(item: MediaItem, imdbOverride: String? = null): Flow<List<VodSource>> = channelFlow {
+    /**
+     * [links] (Settings → Add-ons) decides which kinds are looked for: the viewer's provider and servers, add-on
+     * streams, or both; a kind not used is not asked at all.
+     */
+    fun resolve(item: MediaItem, imdbOverride: String? = null, links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST): Flow<List<VodSource>> = channelFlow {
         val found = LinkedHashMap<String, VodSource>()
         val lock = Mutex()
+        val order = order(links)
         suspend fun add(list: List<VodSource>) = lock.withLock {
             list.forEach { found.putIfAbsent(it.id, it) }
-            send(found.values.sortedWith(ORDER))
+            send(found.values.sortedWith(order))
         }
         val providerOf = runCatching { sources.all() }.getOrDefault(emptyList()).associate { it.id to "${it.type.label} · ${it.name}" }
-        if (item.isPlayable) add(listOf(libraryCopy(item, providerOf[item.key.sourceId] ?: "Library")))
+        if (item.isPlayable && links.usesProvider) add(listOf(libraryCopy(item, providerOf[item.key.sourceId] ?: "Library")))
         else send(emptyList())
 
         // The same title in other sources (a film on Jellyfin and on the IPTV provider's VOD).
-        launch {
+        if (links.usesProvider) launch {
             val others = withTimeoutOrNull(10_000) { runCatching { library.search(item.title) }.getOrDefault(emptyList()) }.orEmpty()
                 .filter { o -> o.key != item.key && o.type == item.type && o.isPlayable && sameTitle(o, item) }
             if (others.isNotEmpty()) add(others.map { libraryCopy(it, providerOf[it.key.sourceId] ?: "Library") })
         }
 
         // Add-on streams, by IMDb id.
-        launch {
+        if (links.usesAddons) launch {
             val (type, id) = stremioId(item, imdbOverride) ?: return@launch
             val rankOf = runCatching { library.orderedAddons() }.getOrDefault(emptyList()).withIndex().associate { (i, src) -> src.id to i }
             runCatching { sources.addonClients() }.getOrDefault(emptyList()).forEach { addon ->
@@ -163,8 +168,12 @@ class SourceResolver @Inject constructor(
          * Best picture first; on a tie a library copy, then direct before debrid or browser, then the add-on the viewer
          * put first (Settings → Media sources), then the larger file. (The list groups by source.)
          */
-        val ORDER: Comparator<VodSource> = compareByDescending<VodSource> { it.tags.rank }.thenBy { it.kind.ordinal }
-            .thenBy { it.playability.ordinal }.thenBy { it.priority }.thenByDescending { it.sizeBytes ?: 0L }
+        val ORDER: Comparator<VodSource> = order(com.magstrem.core.model.VodLinks.PROVIDER_FIRST)
+
+        /** [ORDER], with add-on streams winning ties over library copies when [links] puts add-ons first. */
+        fun order(links: com.magstrem.core.model.VodLinks): Comparator<VodSource> =
+            compareByDescending<VodSource> { it.tags.rank }.thenBy { if (links.addonsFirst) -it.kind.ordinal else it.kind.ordinal }
+                .thenBy { it.playability.ordinal }.thenBy { it.priority }.thenByDescending { it.sizeBytes ?: 0L }
 
         fun sameTitle(a: MediaItem, b: MediaItem): Boolean {
             fun norm(s: String) = s.lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
