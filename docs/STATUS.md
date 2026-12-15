@@ -7,6 +7,20 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.77.2 (2026-12-15): one OK, one action; side rail centred; remote-control contract
+
+- **Fix: a quick double press of OK no longer opens the same screen twice.** The second press landed on the screen
+  being left (still on screen and focused during the change) and opened the title, channel or page again, so Back
+  then needed two presses. While a screen change is in progress, a new OK and its release are ignored; holding OK
+  still works. UI test: OK twice fast on a Movies poster, then one Back returns to the poster (fails without the fix).
+- **The side rail is centred vertically** on the screen instead of sitting at the top.
+- **docs/REMOTE.md:** the remote-control contract for every screen (browsing, watching, overlay), from an outside
+  blueprint checked against the app. Where the blueprint and the app differ, the reason is written down.
+- **Research:** a newer release of an established player compared with ours; 14 items added to the backlog.
+- Gate (local): all app unit and UI tests (82, incl. DoublePressGuardTest and the double-press UI test) pass;
+  core:common (33, incl. DesignRulesTest, SecurityGuardsTest) pass. A first, clock-based version of the guard made
+  25 UI tests fail by dropping deliberate presses; it was replaced before release. Not run on a TV.
+
 ## 0.77.1 (2026-12-15): movie and TV walls without leftover slivers; peer-player research
 
 - **Fix: Movies/TV poster walls no longer leave a strip of the row above.** Moving down to the last row of a short
