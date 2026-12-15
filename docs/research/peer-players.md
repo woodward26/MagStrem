@@ -4,6 +4,12 @@ Researched 2026-12-15 from the public pages of four Android TV players the owner
 Forge IPTV). Used as **architectural and product references only**: no code, artwork, names or branding are copied,
 and no other product's name appears in the app's code or UI (this file is internal research, not shipped).
 
+Open-source players added 2026-12-15 at the owner's request: VesperTV (github.com/NoXqc/VesperTV, Flutter, GPL-3.0)
+and IPVIO Stream (github.com/Emrodev/IPVIO-Stream, Kotlin, GPL-3.0). MagStrem is GPL-3.0 too, so their code is
+license-compatible, but the rule stays: use them as references and write our own. If any code is ever adapted, keep
+its copyright notice, say so in the commit and the third-party notices, and never use their names, logos or
+trademarks (VesperTV has a TRADEMARKS.md).
+
 Sources: tivimate.com and an independent TiviMate guide (cloudje.eu/en/tivimate-guide), implayer.tv,
 giulabs.com/giutv, forgeiptv.app.
 
@@ -23,6 +29,24 @@ giulabs.com/giutv, forgeiptv.app.
   (matching channels and versions first, subtitles in the second language); "are you still watching" stop after
   1/2/4 h; in-app update notes; clear message when an ISP blocks streams.
 - **Forge IPTV**: deliberately simple: M3U/M3U8, XMLTV, favourites, categories, now-and-next, fast remote navigation.
+
+- **VesperTV** (open source): Sports with a day strip (yesterday to next week), a spoiler switch that hides every
+  score, follow a team by holding OK (its games get a star and come first, "My Teams" page with record, table and
+  next two weeks), goal alerts over the stream for your teams, a "This game" tab in the player listing every other
+  channel showing the game; see-through guide over full-screen video with adjustable transparency; player options
+  as one compact dock of round icon buttons with labels (channels, stream info, recent, reload, audio sync ±5 s,
+  buffer, multiview, picture fill cycle, search) that fits the screen; quality badges (HD/FHD/4K, frame rate, HDR,
+  Atmos) and a "real 4K" tag only when a channel really decodes at 2160p; Compact UI per profile; Kids profiles limited
+  to allowed groups; "open on" tab choice; playlist clean-up rules that survive refreshes (strip a "US| " prefix from
+  every name, hide "PPV"), hide lower-quality copies, every change undoable; device sync with one-use 16-digit codes
+  that expire after 10 minutes, encrypted on the device; downloads scheduled overnight to the box or a network folder.
+- **IPVIO Stream** (open source): Movies home with a rotating full-bleed hero, rows "Because you watched …", "Top 10
+  today", "Popular", "Recently added", each with "Show all ›"; categories as a list with counts beside the poster grid;
+  genres detected in the background when the provider has none (with a progress chip); live channel list with each
+  channel's now/next and a progress bar, big programme details on the right; simple "big tiles" mode for less
+  technical viewers (left/right zaps); favourites in your own order, which also sets the up/down zapping order; the
+  subtitle you chose for a title is attached again next time; demo mode before adding a playlist; timeshift buffer
+  size choice (256 MB to 2 GB); a changelog that marks changes "not device tested yet".
 
 ## Where MagStrem already is (verified in code 2026-12-15, not on a TV)
 
@@ -53,6 +77,18 @@ tests, and released only when the gate passes. Highest value first; tick and dat
 8. [ ] **Guide density options.** More rows on screen for big lists; check the guide against the reference density.
 9. [ ] **Guide sanity check against sports calendars.** Flag guide entries whose sports fixture time disagrees
     with the fixture feed, and prefer the fixture time in the Sports hub.
+10. [ ] **Name clean-up rules that survive refreshes.** Strip a country/provider prefix ("US| ", "UK: ") from
+    channel names, hide names matching a word ("PPV"), per playlist; listed and undoable in Settings.
+11. [ ] **Spoiler switch for Sports.** Hide every score (hub, ticker, cards, guide pills) until turned off.
+12. [ ] **Score alerts for your teams.** A small pop-up over the stream when a followed team scores (data the
+    Sports hub already loads); off by default, per team.
+13. [ ] **"This game" in the player.** A side tab listing every other channel carrying the game now playing.
+14. [ ] **Remember the subtitle per title.** The subtitle picked for a film or series comes back next time.
+15. [ ] **Favourites in your own order** that also set the up/down zapping order in favourites (check what exists).
+16. [ ] **Real-resolution badge.** Show 4K/FHD/HD from what the decoder actually reports, not the channel name.
+17. [ ] **Simple mode.** Big channel tiles, no menus, left/right to change channel; leave it with the PIN.
+18. [ ] **Genres detected on device** for VOD lists that come without categories (from titles and TMDB data the
+    user's own key already fetches).
 
 ## How they look (screens from their public pages, 2026-12-15)
 
@@ -77,8 +113,8 @@ never copying another app's layout pixel for pixel or its branding.
    top, leaving the previous row cut to a strip of poster over whole captions. Fixed 2026-12-15 in 0.77.1.
 2. [ ] **Player controls: nothing overlaps or runs off the edge.** A Dec 12 screenshot showed the "Live stats…"
    hint covering the score chip and the action pills running past the right edge ("Picture-" cut). Re-check with
-   the current build; fix with a scrolling pill row that keeps the focused pill whole, and hints placed clear of
-   the score.
+   the current build; fix so every action fits or scrolls with the focused one whole (a compact dock of icon
+   buttons with short labels is one option), and hints placed clear of the score.
 3. [ ] **Row headers with counts and a "See all" end tile** on Home and Movies/TV rows.
 4. [ ] **Version picker on the title page** (pairs with backlog item 3): language, quality badges, source,
    recommended first.
@@ -87,6 +123,10 @@ never copying another app's layout pixel for pixel or its branding.
 6. [ ] **Full-bleed backdrop on Home and Movies** when real art exists (fall back to the current composed art).
 7. [ ] **Search suggestions** as chips under the field, and results grouped Live / Movies / TV shows.
 8. [ ] **Settings rows**: icon, title, one-line value and chevron, grouped, for faster scanning.
+9. [ ] **See-through guide over full-screen video**, transparency adjustable in Settings.
+10. [ ] **Live channel list with now/next and a progress bar per channel**, big programme details beside it.
+11. [ ] **Sports day strip** (yesterday … next week) and a matchup hero with team badges and "starts in 3 h 10 min".
+12. [ ] **Compact layout option** (smaller tabs, groups and rows) per profile.
 
 Not planned: Stalker/MAC portals (needs device-identity imitation), a cloud account required for use (cloud must stay
 optional; the TV app stays fully usable without one).
