@@ -114,6 +114,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val customRows = stringPreferencesKey("custom_rows")
         val addonOrder = stringPreferencesKey("addon_order")
         val onlyPlayable = booleanPreferencesKey("only_playable")
+        val vodLinks = stringPreferencesKey("vod_links")
         val tmdbBannerDismissed = booleanPreferencesKey("tmdb_banner_dismissed")
         val trailerAutoUnmute = booleanPreferencesKey("trailer_auto_unmute")
         val fanViewAutoOpen = booleanPreferencesKey("fan_view_auto_open")
@@ -364,13 +365,24 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     val customRows: Flow<List<com.magstrem.core.model.CustomRow>> = store.data.map { com.magstrem.core.model.CustomRow.decode(it[Keys.customRows]) }
     suspend fun setCustomRows(rows: List<com.magstrem.core.model.CustomRow>) = store.edit { it[Keys.customRows] = com.magstrem.core.model.CustomRow.encode(rows) }
 
-    /** Add-ons in the viewer's order of preference (source ids, first preferred); empty = the order they were added. */
+    /**
+     * On-demand sources in the viewer's order (source ids, first preferred; providers, servers and add-ons alike);
+     * empty = the order they were added. Add-ons keep their relative order from it for streams and catalog rows.
+     */
     val addonOrder: Flow<List<Long>> = store.data.map { p -> p[Keys.addonOrder].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() } }
     suspend fun setAddonOrder(ids: List<Long>) = store.edit { it[Keys.addonOrder] = ids.joinToString(",") }
+
+    /** The same order under its wider name: every on-demand source, not only add-ons. */
+    val sourceOrder: Flow<List<Long>> get() = addonOrder
+    suspend fun setSourceOrder(ids: List<Long>) = setAddonOrder(ids)
 
     /** Title page: show only streams that play here (on by default), remembered between visits. */
     val onlyPlayable: Flow<Boolean> = store.data.map { it[Keys.onlyPlayable] ?: true }
     suspend fun setOnlyPlayable(on: Boolean) = store.edit { it[Keys.onlyPlayable] = on }
+
+    /** Which links films and episodes play from: the viewer's provider, add-ons, or both (and which first). */
+    val vodLinks: Flow<com.magstrem.core.model.VodLinks> = store.data.map { com.magstrem.core.model.VodLinks.of(it[Keys.vodLinks]) }
+    suspend fun setVodLinks(links: com.magstrem.core.model.VodLinks) = store.edit { it[Keys.vodLinks] = links.name }
 
     /** The TMDB invitation on Movies / TV Shows was answered with Not now (it does not come back). */
     val tmdbBannerDismissed: Flow<Boolean> = store.data.map { it[Keys.tmdbBannerDismissed] ?: false }
