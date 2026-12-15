@@ -21,6 +21,8 @@ lint, but has not been run.
   the row above" check (0.77.1's fix) only runs when a second row exists and is not exercised by the demo data.
 - Gate (local): all app unit and UI tests (83) pass; core:common (33, incl. DesignRulesTest, SecurityGuardsTest)
   pass. Not run on a TV.
+- Gate (GitHub workflow, run 49646091347): tests, lint and signed build passed; release v0.77.3 published, APK
+  sha256 matches SHA256SUMS, versionCode 89, v2+v3 signatures verified.
 
 ## 0.77.2 (2026-12-15): one OK, one action; side rail centred; remote-control contract
 
