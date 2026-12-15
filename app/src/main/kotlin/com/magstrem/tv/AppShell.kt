@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -68,6 +69,9 @@ import java.time.format.FormatStyle
 internal data class RailItem(val label: String, val icon: ImageVector, val route: Any, val matches: (NavDestination?) -> Boolean)
 
 internal val RailCollapsed = 56.dp
+/** The screen's own left margin: the rail is hidden while the screen has the remote, so nothing is set aside for it. */
+internal val ContentStart = 28.dp
+private val RailScrimWidth = 180.dp
 private val RailItemHeight = 34.dp
 private val RailItemGap = 4.dp
 private val RailGlassWidth = 42.dp
@@ -88,14 +92,24 @@ internal fun SideRail(
     onSelect: (RailItem) -> Unit,
     onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    shown: Boolean = true,
 ) {
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
     val marker by animateDpAsState((RailItemHeight + RailItemGap) * current.coerceAtLeast(0), MagMotion.spring(), label = "marker")
+    // Out of sight while the screen has the remote; Left at the screen's edge slides it back in over the screen.
+    // It stays in place for focus (just off the left edge), so Left still finds it.
+    val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, MagMotion.quick(), label = "rail")
+    // A shade behind the open rail, so its icons and labels read over whatever the screen shows there.
+    if (reveal > 0f) Box(
+        Modifier.width(RailScrimWidth).fillMaxHeight().graphicsLayer { alpha = reveal }
+            .background(Brush.horizontalGradient(listOf(MagColors.Background.copy(alpha = 0.92f), MagColors.Background.copy(alpha = 0.6f), Color.Transparent))),
+    )
     Box(
         modifier
             .width(RailCollapsed)
             .fillMaxHeight()
+            .graphicsLayer { translationX = -size.width * (1f - reveal); alpha = reveal }
             .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
             .focusGroup(),

@@ -495,14 +495,14 @@ private fun MagStremApp(
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(start = if (fullScreen) 0.dp else RailCollapsed, bottom = if (showTicker) com.magstrem.core.designsystem.TickerHeight else 0.dp)
+                .padding(start = if (fullScreen) 0.dp else ContentStart, bottom = if (showTicker) com.magstrem.core.designsystem.TickerHeight else 0.dp)
                 .onFocusChanged { contentFocused = it.hasFocus }
                 .focusRequester(contentRequester)
                 .focusRestorer()
                 .focusGroup(),
         ) {
             // Rows at the left edge hand Left to the rail directly (see TvFocus.kt); there is no rail in full screen.
-            androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen }) {
+            androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen }, com.magstrem.core.designsystem.LocalScreenBleed provides if (fullScreen) 0.dp else ContentStart) {
             NavHost(
                 navController = nav, startDestination = HomeRoute,
                 // Screens arrive with a short fade and a slight settle; the one leaving gets out of the way faster.
@@ -659,6 +659,8 @@ private fun MagStremApp(
                 },
                 onFocusChange = { railFocused = it },
                 modifier = Modifier.focusRequester(railRequester),
+                // Shown only while it has the remote: choosing a section hands the whole width to that screen.
+                shown = railFocused,
             )
             // The guide and Live TV fill the top of the screen with what is on; the pills would sit on top of it.
             val fullBleed = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true
