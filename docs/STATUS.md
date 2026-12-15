@@ -19,6 +19,8 @@ lint, but has not been run.
 - Gate (local): ScreenshotTest "movies - the poster wall keeps the focused row's titles in sight…" and "movies and
   tv shows - each tab keeps its own back stack…" pass; feature:library unit tests (13) pass; core:common tests (incl. DesignRulesTest, SecurityGuardsTest) pass.
   Not run on a TV.
+- Gate (GitHub workflow, run 49596317346): tests, lint and signed build passed; release v0.77.1 published, APK
+  sha256 matches SHA256SUMS, versionCode 87, v2+v3 signatures verified.
 
 ## 0.77.0 (2026-12-15): guide hand-off without a pause, Back returns to the channel playing, more channels imported, Sports filters, theme fixes
 
