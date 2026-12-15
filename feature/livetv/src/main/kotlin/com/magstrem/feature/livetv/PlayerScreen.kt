@@ -139,6 +139,7 @@ fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val handedBack by viewModel.handedBack.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val scoreboard by viewModel.scoreboard.collectAsStateWithLifecycle()
@@ -374,7 +375,7 @@ fun PlayerScreen(
         // Fan View narrows the picture once (16:9 in the top-left corner, letterboxed by the player, never stretched);
         // it is the same surface, so the decoder keeps running.
         val videoModifier = if (fanOpen && fanGame != null) Modifier.align(Alignment.TopStart).fillMaxWidth(fanSplit).aspectRatio(16f / 9f) else Modifier.fillMaxSize()
-        controller?.let { PlayerVideoSurface(it.player, videoModifier, ui.subtitleStyle, pictureMode = ui.pictureMode) }
+        (controller ?: handedBack)?.let { PlayerVideoSurface(it.player, videoModifier, ui.subtitleStyle, pictureMode = ui.pictureMode) }
         if (fanOpen) fanGame?.let { g ->
             FanViewPanels(g.id, fanSplit, fanSideFocus, fanPlayersFocus, rootFocus, onPanelFocus = { fanPanelFocused.value = it })
             FanVideoRing(videoFocused, Modifier.align(Alignment.TopStart).fillMaxWidth(fanSplit).aspectRatio(16f / 9f))

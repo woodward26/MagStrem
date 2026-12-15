@@ -161,6 +161,13 @@ class PlayerViewModel @Inject constructor(
     private val _controller = MutableStateFlow<LivePlayerController?>(null)
     val controller: StateFlow<LivePlayerController?> = _controller.asStateFlow()
 
+    /**
+     * The player handed back to the guide (owned by the guide now, never released here). The full-screen picture
+     * keeps showing it until this screen is gone, so the guide's window takes the decoder over directly.
+     */
+    private val _handedBack = MutableStateFlow<LivePlayerController?>(null)
+    val handedBack: StateFlow<LivePlayerController?> = _handedBack.asStateFlow()
+
     val playerState: StateFlow<PlayerState> = _controller
         .flatMapLatest { it?.state ?: flowOf(PlayerState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerState())
@@ -190,6 +197,11 @@ class PlayerViewModel @Inject constructor(
     init {
         gate.acquire()
         val channelId = savedState.get<Long>("channelId") ?: -1L
+        // OK on the channel already in a preview: keep that player and its connection instead of tuning again. Taken
+        // here, before the first frame of this screen, so its video view is attached while the guide's is still on
+        // screen: the decoder moves straight from one surface to the other and the picture never stops.
+        val taken = handoff.take(channelId)
+        if (taken != null) { adopted = true; _controller.value = taken }
         viewModelScope.launch {
             val prefs = settings.current()
             lowLatencyChannels = settings.lowLatencyChannels.first()
@@ -199,9 +211,8 @@ class PlayerViewModel @Inject constructor(
             _ui.update { it.copy(showStreamInfo = prefs.showStreamInfo) }
             _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, afr = prefs.frameRate(live = true), pictureMode = prefs.pictureMode, hideScores = prefs.hideScores) }
             captionDelay = prefs.captions.delaySeconds * 1_000L
-            // OK on the channel already in a preview: keep that player and its connection instead of tuning again.
             _controller.value = (
-                handoff.take(channelId)?.also { it.useFullScreen(prefs.frameRateMode); adopted = true }
+                taken?.also { it.useFullScreen(prefs.frameRateMode) }
                     ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false, tunneling = prefs.tunneledPlayback, softwareAudio = prefs.softwareAudioDecoder))
                 ).also {
                     it.setAudioDelayMs(prefs.audioDelayMs)
@@ -352,6 +363,7 @@ class PlayerViewModel @Inject constructor(
         com.magstrem.core.common.Breadcrumbs.playing = channel.id to channel.name
         com.magstrem.core.common.Breadcrumbs.add("tune channel=${channel.id}")
         _ui.value.channel?.takeIf { it.id != channel.id && userInitiated }?.let { previousChannel = it }
+        handoff.noteFullScreenChannel(channel.id)
         tuneJob?.cancel()
         flushSession()
         session = channel to System.currentTimeMillis()
@@ -1024,6 +1036,7 @@ class PlayerViewModel @Inject constructor(
         val c = _controller.value ?: return
         if (timeshiftSwitched || c.request?.isLive != true) return
         if (c.state.value.phase.let { it == PlaybackPhase.ERROR || it == PlaybackPhase.IDLE }) return
+        _handedBack.value = c
         _controller.value = null
         handoff.park(c)
     }
