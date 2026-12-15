@@ -226,6 +226,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val recordIndex = remember(s.recordings) { s.recordings.groupBy({ it.playlistId to it.channelRemoteId }, { it.startMillis }).mapValues { it.value.toSet() } }
     val gridFrom = minOf(s.archiveFrom, s.from).takeIf { it > 0 } ?: s.from
     val preview by viewModel.preview.collectAsStateWithLifecycle()
+    val handedOff by viewModel.handedOff.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
     val sourcePanel by viewModel.sourcePanel.collectAsStateWithLifecycle()
     val searchPanel by viewModel.search.collectAsStateWithLifecycle()
@@ -412,8 +413,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 // The top of the full guide: the picture (the channel playing in the guide) on the left, the programme
                 // under the cursor beside it.
                 if (full) GuideTop(
-                    row, headerProgramme, previewing = preview != null && s.previewChannelId == row?.primary?.id,
-                    video = { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                    row, headerProgramme, previewing = handedOff != null || preview != null && s.previewChannelId == row?.primary?.id,
+                    video = { (preview ?: handedOff)?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
                     okHint = look.okPreviewFirst, fmt = timeFmt, look = look, sports = sportsHeader,
                 )
                 GuideDayBar(

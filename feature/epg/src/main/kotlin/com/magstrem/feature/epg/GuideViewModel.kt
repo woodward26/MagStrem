@@ -64,6 +64,18 @@ data class GroupTarget(val category: ChannelCategory?)
 /** The key the All channels list keeps its order under in [com.magstrem.core.model.GuideFixes]. */
 const val ALL_GROUP = "*all channels*"
 
+internal const val NOT_DOWNLOADED = "Guide not downloaded yet"
+internal const val DOWNLOADING = "Guide still downloading"
+
+/** What is wrong with the guide sources shown; a first download still running says so rather than "not downloaded". */
+internal fun guideProblem(sources: List<com.magstrem.core.model.EpgSource>, downloading: Boolean = false): String? = when {
+    sources.isEmpty() -> "No guide address"
+    sources.any { it.lastRefreshedAt != null || (it.programmes ?: 0) > 0 } -> null
+    downloading -> DOWNLOADING
+    sources.all { it.lastError != null } -> "Guide address failed"
+    else -> NOT_DOWNLOADED
+}
+
 data class GuideUiState(
     val loading: Boolean = true,
     val playlists: List<Playlist> = emptyList(),
@@ -142,7 +154,11 @@ data class GuideUiState(
      * downloaded). Channels the provider simply has no listings for show their name blocks without it; the header says
      * so for the channel under the cursor.
      */
-    val placeholderWarning: Boolean get() = fallbackActive && guideProblem != null
+    val placeholderWarning: Boolean
+        get() = fallbackActive && guideProblem != null && !(guideProblem == NOT_DOWNLOADED && realListings)
+
+    /** Some loaded rows show real listings (from the downloaded guide or, for Xtream, the provider's now-and-next). */
+    val realListings: Boolean get() = programmes.any { (id, list) -> id !in synthetic && list.isNotEmpty() }
 
     /**
      * Where a row starts: channels with catch-up reach back as far as their archive goes (Left walks into
@@ -250,6 +266,14 @@ class GuideViewModel @Inject constructor(
     private val _preview = MutableStateFlow<LivePlayerController?>(null)
     val preview: StateFlow<LivePlayerController?> = _preview.asStateFlow()
 
+    /**
+     * The player just handed to full screen (owned by the player now, never released here). Its picture stays in the
+     * guide window until the guide leaves the screen, so the full-screen view takes the decoder over directly from
+     * this one: no moment without a surface, which would make the decoder wait for the stream's next key frame.
+     */
+    private val _handedOff = MutableStateFlow<LivePlayerController?>(null)
+    val handedOff: StateFlow<LivePlayerController?> = _handedOff.asStateFlow()
+
     init {
         val now = System.currentTimeMillis()
         viewModelScope.launch {
@@ -286,7 +310,7 @@ class GuideViewModel @Inject constructor(
                     // a group, or the picture coming back from full screen is a channel outside the favourites.
                     if (!favouritesDecided && rows != null) {
                         favouritesDecided = true
-                        val back = _state.value.previewChannelId
+                        val back = returnFocusId ?: _state.value.previewChannelId
                         val favs = allRows.filter(::isFavourite)
                         if (selection.value.second == null && favs.isNotEmpty() && settings.current().guideLook.openOnFavourites &&
                             (back == null || favs.any { lc -> lc.primary.id == back || lc.variants.any { it.id == back } })
@@ -319,9 +343,13 @@ class GuideViewModel @Inject constructor(
         }
         // What is wrong with this playlist's guide, for the fallback badge: drawn from the stored source state.
         viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(selection.map { it.first }.distinctUntilChanged(), epg.observeSourcesWithStats()) { pid, sources ->
+            kotlinx.coroutines.flow.combine(
+                selection.map { it.first }.distinctUntilChanged(),
+                epg.observeSourcesWithStats(),
+                scheduler.epgStatus.map { it != null }.distinctUntilChanged(),
+            ) { pid, sources, downloading ->
                 val mine = sources.filter { it.enabled && (it.playlistId == pid || it.playlistId == null) }
-                guideProblem(mine) to staleNote(mine, System.currentTimeMillis())
+                guideProblem(mine, downloading) to staleNote(mine, System.currentTimeMillis())
             }.distinctUntilChanged().collect { (p, stale) -> _state.update { it.copy(guideProblem = p, staleNote = stale) } }
         }
         viewModelScope.launch {
@@ -467,22 +495,60 @@ class GuideViewModel @Inject constructor(
      * over still running, so the picture never stops or reconnects.
      */
     fun startPreview() {
-        val c = handoff.takeAny() ?: return
+        _handedOff.value = null
+        widenedForPreview = false
+        // Only on the way back from full screen: a guide opened fresh starts where it always does.
+        val last = handoff.takeLastChannel().takeIf { shownBefore }
+        shownBefore = true
+        val c = handoff.takeAny()
+        if (c == null) {
+            // Nothing handed back (timeshift, an error): the cursor still goes to the channel last watched full screen.
+            returnFocusId = last
+            focusPreviewedChannel()
+            return
+        }
         _preview.value?.release()
         _preview.value = c
+        returnFocusId = c.request?.channelId ?: last
         _state.update { it.copy(previewChannelId = c.request?.channelId) }
         focusPreviewedChannel()
     }
 
+    /** The channel to put the cursor on when the guide comes back from full screen (once), or null. */
+    private var returnFocusId: Long? = null
+    /** This guide was on screen before (it is coming back, not opening). */
+    private var shownBefore = false
+
     /** Puts the cursor on the channel in the preview window, once, when it arrives from full screen. */
     private var focusOnPreview = true
+    /** The group or filter was already widened once for the channel coming back, so a miss after that gives up. */
+    private var widenedForPreview = false
     private fun focusPreviewedChannel() {
-        val id = _state.value.previewChannelId ?: return
+        val id = returnFocusId ?: return
         if (!focusOnPreview) return
-        val i = _state.value.rows.indexOfFirst { lc -> lc.variants.any { it.id == id } }
-        if (i < 0) return
+        val s = _state.value
+        if (s.loading) return
+        val i = s.rows.indexOfFirst { lc -> lc.primary.id == id || lc.variants.any { it.id == id } }
+        if (i < 0) {
+            // Changed channel in the player (its channel list, numbers, up/down) to one outside the group or filter
+            // shown here: open All channels so the cursor lands on what is actually playing, not where it was.
+            val inGroup = selection.value.second != null
+            if (!widenedForPreview && (inGroup || s.sportsOnly || s.hdOnly || s.favouritesOnly)) {
+                widenedForPreview = true
+                categoryJob?.cancel()
+                pendingCategory = null
+                _state.update { it.copy(sportsOnly = false, hdOnly = false, favouritesOnly = false) }
+                if (inGroup) selectCategory(null) else { _state.update { it.copy(rows = filtered(allRows, it)) }; focusPreviewedChannel() }
+                return
+            }
+            focusOnPreview = false
+            returnFocusId = null
+            return
+        }
         focusOnPreview = false
-        _state.update { it.copy(focusRow = i) }
+        returnFocusId = null
+        val anchor = System.currentTimeMillis().coerceIn(s.from, maxOf(s.from, s.to - 1))
+        _state.update { it.copy(focusRow = i, focusAnchor = anchor, viewStart = GuideLayout.floorToHalfHour(anchor).coerceIn(it.from, maxOf(it.from, it.to - it.span))) }
         ensureLoaded()
     }
 
@@ -525,6 +591,7 @@ class GuideViewModel @Inject constructor(
 
     /** Stops the preview stream (call before opening the full-screen player). */
     fun stopPreview() {
+        _handedOff.value = null
         previewJob?.cancel()
         _preview.value?.release()
         _preview.value = null
@@ -539,6 +606,7 @@ class GuideViewModel @Inject constructor(
     fun handOffPreview(channelId: Long) {
         val p = _preview.value
         if (p != null && _state.value.previewChannelId == channelId) {
+            _handedOff.value = p
             _preview.value = null
             _state.update { it.copy(previewChannelId = null) }
             handoff.park(p)
@@ -668,12 +736,6 @@ class GuideViewModel @Inject constructor(
         return if (now - newest > com.magstrem.core.model.EPG_STALE_AFTER_MS) "Guide may be out of date · updated " + com.magstrem.core.model.Freshness.ago(now - newest) else null
     }
 
-    private fun guideProblem(sources: List<com.magstrem.core.model.EpgSource>): String? = when {
-        sources.isEmpty() -> "No guide address"
-        sources.all { it.lastError != null } -> "Guide address failed"
-        sources.all { it.lastRefreshedAt == null } && sources.sumOf { it.programmes ?: 0 } == 0 -> "Guide not downloaded yet"
-        else -> null
-    }
 
     /** Placeholder blocks for rows the guide has nothing for, named after each channel (see SyntheticEpgGenerator). */
     private fun synthesize(ids: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> {
