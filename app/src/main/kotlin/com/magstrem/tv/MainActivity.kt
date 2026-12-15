@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.map
@@ -278,6 +279,13 @@ private fun MagStremApp(
     // In a picture-in-picture window only the video shows: no banners.
     val inPip = com.magstrem.core.player.inPictureInPicture()
     val nav = rememberNavController()
+    // A second OK right after a screen change is not acted on (see DoublePressGuard).
+    val okGuard = remember { DoublePressGuard() }
+    DisposableEffect(nav) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ -> okGuard.screenChanged(android.os.SystemClock.uptimeMillis()) }
+        nav.addOnDestinationChangedListener(listener)
+        onDispose { nav.removeOnDestinationChangedListener(listener) }
+    }
     val entry by nav.currentBackStackEntryAsState()
     val destination = entry?.destination
     // Movies / TV Shows: which tab the remote's on-demand button opens, and the tab used last (kept across restarts).
@@ -450,6 +458,7 @@ private fun MagStremApp(
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             val code = e.key.nativeKeyCode
+            if (okGuard.swallow(code, e.type == KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount, android.os.SystemClock.uptimeMillis())) return@onPreviewKeyEvent true
             // A remapped button does its new job everywhere, its normal one nowhere (both press and release).
             // The remote's search / mic key, outside the players (they use it for voice commands): Search, listening.
             if (!capturing && !inPip && !anyPlayer && (code == KeyEvent.KEYCODE_SEARCH || code == KeyEvent.KEYCODE_VOICE_ASSIST) && remoteMap[code] == null) {
