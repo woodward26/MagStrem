@@ -20,6 +20,8 @@ lint, but has not been run.
 - Gate (local): all app unit and UI tests (82, incl. DoublePressGuardTest and the double-press UI test) pass;
   core:common (33, incl. DesignRulesTest, SecurityGuardsTest) pass. A first, clock-based version of the guard made
   25 UI tests fail by dropping deliberate presses; it was replaced before release. Not run on a TV.
+- Gate (GitHub workflow, run 49634424042): tests, lint and signed build passed; release v0.77.2 published, APK
+  sha256 matches SHA256SUMS, versionCode 88, v2+v3 signatures verified.
 
 ## 0.77.1 (2026-12-15): movie and TV walls without leftover slivers; peer-player research
 
