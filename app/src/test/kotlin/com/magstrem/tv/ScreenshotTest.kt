@@ -2416,7 +2416,8 @@ class ScreenshotTest {
         Thread.sleep(1200); compose.waitForIdle()
         assertThat(step(Key.DirectionRight).label()).contains("Episodes") // a series' hero offers its episodes, not Play
         // The shows' row arrives after the hero under load: wait for it, as a viewer would, before going down.
-        waitFor("Featured shows", 20_000)
+        // ("Featured shows" alone also names the collection in the side panel, which can come first.)
+        waitFor("From Demo Shows", 20_000)
         step(Key.DirectionDown) // the shelf
         press(Key.DirectionCenter)
         waitFor("Season 2", 20_000)
@@ -2559,7 +2560,7 @@ class ScreenshotTest {
         open("TV Shows")
         waitFor("The Lighthouse Keepers", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        waitFor("Featured shows", 20_000)
+        waitFor("From Demo Shows", 20_000) // the row itself, not the side panel's collection of the same name
         step(Key.DirectionRight)
         step(Key.DirectionDown)
         press(Key.DirectionCenter)
