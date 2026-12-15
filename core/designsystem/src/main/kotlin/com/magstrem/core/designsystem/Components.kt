@@ -1,5 +1,7 @@
 package com.magstrem.core.designsystem
 
+import androidx.compose.ui.layout.layout
+
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.LinearEasing
@@ -200,16 +202,38 @@ fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Compos
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val accent = LocalMagAccent.current.color
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MagColors.Night)
-            .drawBehind {
-                drawRect(Brush.radialGradient(listOf(MagColors.GlowSoft.copy(alpha = 0.33f), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.5f))
-                drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.4f))
-            },
-        content = content,
-    )
+    Box(modifier = modifier.fillMaxSize()) {
+        // The backdrop reaches the screen's left edge, under the app's margin (see LocalScreenBleed).
+        Box(
+            Modifier.matchParentSize().bleedStart()
+                .background(MagColors.Night)
+                .drawBehind {
+                    drawRect(Brush.radialGradient(listOf(MagColors.GlowSoft.copy(alpha = 0.33f), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.5f))
+                    drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.4f))
+                },
+        )
+        content()
+    }
+}
+
+/**
+ * How far past its left edge a screen's backdrop should reach: the app keeps a small margin on the left of every
+ * screen, and without this the margin shows as a darker strip beside the screen's own background.
+ */
+val LocalScreenBleed = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/** Widens a backdrop to the left by [LocalScreenBleed], so it starts at the screen's edge. Only for backgrounds. */
+@Composable
+fun Modifier.bleedStart(): Modifier {
+    val bleed = LocalScreenBleed.current
+    if (bleed <= 0.dp) return this
+    return this.layout { measurable, constraints ->
+        val b = bleed.roundToPx()
+        val wide = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.minWidth + b, maxWidth = constraints.maxWidth + b) else constraints
+        val placeable = measurable.measure(wide)
+        val width = (placeable.width - b).coerceAtLeast(constraints.minWidth)
+        layout(width, placeable.height) { placeable.place(-b, 0) }
+    }
 }
 
 /** Section header: condensed uppercase title with an optional quiet note after it. */
