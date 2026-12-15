@@ -112,6 +112,8 @@ fun NavGraphBuilder.libraryScreen(onOpen: (MediaItem) -> Unit, onAddSource: () -
 
 data class LibraryUiState(
     val sources: List<MediaSourceInfo>? = null,
+    /** Some source exists, even if none has anything for this tab (or all are switched off for it). */
+    val anySources: Boolean = false,
     val sourceId: Long? = null,
     val libraries: List<MediaLibrary> = emptyList(),
     val libraryId: String? = null,
@@ -204,8 +206,8 @@ class LibraryViewModel @Inject constructor(
             runCatching { sources.ensureXtreamSources() }
             // In the viewer's order of sources (Settings → Add-ons), only those with something for this tab; the
             // tab opens on the first.
-            library.tabSources(kind.contentType).collect { list ->
-                _state.update { it.copy(sources = list) }
+            kotlinx.coroutines.flow.combine(library.tabSources(kind.contentType), sources.observe()) { tab, all -> tab to all.isNotEmpty() }.collect { (list, any) ->
+                _state.update { it.copy(sources = list, anySources = any) }
                 if (_state.value.sourceId == null || list.none { it.id == _state.value.sourceId }) list.firstOrNull()?.let { selectSource(it.id) }
             }
         }
@@ -328,6 +330,11 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
         val sources = s.sources
         when {
             sources == null -> LoadingSpinner(Modifier.align(Alignment.Center))
+            sources.isEmpty() && s.anySources -> StateMessage(
+                "No ${kind.noun} in your sources",
+                "None of your sources has ${kind.noun} for this tab, or they are switched off for it. Settings → Add-ons turns each source on or off per tab and sets their order.",
+                Modifier.align(Alignment.Center), actionLabel = "Manage sources", onAction = onAddSource,
+            )
             sources.isEmpty() -> StateMessage(
                 "No media sources", "Connect Jellyfin, Emby, Plex or a network share, or add an Xtream Codes playlist for its movies and series.",
                 Modifier.align(Alignment.Center), actionLabel = "Add media server", onAction = onAddSource,
