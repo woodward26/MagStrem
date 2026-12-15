@@ -2384,6 +2384,63 @@ class ScreenshotTest {
         runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, true) }
     }
 
+    @Test fun `add-ons - their own settings area - what each adds, its rows, which links play, order of sources`() {
+        seed()
+        val shows = runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        assertThat(focusedNode().label()).isEqualTo("Playlists & sources")
+        // Down the settings menu: Add-ons is the next area, shown at once.
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Add-ons")
+        waitFor("Installed add-ons", 10_000)
+        compose.waitUntil(15_000) { shown("1 Movies row") && shown("1 TV Shows row") } // what each one adds, from its manifest
+        Thread.sleep(600); compose.waitForIdle()
+        shot("12d-settings-addons")
+        // Each add-on's catalogs are its rows, on their own tab.
+        assertThat(shown("Featured films")).isTrue()
+        assertThat(shown("Featured shows")).isTrue()
+        assertThat(shown("Row on Movies")).isTrue()
+        assertThat(shown("Row on TV Shows")).isTrue()
+        // Into the area with the remote: the first line is its actions, the install button first.
+        assertThat(step(Key.DirectionRight).label()).isEqualTo("Install an add-on")
+
+        // Which links play: cycles provider first → add-ons first → only provider → only add-ons, stored at once.
+        scrollToText("Play films and episodes from")
+        compose.onAllNodesWithText("Play films and episodes from").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        for (i in 1..10) { Thread.sleep(300); compose.waitForIdle() } // the write runs on the main looper
+        compose.waitUntil(5_000) { runBlocking { settings.vodLinks.first() } == com.magstrem.core.model.VodLinks.ADDONS_FIRST }
+        waitFor("Both, add-on links first", 5_000)
+
+        // Order of sources: the shows add-on moved to the top of the order is first on TV Shows' panel.
+        scrollToText("Order of sources on Movies and TV Shows")
+        Thread.sleep(400); compose.waitForIdle()
+        shot("12e-settings-addons-order")
+        val before = runBlocking { settings.sourceOrder.first() }
+        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Demo Shows", substring = true) and androidx.compose.ui.test.hasText(".", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        repeat(3) {
+            // "Up" beside the shows add-on's line in the order list (each line is "n.  Name").
+            val lines = compose.onAllNodesWithText(".  ", substring = true).fetchSemanticsNodes().map { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString { t -> t.text } }
+            val at = lines.indexOfFirst { it.endsWith("Demo Shows") }
+            if (at > 0) {
+                compose.onAllNodesWithText("Up")[at].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                for (i in 1..6) { Thread.sleep(300); compose.waitForIdle() }
+            }
+        }
+        compose.waitUntil(5_000) { runBlocking { settings.sourceOrder.first() }.firstOrNull() == shows }
+        assertWithMessage("order before: $before").that(runBlocking { settings.sourceOrder.first() }.first()).isEqualTo(shows)
+        railTo("TV Shows")
+        waitFor("The Lighthouse Keepers", 20_000)
+        // The tab lists only sources with shows: the films-only add-on is not offered there.
+        compose.waitUntil(10_000) { shown("Demo Shows") }
+        assertThat(compose.onAllNodesWithText("Demo Films").fetchSemanticsNodes()).isEmpty()
+        railTo("Movies")
+        waitFor("Featured films", 20_000)
+        assertThat(compose.onAllNodesWithText("Demo Shows").fetchSemanticsNodes()).isEmpty()
+        runBlocking { settings.setSourceOrder(emptyList()); settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) }
+    }
+
     @Test fun `movies - the poster wall keeps the focused row's titles in sight, and search finds films`() {
         seed()
         waitFor("Live now", 20_000)
@@ -2547,6 +2604,7 @@ class ScreenshotTest {
         assertThat(step(Key.DirectionUp).label()).startsWith("Demo IPTV,")
         // Left from the pane goes back to the rail on the area being shown; Down shows the next area at once.
         assertThat(step(Key.DirectionLeft).label()).isEqualTo("Playlists & sources")
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Add-ons") // its own area, right under the playlists
         assertThat(step(Key.DirectionDown).label()).isEqualTo("EPG & guide")
         scrollToText("Guide time correction")
         assertThat(step(Key.DirectionDown).label()).isEqualTo("Player & buffering")
