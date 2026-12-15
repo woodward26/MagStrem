@@ -237,6 +237,12 @@ class PlaylistRepository @Inject constructor(
         xtream.liveCategories(creds).forEachIndexed { i, c ->
             categoryIds[c.id] = channelDao.insertCategory(CategoryEntity(playlistId = playlist.id, generation = generation, remoteId = c.id, name = c.name, sortOrder = i))
         }
+        // A channel whose group the panel does not list (or that has none) goes to "Uncategorised", so it still shows
+        // in a group, as in other players, rather than only under All channels.
+        var uncategorised: Long? = null
+        suspend fun groupOf(categoryId: String?): Long = categoryId?.let(categoryIds::get) ?: uncategorised
+            ?: channelDao.insertCategory(CategoryEntity(playlistId = playlist.id, generation = generation, remoteId = UNCATEGORISED, name = UNCATEGORISED, sortOrder = categoryIds.size))
+                .also { uncategorised = it }
         var index = 0
         val count = pipeBatched<XtreamLiveStream, Int>(
             produce = { emit -> xtream.liveStreams(creds, sink = emit) },
@@ -247,7 +253,7 @@ class PlaylistRepository @Inject constructor(
                         val traits = StreamVariants.traits(s.name)
                         ChannelEntity(
                             playlistId = playlist.id, generation = generation, remoteId = s.streamId.toString(),
-                            number = s.number ?: index, name = s.name, categoryId = s.categoryId?.let(categoryIds::get),
+                            number = s.number ?: index, name = s.name, categoryId = groupOf(s.categoryId),
                             logoUrl = s.iconUrl, streamUrl = "$XTREAM_SCHEME${s.streamId}", tvgId = s.epgChannelId, tvgName = null,
                             variantKey = StreamVariants.variantKey(s.name), qualityRank = traits.quality.rank,
                             userAgent = null, referrer = null, headersJson = null, catchupDays = s.tvArchiveDays, sortOrder = index,
