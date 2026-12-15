@@ -248,7 +248,7 @@ fun SportsHubScreen(
                     if (s.visible.isEmpty()) item(key = "none") { StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.") }
                     if (s.liveNow.isNotEmpty()) item(key = "live") {
                         GameRow(
-                            "Live now", "${s.liveCount} in progress · ${s.startingSoon} starting soon", s.liveNow, s, featured?.id,
+                            "Live now", "${s.liveNow.size} in progress · ${s.startingSoon} starting soon", s.liveNow, s, featured?.id,
                             onChoose = { f -> if (s.channels[f.id].isNullOrEmpty()) onOpenFixture(f.id) else viewModel.choose(f) },
                             onHold = { f -> onOpenFixture(f.id) },
                             firstFocus = if (featured == null) first else null,

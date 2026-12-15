@@ -60,19 +60,20 @@ data class HubUiState(
     val windowNote: String? = null,
 ) {
     /**
-     * The game in the window: the one chosen, else a live game with a channel showing it (a favourite team's first),
-     * else the first live game, else null.
+     * The game in the window, among the games the filter shows (a sport, or live only): the one chosen, else a live
+     * game with a channel showing it (a favourite team's first), else the first live game, else null.
      */
-    fun featured(isFavourite: (Fixture) -> Boolean = { false }): Fixture? =
-        fixtures.firstOrNull { it.id == chosenId }
-            ?: fixtures.filter { it.status.isLive && channels[it.id].orEmpty().isNotEmpty() }.let { l -> l.firstOrNull(isFavourite) ?: l.firstOrNull() }
-            ?: fixtures.firstOrNull { it.status.isLive }
+    fun featured(isFavourite: (Fixture) -> Boolean = { false }): Fixture? = visible.let { shown ->
+        shown.firstOrNull { it.id == chosenId }
+            ?: shown.filter { it.status.isLive && channels[it.id].orEmpty().isNotEmpty() }.let { l -> l.firstOrNull(isFavourite) ?: l.firstOrNull() }
+            ?: shown.firstOrNull { it.status.isLive }
+    }
 
     /** Games live now, by kick-off. */
     val liveNow: List<Fixture> get() = visible.filter { it.status.isLive }
 
-    /** Games starting within the next three hours. */
-    val startingSoon: Int get() = System.currentTimeMillis().let { now -> fixtures.count { !it.status.isLive && it.status != com.magstrem.core.model.MatchStatus.FINISHED && it.startMillis in now..(now + 3 * 3_600_000L) } }
+    /** Games the filter shows starting within the next three hours. */
+    val startingSoon: Int get() = System.currentTimeMillis().let { now -> visible.count { !it.status.isLive && it.status != com.magstrem.core.model.MatchStatus.FINISHED && it.startMillis in now..(now + 3 * 3_600_000L) } }
 
     /** The rest of the day's games in league rows (league order as the source lists them), live ones left to [liveNow]. */
     val byLeague: List<Pair<String, List<Fixture>>> get() = visible.filter { !it.status.isLive }.groupBy { it.league.name }.toList()
@@ -114,8 +115,23 @@ class SportsHubViewModel @Inject constructor(
 
     fun shiftDay(delta: Long) { base.update { it.copy(date = it.date.plusDays(delta)) }; load() }
     fun today() { base.update { it.copy(date = LocalDate.now()) }; load() }
-    fun selectSport(s: Sport?) = base.update { it.copy(sport = s, liveOnly = false, highlightsMode = false) }
-    fun showLiveOnly() = base.update { it.copy(liveOnly = true, sport = null, highlightsMode = false) }
+    fun selectSport(s: Sport?) { base.update { it.copy(sport = s, liveOnly = false, highlightsMode = false) }; followFilter() }
+    fun showLiveOnly() { base.update { it.copy(liveOnly = true, sport = null, highlightsMode = false) }; followFilter() }
+
+    /**
+     * After the filter changes, the window follows the featured game: a game the filter hides stops being chosen, and
+     * the window plays the new featured game's first channel (or stops when that game has none of the viewer's).
+     */
+    private fun followFilter() {
+        val st = base.value
+        if (st.chosenId != null && st.visible.none { it.id == st.chosenId }) base.update { it.copy(chosenId = null) }
+        val f = featured()
+        val channels = f?.let { base.value.channels[it.id] }.orEmpty()
+        if (channels.any { it.channelId == base.value.windowChannelId }) return
+        val first = channels.firstOrNull()
+        if (first != null) playInWindow(first.channelId)
+        else { windowJob?.cancel(); _window.value?.release(); _window.value = null; base.update { it.copy(windowChannelId = null, windowNote = null) } }
+    }
 
     /** Highlights from YouTube (the viewer's key) and the add-ons' sports catalogs, one list; loaded when first shown. */
     private val _highlights = MutableStateFlow<List<com.magstrem.core.data.highlights.HighlightItem>?>(null)
