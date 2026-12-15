@@ -14,6 +14,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -40,6 +41,8 @@ data class DetailsUiState(
     val drawerSources: List<com.magstrem.core.data.media.VodSource>? = null,
     /** Sources list: only streams that play here (remembered between visits). */
     val onlyPlayable: Boolean = true,
+    /** Which links play (Settings → Add-ons): provider, add-ons, or both and which first. */
+    val links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
     /** "Test stream" on one source: which, and what it found (null while it runs). */
     val check: SourceCheck? = null,
     /** Trailers for the title: files that play here first, then YouTube ones. */
@@ -82,6 +85,7 @@ class DetailsViewModel @Inject constructor(
         trailerAudio = com.magstrem.core.playback.TrailerAudio(com.magstrem.core.player.AndroidTrailerFocus(context) { trailerAudio.onFocusLost() })
         reload()
         viewModelScope.launch { settings.onlyPlayable.collect { on -> _state.update { it.copy(onlyPlayable = on) } } }
+        viewModelScope.launch { settings.vodLinks.collect { l -> _state.update { it.copy(links = l) } } }
         viewModelScope.launch { settings.trailerAutoUnmute.collect { autoUnmute = it } }
         viewModelScope.launch { trailerAudio.state.collect { a -> _state.update { it.copy(trailerAudio = a) } } }
     }
@@ -138,7 +142,7 @@ class DetailsViewModel @Inject constructor(
                 // Movies list their sources beside the details. Add-ons find streams by IMDb id, which the metadata
                 // provider may know when the source does not; resolving waits for it (or for its absence).
                 if (item.type == MediaType.MOVIE && sourcesJob == null) sourcesJob = launch {
-                    resolver.resolve(item, details.item.imdbId).collect { list -> _state.update { it.copy(sources = list) } }
+                    resolver.resolve(item, details.item.imdbId, currentLinks()).collect { list -> _state.update { it.copy(sources = list) } }
                 }
             }
             if (_state.value.related.isEmpty() && (item.type == MediaType.MOVIE || item.type == MediaType.SERIES)) launch {
@@ -153,6 +157,10 @@ class DetailsViewModel @Inject constructor(
         }
     }
 
+    /** The link choice as stored now (read once per search, so a title page never searches with a stale default). */
+    private suspend fun currentLinks(): com.magstrem.core.model.VodLinks =
+        runCatching { settings.vodLinks.first() }.getOrDefault(com.magstrem.core.model.VodLinks.PROVIDER_FIRST)
+
     /** Opens the sources drawer for [item] (an episode, or the movie itself). */
     fun showSources(item: MediaItem) {
         drawerJob?.cancel()
@@ -160,7 +168,7 @@ class DetailsViewModel @Inject constructor(
         if (item.key == _state.value.item?.key && _state.value.sources != null) return
         drawerJob = viewModelScope.launch {
             val seriesImdb = _state.value.details?.item?.imdbId.takeIf { item.type == MediaType.EPISODE }
-            resolver.resolve(item, seriesImdb).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
+            resolver.resolve(item, seriesImdb, currentLinks()).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
         }
     }
 

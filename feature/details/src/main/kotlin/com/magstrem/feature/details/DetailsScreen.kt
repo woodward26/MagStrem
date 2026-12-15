@@ -258,7 +258,7 @@ fun DetailsScreen(
                 ) {
                     if (item.type == MediaType.SERIES) EpisodesPane(s, viewModel, onPlay = { onPlay(it, false) }, onSources = viewModel::showSources)
                     else SourcesPane(
-                        s.sources, sourcesFocus, onPick = { playSource(item, it) }, onlyPlayable = s.onlyPlayable, onTogglePlayable = viewModel::toggleOnlyPlayable,
+                        s.sources, sourcesFocus, onPick = { playSource(item, it) }, onlyPlayable = s.onlyPlayable, onTogglePlayable = viewModel::toggleOnlyPlayable, links = s.links,
                         check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck,
                     )
                 }
@@ -430,7 +430,8 @@ private fun Header(
                     item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore(" · ")
                     else -> "Play"
                 }
-                MagButton(label, { onPlay(target, false) }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
+                // Only add-on links (Settings → Add-ons): Play goes to the links found rather than the provider's copy.
+                MagButton(label, { if (s.links.usesProvider) onPlay(target, false) else onSources() }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
                 if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
                 MagButton("Sources", onSources, icon = MagIcons.Channels)
                 if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
@@ -501,6 +502,7 @@ private fun SourcesPane(
     check: SourceCheck? = null,
     onTest: (VodSource) -> Unit = {},
     onCloseInfo: () -> Unit = {},
+    links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
 ) {
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var inspect by remember { mutableStateOf<VodSource?>(null) }
@@ -515,11 +517,16 @@ private fun SourcesPane(
             if (onlyPlayable) "Only playable · $hiddenByPlayable more need debrid or a browser" else "Showing every stream",
             selected = onlyPlayable, onClick = onTogglePlayable, modifier = Modifier.padding(bottom = 8.dp),
         )
-        val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable)
+        val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable, links)
         when {
             sources == null -> LoadingSpinner(Modifier.padding(top = 30.dp).align(Alignment.CenterHorizontally))
             groups.isEmpty() -> Text(
-                if (sources.isEmpty()) "No streams available for this title in your sources or add-ons." else "Nothing matches this filter.",
+                when {
+                    sources.isNotEmpty() -> "Nothing matches this filter."
+                    !links.usesAddons -> "Your provider and servers have no copy of this title. Add-on links are off (Settings → Add-ons → Which links play)."
+                    !links.usesProvider -> "No add-on found a link for this title. Your provider's links are off (Settings → Add-ons → Which links play)."
+                    else -> "No streams available for this title in your sources or add-ons."
+                },
                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
             )
             else -> LazyColumn(Modifier.fillMaxSize().focusRestorer(), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
@@ -678,7 +685,7 @@ private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (Vod
         Column {
             Tag(ep.seriesTitle ?: "Episode")
             Text(ep.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck)
+            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck, links = s.links)
         }
     }
 }

@@ -38,4 +38,13 @@ class SourceGroupsTest {
         // Inside a section nothing moves.
         assertThat(SourceGroups.arrange(list, true).first { it.first == "Second" }.second.map { it.id }).containsExactly("o1", "o2").inOrder()
     }
+
+    @Test fun `which links play - add-ons first, or one kind only`() {
+        val addonsFirst = SourceGroups.arrange(sources, true, com.magstrem.core.model.VodLinks.ADDONS_FIRST)
+        assertThat(addonsFirst.map { it.first }).containsExactly("Torrentio", "Other", SourceGroups.LIBRARY).inOrder()
+        val providerOnly = SourceGroups.arrange(sources, false, com.magstrem.core.model.VodLinks.PROVIDER_ONLY)
+        assertThat(providerOnly.flatMap { g -> g.second.map { it.id } }).containsExactly("lib")
+        val addonsOnly = SourceGroups.arrange(sources, true, com.magstrem.core.model.VodLinks.ADDONS_ONLY)
+        assertThat(addonsOnly.map { it.first }).containsExactly("Torrentio", "Other").inOrder()
+    }
 }
