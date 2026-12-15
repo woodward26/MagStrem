@@ -69,7 +69,18 @@ data class MediaSourcesUiState(
     val hiddenRows: Set<String> = emptySet(),
     /** Add-on source ids, preferred first (the sources list shows add-ons in this order). */
     val addonOrder: List<Long> = emptyList(),
+    /** Every on-demand source (provider, servers, add-ons), in the viewer's order: Movies and TV Shows list them so. */
+    val sourceOrder: List<Long> = emptyList(),
+    /** What each add-on offers (links, subtitles), from its manifest; missing while it loads or cannot be read. */
+    val abilities: Map<Long, com.magstrem.core.data.media.AddonAbilities> = emptyMap(),
+    /** Which links films and episodes play from. */
+    val links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
+    /** Title pages list only streams that play here. */
+    val onlyPlayable: Boolean = true,
 ) {
+    /** Sources in the viewer's order (as Movies and TV Shows list them). */
+    val ordered: List<MediaSourceInfo> get() = sourceOrder.mapNotNull { id -> sources.firstOrNull { it.id == id } }
+
     /** Add-ons only, in the viewer's order. */
     val addons: List<MediaSourceInfo> get() = sources.filter { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
 
@@ -90,14 +101,20 @@ class MediaSourcesViewModel @Inject constructor(
 ) : ViewModel() {
     private val pending = MutableStateFlow<Long?>(null)
     private val catalogs = MutableStateFlow<Map<Long, List<CatalogRowInfo>>>(emptyMap())
+    private val abilities = MutableStateFlow<Map<Long, com.magstrem.core.data.media.AddonAbilities>>(emptyMap())
     val state: StateFlow<MediaSourcesUiState> = combine(
         combine(repo.observe(), pending, settings.vodExcluded, settings.vodLanding) { s, p, ex, landing -> MediaSourcesUiState(s, p, ex, landing) },
-        catalogs, settings.hiddenRows, settings.addonOrder,
-    ) { base, cats, hidden, order ->
+        combine(catalogs, abilities, ::Pair), settings.hiddenRows, settings.sourceOrder,
+        combine(settings.vodLinks, settings.onlyPlayable, ::Pair),
+    ) { base, (cats, abl), hidden, order, (links, onlyPlayable) ->
         // Add-ons listed in the viewer's order of preference, after the servers and shares.
         val (addons, others) = base.sources.partition { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
         val sorted = com.magstrem.core.model.RowLayout.arrange(addons, order.map { it.toString() }) { it.id.toString() }
-        base.copy(sources = others + sorted, catalogs = cats, hiddenRows = hidden, addonOrder = sorted.map { it.id })
+        val all = com.magstrem.core.model.RowLayout.arrange(base.sources, order.map { it.toString() }) { it.id.toString() }
+        base.copy(
+            sources = others + sorted, catalogs = cats, hiddenRows = hidden, addonOrder = sorted.map { it.id },
+            sourceOrder = all.map { it.id }, abilities = abl, links = links, onlyPlayable = onlyPlayable,
+        )
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MediaSourcesUiState())
 
@@ -113,19 +130,37 @@ class MediaSourcesViewModel @Inject constructor(
                         }
                     }
                 }
+                abilities.value = runCatching { repo.addonAbilities() }.getOrDefault(emptyMap())
             }
         }
     }
 
     /**
-     * Moves an add-on earlier (-1) or later (+1) in the order of preference: its streams win ties with other add-ons'
-     * streams of the same quality, its section comes first on title pages, and its catalog rows come first on the tabs
-     * (until rows are put in order by hand).
+     * Moves an add-on earlier (-1) or later (+1) among the add-ons: its streams win ties with other add-ons' streams of
+     * the same quality, its section comes first on title pages, and its catalog rows come first on the tabs (until rows
+     * are put in order by hand). Providers and servers keep their places in the order of sources.
      */
     fun moveAddon(id: Long, delta: Int) {
-        val ids = state.value.addonOrder.map { it.toString() }
-        viewModelScope.launch { settings.setAddonOrder(com.magstrem.core.model.RowLayout.move(ids, id.toString(), delta).map { it.toLong() }) }
+        val s = state.value
+        val addons = com.magstrem.core.model.RowLayout.move(s.addonOrder.map { it.toString() }, id.toString(), delta).map { it.toLong() }
+        // The add-ons' slots in the full order take the add-ons' new order.
+        val queue = ArrayDeque(addons)
+        val full = s.sourceOrder.map { sid -> if (sid in s.addonOrder) queue.removeFirst() else sid }
+        viewModelScope.launch { settings.setSourceOrder(full) }
     }
+
+    /**
+     * Moves any source earlier (-1) or later (+1) in the order of sources: Movies and TV Shows list their sources in
+     * this order and open on the first, so the provider's categories or an add-on's catalogs come first.
+     */
+    fun moveSource(id: Long, delta: Int) {
+        val ids = state.value.sourceOrder.map { it.toString() }
+        viewModelScope.launch { settings.setSourceOrder(com.magstrem.core.model.RowLayout.move(ids, id.toString(), delta).map { it.toLong() }) }
+    }
+
+    fun cycleLinks() { viewModelScope.launch { settings.setVodLinks(state.value.links.next()) } }
+
+    fun toggleOnlyPlayable() { viewModelScope.launch { settings.setOnlyPlayable(!state.value.onlyPlayable) } }
 
     /** Shows or hides one catalog row on its tab; the tab updates at once. */
     fun toggleRow(rowId: String) {

@@ -65,6 +65,7 @@ import java.util.Date
 /** The settings rail: one entry per area, each with its own panel on the right. */
 enum class SettingsSection(val title: String, val blurb: String) {
     SOURCES("Playlists & sources", "Your playlists, media servers, sports data, and setup from your phone."),
+    ADDONS("Add-ons", "Catalog add-ons add rows to Movies and TV Shows; others find links to play. Choose their order and which links play."),
     GUIDE("EPG & guide", "Where the TV guide comes from, how it looks and how far ahead it reaches."),
     PLAYER("Player & buffering", "How channels start, buffer, fail over and keep playing."),
     AUDIO_VIDEO("Audio, video & codecs", "Refresh rate, picture shape, sound to your receiver, and this TV's decoders."),
@@ -80,6 +81,7 @@ enum class SettingsSection(val title: String, val blurb: String) {
 
 private fun SettingsSection.icon(): ImageVector = when (this) {
     SettingsSection.SOURCES -> MagIcons.Channels
+    SettingsSection.ADDONS -> MagIcons.OnDemand
     SettingsSection.GUIDE -> MagIcons.Guide
     SettingsSection.PLAYER -> MagIcons.Play
     SettingsSection.AUDIO_VIDEO -> MagIcons.Film
@@ -118,9 +120,15 @@ fun SettingsScreen(
     onOpenParental: () -> Unit = {},
     onOpenProviderHealth: () -> Unit = {},
     onOpenPerformanceCheck: () -> Unit = {},
+    /** Install an add-on (the address entry screen: phone, paste or typed). */
+    onAddAddon: () -> Unit = {},
+    /** Row order, visibility and merged rows of Movies or TV Shows. */
+    onEditRows: (com.magstrem.core.model.VodContentType) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    addons: MediaSourcesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val addonState by addons.state.collectAsStateWithLifecycle()
     val backup by viewModel.backup.collectAsStateWithLifecycle()
     val sleepLeft by viewModel.sleepMinutesLeft.collectAsStateWithLifecycle()
     val simulateLiveSports by viewModel.simulateLiveSports.collectAsStateWithLifecycle()
@@ -142,6 +150,7 @@ fun SettingsScreen(
         performanceCheck = onOpenPerformanceCheck,
     )
 
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalLargeRows provides true) {
     AmbientBackground(
         Modifier.onBackKey {
             // Back in a pane returns to the rail; on the rail it leaves Settings (not handled here).
@@ -168,8 +177,8 @@ fun SettingsScreen(
             }
             // ---- Detail pane (~72%) ----
             Column(Modifier.weight(0.72f).fillMaxHeight().onFocusChanged { paneFocused = it.hasFocus }) {
-                Text(section.title, style = MaterialTheme.typography.headlineMedium)
-                Text(section.blurb, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 10.dp))
+                Text(section.title, style = MaterialTheme.typography.displaySmall)
+                Text(section.blurb, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
                 // One list per area, each remembering its scroll and focus while another area is shown. Rows that hand
                 // Left at their edge to "the rail" hand it to the settings rail (on the area shown), not the app's.
                 androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railFocus.getValue(section)) {
@@ -181,10 +190,11 @@ fun SettingsScreen(
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         contentPadding = PaddingValues(bottom = 30.dp, end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         when (section) {
                             SettingsSection.SOURCES -> sourcesPane(state, viewModel, actions)
+                            SettingsSection.ADDONS -> addonsPane(addonState, addons, onAddAddon, onEditRows)
                             SettingsSection.GUIDE -> guidePane(state, viewModel, actions)
                             SettingsSection.PLAYER -> playerPane(state, viewModel, sleepLeft)
                             SettingsSection.AUDIO_VIDEO -> audioVideoPane(state, viewModel, actions, audioLangRow)
@@ -220,6 +230,7 @@ fun SettingsScreen(
             },
             title = if (picking == "audio") "Audio language" else "Subtitle language",
         )
+    }
     }
 }
 
@@ -257,10 +268,10 @@ private fun RailItem(section: SettingsSection, selected: Boolean, onFocus: () ->
         shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.02f,
         container = if (selected) accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.width(3.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) accent else androidx.compose.ui.graphics.Color.Transparent))
-            Icon(section.icon(), contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(section.title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.width(4.dp).height(26.dp).clip(RoundedCornerShape(2.dp)).background(if (selected) accent else androidx.compose.ui.graphics.Color.Transparent))
+            Icon(section.icon(), contentDescription = null, modifier = Modifier.size(26.dp))
+            Text(section.title, style = MaterialTheme.typography.titleLarge, maxLines = 2)
         }
     }
 }
@@ -304,14 +315,14 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
     item {
         Text(
             "Stalker (MAC) portals are not supported: they need a device identity this app does not imitate.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute,
         )
     }
     if (state.playlists.isNotEmpty()) item {
         SettingRow("Provider health", null, a.providerHealth, subtitle = "Channels, guide coverage, catch-up and dead channels per playlist; run diagnostics; export a support bundle.")
     }
     item { SectionTitle("More sources", Modifier.padding(top = 14.dp)) }
-    item { SettingRow("Media servers", null, a.mediaSources, subtitle = "Jellyfin, Emby, Plex and network shares. Xtream accounts add their movies and series automatically.") }
+    item { SettingRow("Media servers", null, a.mediaSources, subtitle = "Jellyfin, Emby, Plex and network shares. Xtream accounts add their movies and series automatically. Add-ons have their own section.") }
     item { SettingRow("Sports data", null, a.sports, subtitle = "football-data.org / TheSportsDB keys, preferred feeds, live score overlay.") }
     item { SettingRow("Phone & web setup", null, a.companion, subtitle = "Add playlists, guides, favourites and profiles from your phone, on your own network (pair with a code or QR).") }
 }
@@ -360,7 +371,7 @@ private fun LazyListScope.guidePane(state: SettingsUiState, viewModel: SettingsV
         Text(
             "Catch-up is set up automatically for each channel: Xtream Codes accounts use their archive; M3U playlists follow their " +
                 "catchup / catchup-source tags (default, append, shift, flussonic, xc), and Xtream-style addresses without tags are recognised.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -414,7 +425,7 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
     item {
         Text(
             "Hardware decoders are always tried first; the player's controls let you switch a stubborn stream to the FFmpeg software decoder.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute,
         )
     }
     item { SwitchRow("Keep films on disk while watching", s.vodDiskCache, { viewModel.toggleVodDiskCache() }, subtitle = "Seeking back and resuming are instant. Up to 2 GB of cache, always leaving 1 GB free.") }
@@ -481,7 +492,7 @@ private fun LazyListScope.audioVideoPane(state: SettingsUiState, viewModel: Sett
     item {
         Text(
             "Dolby (AC3, E-AC3, TrueHD) and DTS sound is passed untouched to a receiver or soundbar that says it can play it. If a format gives silence or crackle, decode it on this TV instead. With Bluetooth headphones everything is decoded.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
         )
     }
     items(com.magstrem.core.model.PassthroughFormat.entries.toList(), key = { "pt-" + it.name }) { f ->
@@ -586,7 +597,7 @@ private fun LazyListScope.backupPane(backup: BackupUi, viewModel: SettingsViewMo
         Text(
             "A backup holds your settings, playlists (with their addresses and logins), guide sources, profiles, favourite and hidden channels and your API keys, " +
                 "encrypted with a passphrase you choose. Without the passphrase nobody can open it, and it cannot be recovered. Not included: watch history, recordings, WeTrakr sign-in.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
         )
     }
     item { TvTextField(backup.passphrase, viewModel::setPassphrase, "Passphrase (at least 8 characters)", Modifier.fillMaxWidth(), isPassword = true) }
@@ -611,7 +622,7 @@ private fun LazyListScope.backupPane(backup: BackupUi, viewModel: SettingsViewMo
         Text(
             "Folder: ${backup.folder}. Copy files from here to a USB stick, or put a backup from another TV here to restore it. " +
                 "Cloud sync (WebDAV, Google Drive) is not built in: MagStrem stays fully usable without any account.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute,
         )
     }
 }
@@ -639,7 +650,7 @@ private fun TransferSection(viewModel: SettingsViewModel = hiltViewModel()) {
                     Text("On the other TV, choose Receive and enter:", style = MaterialTheme.typography.bodyLarge)
                     Text("Address  ${t.offerAddress}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                     Text("Code  ${t.offerCode}", style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
-                    Text("The offer ends after 5 minutes or 3 downloads.", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
+                    Text("The offer ends after 5 minutes or 3 downloads.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
                     MagButton("Stop", viewModel::stopSending)
                 }
             }
@@ -683,7 +694,7 @@ private fun UpdateRow(viewModel: SettingsViewModel = hiltViewModel()) {
         (status as? com.magstrem.core.data.UpdateStatus.Available)?.let { st ->
             Row(Modifier.padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 QrCode(st.pageUrl, Modifier.size(160.dp))
-                Text(st.pageUrl, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 2)
+                Text(st.pageUrl, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 2)
             }
         }
     }
@@ -739,7 +750,7 @@ private fun BackupServersEditor(playlistId: Long, viewModel: SettingsViewModel) 
         Text(
             "Up to five, separated by commas. A server alone (address and port) uses this playlist's login and path; a whole " +
                 "address is used as typed. The main address is tried first; channels keep its addresses.",
-            style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary,
+            style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
         )
         e.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.tvRowGroup()) {

@@ -53,26 +53,31 @@ fun NavGraphBuilder.settingsScreens(
     /** Row order, visibility and merged rows of one on-demand tab. */
     onEditRows: (com.magstrem.core.model.VodContentType) -> Unit = {},
 ) {
-    composable<RowEditorRoute> { RowEditorScreen() }
-    composable<SettingsRoute> { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth, onOpenPerformanceCheck = onOpenPerformanceCheck) }
-    composable<PerformanceCheckRoute> { PerformanceCheckScreen() }
-    composable<SpatialPostersRoute> { SpatialPostersSettingsScreen(onEnterSecret = onEnterSecret) }
-    composable<ProviderHealthRoute> { ProviderHealthScreen(onEdit = onBack) }
-    composable<ApiKeyEntryRoute> { ApiKeyEntryScreen(onSaved = onBack, onCancelled = onBack) }
-    composable<RemoteButtonsRoute> { RemoteButtonsScreen() }
-    composable<GuideLookRoute> { GuideLookScreen() }
-    composable<CompanionRoute> { CompanionScreen() }
-    composable<DeviceSetupRoute> { DeviceSetupScreen() }
-    composable<CaptionSettingsRoute> { CaptionSettingsScreen() }
-    composable<LicensesRoute> { LicensesScreen() }
-    composable<MediaSourcesRoute> { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys, onEditRows) }
-    composable<AddServerRoute> { AddServerScreen(onDone = onBack) }
-    composable<PlexLinkRoute> { PlexLinkScreen(onDone = onBack) }
-    composable<MetadataKeysRoute> { ApiKeysSettingsScreen(onEnterSecret = onEnterSecret) }
-    composable<HomeLayoutRoute> { HomeLayoutScreen() }
-    composable<HiddenChannelsRoute> { HiddenChannelsScreen() }
-    composable<ParentalLocksRoute> { ParentalLocksScreen() }
-    composable<AddSourceRoute> { AddSourceScreen(onDone = onBack) }
-    composable<EpgReviewRoute> { EpgReviewScreen() }
-    composable<DiagnosticsRoute> { DiagnosticsScreen() }
+    composable<RowEditorRoute> { LargeRows { RowEditorScreen() } }
+    composable<SettingsRoute> { LargeRows { SettingsScreen(onAddSource, onOpenEpgReview, onOpenDiagnostics, onOpenProfiles, onOpenHomeLayout, onOpenHidden, onOpenMediaSources, onMetadataKeys, onOpenSports, onOpenLicenses, onOpenCaptions, onOpenCompanion, onOpenDeviceSetup = onOpenDeviceSetup, onOpenGuideLook = onOpenGuideLook, onOpenRemoteButtons = onOpenRemoteButtons, onOpenSpatialPosters = onOpenSpatialPosters, onOpenParental = onOpenParental, onOpenProviderHealth = onOpenProviderHealth, onOpenPerformanceCheck = onOpenPerformanceCheck, onAddAddon = { onAddServer(MediaServerKind.ADDON) }, onEditRows = onEditRows) } }
+    composable<PerformanceCheckRoute> { LargeRows { PerformanceCheckScreen() } }
+    composable<SpatialPostersRoute> { LargeRows { SpatialPostersSettingsScreen(onEnterSecret = onEnterSecret) } }
+    composable<ProviderHealthRoute> { LargeRows { ProviderHealthScreen(onEdit = onBack) } }
+    composable<ApiKeyEntryRoute> { LargeRows { ApiKeyEntryScreen(onSaved = onBack, onCancelled = onBack) } }
+    composable<RemoteButtonsRoute> { LargeRows { RemoteButtonsScreen() } }
+    composable<GuideLookRoute> { LargeRows { GuideLookScreen() } }
+    composable<CompanionRoute> { LargeRows { CompanionScreen() } }
+    composable<DeviceSetupRoute> { LargeRows { DeviceSetupScreen() } }
+    composable<CaptionSettingsRoute> { LargeRows { CaptionSettingsScreen() } }
+    composable<LicensesRoute> { LargeRows { LicensesScreen() } }
+    composable<MediaSourcesRoute> { LargeRows { MediaSourcesScreen(onAddServer, onPlexLink, onMetadataKeys, onEditRows) } }
+    composable<AddServerRoute> { LargeRows { AddServerScreen(onDone = onBack) } }
+    composable<PlexLinkRoute> { LargeRows { PlexLinkScreen(onDone = onBack) } }
+    composable<MetadataKeysRoute> { LargeRows { ApiKeysSettingsScreen(onEnterSecret = onEnterSecret) } }
+    composable<HomeLayoutRoute> { LargeRows { HomeLayoutScreen() } }
+    composable<HiddenChannelsRoute> { LargeRows { HiddenChannelsScreen() } }
+    composable<ParentalLocksRoute> { LargeRows { ParentalLocksScreen() } }
+    composable<AddSourceRoute> { LargeRows { AddSourceScreen(onDone = onBack) } }
+    composable<EpgReviewRoute> { LargeRows { EpgReviewScreen() } }
+    composable<DiagnosticsRoute> { LargeRows { DiagnosticsScreen() } }
 }
+
+/** Every settings screen reads from across the room: bigger rows, the focused row's whole description. */
+@androidx.compose.runtime.Composable
+private fun LargeRows(content: @androidx.compose.runtime.Composable () -> Unit) =
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalLargeRows provides true, content = content)
