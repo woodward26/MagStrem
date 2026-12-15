@@ -7,6 +7,38 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.78.0 (2026-12-15): Add-ons get their own settings area; choose which links play; first-run list for playlist, add-ons and keys
+
+- **Settings → Add-ons** (its own section in the rail, under Playlists & sources): each installed Stremio add-on with
+  what it adds (Movies rows, TV Shows rows, links, subtitles), Movies / TV Shows on or off, move up or down, remove,
+  and a switch for each of its catalog rows. Buttons to install an add-on and to order the rows on Movies and TV Shows.
+- **Which links play:** "Play films and episodes from" — both with your provider first (default), both with add-on
+  links first, only your provider, or only add-on links. The title page's Play button and its source list follow it,
+  and an empty source list says which links are turned off. "Only links that play on this TV" (also on the title page) is here too.
+- **Order of sources on Movies and TV Shows:** one list of every on-demand source (playlists, servers and add-ons),
+  moved up or down; Movies and TV Shows list their sources in that order.
+- **Category add-ons land on the right tab:** an add-on whose catalogs are only series no longer appears on Movies
+  (and the reverse). A tab whose only sources are switched off now says "No TV shows in your sources" with Manage
+  sources, instead of "No media sources".
+- **Bigger, clearer settings text:** larger rail and row text throughout Settings and its sub-screens; the focused
+  row shows its full explanation.
+- **First run:** the welcome screen is now a list — IPTV playlist, Stremio add-ons, TMDB API key, More API keys —
+  each opening its entry screen and returning to the list, on the line it left from, showing what is already added.
+  Then Start watching (or Skip for now).
+- **Fix: the d-pad no longer jumps about in setup.** Setup rows no longer send Left to the side rail's memory,
+  leaving an empty field no longer pops an error that pushed the lines below down while moving, the "Work it out"
+  button is always reachable (it explains an empty address instead of being greyed out), and a note from the type
+  screen no longer carries over to the details screen.
+- UI tests added: Down and Up visit every line of the start list, the type screen and the Xtream details in order;
+  the add-on and key rows open their screens and come back to the same line; the Add-ons area (what an add-on adds,
+  its rows, which links play, source order changing Movies and TV Shows).
+- Two TV Shows UI tests waited for "Featured shows", which also names the collection in the Movies/TV Shows side
+  panel; when the panel came first they pressed Down before the row existed. They now wait for the row itself.
+- Gate (local): all app unit and UI tests (85) pass; core:common (33, incl. DesignRulesTest, SecurityGuardsTest),
+  core:data (180), feature:details (7) and feature:settings (7) pass. Two earlier full app runs failed the two TV
+  Shows tests above (fixed in the test); one of those runs also failed the player's recent-channels test once, which
+  passed in the other runs and was not changed. Not run on a TV.
+
 ## 0.77.3 (2026-12-15): side rail hides once a section is chosen; screens use the full width
 
 - **The side rail hides once you pick a section** (Live guide, Movies, Home…), so the screen gets the whole width.
