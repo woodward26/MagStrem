@@ -7,36 +7,31 @@ import org.junit.Test
 class DoublePressGuardTest {
     private val ok = KeyEvent.KEYCODE_DPAD_CENTER
 
-    @Test fun `an OK right after the screen changed is dropped with its release`() {
+    @Test fun `an OK while the screen is changing is dropped with its release`() {
         val g = DoublePressGuard()
-        g.screenChanged(1_000)
-        assertThat(g.swallow(ok, down = true, repeatCount = 0, eventTimeMs = 1_120)).isTrue()
-        assertThat(g.swallow(ok, down = false, repeatCount = 0, eventTimeMs = 1_170)).isTrue()
+        assertThat(g.swallow(ok, down = true, repeatCount = 0, screenChanging = true)).isTrue()
+        // The change ends before the button comes up: its release is still dropped, so nothing half-clicks.
+        assertThat(g.swallow(ok, down = false, repeatCount = 0, screenChanging = false)).isTrue()
     }
 
-    @Test fun `an OK after the window, or with no screen change, goes through`() {
+    @Test fun `an OK on a settled screen goes through`() {
         val g = DoublePressGuard()
-        assertThat(g.swallow(ok, down = true, repeatCount = 0, eventTimeMs = 50)).isFalse()
-        assertThat(g.swallow(ok, down = false, repeatCount = 0, eventTimeMs = 90)).isFalse()
-        g.screenChanged(1_000)
-        assertThat(g.swallow(ok, down = true, repeatCount = 0, eventTimeMs = 1_000 + DoublePressGuard.WINDOW_MS)).isFalse()
-        assertThat(g.swallow(ok, down = false, repeatCount = 0, eventTimeMs = 1_400)).isFalse()
+        assertThat(g.swallow(ok, down = true, repeatCount = 0, screenChanging = false)).isFalse()
+        assertThat(g.swallow(ok, down = false, repeatCount = 0, screenChanging = false)).isFalse()
     }
 
     @Test fun `a press that began before the change keeps its repeats and release, so hold-OK still works`() {
         val g = DoublePressGuard()
-        assertThat(g.swallow(ok, down = true, repeatCount = 0, eventTimeMs = 900)).isFalse()
-        g.screenChanged(1_000)
-        assertThat(g.swallow(ok, down = true, repeatCount = 1, eventTimeMs = 1_050)).isFalse()
-        assertThat(g.swallow(ok, down = false, repeatCount = 0, eventTimeMs = 1_100)).isFalse()
+        assertThat(g.swallow(ok, down = true, repeatCount = 0, screenChanging = false)).isFalse()
+        assertThat(g.swallow(ok, down = true, repeatCount = 1, screenChanging = true)).isFalse()
+        assertThat(g.swallow(ok, down = false, repeatCount = 0, screenChanging = true)).isFalse()
     }
 
-    @Test fun `other keys are never touched`() {
+    @Test fun `other keys are never touched, Enter is treated as OK`() {
         val g = DoublePressGuard()
-        g.screenChanged(1_000)
         for (k in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
-            assertThat(g.swallow(k, down = true, repeatCount = 0, eventTimeMs = 1_010)).isFalse()
+            assertThat(g.swallow(k, down = true, repeatCount = 0, screenChanging = true)).isFalse()
         }
-        assertThat(g.swallow(KeyEvent.KEYCODE_ENTER, down = true, repeatCount = 0, eventTimeMs = 1_010)).isTrue()
+        assertThat(g.swallow(KeyEvent.KEYCODE_ENTER, down = true, repeatCount = 0, screenChanging = true)).isTrue()
     }
 }
