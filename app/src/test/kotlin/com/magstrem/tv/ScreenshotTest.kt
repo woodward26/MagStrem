@@ -124,6 +124,7 @@ class ScreenshotTest {
 
     /** The GitHub runner (CI=true) has 2 cores and runs these UI tests several times slower than a workstation. */
     private val ciSlowdown = if (System.getenv("CI") == "true") 3 else 1
+    private fun waitMs(ms: Long) = ms * ciSlowdown
 
     private fun waitFor(text: String, timeout: Long = 15_000) =
         runCatching { compose.waitUntil(timeout * ciSlowdown) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }.onFailure {
@@ -1346,6 +1347,35 @@ class ScreenshotTest {
         shot("05d-fix-channel-saved")
     }
 
+    @Test fun `sports hub - the filter chips narrow the games to one sport, and Live now to games in progress`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sports")
+        waitFor("Hub", 20_000)
+        compose.waitUntil(90_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(800); compose.waitForIdle()
+        fun rowTexts() = compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.firstOrNull()?.text }
+        compose.onAllNodesWithText("All").onFirst().requestFocus(); compose.waitForIdle()
+        repeat(6) { if (!focused().startsWith("Ice hockey")) { press(Key.DirectionRight); Thread.sleep(200); compose.waitForIdle() } }
+        check(focused().startsWith("Ice hockey")) { "Right along the chips should reach Ice hockey, got ${focused()}" }
+        press(Key.DirectionCenter)
+        Thread.sleep(800); compose.waitForIdle()
+        shot("05f-sports-filter-hockey")
+        // The rows and the game at the top follow the filter: hockey only, the basketball game gone from the window.
+        compose.waitUntil(10_000) { rowTexts().none { it.contains("Lakers") || it.contains("Timberwolves") } }
+        assertThat(rowTexts().any { it.contains("Jets") || it.contains("Maple Leafs") || it.contains("Flames") }).isTrue()
+        // Basketball: the Lakers game is back at the top.
+        repeat(3) { if (!focused().startsWith("Basketball")) { press(Key.DirectionLeft); Thread.sleep(200); compose.waitForIdle() } }
+        check(focused().startsWith("Basketball")) { "Left from Ice hockey should reach Basketball, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { rowTexts().any { it.contains("Lakers") } && rowTexts().none { it.contains("Maple Leafs") } }
+        // Live now: games in progress only, none scheduled for later.
+        repeat(6) { if (!focused().startsWith("Live now")) { press(Key.DirectionLeft); Thread.sleep(200); compose.waitForIdle() } }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { rowTexts().none { it.contains("Pelicans") || it.contains("Heat") } }
+    }
+
     @Test fun `sports hub - the game plays top left beside its scoreboard, its channels below, full screen and Back keep it playing`() {
         DemoContent.serveLive = true
         seed()
@@ -1951,6 +1981,42 @@ class ScreenshotTest {
         assertWithMessage("the cursor should stay on CNN, the second News channel (focused: ${focused()})").that(cursorRow).isNotEmpty()
         // The cursor is in the grid, not back in the groups.
         assertThat(focused()).doesNotContain("News")
+    }
+
+    @Test fun `guide - changing channel full screen then Back puts the guide cursor on the channel now playing, even in another group`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(1000); compose.waitForIdle()
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        fun cursorOn(name: String) = compose.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText(name)))
+            .fetchSemanticsNodes().isNotEmpty()
+        repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        Thread.sleep(500); compose.waitForIdle()
+        var downs = 0
+        while (!focused().startsWith("News") && downs++ < 8) press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        Thread.sleep(1_500); compose.waitForIdle()
+        compose.waitUntil(waitMs(5_000)) { shown("CNN") && !shown("ESPN") }
+        // OK plays the channel in the window, OK again goes full screen with it.
+        press(Key.DirectionCenter)
+        Thread.sleep(1_500); compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(waitMs(15_000)) { !shown("Live TV") }
+        Thread.sleep(1_500); compose.waitForIdle()
+        // Full screen: channel 101 (ESPN, in Sports, not in News) by its number.
+        compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_1)); pressKey(Key(android.view.KeyEvent.KEYCODE_0)); pressKey(Key(android.view.KeyEvent.KEYCODE_1)) }
+        compose.waitUntil(waitMs(10_000)) { compose.onAllNodesWithText("ESPN").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(2_000); compose.waitForIdle()
+        var backs = 0
+        while (!shown("Live TV") && backs++ < 4) { press(Key.Back); Thread.sleep(800); compose.waitForIdle() }
+        compose.waitUntil(waitMs(10_000)) { shown("Live TV") }
+        compose.waitUntil(waitMs(10_000)) { cursorOn("ESPN") }
+        shot("03z-guide-back-follows-channel")
+        assertWithMessage("the guide cursor should be on ESPN, the channel playing (focused: ${focused()})").that(cursorOn("ESPN")).isTrue()
     }
 
     /** Moves into the rail from wherever the cursor is (without Back) and opens [section]. */
