@@ -51,6 +51,14 @@ class PlayerHandoff @Inject constructor() {
         return c
     }
 
+    /**
+     * The channel the full-screen player showed last, for the guide underneath to put its cursor on when the viewer
+     * comes back, also when the player itself could not be handed back (timeshift, an error). Read once.
+     */
+    private var lastChannel: Long? = null
+    fun noteFullScreenChannel(channelId: Long) { lastChannel = channelId }
+    fun takeLastChannel(): Long? = lastChannel.also { lastChannel = null }
+
     private fun drop() {
         main.removeCallbacks(expire)
         parked?.release()
