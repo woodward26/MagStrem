@@ -66,6 +66,31 @@ class PlaylistParserTest {
         assertThat(report.problems.single().reason).contains("unsupported scheme")
     }
 
+    @Test fun `pipe headers after the address and spaces inside it keep the channel`() {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Sports",Pipe UA
+            http://p.example/live/1.ts|User-Agent=Mozilla/5.0 (Linux; Android 12)&Referer=http://site.example/&X-Forwarded-For=1.2.3.4
+            #EXTINF:-1,Encoded UA
+            http://p.example/live/2.ts|user-agent=Box%2F1.0%20Pro
+            #EXTINF:-1,Space in path
+            http://p.example/live/My Channel.m3u8
+            #EXTINF:-1,VLC option wins
+            #EXTVLCOPT:http-user-agent=FromOption
+            http://p.example/live/3.ts|User-Agent=FromPipe
+        """.trimIndent()
+        val (report, entries) = parse(m3u.toByteArray())
+        assertThat(report.skippedCount).isEqualTo(0)
+        assertThat(entries).hasSize(4)
+        assertThat(entries[0].url).isEqualTo("http://p.example/live/1.ts")
+        assertThat(entries[0].userAgent).isEqualTo("Mozilla/5.0 (Linux; Android 12)")
+        assertThat(entries[0].referrer).isEqualTo("http://site.example/")
+        assertThat(entries[0].headers).containsEntry("X-Forwarded-For", "1.2.3.4")
+        assertThat(entries[1].userAgent).isEqualTo("Box/1.0 Pro")
+        assertThat(entries[2].url).isEqualTo("http://p.example/live/My%20Channel.m3u8")
+        assertThat(entries[3].userAgent).isEqualTo("FromOption")
+    }
+
     @Test fun `latin-1 encoded playlist is decoded`() {
         val bytes = "#EXTM3U\n#EXTINF:-1,Télé Québec\nhttp://x/1.ts\n".toByteArray(Charsets.ISO_8859_1)
         val (report, entries) = parse(bytes)

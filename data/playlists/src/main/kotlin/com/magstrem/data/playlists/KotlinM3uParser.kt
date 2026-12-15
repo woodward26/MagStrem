@@ -153,7 +153,11 @@ internal object M3uRules {
         return PlaylistHeader(epgUrls = epg, userAgent = attrs["user-agent"] ?: attrs["http-user-agent"], attributes = attrs)
     }
 
-    fun buildEntry(url: String, p: M3uPending, header: PlaylistHeader): PlaylistEntry {
+    fun buildEntry(line: String, p: M3uPending, header: PlaylistHeader): PlaylistEntry {
+        val (url, pipe) = StreamUrls.splitPipeHeaders(line)
+        val pipeUa = pipe.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+        val pipeRef = pipe.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) || it.key.equals("Referrer", ignoreCase = true) }?.value
+        val pipeOther = pipe.filterKeys { k -> !k.equals("User-Agent", ignoreCase = true) && !k.equals("Referer", ignoreCase = true) && !k.equals("Referrer", ignoreCase = true) }
         val a = p.attributes
         fun attr(vararg keys: String) = keys.firstNotNullOfOrNull { k -> a[k]?.trim()?.takeIf { it.isNotEmpty() } }
         val title = p.title?.trim()?.takeIf { it.isNotEmpty() } ?: attr("tvg-name") ?: StreamUrls.titleFromUrl(url)
@@ -171,9 +175,9 @@ internal object M3uRules {
             tvgName = attr("tvg-name"),
             channelNumber = attr("tvg-chno", "channel-number", "tvg-num")?.toIntOrNull(),
             durationSeconds = p.duration?.takeIf { it > 0 },
-            userAgent = p.userAgent ?: attr("user-agent", "http-user-agent") ?: header.userAgent,
-            referrer = p.referrer ?: attr("http-referrer", "referrer", "http-referer"),
-            headers = p.headers.toMap(),
+            userAgent = p.userAgent ?: pipeUa ?: attr("user-agent", "http-user-agent") ?: header.userAgent,
+            referrer = p.referrer ?: pipeRef ?: attr("http-referrer", "referrer", "http-referer"),
+            headers = pipeOther + p.headers,
             catchup = if (catchupType != null || catchupDays != null) CatchupInfo(catchupType, catchupDays ?: catchupType?.let { 1 }, catchupSource) else null,
             attributes = a,
             drm = KodiDrm.parse(p.drmType, p.drmKey, p.drmLegacy, p.drmJson),
