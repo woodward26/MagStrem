@@ -196,3 +196,38 @@ Looks backlog additions:
 
 Not planned: Stalker/MAC portals (needs device-identity imitation), a cloud account required for use (cloud must stay
 optional; the TV app stays fully usable without one).
+
+### IMD TV 1.1.0 and 1.2.0 release notes (read 2026-12-15)
+
+Same rule: ideas only, our own code, none of its themes. Checked against MagStrem 0.78.0.
+
+Already in MagStrem: player stats panel, zap banner after a channel change, clear watch history, remove one channel
+from Recent, Settings locked to the main profile, another channel for a game ("Fix channel"), Start over on catch-up
+channels, match frame rate, spoiler-free sports, online subtitles from OpenSubtitles with your own key, a clear
+message when a playlist address returns a web page, per-playlist guide time offsets.
+
+New backlog items:
+
+39. [ ] **Sound but no picture: reconnect once.** A live stream that starts with audio and a video track but renders
+    no frame within a few seconds is reopened once, then left alone.
+40. [ ] **Versions of a channel ranked by the resolution actually played.** Remember the height each version really
+    played at; use the name's quality tag ("FHD", "4K") only for versions never played.
+41. [ ] **Hold Back in full screen stops the stream** (a single Back keeps today's behaviour).
+42. [ ] **Arrow keys never spill over:** a held arrow in the guide's groups and in Settings cannot open the next page
+    or land on the screen after it (check against the remote contract in docs/REMOTE.md).
+43. [ ] **Android TV home screen: Play Next row** with the last channel and part-watched films and episodes
+    (platform TV provider API, minSdk 26 already allows it; no new library).
+44. [ ] **Catch-up time offset per playlist**, if catch-up requests do not already follow the playlist's guide
+    offset (check first).
+45. [ ] **Sports matching when the guide names one team in full** and the other only in the description, within
+    the game's time window; never on one nickname alone.
+46. [ ] **Rating limits for films and series per profile**, with "lock titles that have no rating".
+47. [ ] **Guide options:** open groups as the cursor moves over them; hold Up/Down to jump a page (off, up-down,
+    left-right); hide the LIVE tag on the preview; elapsed time while the guide updates.
+48. [ ] **Pause & rewind live TV on a USB drive** (choose where the buffer lives).
+49. [ ] **OK on a channel goes straight to full screen** (option; today OK previews first).
+50. [ ] **Long programme descriptions scroll** in the guide header after a short delay instead of being cut off.
+
+Not taken: its new looks (one imitates a satellite TV box's interface, one a teletext screen), MAC/Stalker portal
+fixes (portals are not supported), recordings from other boxes on a network share (MagStrem does not record to
+network shares).
