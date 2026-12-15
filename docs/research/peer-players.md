@@ -163,5 +163,36 @@ New items for the features backlog (they continue its numbering):
 Looks: their new guide is close to ours (rail, groups column with counts, preview and details on top). Keep ours,
 and check row density against it (features item 8, guide density).
 
+## IMD TV (github.com/majorleeevil/imd-tv, Kotlin, GPL-3.0; shared by the owner 2026-12-15)
+
+Ideas only, our own code (same rule as the other open-source players; never its name, logo or themes).
+How it looks: no permanent side bar. A slim row of sections across the top (Search, Live, Movies, Series, Recordings,
+Sports, Settings, clock), and the screen uses the full width. The guide puts the playing channel full-bleed behind
+the top half with the programme's title, time, length, quality badge and description over it, and a dense grid
+below (logo, name, a catch-up clock icon). Categories slide in from the left on a held Left. A channel's hold-OK menu
+holds everything about it (favourite, add to category, recording, guide options, merge, change logo, change number,
+move, rename, hide). Theme presets change the whole mood (glass, retro, console-like).
+
+Done from it: **the side rail hides once a section is chosen** and slides back over the screen when Left reaches the
+screen's edge; screens use the full width (0.77.3).
+
+New backlog items:
+
+33. [ ] **Hold Left in the guide opens the groups; hold Right jumps to the top of the list.** Hints in the guide's
+    footer, as now.
+34. [ ] **Everything about a channel in its hold-OK menu**: favourite, add to a group, record, guide options,
+    merge versions, change logo, change number, move, rename, hide (several exist in separate places; gather them).
+35. [ ] **Change a channel's number** by hand, kept across refreshes.
+36. [ ] **Channel name as guide** for event channels with no listings ("PPV 3: Fight Night 20:00" shown as the
+    programme).
+37. [ ] **Record past programmes from catch-up** (same as features item 27, second part).
+38. [ ] **Show the network delay** (a small "25 ms" by the clock) only in a diagnostics option, not by default.
+
+Looks backlog additions:
+
+13. [ ] **Guide with the playing channel full-bleed behind the top half** (title, time, length, quality badge and
+    description over it), as an alternative to the window layout in Settings > Guide look.
+14. [ ] **Optional top bar of sections** instead of the side rail (Settings > Appearance), for viewers who prefer it.
+
 Not planned: Stalker/MAC portals (needs device-identity imitation), a cloud account required for use (cloud must stay
 optional; the TV app stays fully usable without one).

@@ -19,7 +19,9 @@ given.
 
 ## Everywhere
 
-- **Left** from a screen's first column opens the side rail. Up/Down move in the rail. Right or OK enters the screen.
+- **The side rail is hidden while a screen has the remote**, so the screen uses the full width. **Left** from the
+  screen's first column slides it back in over the screen. Up/Down move in the rail. Right or OK goes back into the
+  screen, and the rail hides again.
 - **Back** closes what is open first (a panel, a dialog, the controls), then goes back one screen. Back on Home moves to
   the rail; Back in the rail on Home leaves the app.
 - **HOME** (the system button) always goes to the TV's launcher. The app never catches it. Use the rail, or remap a
