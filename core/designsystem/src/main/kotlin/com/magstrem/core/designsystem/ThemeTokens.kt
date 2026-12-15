@@ -113,3 +113,9 @@ val LocalThemeTokens = compositionLocalOf { ActiveTheme.tokens }
 @Composable
 @ReadOnlyComposable
 fun themeTokens(): ThemeTokens = LocalThemeTokens.current
+
+/** Text and icons on a focused item: on the fill for [FocusStyle.FILL], on the item's own dark background under a ring otherwise. */
+val ThemeTokens.focusedContent: Color get() = if (focusStyle == FocusStyle.FILL) onFocusFill else textPrimary
+
+/** Secondary text on a focused item (see [focusedContent]). */
+val ThemeTokens.focusedContentMuted: Color get() = if (focusStyle == FocusStyle.FILL) onFocusFillMuted else textSecondary

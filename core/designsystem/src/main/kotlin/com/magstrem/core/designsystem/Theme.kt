@@ -52,8 +52,14 @@ object MagColors {
     val OnSky: Color get() = t.onPrimary
     val Ring: Color get() = t.focusRing            // focus rings
     val FocusFill: Color get() = t.focusFill       // focused card fill (FILL themes)
-    val FocusText: Color get() = t.onFocusFill     // text on a focused card
-    val FocusMute: Color get() = t.onFocusFillMuted
+    /**
+     * Text and icons on a focused item. Dark on themes that fill the focused item; the normal text colour on ring
+     * themes (OLED Black, Classic Teal, Amber, Matrix), where the item keeps its dark background under the ring.
+     */
+    val FocusText: Color get() = t.focusedContent
+    val FocusMute: Color get() = t.focusedContentMuted
+    /** Dark text on bright colours (profile avatars), the same in every theme style. */
+    val Ink: Color get() = t.onFocusFill
 
     // Status
     val Live: Color get() = t.liveBadge

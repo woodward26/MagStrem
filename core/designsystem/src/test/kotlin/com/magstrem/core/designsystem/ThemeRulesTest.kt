@@ -29,6 +29,21 @@ class ThemeRulesTest {
         }
     }
 
+    @Test fun `focused text and icons are readable on what a focused item actually shows`() {
+        // Ring themes keep the item's own dark background (plus a light wash); fill themes paint the focus fill. The
+        // sidebar's icons went black on black on OLED Black when the fill colour's text was used on a ring theme.
+        ThemePresets.all.forEach { t ->
+            val wash = t.overlay.copy(alpha = FocusSpec.brightness(FocusVisualState.FOCUSED))
+            val behind = if (t.focusStyle == FocusStyle.FILL) listOf("focusFill" to t.focusFill)
+            else listOf("background" to t.background, "surface" to t.surface, "glass" to Contrast.over(t.surfaceGlass, t.background))
+                .map { (n, c) -> n to Contrast.over(wash, c) }
+            for ((n, c) in behind) {
+                assertWithMessage("${t.id}: focused text on $n").that(Contrast.ratio(t.focusedContent, c)).isAtLeast(Contrast.BODY)
+                assertWithMessage("${t.id}: focused secondary text on $n").that(Contrast.ratio(t.focusedContentMuted, c)).isAtLeast(Contrast.LARGE)
+            }
+        }
+    }
+
     @Test fun `every focus state changes at least two visual channels, never colour alone`() {
         ThemePresets.all.forEach { t ->
             FocusVisualState.entries.filter { it != FocusVisualState.UNFOCUSED }.forEach { state ->
