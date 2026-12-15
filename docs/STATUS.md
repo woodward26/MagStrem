@@ -38,6 +38,8 @@ lint, but has not been run.
   core:data (180), feature:details (7) and feature:settings (7) pass. Two earlier full app runs failed the two TV
   Shows tests above (fixed in the test); one of those runs also failed the player's recent-channels test once, which
   passed in the other runs and was not changed. Not run on a TV.
+- Gate (GitHub workflow, run 49669699192): tests, lint and signed build passed; release v0.78.0 published, APK
+  sha256 matches SHA256SUMS, versionCode 90, v2+v3 signatures verified.
 
 ## 0.77.3 (2026-12-15): side rail hides once a section is chosen; screens use the full width
 
