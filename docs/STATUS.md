@@ -7,6 +7,44 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.77.0 (2026-12-15): guide hand-off without a pause, Back returns to the channel playing, more channels imported, Sports filters
+
+- **Fix: OK from the guide's window to full screen no longer pauses.** The guide removed its picture before the
+  full-screen one attached, so for a moment the decoder had no surface and waited for the stream's next key frame
+  (about a second on many IPTV streams). The full-screen player now takes the guide's player before its first frame,
+  and the guide keeps showing it until it leaves, so the decoder moves straight from one surface to the other. The same
+  on the way back (Back from full screen into the guide's window). Not run on a TV: the gap only exists with real
+  video.
+- **Fix: Back from full screen puts the guide's cursor on the channel now playing.** After changing channel in the
+  player (its channel list, numbers, up/down), Back returned to the guide's old row. When the new channel is outside
+  the group or filter shown, the guide now opens All channels and lands on it; when the player could not be handed
+  back (timeshift, an error), the cursor still goes to the last channel watched. UI test: News group, CNN full screen,
+  101 typed, Back: the cursor is on ESPN in All channels.
+- **Fix: the yellow "Guide not downloaded yet · Check guide source" pill stays only while that is true.** It now goes
+  as soon as any guide source of the playlist has downloaded or holds programmes, says "Guide still downloading" while
+  the first download runs, and is not shown when the rows already show real listings (an Xtream panel's now-and-next).
+  Unit tests for each case. The exact state on the reporter's TV was not reproduced here.
+- **Fix: channels that other players show are no longer missing.**
+  - M3U lines with request headers after the address (`http://…/1.ts|User-Agent=Mozilla/5.0 (…)&Referer=…`, Kodi
+    style) were skipped as "URL contains whitespace", or kept with the headers inside the address. The headers are
+    now read (User-Agent, Referer, others) and the address played on its own. A space inside an address is sent as
+    %20 instead of dropping the channel. Same in the native parser; parity test passes.
+  - "Group stream versions" merged different channels whose names differ by an ordinary word ("WWE Raw" and "WWE",
+    "NFL Network" and "NFL", "Geo News" and "Geo TV", "… Feed 2"). Versions are now grouped only when the names differ
+    by quality, codec, frame rate or a backup marker. Takes effect at the next playlist refresh. The switch is in
+    Settings (Group stream versions) for anyone who wants every stream listed separately.
+  - Xtream: channels whose group the panel does not list, or that give it in `category_ids` (newer panels), are
+    placed in their group or in "Uncategorised" instead of appearing in no group.
+  - Not compared against the reporter's playlist (not available here).
+- **Fix: Sports filters change the whole page.** A sport chip or Live now narrowed the rows, but the game window, its
+  scoreboard and channels stayed on a game the filter hides, and the Live now count ignored the filter. The featured
+  game now comes from the filtered games and the window switches to it. UI test: Ice hockey shows only NHL games,
+  Basketball brings the NBA back, Live now hides games not in progress.
+
+Gate (local): ScreenshotTest guide hand-off/Back, guide remote, guide without guide data and both sports hub tests
+pass (5 tests, 0 failures); feature:epg (incl. GuideProblemTest 7), core:matching, data:playlists (incl. native
+parity), data:xtream, core:data unit tests and rust_core cargo tests pass.
+
 ## 0.76.2 (2026-12-12): Sports no longer stalls after the guide and home; first release published by the workflow
 
 - **Fix: sports data is fetched once when several screens ask together.** Home, the guide's sports header and the
