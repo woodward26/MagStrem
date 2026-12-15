@@ -2019,6 +2019,62 @@ class ScreenshotTest {
         assertWithMessage("the guide cursor should be on ESPN, the channel playing (focused: ${focused()})").that(cursorOn("ESPN")).isTrue()
     }
 
+    /** Share of pixels in the middle of [b] (the central [frac] of each side) brighter than [min] luminance. */
+    private fun brightShare(b: Bitmap, frac: Float = 0.5f, min: Float = 0.55f): Float {
+        val x0 = (b.width * (1 - frac) / 2).toInt(); val y0 = (b.height * (1 - frac) / 2).toInt()
+        var bright = 0; var all = 0
+        for (y in y0 until b.height - y0) for (x in x0 until b.width - x0) {
+            val c = b.getPixel(x, y)
+            val l = (0.2126f * android.graphics.Color.red(c) + 0.7152f * android.graphics.Color.green(c) + 0.0722f * android.graphics.Color.blue(c)) / 255f
+            all++; if (l > min) bright++
+        }
+        return if (all == 0) 0f else bright.toFloat() / all
+    }
+
+    @Test fun `OLED Black - sidebar icons stay visible under the cursor, QR codes sit on white, main screens`() {
+        seed()
+        runBlocking { settings.updateAppearance { it.copy(themeId = "oled_black") } }
+        waitFor("Live now", 20_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo("oled_black")
+        shot("40-oled-home")
+        // Into the sidebar and down to Live guide: the focused item's icon must be light on the black rail.
+        press(Key.DirectionLeft)
+        press(Key.DirectionUp, rail.size)
+        press(Key.DirectionDown, 1)
+        Thread.sleep(600); compose.waitForIdle()
+        val item = compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription("Live guide", substring = true))
+        compose.waitUntil(waitMs(5_000)) { item.fetchSemanticsNodes().isNotEmpty() }
+        val icon = item.onFirst().captureToImage().asAndroidBitmap()
+        shot("41-oled-rail-focused")
+        assertWithMessage("the focused sidebar icon should be light on OLED Black").that(brightShare(icon, frac = 0.4f)).isGreaterThan(0.04f)
+        press(Key.DirectionCenter)
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        shot("42-oled-guide")
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        shot("43-oled-settings")
+        step(Key.DirectionRight)
+        scrollToText("Media servers")
+        activate("Media servers")
+        waitFor("Add add-on", 10_000)
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Add Jellyfin / Emby").onFirst().requestFocus()
+        compose.waitForIdle()
+        var guard = 0
+        while (!focusedNode().label().contains("Add add-on") && guard++ < 6) step(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        waitFor("Add Stremio add-on", 10_000)
+        Thread.sleep(600); compose.waitForIdle()
+        compose.onAllNodesWithText("Where do I get this?").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        Thread.sleep(800); compose.waitForIdle()
+        compose.waitUntil(waitMs(5_000)) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("qr-code"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val qr = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("qr-code"), useUnmergedTree = true).onFirst().captureToImage().asAndroidBitmap()
+        shot("44-oled-addon-qr")
+        assertWithMessage("the QR code needs a light background to be seen and scanned").that(brightShare(qr, frac = 1f)).isGreaterThan(0.3f)
+    }
+
     /** Moves into the rail from wherever the cursor is (without Back) and opens [section]. */
     private fun railTo(section: String) {
         // A page coming back puts the cursor on what was opened from it; let that land before moving.
