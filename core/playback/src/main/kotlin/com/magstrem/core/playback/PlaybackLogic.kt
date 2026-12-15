@@ -60,6 +60,34 @@ object Gain {
 }
 
 /**
+ * Sound but no picture: a live stream that plays (its sound runs) with a video track selected and a surface to draw
+ * on, but has drawn no frame [graceMs] after it started playing, is re-opened once per channel change. Some relays
+ * start the video late or send a broken first segment; one fresh connection usually brings the picture. A second
+ * failure is left alone (the channel may really be radio-like, or the TV cannot decode it).
+ */
+class NoPictureCheck(private val graceMs: Long = 8_000) {
+    private var playingSince: Long? = null
+    var retried = false
+        private set
+
+    /** A new channel: one retry available again. */
+    fun onTune() { playingSince = null; retried = false }
+
+    /** The stream was opened again (for any reason): wait the full time again. */
+    fun onReopen() { playingSince = null }
+
+    /** One sample a second; true once, when the stream should be opened again. */
+    fun sample(now: Long, playing: Boolean, videoSelected: Boolean, canDraw: Boolean, drewFrame: Boolean): Boolean {
+        if (!playing || !videoSelected || !canDraw || drewFrame) { playingSince = null; return false }
+        val since = playingSince ?: now.also { playingSince = it }
+        if (retried || now - since < graceMs) return false
+        retried = true
+        playingSince = null
+        return true
+    }
+}
+
+/**
  * Detects playback that is stuck although nothing failed: buffering that never ends (a stalled CDN connection, a
  * server that stopped sending), or a live stream whose picture and sound freeze while the player still says it
  * plays (its position stands still). After [stallMs] buffering, or [frozenMs] frozen, the player should re-open

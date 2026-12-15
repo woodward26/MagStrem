@@ -118,6 +118,27 @@ class PlaybackLogicTest {
         assertThat(w.shouldRecover(60_000)).isTrue()
     }
 
+    @Test fun `sound but no picture - reopened once per channel, only while there is a picture to draw`() {
+        val c = NoPictureCheck(graceMs = 8_000)
+        fun run(from: Long, to: Long, playing: Boolean = true, video: Boolean = true, draw: Boolean = true, frame: Boolean = false) =
+            (from..to).map { s -> c.sample(s * 1_000, playing, video, draw, frame) }
+        // A frame drawn: never.
+        assertThat(run(0, 30, frame = true)).doesNotContain(true)
+        // No video track (radio), or nothing to draw on (no surface): never.
+        assertThat(run(31, 60, video = false)).doesNotContain(true)
+        assertThat(run(61, 90, draw = false)).doesNotContain(true)
+        // Playing with a video track and no frame: due 8 s after it started playing, once.
+        assertThat(run(100, 107)).doesNotContain(true)
+        assertThat(c.sample(108_000, true, true, true, false)).isTrue()
+        c.onReopen()
+        assertThat(run(109, 200)).doesNotContain(true) // the one retry is used
+        // Buffering resets the wait; a new channel gives the retry back.
+        c.onTune()
+        run(300, 305); run(306, 306, playing = false)
+        assertThat(run(307, 314)).doesNotContain(true)
+        assertThat(c.sample(315_000, true, true, true, false)).isTrue()
+    }
+
     @Test fun `a live picture whose position stands still while playing is recovered`() {
         val w = StallWatchdog(frozenMs = 8_000, maxRecoveries = 2)
         // Moving: never.

@@ -145,6 +145,9 @@ class LivePlayerController internal constructor(
     private var ffmpegRetried = false
     private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
     private val watchdog = StallWatchdog()
+    private val noPicture = com.magstrem.core.playback.NoPictureCheck()
+    /** A frame was drawn since the stream was last opened (any open: tune, retry, re-open). */
+    @Volatile private var frameSinceOpen = false
     private var watchdogJob: Job? = null
     /** External subtitles as currently sideloaded (possibly time-shifted copies). */
     private var sideloaded: List<ExternalSubtitle> = emptyList()
@@ -256,6 +259,7 @@ class LivePlayerController internal constructor(
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPhase()
 
         override fun onRenderedFirstFrame() {
+            frameSinceOpen = true
             if (tuneStartedAt == 0L) return
             val ms = SystemClock.elapsedRealtime() - tuneStartedAt
             tuneStartedAt = 0L
@@ -395,6 +399,20 @@ class LivePlayerController internal constructor(
                 // standing still; that is re-opened like a stall.
                 player.isPlaying -> if (current?.isLive == true) watchdog.onPlayingAt(now, player.currentPosition) else watchdog.onPlaying()
                 else -> watchdog.onIdle()
+            }
+            // Sound but no picture (a live stream with a video track that never draws): opened again once.
+            val live = current?.takeIf { it.isLive }
+            if (live != null && noPicture.sample(
+                    now, playing = player.isPlaying,
+                    videoSelected = player.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && g.isSelected },
+                    canDraw = player.surfaceSize.width != 0, // ZERO: no surface (UNKNOWN, -1: a surface of unknown size)
+                    drewFrame = frameSinceOpen,
+                )
+            ) {
+                Log.i(TAG, "sound but no picture; re-opening once")
+                _state.update { it.copy(recoveryNote = "Sound but no picture: opening the channel again") }
+                prepare(live)
+                continue
             }
             if (watchdog.shouldRecover(now)) {
                 val c = current ?: continue
@@ -606,11 +624,14 @@ class LivePlayerController internal constructor(
         }
         if (request.isLive && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
         hadFirstFrame = false
+        noPicture.onTune()
         prepare(request)
     }
 
     private fun prepare(request: PlaybackRequest, keepSubtitles: Boolean = false) {
         tuneStartedAt = SystemClock.elapsedRealtime()
+        frameSinceOpen = false
+        noPicture.onReopen()
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(request.userAgent ?: DEFAULT_UA)
             .setDefaultRequestProperties(request.headers)
