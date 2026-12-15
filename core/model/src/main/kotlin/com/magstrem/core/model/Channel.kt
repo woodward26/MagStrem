@@ -7,6 +7,24 @@ enum class StreamQuality(val label: String, val rank: Int) {
     HD("HD", 2),
     FHD("FHD", 3),
     UHD("4K", 4),
+    ;
+
+    companion object {
+        private val height = Regex("""^(\d{3,4})p""")
+
+        /** The tier a picture height really is: 2160 → 4K, 1080 → FHD, 720 → HD, 576 → SD; null for no height. */
+        fun ofHeight(h: Int): StreamQuality? = when {
+            h >= 1800 -> UHD
+            h >= 1000 -> FHD
+            h >= 700 -> HD
+            h > 0 -> SD
+            else -> null
+        }
+
+        /** From a played-format label ("1080p50", as [ChannelHealth.lastVideo] stores it); null when it holds no height. */
+        fun ofVideoLabel(label: String?): StreamQuality? =
+            label?.trim()?.let { height.find(it) }?.groupValues?.get(1)?.toIntOrNull()?.let(::ofHeight)
+    }
 }
 
 /** Name-derived traits of one stream variant (e.g. "Sports Network FHD HEVC Backup"). */
@@ -38,7 +56,13 @@ data class Channel(
     val favoriteOrder: Long = 0,
     val epgStatus: EpgMappingStatus? = null,
     val health: ChannelHealth? = null,
-)
+) {
+    /** The picture this stream really played at on this TV ("1080p" seen), or null when it never played. */
+    val measuredQuality: StreamQuality? get() = StreamQuality.ofVideoLabel(health?.lastVideo)
+
+    /** Best known quality: what it played at when known, else what its name claims ("FHD", "4K"). */
+    val knownQuality: StreamQuality get() = measuredQuality ?: quality
+}
 
 /**
  * What is known about a stream's health. [latencyMs]/[reachable] come from an explicit probe;

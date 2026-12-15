@@ -7,7 +7,8 @@ object LogicalChannels {
     /**
      * Collapses stream variants (same playlist + variant key) into logical channels, keeping the list
      * order of each group's first appearance. The primary is the best variant: not seen offline, then
-     * non-backup, highest quality, then the lowest channel number.
+     * non-backup, highest quality, then the lowest channel number. Quality is the picture a version really played
+     * at when it has played here ("FHD" in a name is often wrong); the name's tag only for versions never played.
      */
     fun group(channels: List<Channel>): List<LogicalChannel> {
         val groups = LinkedHashMap<Pair<Long, String>, MutableList<Channel>>()
@@ -19,6 +20,8 @@ object LogicalChannels {
     }
 
     val variantOrder: Comparator<Channel> = compareBy<Channel> { if (it.health?.reachable == false) 1 else 0 }
-        .then { a, b -> StreamVariants.preferredOrder.compare(StreamVariants.traits(a.name), StreamVariants.traits(b.name)) }
+        .thenBy { StreamVariants.traits(it.name).isBackup }
+        .thenByDescending { it.knownQuality.rank }
+        .thenByDescending { StreamVariants.traits(it.name).isHevc }
         .thenBy { it.number }
 }

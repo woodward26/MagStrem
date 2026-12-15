@@ -91,9 +91,13 @@ class ChannelRepository @Inject constructor(
         channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }.sortedWith(LogicalChannels.variantOrder)
     }
 
-    /** [channel] in the viewer's other playlists (matched by normalized name or tvg-id), best quality first per playlist. */
+    /**
+     * [channel] in the viewer's other playlists (matched by normalized name or tvg-id), best quality first per playlist
+     * (the picture each really played at here, else its name's tag).
+     */
     suspend fun otherSources(channel: Channel): List<Channel> = withContext(io) {
         channelDao.otherSources(channel.playlistId, channel.variantKey, channel.tvgId?.trim().orEmpty(), profiles.activeId()).map { it.toModel() }
+            .sortedWith(compareBy<Channel> { it.playlistId }.thenByDescending { it.knownQuality.rank })
     }
 
     suspend fun search(query: String, limit: Int = 60): List<Channel> = withContext(io) {

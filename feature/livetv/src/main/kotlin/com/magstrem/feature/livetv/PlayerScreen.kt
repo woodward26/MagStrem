@@ -993,10 +993,12 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
                         modifier = if (v == ui.variants.first()) Modifier.focusRequester(focus) else Modifier,
                         headlineContent = { Text(v.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
-                            val tooFast = ui.throughputKbps?.let { k -> com.magstrem.core.playback.ThroughputRanking.requiredKbps(v.quality) > k * 0.8 } == true
+                            val tooFast = ui.throughputKbps?.let { k -> com.magstrem.core.playback.ThroughputRanking.requiredKbps(v.knownQuality) > k * 0.8 } == true
                             Text(
                                 listOfNotNull(
-                                    "Pinned".takeIf { v.remoteId == ui.pinnedRemoteId }, "Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label,
+                                    "Pinned".takeIf { v.remoteId == ui.pinnedRemoteId }, "Ch ${v.number}",
+                                    // What it played at here ("1080p50", in the health label) replaces what its name claims.
+                                    v.quality.label.ifEmpty { null }?.takeIf { v.measuredQuality == null }, v.health?.label,
                                     "may exceed your connection".takeIf { tooFast },
                                 ).joinToString(" · "),
                             )
