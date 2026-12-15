@@ -1,5 +1,7 @@
 package com.magstrem.feature.details
 
+import com.magstrem.core.designsystem.bleedStart
+
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -369,10 +371,10 @@ private fun Backdrop(url: String?, accent: Color?) {
     }
     if (url != null) AsyncImage(
         model = url, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().then(if (blur) Modifier.blur(18.dp) else Modifier),
+        modifier = Modifier.bleedStart().fillMaxSize().then(if (blur) Modifier.blur(18.dp) else Modifier),
     )
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.92f), 0.5f to MagColors.Night.copy(alpha = if (blur) 0.62f else 0.82f), 1f to MagColors.Night.copy(alpha = if (blur) 0.45f else 0.7f))))
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, (accent ?: MagColors.Background).copy(alpha = 0.16f), MagColors.Background))))
+    Box(Modifier.bleedStart().fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.92f), 0.5f to MagColors.Night.copy(alpha = if (blur) 0.62f else 0.82f), 1f to MagColors.Night.copy(alpha = if (blur) 0.45f else 0.7f))))
+    Box(Modifier.bleedStart().fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, (accent ?: MagColors.Background).copy(alpha = 0.16f), MagColors.Background))))
 }
 
 @Composable
