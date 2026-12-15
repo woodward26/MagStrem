@@ -23,7 +23,9 @@ lint, but has not been run.
 - **Tests:** waits for the Sports scoreboard and the Fan View panel allow more time on the 2-core CI runner.
 
 Gate (local): ScreenshotTest 43 tests, 0 failures; core:data, core:common (design and security rules) and
-feature:sports unit tests pass, including the new one; feature:sports lint clean. Full suite, lint, semgrep and the signed build run in the GitHub workflow.
+feature:sports unit tests pass, including the new one; feature:sports lint clean.
+GitHub workflow (run 49423250463): 802 tests, 0 failures; lint, semgrep and the signed release build passed; release
+v0.76.2 published with the APK signed by the release key (v2 + v3 signatures verified). Full suite, lint, semgrep and the signed build run in the GitHub workflow.
 
 ## 0.76.1 (2026-12-12): release build fixes (no app changes)
 
