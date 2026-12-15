@@ -56,16 +56,16 @@ class RemoteNavigationTest {
     private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun `first launch opens the setup wizard - Skip lands on Home, whose Add playlist reopens it`() {
-        waitFor("Add my playlist")
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Add my playlist").assertIsFocused(); true }.getOrDefault(false) }
-        press(Key.DirectionRight)
-        compose.waitForIdle()
+        waitFor("IPTV playlist")
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("IPTV playlist").assertIsFocused(); true }.getOrDefault(false) }
+        // The start list, then Skip: Down from the last line.
+        repeat(4) { press(Key.DirectionDown); compose.waitForIdle() }
         compose.onNodeWithText("Skip for now").assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Add playlist") // Home's welcome
         compose.onNodeWithText("Add playlist").requestFocus().assertIsFocused()
         press(Key.DirectionCenter)
-        waitFor("Add my playlist") // the wizard again, on request
+        waitFor("IPTV playlist") // the wizard again, on request
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("Add playlist")
         // Skipped once: a restart does not open it on its own.

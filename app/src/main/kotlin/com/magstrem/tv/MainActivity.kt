@@ -612,9 +612,14 @@ private fun MagStremApp(
                     onManage = { nav.navigate(ManageProfilesRoute) },
                 )
                 composable<com.magstrem.feature.settings.OnboardingRoute> {
-                    com.magstrem.feature.settings.OnboardingScreen(onFinished = {
-                        nav.navigate(HomeRoute) { popUpTo(com.magstrem.feature.settings.OnboardingRoute) { inclusive = true }; launchSingleTop = true }
-                    })
+                    com.magstrem.feature.settings.OnboardingScreen(
+                        onFinished = {
+                            nav.navigate(HomeRoute) { popUpTo(com.magstrem.feature.settings.OnboardingRoute) { inclusive = true }; launchSingleTop = true }
+                        },
+                        // Add-ons and keys use the same entry screens as Settings; saving or Back returns to the list.
+                        onEnterSecret = { kind -> nav.navigate(com.magstrem.feature.settings.ApiKeyEntryRoute(kind.name)) },
+                        onOpenKeys = { nav.navigate(MetadataKeysRoute) },
+                    )
                 }
                 settingsScreens(
                     onOpenProviderHealth = { nav.navigate(com.magstrem.feature.settings.ProviderHealthRoute) },

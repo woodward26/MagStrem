@@ -239,10 +239,10 @@ class ScreenshotTest {
     }
 
     @Test fun `first launch - setup wizard finds an M3U from a pasted link, tests it and imports it`() {
-        waitFor("Add my playlist", 20_000)
+        waitFor("IPTV playlist", 20_000)
         Thread.sleep(600); compose.waitForIdle()
         shot("01a-setup-welcome")
-        press(Key.DirectionCenter) // "Add my playlist" has the cursor
+        press(Key.DirectionCenter) // "IPTV playlist" has the cursor
         waitFor("What did your provider give you?")
         // A MAC portal is explained, not attempted.
         activate("MAC portal (Stalker)")
@@ -293,6 +293,69 @@ class ScreenshotTest {
         activate("Start watching")
         waitFor("1 playlist", 20_000) // Home, with the new playlist
         assertThat(compose.onAllNodesWithText("Playlist added").fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test fun `first launch - Down walks every setup screen top to bottom, add-ons and keys open their screens and come back`() {
+        waitFor("IPTV playlist", 20_000)
+        Thread.sleep(600); compose.waitForIdle()
+        fun at() = focusedNode().label()
+        compose.waitUntil(5_000) { runCatching { at().startsWith("IPTV playlist") }.getOrDefault(false) }
+        // The start list: one line at a time, in order, both ways; nothing below the last line.
+        val lines = listOf("IPTV playlist", "Stremio add-ons", "TMDB API key", "More API keys", "Skip for now")
+        lines.drop(1).forEach { assertWithMessage("Down").that(step(Key.DirectionDown).label()).startsWith(it) }
+        assertThat(step(Key.DirectionDown).label()).startsWith("Skip for now")
+        lines.dropLast(1).reversed().forEach { assertWithMessage("Up").that(step(Key.DirectionUp).label()).startsWith(it) }
+        shot("01i-setup-start-list")
+        fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        // An add-on: the same entry screen as Settings; Back returns to the list, on the same line.
+        step(Key.DirectionDown); press(Key.DirectionCenter)
+        waitFor("Add Stremio add-on", 5_000)
+        back()
+        waitFor("IPTV playlist", 5_000)
+        compose.waitUntil(5_000) { runCatching { at().startsWith("Stremio add-ons") }.getOrDefault(false) }
+        // Your own TMDB key, then the other keys.
+        step(Key.DirectionDown); press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        back()
+        waitFor("IPTV playlist", 5_000)
+        compose.waitUntil(5_000) { runCatching { at().startsWith("TMDB API key") }.getOrDefault(false) }
+        step(Key.DirectionDown); press(Key.DirectionCenter)
+        waitFor("API keys & scrobbling", 5_000)
+        back()
+        waitFor("IPTV playlist", 5_000)
+        compose.waitUntil(5_000) { runCatching { at().startsWith("More API keys") }.getOrDefault(false) }
+        // The playlist: each line of the type screen in turn, then the details, without jumping about.
+        repeat(3) { step(Key.DirectionUp) }
+        assertThat(at()).startsWith("IPTV playlist")
+        press(Key.DirectionCenter)
+        waitFor("What did your provider give you?")
+        compose.waitUntil(5_000) { runCatching { at().startsWith("Xtream Codes") }.getOrDefault(false) }
+        assertThat(step(Key.DirectionDown).label()).startsWith("M3U link")
+        assertThat(step(Key.DirectionDown).label()).startsWith("MAC portal")
+        assertThat(step(Key.DirectionDown).label()).contains("Paste any address your provider sent")
+        assertThat(step(Key.DirectionDown).label()).startsWith("Work it out")
+        press(Key.DirectionCenter) // nothing pasted: it says what to do, and the cursor stays put
+        waitFor("Paste or type the address first, then choose Work it out.", 5_000)
+        assertThat(at()).startsWith("Work it out")
+        assertThat(step(Key.DirectionUp).label()).contains("Paste any address your provider sent")
+        assertThat(step(Key.DirectionUp).label()).startsWith("MAC portal")
+        assertThat(step(Key.DirectionUp).label()).startsWith("M3U link")
+        assertThat(step(Key.DirectionUp).label()).startsWith("Xtream Codes")
+        press(Key.DirectionCenter)
+        waitFor("Your Xtream Codes login", 5_000)
+        compose.waitUntil(5_000) { runCatching { at().contains("Server address") }.getOrDefault(false) }
+        // Passing over empty fields flags nothing, so the lines below never move while the cursor goes down.
+        assertThat(step(Key.DirectionDown).label()).contains("Username")
+        assertThat(step(Key.DirectionDown).label()).contains("Password")
+        assertThat(step(Key.DirectionDown).label()).contains("Name (optional)")
+        assertThat(step(Key.DirectionDown).label()).startsWith("Test connection")
+        assertThat(compose.onAllNodesWithText("Enter the", substring = true).fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Paste or type the address first", substring = true).fetchSemanticsNodes()).isEmpty() // the last screen's note stays there
+        shot("01j-setup-details-walk")
+        assertThat(step(Key.DirectionUp).label()).contains("Name (optional)")
+        assertThat(step(Key.DirectionUp).label()).contains("Password")
+        assertThat(step(Key.DirectionUp).label()).contains("Username")
+        assertThat(step(Key.DirectionUp).label()).contains("Server address")
     }
 
     @Test fun `search - voice only with a recogniser, and a spoken query fills the field and searches`() {
@@ -391,7 +454,7 @@ class ScreenshotTest {
     }
 
     @Test fun `first launch - the setup address field types with the remote's keyboard, never the TV's`() {
-        waitFor("Add my playlist", 20_000)
+        waitFor("IPTV playlist", 20_000)
         Thread.sleep(600); compose.waitForIdle()
         press(Key.DirectionCenter)
         waitFor("What did your provider give you?")
@@ -561,7 +624,7 @@ class ScreenshotTest {
         // Movies and TV Shows are separate tabs: the demo source has films only, and the TV Shows tab says so.
         waitFor("Sintel", 20_000)
         open("TV Shows")
-        waitFor("No TV shows in this playlist", 20_000)
+        waitFor("No TV shows in your sources", 20_000) // its only shows source is off; the films-only add-on is not offered here
         assertThat(compose.onAllNodesWithText("Sintel").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Manage sources").fetchSemanticsNodes()).isNotEmpty()
         shot("09c-tv-shows-empty")
@@ -2285,7 +2348,7 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         // Over to TV Shows from the title page, through the rail: its own (empty) tab, not the Movies title page.
         railTo("TV Shows")
-        waitFor("No TV shows in this playlist", 20_000)
+        waitFor("No TV shows in your sources", 20_000) // its only shows source is off; the films-only add-on is not offered here
         assertThat(compose.onAllNodesWithText("More from your library").fetchSemanticsNodes()).isEmpty()
         // Back to Movies: its back stack comes back as it was left, on the title page.
         railTo("Movies")
@@ -2377,7 +2440,7 @@ class ScreenshotTest {
         // Switched off for TV Shows in Settings: the open tab gathers again and says it has nothing; Movies is untouched.
         runBlocking { settings.setVodSourceEnabled(shows, com.magstrem.core.model.VodContentType.SERIES, false) }
         railTo("TV Shows")
-        waitFor("No TV shows in this playlist", 20_000)
+        waitFor("No TV shows in your sources", 20_000) // its only shows source is off; the films-only add-on is not offered here
         assertThat(compose.onAllNodesWithText("The Lighthouse Keepers").fetchSemanticsNodes()).isEmpty()
         railTo("Movies")
         waitFor("Sintel", 20_000)
@@ -2387,6 +2450,11 @@ class ScreenshotTest {
     @Test fun `add-ons - their own settings area - what each adds, its rows, which links play, order of sources`() {
         seed()
         val shows = runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
+        // Settings outlive a test's database here: start from both tabs on and the order as added.
+        runBlocking {
+            com.magstrem.core.model.VodContentType.entries.forEach { t -> settings.setVodSourceEnabled(shows, t, true) }
+            settings.setSourceOrder(emptyList())
+        }
         waitFor("Live now", 20_000)
         fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
         open("Sources & settings")
