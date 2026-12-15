@@ -65,6 +65,13 @@ class XtreamClientTest {
         assertThat(out[1].tvArchiveDays).isNull()
     }
 
+    @Test fun `newer panels give the group in category_ids`() {
+        enqueue("""[{"stream_id":1,"name":"A","category_id":null,"category_ids":[40,12]},{"stream_id":2,"name":"B","category_ids":[]}]""")
+        val out = mutableListOf<XtreamLiveStream>()
+        client.liveStreams(creds) { out += it }
+        assertThat(out.map { it.categoryId }).containsExactly("40", null).inOrder()
+    }
+
     @Test fun `lists sent as index-keyed objects are read like arrays`() {
         enqueue("""{"1":{"stream_id":"102","name":"Two"},"0":{"stream_id":"101","name":"One"},"2":"junk"}""")
         val out = mutableListOf<XtreamLiveStream>()

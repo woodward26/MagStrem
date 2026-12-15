@@ -126,7 +126,8 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
                         number = o.int("num"),
                         iconUrl = o.str("stream_icon"),
                         epgChannelId = o.str("epg_channel_id"),
-                        categoryId = o.str("category_id"),
+                        // Newer panels list the groups in `category_ids` and may leave `category_id` empty.
+                        categoryId = o.str("category_id") ?: o.firstOf("category_ids"),
                         tvArchiveDays = o.int("tv_archive_duration")?.takeIf { o.int("tv_archive") == 1 },
                     ),
                 )
@@ -304,6 +305,10 @@ private fun JsonObject.str(key: String): String? = when (val v = this[key]) {
 }
 
 private fun JsonPrimitive.isNullLiteral() = this is JsonNull
+
+/** The first usable value of an array field (`"category_ids": [12, 40]`), as text. */
+private fun JsonObject.firstOf(key: String): String? = (this[key] as? kotlinx.serialization.json.JsonArray)
+    ?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content?.takeIf { c -> c.isNotBlank() && c != "null" } }
 
 private fun JsonObject.long(key: String): Long? = str(key)?.toDoubleOrNull()?.toLong()
 private fun JsonObject.int(key: String): Int? = long(key)?.toInt()
