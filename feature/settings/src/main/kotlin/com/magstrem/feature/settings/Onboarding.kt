@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -126,7 +127,15 @@ data class OnboardingState(
     val playlistId: Long? = null,
     /** The imported playlist as stored (channel count, last error), followed live on the last screen. */
     val playlist: Playlist? = null,
-)
+    /** What is set up so far, for the start screen's list: playlists, add-ons, a TMDB key. */
+    val playlistCount: Int = 0,
+    val firstPlaylist: Playlist? = null,
+    val addonCount: Int = 0,
+    val tmdbSaved: Boolean = false,
+) {
+    /** Anything added at all: the start screen then offers Start watching instead of Skip. */
+    val anythingAdded: Boolean get() = playlistCount > 0 || addonCount > 0 || tmdbSaved
+}
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
@@ -136,6 +145,8 @@ class OnboardingViewModel @Inject constructor(
     private val epg: EpgRepository,
     private val scheduler: RefreshScheduler,
     private val settings: SettingsRepository,
+    private val mediaSources: com.magstrem.core.data.media.MediaSourceRepository,
+    private val secrets: com.magstrem.core.data.integrations.IntegrationSecrets,
 ) : ViewModel() {
     // Only the step, the type and the saved playlist survive process death: never the password or a URL with a login in it.
     private val _state = MutableStateFlow(
@@ -157,7 +168,26 @@ class OnboardingViewModel @Inject constructor(
             followed.flatMapLatest { id -> if (id == null) emptyFlow() else playlists.observe().map { list -> list.firstOrNull { it.id == id } } }
                 .collect { p -> _state.update { it.copy(playlist = p) } }
         }
+        viewModelScope.launch { playlists.observe().collect { l -> _state.update { it.copy(playlistCount = l.size, firstPlaylist = l.firstOrNull()) } } }
+        viewModelScope.launch {
+            mediaSources.observe().collect { l -> _state.update { it.copy(addonCount = l.count { s -> s.type == com.magstrem.core.model.MediaSourceType.ADDON }) } }
+        }
+        refreshKeys()
     }
+
+    /** Coming back from the key screen: is a TMDB key saved now? */
+    fun refreshKeys() {
+        viewModelScope.launch {
+            val saved = runCatching { secrets.isSaved(com.magstrem.core.data.integrations.SecretKind.TMDB_API_KEY) }.getOrDefault(false)
+            _state.update { it.copy(tmdbSaved = saved) }
+        }
+    }
+
+    /** The start screen again (after a playlist was added, to add add-ons or keys too). */
+    fun toStart() = go(OnboardingStep.WELCOME)
+
+    /** Start watching from the start screen: the wizard does not come back on its own. */
+    fun finish(onDone: () -> Unit) = viewModelScope.launch { settings.setOnboardingDone(); onDone() }
 
     private fun go(step: OnboardingStep) {
         saved[KEY_STEP] = step.name
@@ -169,9 +199,10 @@ class OnboardingViewModel @Inject constructor(
     /** Skip: nothing is added and the wizard does not come back on its own (Home still offers it). */
     fun skip(onDone: () -> Unit) = viewModelScope.launch { settings.setOnboardingDone(); onDone() }
 
-    fun choose(type: WizardType) {
+    /** [note]: what Work it out found, shown on the details screen; a type chosen by hand clears the old note. */
+    fun choose(type: WizardType, note: String? = null) {
         saved[KEY_TYPE] = type.name
-        _state.update { it.copy(type = type, portalNote = false, errors = emptyMap(), test = null) }
+        _state.update { it.copy(type = type, portalNote = false, detectNote = note, errors = emptyMap(), test = null) }
         go(OnboardingStep.DETAILS)
     }
 
@@ -182,6 +213,7 @@ class OnboardingViewModel @Inject constructor(
     /** "I'm not sure": looks at the pasted address (and its first bytes) and fills in what it can. */
     fun detect() {
         val input = _state.value.detectInput
+        if (input.isBlank()) { _state.update { it.copy(detectNote = "Paste or type the address first, then choose Work it out.") }; return }
         _state.update { it.copy(detecting = true, detectNote = null, portalNote = false) }
         viewModelScope.launch {
             when (val d = probe.detect(input)) {
@@ -191,14 +223,14 @@ class OnboardingViewModel @Inject constructor(
                         val login = d.login
                         _state.update {
                             it.copy(
-                                detecting = false, detectNote = d.reason,
+                                detecting = false,
                                 url = login?.server ?: input.trim().substringBefore("/player_api.php"),
                                 username = login?.username ?: it.username, password = login?.password ?: it.password,
                             )
                         }
-                        choose(WizardType.XTREAM)
+                        choose(WizardType.XTREAM, d.reason)
                     }
-                    PlaylistKind.M3U -> { _state.update { it.copy(detecting = false, detectNote = d.reason, url = input.trim()) }; choose(WizardType.M3U) }
+                    PlaylistKind.M3U -> { _state.update { it.copy(detecting = false, url = input.trim()) }; choose(WizardType.M3U, d.reason) }
                 }
                 is Detection.Unknown -> _state.update { it.copy(detecting = false, detectNote = d.reason + " Choose Xtream Codes or M3U link above.") }
             }
@@ -209,6 +241,10 @@ class OnboardingViewModel @Inject constructor(
     fun blur(field: WizardField) {
         val s = _state.value
         val type = s.type ?: return
+        val value = when (field) { WizardField.URL -> s.url; WizardField.USERNAME -> s.username; WizardField.PASSWORD -> s.password; WizardField.EPG -> s.epgUrl }
+        // Passing an empty field on the way down is not a mistake yet: Test connection says what is missing. (An error
+        // appearing under each field passed pushed the page about while the cursor moved.)
+        if (value.isEmpty()) { _state.update { it.copy(errors = it.errors - field) }; return }
         val problem = WizardValidation.check(type, field, s.url, s.username, s.password, s.epgUrl)
         _state.update { it.copy(errors = if (problem == null) it.errors - field else it.errors + (field to problem)) }
     }
@@ -316,12 +352,26 @@ fun importStatus(p: Playlist?): String = when {
 }
 
 @Composable
-fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hiltViewModel()) {
+fun OnboardingScreen(
+    onFinished: () -> Unit,
+    /** The one entry screen for an add-on address or a key (phone QR, paste or typed); it comes back here. */
+    onEnterSecret: (com.magstrem.core.data.integrations.SecretKind) -> Unit = {},
+    /** Every API key (OMDb, scrobbling…), as in Settings. */
+    onOpenKeys: () -> Unit = {},
+    viewModel: OnboardingViewModel = hiltViewModel(),
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     androidx.activity.compose.BackHandler(enabled = s.step != OnboardingStep.WELCOME && s.step != OnboardingStep.DONE) { viewModel.back() }
+    // Back from the key or add-on screen: show what is saved now.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { viewModel.refreshKeys() }
     val first = remember { FocusRequester() }
-    LaunchedEffect(s.step) { first.requestWhenReady() }
-    val w = Modifier.width(720.dp)
+    // The start list: back from an add-on or key screen, the cursor returns to the line it left from.
+    val hubRows = remember { List(4) { FocusRequester() } }
+    var hubRow by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(s.step) { (if (s.step == OnboardingStep.WELCOME) hubRows[hubRow] else first).requestWhenReady() }
+    val w = Modifier.width(760.dp)
+    // Read from across the room, like Settings: big rows, the focused row explains itself in full.
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalLargeRows provides true) {
     AmbientBackground {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 48.dp),
@@ -332,13 +382,33 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                 OnboardingStep.WELCOME -> {
                     Text("Welcome to MagStrem AI", style = MaterialTheme.typography.displaySmall)
                     Text(
-                        "MagStrem plays the TV service you already have: an IPTV playlist from your provider. It does not come with any channels. " +
-                            "You do not need to know what kind of playlist you have; the next step can work it out from the address.",
+                        "MagStrem plays what you already have; it comes with no channels or content. Add any of these now, in any " +
+                            "order, and come back to this list after each one. Everything can be changed later in Settings.",
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = w,
                     )
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        MagButton("Add my playlist", viewModel::start, modifier = Modifier.focusRequester(first))
-                        MagButton("Skip for now", { viewModel.skip(onFinished) })
+                    // One list, top to bottom: Down always goes to the next line.
+                    Column(w, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingRow(
+                            "IPTV playlist",
+                            s.firstPlaylist?.let { p -> if (s.playlistCount > 1) "${s.playlistCount} added" else "Added: ${p.name}" } ?: "Not yet",
+                            { hubRow = 0; viewModel.start() }, Modifier.focusRequester(hubRows[0]),
+                            subtitle = "An Xtream Codes login or an M3U link from your provider, with its TV guide. You do not need to know which; the next step can work it out.",
+                        )
+                        SettingRow(
+                            "Stremio add-ons", if (s.addonCount == 0) "None yet" else "${s.addonCount} installed",
+                            { hubRow = 1; onEnterSecret(com.magstrem.core.data.integrations.SecretKind.STREMIO_MANIFEST_URL) }, Modifier.focusRequester(hubRows[1]),
+                            subtitle = "Catalogs that add rows to Movies and TV Shows, or links to play. Paste the add-on's address, type it, or send it from your phone. Add one at a time.",
+                        )
+                        SettingRow(
+                            "TMDB API key", if (s.tmdbSaved) "Saved" else "Not set",
+                            { hubRow = 2; onEnterSecret(com.magstrem.core.data.integrations.SecretKind.TMDB_API_KEY) }, Modifier.focusRequester(hubRows[2]),
+                            subtitle = "Your own free key: posters, ratings, cast and trending titles for films and shows. Stored encrypted on this TV.",
+                        )
+                        SettingRow("More API keys", null, { hubRow = 3; onOpenKeys() }, Modifier.focusRequester(hubRows[3]), subtitle = "OMDb ratings, scrobbling and the other services you can connect with your own keys.")
+                    }
+                    Row(Modifier.tvRowGroup(atScreenEdge = false).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (s.anythingAdded) MagButton("Start watching", { viewModel.finish(onFinished) })
+                        else MagButton("Skip for now", { viewModel.skip(onFinished) })
                     }
                 }
                 OnboardingStep.TYPE -> {
@@ -354,9 +424,9 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.Amber, modifier = w,
                     )
                     Text("I'm not sure", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                    TvTextField(s.detectInput, { v -> viewModel.update { copy(detectInput = v) } }, "Paste any address your provider sent", w, placeholder = "http://…", keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onImeAction = viewModel::detect, onScreenKeyboard = true)
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MagButton("Work it out", viewModel::detect, enabled = !s.detecting && s.detectInput.isNotBlank())
+                    TvTextField(s.detectInput, { v -> viewModel.update { copy(detectInput = v) } }, "Paste any address your provider sent", Modifier.width(720.dp), placeholder = "http://…", keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onImeAction = viewModel::detect, onScreenKeyboard = true)
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MagButton("Work it out", viewModel::detect, enabled = !s.detecting)
                         if (s.detecting) LoadingSpinner(size = 28.dp)
                     }
                     s.detectNote?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = w) }
@@ -375,8 +445,8 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                             TvTextField(s.password, { v -> viewModel.update { copy(password = v, errors = errors - WizardField.PASSWORD) } }, "Password", it, isPassword = true, imeAction = ImeAction.Done, onImeAction = viewModel::test, onScreenKeyboard = true)
                         }
                     }
-                    TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", w, placeholder = "My TV", onScreenKeyboard = true)
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TvTextField(s.name, { v -> viewModel.update { copy(name = v) } }, "Name (optional)", Modifier.width(720.dp), placeholder = "My TV", onScreenKeyboard = true)
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         MagButton("Test connection", viewModel::test)
                         MagButton("Back", viewModel::back)
                     }
@@ -389,7 +459,7 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         is ProbeResult.Ok -> Text("✓ " + t.summary, style = MaterialTheme.typography.titleMedium, color = MagColors.Success)
                         is ProbeResult.Failed -> Text("✗ " + t.message, style = MaterialTheme.typography.titleMedium, color = MagColors.Live, modifier = w)
                     }
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (s.test is ProbeResult.Ok) MagButton("Next", viewModel::toEpg, modifier = Modifier.focusRequester(first))
                         if (s.test is ProbeResult.Failed) MagButton("Try again", viewModel::test, modifier = Modifier.focusRequester(first))
                         MagButton("Change details", viewModel::back)
@@ -410,7 +480,7 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         is ProbeResult.Failed -> Text("✗ " + t.message, color = MagColors.Live, modifier = w)
                         null -> if (s.epgTesting) LoadingSpinner(size = 28.dp)
                     }
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (s.epgUrl.isNotBlank() && s.epgTest !is ProbeResult.Ok) MagButton("Test guide", viewModel::testEpg, enabled = !s.epgTesting)
                         if (s.epgUrl.isNotBlank() && s.epgTest is ProbeResult.Ok) MagButton("Next", viewModel::toReview)
                         MagButton(if (s.type == WizardType.XTREAM && s.epgUrl.isBlank()) "Next" else "Add a guide later", viewModel::skipEpg)
@@ -433,7 +503,7 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                         )
                     }
                     s.commitError?.let { Text(it, color = MagColors.Live, style = MaterialTheme.typography.bodyLarge, modifier = w) }
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         MagButton("Add playlist", viewModel::commit, enabled = !s.committing)
                         MagButton("Back", viewModel::back, enabled = !s.committing)
                         if (s.committing) LoadingSpinner(size = 28.dp)
@@ -445,14 +515,17 @@ fun OnboardingScreen(onFinished: () -> Unit, viewModel: OnboardingViewModel = hi
                     Text(if (failed) "Saved, but the import failed" else "Playlist added", style = MaterialTheme.typography.displaySmall)
                     Text(importStatus(p), style = MaterialTheme.typography.bodyLarge, color = if (failed) MagColors.Live else MagColors.TextSecondary, modifier = w)
                     if (p != null && p.lastRefreshedAt == null && !failed) LoadingSpinner(size = 28.dp)
-                    Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (failed) MagButton("Retry import", viewModel::retryImport, modifier = Modifier.focusRequester(first))
                         MagButton(if (failed) "Continue anyway" else "Start watching", onFinished, modifier = if (failed) Modifier else Modifier.focusRequester(first))
+                        // Add-ons and keys next, from the start screen's list (the playlist shows there as added).
+                        MagButton("Add add-ons or API keys", viewModel::toStart)
                     }
                     Text("The playlist stays saved either way; Settings → Playlists & sources can refresh or edit it.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = w)
                 }
             }
         }
+    }
     }
 }
 
