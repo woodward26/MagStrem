@@ -1,5 +1,7 @@
 package com.magstrem.feature.home
 
+import com.magstrem.core.designsystem.bleedStart
+
 import com.magstrem.core.designsystem.visibleScoreLine
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.animation.Crossfade
@@ -460,7 +462,7 @@ private fun Backdrop(slide: HomeHero) {
         is HomeHero.Match -> null
     }
     Box(
-        Modifier.fillMaxSize().drawBehind {
+        Modifier.bleedStart().fillMaxSize().drawBehind {
             drawRect(Brush.linearGradient(listOf(MagColors.Night, MagColors.AmbientA, MagColors.AmbientB), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
             drawRect(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
             drawRect(Brush.radialGradient(listOf(MagColors.Glow.copy(alpha = 0.27f), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
