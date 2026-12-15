@@ -42,7 +42,7 @@ fun ProfileAvatar(profile: Profile, size: androidx.compose.ui.unit.Dp = 96.dp) {
         Modifier.size(size).clip(CircleShape).background(MagColors.profile(profile.colorIndex)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(profile.name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall, color = MagColors.FocusText)
+        Text(profile.name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.displaySmall, color = MagColors.Ink)
     }
 }
 
