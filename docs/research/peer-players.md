@@ -128,5 +128,40 @@ never copying another app's layout pixel for pixel or its branding.
 11. [ ] **Sports day strip** (yesterday … next week) and a matchup hero with team badges and "starts in 3 h 10 min".
 12. [ ] **Compact layout option** (smaller tabs, groups and rows) per profile.
 
+## TiviMate 6.0 beta (changelog and a screenshot shared by the owner, 2026-12-15)
+
+Checked against our code the same day. **Already have:** timeshift without catch-up, series recording, statistics,
+switching between versions of a channel, audio/subtitle language settings, stop when inactive, OpenSubtitles,
+next-episode button, Recent group, counts in groups, channel numbers from the playlist (tvg-chno), QR playlist
+setup from a phone, playlist update status, remote button actions, private viewing, volume boost, multiview.
+Their new look: dark blue background, a slim icon rail, a playlists/groups column with counts, a large preview top
+left with title/time/progress/description beside it, and dense guide rows with number, logo and name.
+
+New items for the features backlog (they continue its numbering):
+
+19. [ ] **Hold Left/Right in the guide to change day.** Held, it jumps a day back or forward (the day chips already
+    exist in the header; this adds the remote shortcut).
+20. [ ] **Guide time span setting.** How many hours the grid shows across (1.5 / 2 / 3).
+21. [ ] **Playback speed for films and episodes** (0.5–2x), in the player's options; live stays at 1x.
+22. [ ] **Screen margins (overscan) setting** for TVs that crop the edges: shrink the whole interface by 0–5%.
+23. [ ] **Start-up screen setting**: Home, the guide, the last channel, Sports, Movies (check what "auto-play last
+    channel" already covers).
+24. [ ] **Hide group prefixes** ("US| ", "UK: ") in group and channel names, and a one-switch "hide adult groups"
+    (check what exists: group hiding and an adult filter are in the code).
+25. [ ] **Assign a logo to a channel** (pick from the guide's logos or a link entered from the phone).
+26. [ ] **Playlist expiry date** shown where the provider gives it (Xtream `exp_date`), with a warning a week before.
+27. [ ] **Recordings:** watch a recording while it is still recording; keep a programme from catch-up as a recording;
+    sort, delete several at once, and delete automatically (oldest first when space runs low, or after N days).
+28. [ ] **Multiview:** a corner (picture-in-picture) layout, sound kept on one window of your choice, and "Add to
+    multiview" in the channel's hold-OK options.
+29. [ ] **Watched marks and season tabs** on series pages (check what exists).
+30. [ ] **Automatic backup** of settings and lists to the TV's storage on a schedule (no cloud needed; a cloud copy
+    only if the owner adds one later, never required).
+31. [ ] **PIN on app start** (separate from profile PINs) and the PIN pad's input method reviewed.
+32. [ ] **Teletext subtitles** where the stream carries them (DVB teletext through the player's text renderer).
+
+Looks: their new guide is close to ours (rail, groups column with counts, preview and details on top). Keep ours,
+and check row density against it (features item 8, guide density).
+
 Not planned: Stalker/MAC portals (needs device-identity imitation), a cloud account required for use (cloud must stay
 optional; the TV app stays fully usable without one).
