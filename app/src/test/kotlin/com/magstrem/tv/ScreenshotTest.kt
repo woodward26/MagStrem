@@ -2360,6 +2360,9 @@ class ScreenshotTest {
         val shownTitle = compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes()
             .map { it.boundsInRoot }.firstOrNull { it.height > 0 }
         if (shownTitle != null) assertThat(shownTitle.bottom).isAtMost(compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
+        // The row above has scrolled away whole: no caption of it is left over the focused row (a short wall too).
+        val strays = compose.onAllNodesWithText("Tears of Steel").fetchSemanticsNodes().filter { it.boundsInRoot.height > 0 }
+        assertThat(strays).isEmpty()
         // Search in the tab: the field takes the cursor, typing finds films, only films.
         step(Key.DirectionLeft) // back to the group panel
         repeat(12) { if (!focused().contains("Search")) step(Key.DirectionUp) }
