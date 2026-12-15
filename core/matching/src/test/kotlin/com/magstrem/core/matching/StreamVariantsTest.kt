@@ -15,6 +15,17 @@ class StreamVariantsTest {
         assertThat(StreamVariants.variantKey("Sports Network +1")).isNotEqualTo(StreamVariants.variantKey("Sports Network"))
     }
 
+    @Test fun `different channels whose names differ by an ordinary word stay apart`() {
+        fun same(a: String, b: String) = StreamVariants.variantKey(a) == StreamVariants.variantKey(b)
+        assertThat(same("WWE Raw", "WWE")).isFalse()
+        assertThat(same("NFL Network", "NFL")).isFalse()
+        assertThat(same("Geo News", "Geo TV")).isFalse()
+        assertThat(same("Starz Premium", "Starz")).isFalse()
+        assertThat(same("ESPN Feed 2", "ESPN")).isFalse()
+        assertThat(same("US: ESPN HD", "US: ESPN FHD")).isTrue()
+        assertThat(same("BBC One", "BBC 1")).isTrue()
+    }
+
     @Test fun `traits and preferred ordering`() {
         val fhd = StreamVariants.traits("Sports Network FHD 50fps")
         val uhdBackup = StreamVariants.traits("Sports Network 4K Backup")

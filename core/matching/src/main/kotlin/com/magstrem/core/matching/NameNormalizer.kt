@@ -38,6 +38,17 @@ object NameNormalizer {
         "backup", "bk", "alt", "alternative", "vip", "premium", "multi", "multiaudio", "mux",
         "geo", "geoblocked", "test", "new", "server", "s1", "s2", "s3", "feed", "link",
     )
+    /**
+     * The narrower set for telling stream versions of one channel apart ([variantName]): only picture quality, codec,
+     * frame rate and backup markers. Words like "Raw", "New", "Geo", "Premium" or "Network" can be the channel's own
+     * name, so two channels differing by them stay two channels.
+     */
+    internal val variantNoise = setOf(
+        "sd", "hd", "fhd", "uhd", "qhd", "fullhd", "4k", "8k", "hdr", "hdr10", "dv", "sdr",
+        "hevc", "h265", "h264", "x265", "x264", "avc", "av1", "vp9", "mpeg2", "mpeg4",
+        "2160p", "1440p", "1080p", "1080i", "720p", "576p", "576i", "480p", "360p",
+        "25fps", "30fps", "50fps", "60fps", "fps", "backup", "bk",
+    )
     private val stopWords = setOf("tv", "channel", "the", "television", "network")
     private val numberWords = mapOf(
         "one" to "1", "two" to "2", "three" to "3", "four" to "4", "five" to "5", "six" to "6",
@@ -49,7 +60,12 @@ object NameNormalizer {
     private val combiningMarks = Regex("""\p{Mn}+""")
     private val separators = Regex("""[^\p{L}\p{N}]+""")
 
-    fun normalize(raw: String): NormalizedName {
+    /** [normalize] for grouping stream versions: drops only [variantNoise] and keeps every other word. */
+    fun variantName(raw: String): NormalizedName = normalize(raw, variantNoise, keepStopWords = true)
+
+    fun normalize(raw: String): NormalizedName = normalize(raw, qualityNoise, keepStopWords = false)
+
+    private fun normalize(raw: String, noise: Set<String>, keepStopWords: Boolean): NormalizedName {
         var text = Normalizer.normalize(raw, Normalizer.Form.NFKD).replace(combiningMarks, "")
         var country: String? = null
 
@@ -76,14 +92,14 @@ object NameNormalizer {
         val tokens = ArrayList<String>(rawTokens.size)
         rawTokens.forEachIndexed { i, token ->
             when {
-                token in qualityNoise -> Unit
+                token in noise -> Unit
                 // Trailing country codes ("BBC One UK") become the country hint.
                 i == rawTokens.lastIndex && token in countries && rawTokens.size > 1 ->
                     if (country == null) country = countryAliases[token] ?: token
                 else -> tokens += token
             }
         }
-        val meaningful = tokens.filter { it !in stopWords }.ifEmpty { tokens }
+        val meaningful = if (keepStopWords) tokens else tokens.filter { it !in stopWords }.ifEmpty { tokens }
         return NormalizedName(
             tokens = meaningful,
             compact = meaningful.joinToString(""),

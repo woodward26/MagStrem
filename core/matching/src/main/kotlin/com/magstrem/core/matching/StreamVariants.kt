@@ -39,7 +39,7 @@ object StreamVariants {
      * Country and timeshift are part of the key so "UK: X" ≠ "US: X" and "X +1" ≠ "X".
      */
     fun variantKey(rawName: String): String {
-        val n = NameNormalizer.normalize(rawName)
+        val n = NameNormalizer.variantName(rawName)
         val base = n.compact.ifEmpty { rawName.lowercase().trim() }
         return buildString {
             n.country?.let { append(it).append(':') }
