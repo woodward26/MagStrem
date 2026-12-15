@@ -7,6 +7,21 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.77.3 (2026-12-15): side rail hides once a section is chosen; screens use the full width
+
+- **The side rail hides once you pick a section** (Live guide, Movies, Home…), so the screen gets the whole width.
+  Left at the screen's left edge slides the rail back over the screen with a dark fade behind it; Right hides it
+  again. UI test: the rail is off screen in the guide, back on Left, gone again on Right.
+- **Backdrops reach the left edge:** Home, title pages and other screens no longer leave a darker strip where the
+  rail used to sit.
+- **Research:** a GPL-3.0 Android TV IPTV app compared with ours (reference only, no code or design taken);
+  items added to the backlogs.
+- Two UI tests were adjusted to the wider screen: the d-pad "first of the line" check no longer ignores the
+  billboard's first button, and on the movie wall the six demo films now fit one row, so the "no leftover caption of
+  the row above" check (0.77.1's fix) only runs when a second row exists and is not exercised by the demo data.
+- Gate (local): all app unit and UI tests (83) pass; core:common (33, incl. DesignRulesTest, SecurityGuardsTest)
+  pass. Not run on a TV.
+
 ## 0.77.2 (2026-12-15): one OK, one action; side rail centred; remote-control contract
 
 - **Fix: a quick double press of OK no longer opens the same screen twice.** The second press landed on the screen
