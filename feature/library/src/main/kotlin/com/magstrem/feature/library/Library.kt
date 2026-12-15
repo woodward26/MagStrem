@@ -200,9 +200,11 @@ class LibraryViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            boundKind.await()
+            val kind = boundKind.await()
             runCatching { sources.ensureXtreamSources() }
-            sources.observe().collect { list ->
+            // In the viewer's order of sources (Settings → Add-ons), only those with something for this tab; the
+            // tab opens on the first.
+            library.tabSources(kind.contentType).collect { list ->
                 _state.update { it.copy(sources = list) }
                 if (_state.value.sourceId == null || list.none { it.id == _state.value.sourceId }) list.firstOrNull()?.let { selectSource(it.id) }
             }
