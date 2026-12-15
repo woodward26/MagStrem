@@ -55,6 +55,8 @@ Gate (local): ScreenshotTest guide hand-off/Back, guide remote, guide without gu
 pass (5 tests, 0 failures); OLED Black, appearance and key entry UI tests pass (3, 0 failures); core:designsystem
 theme rules (6) pass; feature:epg (incl. GuideProblemTest 7), core:matching, data:playlists (incl. native
 parity), data:xtream, core:data unit tests and rust_core cargo tests pass.
+GitHub workflow (run 49472343013): tests, lint, semgrep and the signed release build passed; release v0.77.0
+published (APK checksum matches SHA256SUMS; version 0.77.0 / code 86; v2 + v3 signatures verified, release key).
 
 ## 0.76.2 (2026-12-12): Sports no longer stalls after the guide and home; first release published by the workflow
 
