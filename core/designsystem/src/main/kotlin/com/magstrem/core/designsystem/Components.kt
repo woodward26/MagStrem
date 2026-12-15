@@ -721,6 +721,19 @@ fun TvTextField(
     }
 }
 
+/**
+ * Settings screens provide true: rows read from across the room (bigger title, value and description, taller rows),
+ * and the focused row shows its whole description instead of two lines.
+ */
+val LocalLargeRows = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Row text styles: the settings size when [LocalLargeRows] is on, the compact size elsewhere (guide, sports panels). */
+private object RowText {
+    @Composable fun title(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp)
+    @Composable fun subtitle(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall
+    @Composable fun value(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp)
+}
+
 /** Settings row: label on the left, value (or a trailing control) on the right. */
 @Composable
 fun SettingRow(
@@ -731,13 +744,19 @@ fun SettingRow(
     subtitle: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.TextPrimary)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val large = LocalLargeRows.current
+    var focused by remember { mutableStateOf(false) }
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }, shape = RoundedCornerShape(if (large) 10.dp else 8.dp), border = null, focusedScale = 1.02f) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = if (large) 56.dp else 36.dp).padding(horizontal = if (large) 16.dp else 10.dp, vertical = if (large) 11.dp else 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (large) 3.dp else 0.dp)) {
+                Text(title, style = RowText.title(), color = MagColors.TextPrimary)
+                // In settings the focused row explains itself in full; other rows keep to two lines.
+                if (subtitle != null) Text(subtitle, style = RowText.subtitle(), color = MagColors.TextSecondary, maxLines = if (large && focused) 8 else 2, overflow = TextOverflow.Ellipsis)
             }
-            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.padding(start = 8.dp))
+            if (value != null) Text(value, style = RowText.value(), color = if (large) MagColors.TextPrimary else MagColors.TextSecondary, modifier = Modifier.padding(start = if (large) 16.dp else 8.dp))
             trailing?.invoke(this)
         }
     }
@@ -746,8 +765,9 @@ fun SettingRow(
 /** On/off switch drawn in the reference style (green when on). */
 @Composable
 fun MagSwitch(checked: Boolean, modifier: Modifier = Modifier) {
-    Box(modifier.padding(start = 10.dp).width(32.dp).height(17.dp).clip(PillShape).background(if (checked) MagColors.Ok else MagColors.overlay(0.3f))) {
-        Box(Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(2.dp).size(13.dp).clip(CircleShape).background(Color.White))
+    val large = LocalLargeRows.current
+    Box(modifier.padding(start = if (large) 16.dp else 10.dp).width(if (large) 44.dp else 32.dp).height(if (large) 24.dp else 17.dp).clip(PillShape).background(if (checked) MagColors.Ok else MagColors.overlay(0.3f))) {
+        Box(Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(if (large) 3.dp else 2.dp).size(if (large) 18.dp else 13.dp).clip(CircleShape).background(Color.White))
     }
 }
 
@@ -771,9 +791,10 @@ fun SliderRow(
     subtitle: String? = null,
 ) {
     val accent = LocalMagAccent.current.color
+    var focused by remember { mutableStateOf(false) }
     MagFocusSurface(
         onClick = {},
-        modifier = modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }.onPreviewKeyEvent { e ->
             if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (e.key) {
                 androidx.compose.ui.input.key.Key.DirectionLeft -> { onStep(-1); true }
@@ -781,15 +802,16 @@ fun SliderRow(
                 else -> false
             }
         },
-        shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+        shape = RoundedCornerShape(if (LocalLargeRows.current) 10.dp else 8.dp), border = null, focusedScale = 1.02f,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        val large = LocalLargeRows.current
+        Column(Modifier.fillMaxWidth().padding(horizontal = if (large) 16.dp else 10.dp, vertical = if (large) 11.dp else 7.dp), verticalArrangement = Arrangement.spacedBy(if (large) 8.dp else 5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp), color = MagColors.TextPrimary)
-                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (large) 3.dp else 0.dp)) {
+                    Text(title, style = RowText.title(), color = MagColors.TextPrimary)
+                    if (subtitle != null) Text(subtitle, style = RowText.subtitle(), color = MagColors.TextSecondary, maxLines = if (large && focused) 8 else 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text("‹  $valueLabel  ›", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.padding(start = 8.dp))
+                Text("‹  $valueLabel  ›", style = RowText.value(), color = if (large) MagColors.TextPrimary else MagColors.TextSecondary, modifier = Modifier.padding(start = if (large) 16.dp else 8.dp))
             }
             Box(
                 Modifier.fillMaxWidth().height(4.dp).drawBehind {
