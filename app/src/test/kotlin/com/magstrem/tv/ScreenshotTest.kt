@@ -2297,6 +2297,33 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("No TV shows in this playlist").fetchSemanticsNodes()).isEmpty()
     }
 
+    @Test fun `side rail - hides once a section is chosen, Left at the screen's edge brings it back`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("ESPN", 20_000)
+        compose.waitUntil(10_000) { !rail.any { r -> compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription(r)).fetchSemanticsNodes().isNotEmpty() } }
+        Thread.sleep(600); compose.waitForIdle()
+        fun railRight() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live guide"), useUnmergedTree = true)
+            .fetchSemanticsNodes().maxOf { it.boundsInRoot.right }
+        shot("02b-rail-hidden-in-guide")
+        // The guide has the remote: the rail is off the left edge, and the screen starts close to it.
+        assertThat(railRight()).isAtMost(1f)
+        // Left at the guide's first column goes to its groups first; keep going left until the rail has the remote.
+        var guard = 0
+        fun inRail() = rail.any { r -> compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription(r)).fetchSemanticsNodes().isNotEmpty() }
+        while (!inRail() && guard++ < 8) { press(Key.DirectionLeft); compose.waitForIdle() }
+        check(inRail()) { "could not reach the rail: ${focused()}" }
+        Thread.sleep(500); compose.waitForIdle()
+        shot("02c-rail-back")
+        assertThat(railRight()).isGreaterThan(30f)
+        // Right hands the remote back to the screen, and the rail goes again.
+        press(Key.DirectionRight)
+        compose.waitUntil(10_000) { !inRail() }
+        Thread.sleep(500); compose.waitForIdle()
+        assertThat(railRight()).isAtMost(1f)
+    }
+
     @Test fun `remote - OK pressed twice fast opens a title once, so one Back returns`() {
         seed()
         waitFor("Live now", 20_000)
