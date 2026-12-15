@@ -102,7 +102,9 @@ internal fun SideRail(
     ) {
     Column(
         Modifier
-            .padding(start = 7.dp, top = 14.dp)
+            // Centred on the screen's height, so the remote's reach is the same up and down.
+            .align(Alignment.CenterStart)
+            .padding(start = 7.dp)
             // A capsule as tall as its icons, painted, not clipped: the focused item's name and lift reach past its edge.
             .width(RailGlassWidth)
             .background(MagColors.Glass, RailGlassShape)
