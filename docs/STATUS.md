@@ -7,7 +7,7 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## 0.77.0 (2026-12-15): guide hand-off without a pause, Back returns to the channel playing, more channels imported, Sports filters
+## 0.77.0 (2026-12-15): guide hand-off without a pause, Back returns to the channel playing, more channels imported, Sports filters, theme fixes
 
 - **Fix: OK from the guide's window to full screen no longer pauses.** The guide removed its picture before the
   full-screen one attached, so for a moment the decoder had no surface and waited for the stream's next key frame
@@ -41,8 +41,19 @@ lint, but has not been run.
   game now comes from the filtered games and the window switches to it. UI test: Ice hockey shows only NHL games,
   Basketball brings the NBA back, Live now hides games not in progress.
 
+- **Fix: ring-style themes (OLED Black, Classic Teal, Amber Warmth, Matrix Green).** Text and icons on a focused item
+  used the colour meant for the light focus fill, but these themes keep the item dark under a ring: the focused sidebar
+  icon (and focused entries in the channel list, guide menus, MultiView picker, library and the guide warning) went
+  black on black. Focused content now follows the theme's focus style; a theme rule test checks its contrast on what a
+  focused item shows, for every theme. UI test on OLED Black: the focused sidebar icon is light.
+- **Fix: QR codes are always dark on a white tile with a quiet border.** Three screens drew the code straight on the
+  theme background (the add-on and API key entry help, the update notice), so on OLED Black it was invisible and phone
+  cameras could not read it on any dark theme. UI test: the Stremio add-on help QR has its white tile on OLED Black.
+- Screenshots of home, guide and settings on OLED Black reviewed; no other element found unreadable.
+
 Gate (local): ScreenshotTest guide hand-off/Back, guide remote, guide without guide data and both sports hub tests
-pass (5 tests, 0 failures); feature:epg (incl. GuideProblemTest 7), core:matching, data:playlists (incl. native
+pass (5 tests, 0 failures); OLED Black, appearance and key entry UI tests pass (3, 0 failures); core:designsystem
+theme rules (6) pass; feature:epg (incl. GuideProblemTest 7), core:matching, data:playlists (incl. native
 parity), data:xtream, core:data unit tests and rust_core cargo tests pass.
 
 ## 0.76.2 (2026-12-12): Sports no longer stalls after the guide and home; first release published by the workflow
