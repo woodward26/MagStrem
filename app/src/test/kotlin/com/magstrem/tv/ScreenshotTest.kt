@@ -2297,6 +2297,25 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("No TV shows in this playlist").fetchSemanticsNodes()).isEmpty()
     }
 
+    @Test fun `remote - OK pressed twice fast opens a title once, so one Back returns`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // the hero's buttons
+        step(Key.DirectionDown) // first shelf
+        val opened = step(Key.DirectionRight).label()
+        // Two quick presses, as a heavy thumb or a bouncing button sends them: the second lands before the title page.
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter); pressKey(Key.DirectionCenter) }
+        waitFor("More from your library", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("More from your library").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { runCatching { focusedNode().label() == opened }.getOrDefault(false) }
+        assertThat(focusedNode().label()).isEqualTo(opened)
+    }
+
     @Test fun `tv shows - series details list seasons and episodes, movie details none, a source switched off empties the tab`() {
         seed()
         val shows = runBlocking { mediaSources.addAddon(server.url("/shows/manifest.json").toString()) }
