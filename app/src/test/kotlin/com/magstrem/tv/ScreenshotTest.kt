@@ -1010,7 +1010,7 @@ class ScreenshotTest {
         compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
             // Same line, and the same kind of item (similar height): a side list beside a wall is not part of the wall's line.
             .filter {
-                kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 112f &&
+                kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 40f &&
                     kotlin.math.abs(it.boundsInRoot.height - n.boundsInRoot.height) < n.boundsInRoot.height * 0.3f
             }
             .sortedBy { it.boundsInRoot.left }
@@ -1942,7 +1942,7 @@ class ScreenshotTest {
         assertThat(home.boundsInRoot.top).isWithin(12f).of(heroTop)
 
         // Left at the start of a row goes to the side rail, and Right comes back to where the viewer was.
-        fun inRail() = focusedNode().boundsInRoot.left < 112f
+        fun inRail() = focusedNode().boundsInRoot.left < 40f
         press(Key.DirectionLeft); compose.waitForIdle()
         assertWithMessage("Left from the billboard's first button should reach the rail, got ${focused()}").that(inRail()).isTrue()
         assertThat(step(Key.DirectionRight).label()).isEqualTo(heroLabel)
@@ -2397,8 +2397,8 @@ class ScreenshotTest {
         press(Key.DirectionCenter)
         waitFor("Tears of Steel", 20_000)
         Thread.sleep(1200); compose.waitForIdle()
-        step(Key.DirectionRight) // into the wall
-        step(Key.DirectionDown) // the next row
+        val firstRowTop = step(Key.DirectionRight).boundsInRoot.top // into the wall
+        val movedDown = step(Key.DirectionDown).boundsInRoot.top > firstRowTop + 20f // the next row, when the wall has one
         Thread.sleep(900); compose.waitForIdle()
         shot("09d-movies-wall")
         // The focused poster's title is on screen, whole, not under the bottom edge.
@@ -2407,8 +2407,11 @@ class ScreenshotTest {
             .map { it.boundsInRoot }.firstOrNull { it.height > 0 }
         if (shownTitle != null) assertThat(shownTitle.bottom).isAtMost(compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
         // The row above has scrolled away whole: no caption of it is left over the focused row (a short wall too).
-        val strays = compose.onAllNodesWithText("Tears of Steel").fetchSemanticsNodes().filter { it.boundsInRoot.height > 0 }
-        assertThat(strays).isEmpty()
+        // (Six demo films fit one row once the rail hides; then there is no row below and nothing to check.)
+        if (movedDown) {
+            val strays = compose.onAllNodesWithText("Tears of Steel").fetchSemanticsNodes().filter { it.boundsInRoot.height > 0 }
+            assertThat(strays).isEmpty()
+        }
         // Search in the tab: the field takes the cursor, typing finds films, only films.
         step(Key.DirectionLeft) // back to the group panel
         repeat(12) { if (!focused().contains("Search")) step(Key.DirectionUp) }
