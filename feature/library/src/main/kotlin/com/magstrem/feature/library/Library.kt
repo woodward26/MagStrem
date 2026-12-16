@@ -365,7 +365,7 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to MagColors.Night)))
                     }
                 }
-                Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 0.dp)) {
+                Row(Modifier.fillMaxSize().padding(start = Spacing.ContentStart, end = 0.dp)) {
                     // Groups on a glass panel (the player's glass), the open one a tonal pill; the focused one lifts into a white pill.
                     Column(
                         Modifier.width(220.dp).fillMaxHeight().padding(top = 14.dp, bottom = 14.dp)
