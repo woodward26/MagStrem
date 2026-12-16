@@ -94,7 +94,8 @@ fun ProvideTvScroll(spec: BringIntoViewSpec, content: @Composable () -> Unit) =
 /**
  * Row rules for a horizontal run of focusable items. Coming in from another row lands on the item this row had
  * last, or its first visible one. Right at the end stays put. With [atScreenEdge], Left at the start goes to
- * the side rail rather than to whatever lies left of the row in some other part of the screen.
+ * the side rail rather than to whatever lies left of the row in some other part of the screen; a held Left
+ * stops at the start.
  *
  * Apply to a lazy or horizontally scrolling row directly (a scrolling container is its own focus group); for a
  * plain [Row] use [tvRowGroup] or [TvButtonRow].
@@ -116,7 +117,9 @@ fun Modifier.tvRow(atScreenEdge: Boolean = true, focusRequester: FocusRequester?
             when (d) {
                 FocusDirection.Right -> cancelFocusChange()
                 // A screen with its own panel on the left (channel groups) opens it; the rail is one more Left away.
-                FocusDirection.Left -> if (onLeftEdge != null) { cancelFocusChange(); onLeftEdge() } else if (rail != null) runCatching { rail.requestFocus() }
+                // A held Left stops at the start of the row; leaving it takes a fresh press (see HeldKeys).
+                FocusDirection.Left -> if (HeldKeys.repeating) cancelFocusChange()
+                    else if (onLeftEdge != null) { cancelFocusChange(); onLeftEdge() } else if (rail != null) runCatching { rail.requestFocus() }
             }
         }
         onEnter = {
