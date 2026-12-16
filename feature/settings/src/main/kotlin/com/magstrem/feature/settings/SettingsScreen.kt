@@ -564,6 +564,10 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     item { SettingRow("Parental locks", null, a.parental, subtitle = "Lock channel groups or single channels behind the main profile's PIN.") }
     item { SettingRow("Hidden channels", null, a.hidden, subtitle = "Restore channels you hid from lists.") }
     item { SettingRow("Remote buttons", null, a.remoteButtons, subtitle = "Give your remote's buttons the jobs you want.") }
+    item {
+        SwitchRow("On the TV's home screen", state.homeScreenRow, { viewModel.toggleHomeScreenRow() },
+            subtitle = "Your last channel and unfinished films and episodes in the TV's Play Next row (Google TV, and launchers that show it). Selecting one opens it here. Off removes them.")
+    }
     item { SwitchRow("Private viewing", s.privateViewing, { viewModel.togglePrivateViewing() }, subtitle = "While on, nothing is added to Continue watching, recent channels or your servers' history.") }
     item {
         SettingRow("Clear viewing history", null, viewModel::clearHistory,

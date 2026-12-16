@@ -33,6 +33,8 @@ data class SettingsUiState(
     val epgStatus: String? = null,
     /** Expanding a trailer turns its sound on (other playback is lowered, not paused). */
     val trailerAutoUnmute: Boolean = true,
+    /** The TV's Play Next row (Settings → UI & on-screen display). */
+    val homeScreenRow: Boolean = true,
 )
 
 @HiltViewModel
@@ -115,9 +117,11 @@ class SettingsViewModel @Inject constructor(
         .combine(pendingDelete) { s, pending -> s.copy(pendingDelete = pending) }
         .combine(scheduler.epgStatus) { s, status -> s.copy(epgStatus = status) }
         .combine(settingsRepo.trailerAutoUnmute) { s, on -> s.copy(trailerAutoUnmute = on) }
+        .combine(settingsRepo.homeScreenRow) { s, on -> s.copy(homeScreenRow = on) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun toggleTrailerAutoUnmute() = viewModelScope.launch { settingsRepo.setTrailerAutoUnmute(!state.value.trailerAutoUnmute) }
+    fun toggleHomeScreenRow() = viewModelScope.launch { settingsRepo.setHomeScreenRow(!state.value.homeScreenRow) }
 
     fun refreshPlaylist(id: Long) = scheduler.refreshNow(id)
 
