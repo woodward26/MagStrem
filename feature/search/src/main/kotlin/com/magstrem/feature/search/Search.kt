@@ -175,7 +175,7 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, liste
     AmbientBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp),
+            contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
