@@ -7,6 +7,40 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.79.0 (2026-12-16): reconnect on sound without picture, versions ranked by real resolution, Play Next row, hold Back to stop, held arrows stay put
+
+Five items picked from a peer app's release notes (read only; no code or design taken), checked against the remote
+contract in docs/REMOTE.md.
+
+- **Sound but no picture: reconnect once.** A live channel that plays sound, has a video track and a surface to
+  draw on, but shows no frame within 8 s is opened again once per tune ("Sound but no picture: opening the channel
+  again"), then left alone. Unit test for the rule (once per channel, not again after the reopen, not when the
+  picture came, not without a video track or surface). The wiring in the live player is not exercised by a UI test
+  (the test player draws no frames) and has not been seen on a real broken stream.
+- **Versions of a channel ranked by the resolution they really played at.** The height a version last played at
+  (recorded from playback) now outranks the name's tag ("FHD", "4K"); the tag counts only for versions never played.
+  Used by the automatic choice, the version order and the player's version list (which drops the name tag once a
+  real resolution is known). Unit tests for the order.
+- **Android TV home screen: Play Next row.** The last channel watched and part-watched films and episodes appear in
+  the TV's Play Next row and open in the app (the title resumes; the channel opens as a channel link). Settings → UI
+  & on-screen display → "On the TV's home screen" turns it off and clears the row. Artwork is sent only as a plain
+  http(s) address with nothing secret in it (an address with a password or token in it is left out). Uses the
+  platform's TV provider (no new library) and adds the permission to write this app's own rows
+  (com.android.providers.tv.permission.WRITE_EPG_DATA). Unit tests for which cards are built and how the row is
+  updated; writing to the TV's provider and opening a card are **not tested and not seen on a TV**.
+- **Hold Back in full screen stops the stream.** With nothing open over the picture, a press of Back still goes to
+  the guide with the channel playing in its window; holding Back (0.7 s) leaves and stops it. Unit test for press
+  vs hold; UI test: Back keeps the picture in the guide's window, holding Back leaves nothing playing.
+- **Held arrows never spill over.** A held direction walks through a panel but never out of it: in the guide it stops
+  on now and stays inside the groups (no menu), in Settings it stays in the list of areas or in the pane, and rows
+  stop a held Left at their start instead of sliding the rail in. A fresh press crosses as before. Remotes that resend
+  a held key as presses without a release count as held. Unit test for the tracker; UI test sends repeats as the
+  system does (fails without the change: a held Right left the guide's groups).
+- docs/REMOTE.md: hold Back and held arrows added to the remote contract.
+- Gate (local): all app unit and UI tests (87) pass in one full run; core:common (33, incl. DesignRulesTest,
+  SecurityGuardsTest), core:model (36), core:matching (30), core:playback (87), core:data (183), core:designsystem
+  (34), feature:settings (7), feature:details (7), feature:epg (18) and feature:livetv (31) pass. Not run on a TV.
+
 ## 0.78.0 (2026-12-15): Add-ons get their own settings area; choose which links play; first-run list for playlist, add-ons and keys
 
 - **Settings → Add-ons** (its own section in the rail, under Playlists & sources): each installed Stremio add-on with
