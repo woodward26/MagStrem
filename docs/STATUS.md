@@ -7,6 +7,39 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.81.0 (2026-12-16): score ticker options (see-through, over channels, position); screens use the whole width
+
+- **Score ticker options** (Sports settings, shown when the ticker is on):
+  - **Ticker background:** Solid (as before), 85%, 75% or 65%. See-through, the strip is the theme's background at
+    that strength; text is brightened, LIVE becomes a red badge and the losing team is dimmed less, so it stays
+    readable over any picture. TickerRulesTest checks every theme at every see-through step over white, light grey,
+    mid grey and black pictures: text and secondary text at least 4.5:1, the losing team and the LIVE badge 3:1.
+    65% is the lowest step for that reason.
+  - **Ticker over live channels** (off by default): the ticker also shows over a full-screen live channel. It steps
+    aside while the player's controls, banner or a panel are open, and comes back when they close. Scores are only
+    fetched during playback when this is on.
+  - **Ticker position:** Bottom (as before), Bottom left, Bottom right (a shorter rounded box in the corner) or Top.
+    Screens make room for it at the top or bottom.
+- **Screens use the whole width** (Appearance & themes → Screen → "Use the whole screen width", on by default): the
+  guide runs from the left edge of the TV to the right; Home's rows, Movies, Sports, Settings, Search and the pages
+  opened from Settings keep only a 12 dp edge (room for a focused card to grow without being cut off). Turning it
+  off brings back the earlier margins for TVs that crop the edges of the picture (overscan). Players and their
+  overlays are unchanged.
+- **Fix found by the tests:** with the screen starting at the TV's left edge, Right from the side rail had nothing to
+  its right to move to, so the remote could not get back into the screen. Right from the rail now goes to the screen
+  by name rather than by position.
+- UI tests: the ticker at the top of the guide with the guide below it; off over a channel by default, on when asked,
+  out of the way of the controls and back after Back; a bottom-right box. Whole width: Home's first card at the small
+  edge and the guide touching both sides by default; the switch turns it off (stored) and the margins come back on
+  Home and in the guide. Two older checks that told the rail from the screen by position (left of 40 px) now tell
+  it by the rail's own items.
+- The ticker UI test now saves settings off the test's main thread while a channel plays: in one full run, saving
+  with the main thread blocked hung the test (the app never blocks its main thread on settings).
+- Gate (local): all app unit and UI tests (90) pass in one full run; core:common (33, incl. DesignRulesTest,
+  SecurityGuardsTest), core:model (40), core:matching (30), core:playback (87), core:data (183), core:designsystem
+  (39, incl. ThemeRulesTest and TickerRulesTest), feature:settings (7), feature:details (7), feature:epg (18) and
+  feature:livetv (31) pass. Not run on a TV.
+
 ## 0.80.0 (2026-12-16): soft programme colours in the guide
 
 - **Colour programmes by type** (Customise guide → Programmes; off by default): each programme gets a faint tint and
@@ -27,6 +60,8 @@ lint, but has not been run.
   SecurityGuardsTest), core:model (40), core:matching (30), core:playback (87), core:data (183), core:designsystem
   (36, incl. ThemeRulesTest), feature:settings (7), feature:details (7), feature:epg (18) and feature:livetv (31) pass.
   Not run on a TV.
+- Gate (GitHub workflow, run 49693327289): tests, lint and signed build passed; release v0.80.0 published, APK
+  sha256 matches SHA256SUMS, versionCode 92, v2+v3 signatures verified.
 
 ## 0.79.0 (2026-12-16): reconnect on sound without picture, versions ranked by real resolution, Play Next row, hold Back to stop, held arrows stay put
 
