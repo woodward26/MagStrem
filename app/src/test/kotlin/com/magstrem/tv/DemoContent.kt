@@ -159,6 +159,32 @@ object DemoContent {
     private fun nightJson(base: String) =
         """{"id":"mv1","type":"movie","name":"Night Train","releaseInfo":"2021","runtime":"95 min","poster":"${base}art/poster-3.jpg","background":"${base}art/back-3.jpg","description":"A sleeper train, a missing ticket and one long night across the Alps."}"""
 
+    /**
+     * A link-finding add-on (made up for the demo): its catalogue answers searches with IMDb ids (two films share the
+     * name, years apart), and it lists three links for the newer one: 4K, 1080p and a torrent.
+     */
+    private const val linksManifest = """{"id":"org.magstrem.demolinks","version":"1.0.0","name":"Demo Links","description":"Links by IMDb id",
+        "resources":["catalog","stream"],"types":["movie"],"idPrefixes":["tt"],
+        "catalogs":[{"type":"movie","id":"links","name":"Link finder","extra":[{"name":"search","isRequired":true}],"extraSupported":["search"]}]}"""
+
+    private fun linksStreams(base: String) = """{"streams":[
+        {"name":"Demo Links","title":"Night Train 2160p HDR","url":"${base}film/links-4k.mp4"},
+        {"name":"Demo Links","title":"Night Train 1080p WEB-DL","url":"${base}film/links-1080.mp4"},
+        {"name":"Demo Torrents","title":"Night Train 1080p","infoHash":"0123456789abcdef0123456789abcdef01234567"}]}"""
+
+    /**
+     * A demo IPTV panel (Xtream API) whose account allows one stream at once, with one film on demand. Its name
+     * carries a language tag, as providers' names often do; it has no IMDb id.
+     */
+    private fun xtream(action: String?, url: okhttp3.HttpUrl): String? = when (action) {
+        null -> """{"user_info":{"username":"demo","auth":1,"status":"Active","max_connections":"1","active_cons":"0","allowed_output_formats":["ts"]},"server_info":{"timezone":"UTC"}}"""
+        "get_vod_categories" -> """[{"category_id":"1","category_name":"Films","parent_id":0}]"""
+        "get_vod_streams" -> """[{"stream_id":501,"name":"EN - Night Train","container_extension":"mkv","added":"1700000000","year":"2021"}]"""
+        "get_vod_info" -> if (url.queryParameter("vod_id") == "501") """{"info":{"name":"EN - Night Train","releasedate":"2021-03-01","duration_secs":5700,"plot":"A sleeper train, a missing ticket and one long night across the Alps."},"movie_data":{"stream_id":501,"name":"EN - Night Train","container_extension":"mkv"}}""" else null
+        "get_series_categories", "get_series", "get_live_categories", "get_live_streams" -> "[]"
+        else -> null
+    }
+
     private const val showsManifest = """{"id":"org.magstrem.demoshows","version":"1.0.0","name":"Demo Shows","description":"A series for screenshots",
         "resources":["catalog","meta"],"types":["series"],"idPrefixes":["show"],
         "catalogs":[{"type":"series","id":"shows","name":"Featured shows"}]}"""
@@ -299,6 +325,15 @@ object DemoContent {
                 // The film answers slowly (it stays loading), so its window keeps the place it was opened at.
                 path == "/film/night.mp4" -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")
                     .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
+                path == "/player_api.php" -> xtream(request.url.queryParameter("action"), request.url)?.let { ok(it) } ?: MockResponse.Builder().code(404).build()
+                path == "/links/manifest.json" -> ok(linksManifest)
+                path.startsWith("/links/catalog/movie/links") ->
+                    ok("""{"metas":[{"id":"tt7000002","type":"movie","name":"Night Train","releaseInfo":"1959"},{"id":"tt7000001","type":"movie","name":"Night Train","releaseInfo":"2021"}]}""")
+                path == "/links/stream/movie/tt7000001.json" -> ok(linksStreams(baseUrl()))
+                // The links and the provider's copy answer slowly (they stay loading), so the window can be looked at.
+                path == "/film/links-1080.mp4" || path == "/film/links-4k.mp4" || path == "/movie/demo/demo/501.mkv" ->
+                    MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")
+                        .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/shows/manifest.json" -> ok(showsManifest)
                 path == "/shows/catalog/series/shows.json" -> ok("{\"metas\":[" + showJson(baseUrl(), false) + "]}")
                 path == "/shows/meta/series/show0.json" -> ok("{\"meta\":" + showJson(baseUrl(), true) + "}")

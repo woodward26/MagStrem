@@ -1655,8 +1655,9 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
         // The list opens with the cursor on the channel playing; on a busy machine that can take a moment after the
         // list shows, so wait for a focused channel (one that takes a long press) rather than a fixed pause.
-        val focusedChannel = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() }
+        val focusedChannel = focusedChannelRow()
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }
+            .onFailure { throw AssertionError("the channel list should open on the channel playing; focus is on: ${focused()}", it) }
         compose.waitForIdle()
         // Hold OK on the channel: its actions; "Watch in MultiView".
         compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
@@ -1705,6 +1706,16 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
     }
 
+    /**
+     * The focused channel in the player's channel list: focused, takes a long press, and sits right of the groups
+     * column (a group row takes a long press too, and has focus for a moment as the list opens).
+     */
+    private fun focusedChannelRow(): androidx.compose.ui.test.SemanticsMatcher {
+        val width = compose.onRoot().fetchSemanticsNode().size.width
+        return androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) and
+            androidx.compose.ui.test.SemanticsMatcher("in the channel column") { it.boundsInRoot.left > width * 0.25f }
+    }
+
     /** From the guide: a channel full screen, its actions in the channel list, "Watch in MultiView"; ends on its window. */
     private fun enterMultiView() {
         waitFor("Live now", 20_000)
@@ -1716,8 +1727,9 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle()
         press(Key.DirectionLeft)
         compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
-        val focusedChannel = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() }
+        val focusedChannel = focusedChannelRow()
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }
+            .onFailure { throw AssertionError("the channel list should open on the channel playing; focus is on: ${focused()}", it) }
         compose.waitForIdle()
         compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
         waitFor("Watch in MultiView", 5_000)
@@ -1805,6 +1817,86 @@ class ScreenshotTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             val saved = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { progressRepo.resolve(night) }
             saved != null && saved.positionMs in 2_545_000L..2_548_000L
+        }
+    }
+
+    @Test fun `multiview 3 - a film from the IPTV provider plays from an add-on link first, so the account's stream stays free`() {
+        seed()
+        DemoContent.requested.clear()
+        enterMultiView()
+        // An IPTV account allowing one stream, with a film half-watched (Continue Watching at 20:00), and an add-on
+        // that finds links by IMDb id. The provider gives no IMDb id: the add-on's catalogue gives it, by title and year.
+        val (provider, linksId) = offMain {
+            val playlistId = playlists.addXtream("Demo provider", server.url("/").toString(), "demo", "demo")
+            mediaSources.ensureXtreamSources()
+            val linksId = mediaSources.addAddon(server.url("/links/manifest.json").toString())
+            val source = mediaSources.all().first { it.type == com.magstrem.core.model.MediaSourceType.XTREAM }
+            val film = libraryRepo.item(com.magstrem.core.model.MediaKey(source.id, "m501.mkv"))
+            progressRepo.save(film, 1_200_000, 5_700_000, com.magstrem.data.mediaservers.PlaybackState.PROGRESS)
+            Triple(playlistId, source.id, film) to linksId
+        }
+        try {
+            fun windowMenu() {
+                compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+                waitFor("Sound from this window", 5_000)
+            }
+            fun menuButton(label: String) {
+                // The menu puts focus on Pause / Play as it opens; the button is focused once that has settled.
+                compose.waitUntil(5_000) { focused().startsWith("Pause") || focused().startsWith("Play") }
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText(label, substring = true).onFirst().requestFocus()
+                    Thread.sleep(100); compose.waitForIdle()
+                    focused().startsWith(label)
+                }
+                press(Key.DirectionCenter)
+                compose.waitUntil(5_000) { compose.onAllNodesWithText("Sound from this window").fetchSemanticsNodes().isEmpty() }
+            }
+            windowMenu()
+            compose.onAllNodesWithText("Change channel").onFirst().requestFocus()
+            press(Key.DirectionCenter)
+            waitFor("Add to MultiView", 5_000)
+            Thread.sleep(600); compose.waitForIdle()
+            compose.onAllNodesWithText("Movies & series").onFirst().requestFocus()
+            Thread.sleep(200); compose.waitForIdle()
+            repeat(5) { if (!focused().startsWith("Movies & series")) press(Key.DirectionRight) }
+            press(Key.DirectionCenter)
+            waitFor("Resumes at 20:00", 10_000)
+            compose.onAllNodesWithText("EN - Night Train", substring = true).onFirst().requestFocus()
+            press(Key.DirectionCenter)
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            // The 1080p add-on link plays, at the saved place; the 4K one is kept to fall back on, the torrent is not
+            // used (its debrid service needs a go-ahead on the title page), and the provider's copy was not opened.
+            assertThat(DemoContent.requested).contains("/links/stream/movie/tt7000001.json")
+            assertThat(DemoContent.requested).contains("/film/links-1080.mp4")
+            assertThat(DemoContent.requested).doesNotContain("/film/links-4k.mp4")
+            assertThat(DemoContent.requested).doesNotContain("/movie/demo/demo/501.mkv")
+            windowMenu()
+            waitFor("Playing an add-on link: Demo Links · 1080p. Your IPTV streams stay free.", 5_000)
+            waitFor("20:00", 5_000)
+            waitFor("Try another link (2 more)", 5_000)
+            compose.waitUntil(5_000) { focused().startsWith("Pause") || focused().startsWith("Play") }
+            shot("62-multiview-addon-link")
+            // Another link: the 4K one, at the same place; then the provider's own copy, which uses the account's stream.
+            menuButton("Try another link")
+            compose.waitUntil(15_000) { "/film/links-4k.mp4" in DemoContent.requested }
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            windowMenu()
+            waitFor("Playing an add-on link: Demo Links · 4K. Your IPTV streams stay free.", 5_000)
+            waitFor("Try another link (1 more)", 5_000)
+            menuButton("Try another link")
+            // (The test machine's player may not fetch a third file while the two stalled links still hold their
+            // connections; the window's menu shows the provider's copy was opened in their place.)
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            windowMenu()
+            waitFor("Playing from your IPTV provider (uses one of its streams)", 5_000)
+            waitFor("20:00", 5_000)
+            assertThat(compose.onAllNodesWithText("Try another link", substring = true).fetchSemanticsNodes()).isEmpty()
+        } finally {
+            offMain {
+                playlists.delete(provider.first)
+                mediaSources.delete(provider.second)
+                mediaSources.delete(linksId)
+            }
         }
     }
 
