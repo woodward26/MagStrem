@@ -108,7 +108,7 @@ class MpvPlayerViewModel @Inject constructor(
             val shader = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.magstrem.core.mpv.MpvShaders.prepare(context, s.mpv, com.magstrem.core.mpv.MpvShaders.mpvDir(context))
             }
-            val p = MpvPlayer.create(context, s.mpv, passthrough, s.subtitleStyle, shader)
+            val p = MpvPlayer.create(context, s.mpv, passthrough, s.subtitleStyle, shader, stereo = s.stereoDownmix)
             if (p == null) {
                 _ui.update { it.copy(error = "mpv can't run on this TV.", offerStandard = true) }
                 return@launch
