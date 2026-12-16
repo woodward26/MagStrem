@@ -162,7 +162,9 @@ fun SettingsScreen(
             // Scrollable: with more areas than fit (Developer options in debug builds), an item below the edge would
             // otherwise be laid out with no size at the top left corner, and Left would land on it instead of the menu.
             // The scroll goes outside the focus restorer, so coming back from the pane still restores the area shown.
-            Column(Modifier.weight(0.28f).fillMaxHeight().verticalScroll(rememberScrollState()).focusRestorer().focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // A held arrow walks the areas but never leaves the list (into the pane or the app's menu); see HeldKeys.
+            Box(Modifier.weight(0.28f).fillMaxHeight().focusProperties { onExit = { if (com.magstrem.core.designsystem.HeldKeys.holdsSideways(requestedFocusDirection)) cancelFocusChange() } }.focusGroup()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRestorer().focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 6.dp, bottom = 12.dp)) {
                     Text("Settings", style = MaterialTheme.typography.displaySmall)
                     if (state.refreshing) LoadingSpinner(size = 20.dp)
@@ -174,6 +176,7 @@ fun SettingsScreen(
                         modifier = Modifier.focusRequester(railFocus.getValue(s)),
                     )
                 }
+            }
             }
             // ---- Detail pane (~72%) ----
             Column(Modifier.weight(0.72f).fillMaxHeight().onFocusChanged { paneFocused = it.hasFocus }) {
@@ -188,7 +191,8 @@ fun SettingsScreen(
                     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { themePreview.cancel() } }
                     androidx.compose.foundation.layout.Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        // A held Left stays in the pane rather than walking on into the list of areas.
+                        modifier = Modifier.weight(1f).fillMaxHeight().focusProperties { onExit = { if (com.magstrem.core.designsystem.HeldKeys.holdsSideways(requestedFocusDirection)) cancelFocusChange() } },
                         contentPadding = PaddingValues(bottom = 30.dp, end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
