@@ -42,6 +42,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val autoPlayLast = booleanPreferencesKey("autoplay_last")
         val startUp = stringPreferencesKey("start_up")
         val continueUnfinished = booleanPreferencesKey("continue_unfinished")
+        val autoUpdate = booleanPreferencesKey("auto_update")
         val leftPlace = stringPreferencesKey("left_place")
         val groupVariants = booleanPreferencesKey("group_variants")
         val autoFailover = booleanPreferencesKey("auto_failover")
@@ -153,6 +154,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             startUp = p[Keys.startUp]?.let { name -> com.magstrem.core.model.StartUp.entries.firstOrNull { it.name == name } }
                 ?: if (p[Keys.autoPlayLast] == true) com.magstrem.core.model.StartUp.LAST_CHANNEL else d.startUp,
             continueUnfinished = p[Keys.continueUnfinished] ?: d.continueUnfinished,
+            autoUpdate = p[Keys.autoUpdate] ?: d.autoUpdate,
             groupVariants = p[Keys.groupVariants] ?: d.groupVariants,
             autoFailover = p[Keys.autoFailover] ?: d.autoFailover,
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
@@ -560,6 +562,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setLastChannel(id: Long) = store.edit { it[Keys.lastChannel] = id }
     suspend fun setStartUp(startUp: com.magstrem.core.model.StartUp) = store.edit { it[Keys.startUp] = startUp.name }
     suspend fun setContinueUnfinished(on: Boolean) = store.edit { it[Keys.continueUnfinished] = on }
+    suspend fun setAutoUpdate(on: Boolean) = store.edit { it[Keys.autoUpdate] = on }
 
     /** Where the viewer was as the app went to the background (for "Where you left off" and unfinished films). */
     suspend fun leftPlace(): com.magstrem.core.model.LeftPlace? = com.magstrem.core.model.LeftPlace.decode(store.data.first()[Keys.leftPlace])
