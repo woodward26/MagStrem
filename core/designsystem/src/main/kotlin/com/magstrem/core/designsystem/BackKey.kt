@@ -86,6 +86,9 @@ class BackLayers {
     val size: Int get() = entries.size
 
     /** Closes the newest overlay; false when there is none. */
+    /** Some overlay is open (Back would close it, not leave). */
+    val hasOpen: Boolean get() = entries.isNotEmpty()
+
     fun dismissTop(): Boolean {
         val top = entries.maxByOrNull { it.order } ?: return false
         top.dismiss()
@@ -116,4 +119,41 @@ fun BackLayer(enabled: Boolean = true, onBack: () -> Unit) {
         }
     }
     BackHandler(enabled) { current() }
+}
+
+/**
+ * A press or a hold of Back, told apart by how long the key stays down (the key's own timestamps, so a remote that
+ * sends no repeats is read the same). A hold acts once, as soon as it is long enough; a press acts on release.
+ */
+class BackHold(private val holdMs: Long = HOLD_MS) {
+    enum class Release { TAP, HOLD, NONE }
+
+    private var downAt: Long? = null
+    private var acted = false
+
+    /** Back is down and was taken here (its repeats and release belong to this press). */
+    val pressed: Boolean get() = downAt != null
+
+    fun down(at: Long) { downAt = at; acted = false }
+
+    /** A repeat while held: true once, when it has been held long enough. */
+    fun held(at: Long): Boolean {
+        val d = downAt ?: return false
+        if (acted || at - d < holdMs) return false
+        acted = true
+        return true
+    }
+
+    /** The release: a press, a hold not yet acted on, or nothing (the hold already acted). */
+    fun up(at: Long): Release {
+        val d = downAt ?: return Release.NONE
+        downAt = null
+        return when {
+            acted -> Release.NONE
+            at - d >= holdMs -> Release.HOLD
+            else -> Release.TAP
+        }
+    }
+
+    companion object { const val HOLD_MS = 700L }
 }
