@@ -44,6 +44,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import mockwebserver3.MockWebServer
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -2723,7 +2724,7 @@ class ScreenshotTest {
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
             Thread.sleep(1500); compose.waitForIdle()
             check(label().isEmpty()) { "the ticker should stay off over a channel unless asked" }
-            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.LOW, position = com.magstrem.core.model.TickerPosition.TOP, overChannels = true)) }
+            offMain { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.LOW, position = com.magstrem.core.model.TickerPosition.TOP, overChannels = true)) }
             compose.waitUntil(10_000) { label().isNotEmpty() }
             check(label().first().boundsInRoot.top < 60f) { "over the channel, at the top: ${label().first().boundsInRoot}" }
             shot("51-ticker-over-channel-top")
@@ -2735,14 +2736,14 @@ class ScreenshotTest {
             compose.waitUntil(15_000) { label().isNotEmpty() }
 
             // In the bottom right corner: a shorter box on the right, above the bottom edge.
-            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.MEDIUM, position = com.magstrem.core.model.TickerPosition.BOTTOM_RIGHT, overChannels = true)) }
+            offMain { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.MEDIUM, position = com.magstrem.core.model.TickerPosition.BOTTOM_RIGHT, overChannels = true)) }
             compose.waitUntil(5_000) { label().isNotEmpty() && label().first().boundsInRoot.left > 960f }
             val b = label().first().boundsInRoot
             check(b.bottom < 1080f - 10f && b.top > 900f) { "a corner ticker sits at the bottom, inside the edge: $b" }
             shot("52-ticker-over-channel-corner")
         } finally {
             // The settings store outlives a test.
-            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook()) }
+            offMain { settings.setTickerLook(com.magstrem.core.model.TickerLook()) }
         }
     }
 
@@ -2809,6 +2810,16 @@ class ScreenshotTest {
             // The settings store outlives a test.
             runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default) }
         }
+    }
+
+    /**
+     * A settings write while a channel plays: run off the test's main thread and waited for there, so the player's own
+     * work on the main thread is never stuck behind the write (blocking it with runBlocking can deadlock the test).
+     */
+    private fun offMain(write: suspend () -> Unit) {
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { write(); done.set(true) }
+        try { compose.waitUntil(10_000) { done.get() } } finally { job.cancel() }
     }
 
     /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
