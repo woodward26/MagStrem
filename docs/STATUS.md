@@ -28,6 +28,10 @@ Daily look check (Looks backlog item 2, re-checked on the current build: both fa
   Classic Teal, OLED Black, Amber Warmth, Matrix Green), checks the notice keeps clear of the score bug and that the
   focused pill's label stands out (measured contrast spread 0.34 to 0.82), and saves screenshots 63-player-controls-*.
 - Not run on a TV.
+- Gate (local): all app unit and UI tests (94, including the new theme test and the stricter main screens test) pass
+  in one full uncached run; feature:livetv 40 (with NoticeLanesTest 5) and core:common 33 (DesignRulesTest,
+  SecurityGuardsTest) pass, uncached. Screenshots of all six presets looked at: focused pill readable in each, the
+  fade the same in each. Lint runs in the GitHub workflow.
 
 ## 0.84.0 (2026-12-16): MultiView plays films and series from add-on links first
 
