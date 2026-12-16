@@ -443,6 +443,25 @@ interface EpgDao {
     )
     suspend fun searchProgrammes(query: String, now: Long, limit: Int, profileId: Long): List<ProgrammeSearchRow>
 
+    /**
+     * Programmes already shown whose channel keeps an archive reaching back to their start (its catch-up days),
+     * newest first: what can still be watched from catch-up.
+     */
+    @Query(
+        """SELECT c.id AS channelDbId, c.name AS channelName, c.number AS channelNumber, c.logoUrl, c.playlistId, c.remoteId,
+                  p.title, p.subTitle, p.startMillis, p.stopMillis
+           FROM programme p
+           JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration
+           JOIN epg_mapping m ON m.sourceId = p.sourceId AND m.xmltvId = p.channelId AND m.status IN $ACTIVE_STATUSES
+           JOIN channel c ON c.playlistId = m.playlistId AND c.remoteId = m.remoteId
+                AND c.generation = (SELECT activeGeneration FROM playlist WHERE id = c.playlistId)
+           LEFT JOIN channel_pref cp ON cp.profileId = :profileId AND cp.playlistId = c.playlistId AND cp.remoteId = c.remoteId
+           WHERE p.stopMillis <= :now AND COALESCE(c.catchupDays, 0) > 0 AND p.startMillis >= :now - c.catchupDays * 86400000
+             AND p.title LIKE '%' || :query || '%' AND COALESCE(cp.isHidden, 0) = 0
+           ORDER BY p.startMillis DESC LIMIT :limit""",
+    )
+    suspend fun searchCatchupProgrammes(query: String, now: Long, limit: Int, profileId: Long): List<ProgrammeSearchRow>
+
     /** Programmes whose description (not title) matches: asked only when titles did not fill the list. */
     @Query(
         """SELECT c.id AS channelDbId, c.name AS channelName, c.number AS channelNumber, c.logoUrl, c.playlistId, c.remoteId,
