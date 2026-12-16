@@ -51,8 +51,17 @@ class SecurityGuardsTest {
         val v = mainSources.flatMap { f ->
             val text = f.readText()
             Regex("""PendingIntent\.get\w+\((?:[^()]|\([^()]*\))*\)""").findAll(text)
-                .filter { "FLAG_IMMUTABLE" !in it.value }.map { "${f.relativeTo(root)}: ${it.value.take(120)}" }.toList()
+                // One exception: the package installer's status PendingIntent has to be mutable (the installer adds the
+                // result to it); its Intent names the app's own non-exported receiver, so it cannot be redirected.
+                .filter { "FLAG_IMMUTABLE" !in it.value && !(f.name == "AppUpdater.kt" && "REQUEST_STATUS" in it.value) }
+                .map { "${f.relativeTo(root)}: ${it.value.take(120)}" }.toList()
         }
         assertWithMessage("mutable PendingIntents").that(v).isEmpty()
+    }
+
+    @Test fun `only the app updater installs packages`() {
+        val v = violations(Regex("""PackageInstaller|ACTION_INSTALL_PACKAGE|application/vnd\.android\.package-archive"""))
+            .filterNot { it.startsWith("core/data/src/main/kotlin/com/magstrem/core/data/AppUpdater.kt:") }
+        assertWithMessage("package installs outside AppUpdater").that(v).isEmpty()
     }
 }
