@@ -7,6 +7,28 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.84.1 (2026-12-16): player controls - notices keep clear of the score, the pills fade at the edge
+
+Daily look check (Looks backlog item 2, re-checked on the current build: both faults were still there).
+
+- **A notice no longer covers the score bug.** "Live stats for … press the green button" sat centred at the top and
+  hid the game clock and one team's crest. Notices now go in the free strip at the top: right of the score bug and
+  left of the live stats card when those are up. Where that strip is too narrow they go under the score bug (still
+  left of the stats card), and only when even that is too narrow, under both. Both kinds of notice (tips such as Fan
+  View on offer, and warnings such as "Switched to backup source") use the same strip and stack instead of
+  overlapping each other. A tip waits while a side panel (channel list, live games) is open, where it used to be
+  hidden under the panel anyway; a warning always shows.
+- **The row of action pills fades out at its right edge** while more pills follow, instead of ending in a word cut
+  in half ("Picture ·"). Only the right edge: the focused pill always sits at the left end of the row, so the fade
+  never dims it.
+- Tests: NoticeLanesTest (5: nothing up; beside the score bug and left of the stats card; a narrower screen puts
+  notices under the score bug; too narrow even there puts them under both; never above the given top). The main
+  screens UI test now fails if a notice overlaps the score bug (it failed before this fix: notice 370-1551 px over
+  the score bug 49-550 px). A new UI test opens the player controls in all six theme presets (Lumen, Midnight Blue,
+  Classic Teal, OLED Black, Amber Warmth, Matrix Green), checks the notice keeps clear of the score bug and that the
+  focused pill's label stands out (measured contrast spread 0.34 to 0.82), and saves screenshots 63-player-controls-*.
+- Not run on a TV.
+
 ## 0.84.0 (2026-12-16): MultiView plays films and series from add-on links first
 
 - **A film or episode from the IPTV provider's on-demand library tries an add-on link first in MultiView.** The

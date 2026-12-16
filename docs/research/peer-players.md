@@ -111,10 +111,12 @@ never copying another app's layout pixel for pixel or its branding.
 
 1. [x] **Movie/TV wall: no leftover sliver of the row above.** A short wall could not scroll its last row to the
    top, leaving the previous row cut to a strip of poster over whole captions. Fixed 2026-12-15 in 0.77.1.
-2. [ ] **Player controls: nothing overlaps or runs off the edge.** A Dec 12 screenshot showed the "Live stats…"
-   hint covering the score chip and the action pills running past the right edge ("Picture-" cut). Re-check with
-   the current build; fix so every action fits or scrolls with the focused one whole (a compact dock of icon
-   buttons with short labels is one option), and hints placed clear of the score.
+2. [x] **Player controls: nothing overlaps or runs off the edge.** A Dec 12 screenshot showed the "Live stats…"
+   hint covering the score chip and the action pills running past the right edge ("Picture-" cut). Re-checked
+   2026-12-16 on 0.84.0: both still there. Fixed 2026-12-16 in 0.84.1: notices sit in the free strip beside the
+   score bug and the live stats card (or under the score bug when narrow); the pills row fades out at its right
+   edge while more follow (it already scrolled with the focused pill whole at its left end). Checked in all six
+   theme presets by a UI test. A compact dock of icon buttons stays an option if the row grows further.
 3. [ ] **Row headers with counts and a "See all" end tile** on Home and Movies/TV rows.
 4. [ ] **Version picker on the title page** (pairs with backlog item 3): language, quality badges, source,
    recommended first.
