@@ -61,6 +61,8 @@ done differently.
   Semgrep (499 files, 0 new findings) pass. The first full app run showed the new statistics test leaving a theme
   behind for the tests after it and once hanging on a settings save; it now puts the theme back and saves off the main
   thread, and the next full run passed.
+- Gate (GitHub workflow, run 49924031923): tests, lint and signed build passed; release v0.87.0 published, APK sha256
+  matches SHA256SUMS, versionCode 100, v2+v3 signatures verified.
 
 ## 0.86.0 (2026-12-16): updates install from the TV
 
