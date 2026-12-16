@@ -19,6 +19,7 @@ import com.magstrem.core.model.HomeRowSetting
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,6 +48,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val leagueFeeds = booleanPreferencesKey("sports_league_feeds_enabled")
         val tickerEnabled = booleanPreferencesKey("ticker_enabled")
         val tickerFeeds = stringPreferencesKey("ticker_feeds")
+        val tickerOpacity = stringPreferencesKey("ticker_opacity")
+        val tickerPosition = stringPreferencesKey("ticker_position")
+        val tickerOverChannels = booleanPreferencesKey("ticker_over_channels")
         val timeshiftMinutes = intPreferencesKey("timeshift_minutes")
         val recordingStorage = stringPreferencesKey("recording_storage_id")
         val recordingPre = intPreferencesKey("recording_pre_padding_min")
@@ -249,6 +253,21 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ?: com.magstrem.core.model.TickerFeed.DEFAULT
     }
     suspend fun setTickerFeeds(feeds: Set<com.magstrem.core.model.TickerFeed>) = store.edit { it[Keys.tickerFeeds] = feeds.joinToString(",") { f -> f.name } }
+
+    /** The ticker's background, position, and whether it also shows over live channels; unknown values fall back. */
+    val tickerLook: Flow<com.magstrem.core.model.TickerLook> = store.data.map { p ->
+        val d = com.magstrem.core.model.TickerLook()
+        com.magstrem.core.model.TickerLook(
+            opacity = com.magstrem.core.model.TickerOpacity.entries.firstOrNull { it.name == p[Keys.tickerOpacity] } ?: d.opacity,
+            position = com.magstrem.core.model.TickerPosition.entries.firstOrNull { it.name == p[Keys.tickerPosition] } ?: d.position,
+            overChannels = p[Keys.tickerOverChannels] ?: d.overChannels,
+        )
+    }.distinctUntilChanged()
+    suspend fun setTickerLook(look: com.magstrem.core.model.TickerLook) = store.edit {
+        it[Keys.tickerOpacity] = look.opacity.name
+        it[Keys.tickerPosition] = look.position.name
+        it[Keys.tickerOverChannels] = look.overChannels
+    }
 
     suspend fun setTimeshiftMinutes(minutes: Int) = store.edit { it[Keys.timeshiftMinutes] = minutes.coerceIn(0, 120) }
 
