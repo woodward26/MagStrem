@@ -64,6 +64,8 @@ lint, but has not been run.
   data:addons 6, data:mediaservers 11, data:metadata 15, data:xtream 10, feature:details 7, feature:epg 18,
   feature:livetv 35 (rerun after the channel-list fix), feature:settings 7, all passing. Lint runs in the GitHub
   workflow.
+- Gate (GitHub workflow, run 49745043591): tests, lint and signed build passed; release v0.84.0 published, APK sha256
+  matches SHA256SUMS, versionCode 96, v2+v3 signatures verified.
 
 ## 0.83.0 (2026-12-16): MultiView 2.0 — films, series and live channels together
 
