@@ -61,6 +61,8 @@ check) and Stalker portal guides (portals are not supported; the playlist check 
   feature:search 3, feature:settings 7, feature:epg 18 and core:designsystem 39 pass, uncached. Search screenshots of
   all six presets looked at: section titles, badges and the focused result readable in each. Lint runs in the GitHub
   workflow.
+- Gate (GitHub workflow, run 49853689709): tests, lint and signed build passed; release v0.85.0 published, APK sha256
+  matches SHA256SUMS, versionCode 98, v2+v3 signatures verified.
 
 ## 0.84.1 (2026-12-16): player controls - notices keep clear of the score, the pills fade at the edge
 
