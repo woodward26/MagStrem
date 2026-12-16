@@ -202,7 +202,9 @@ class PlayerViewModel @Inject constructor(
         // screen: the decoder moves straight from one surface to the other and the picture never stops.
         val taken = handoff.take(channelId)
         if (taken != null) { adopted = true; _controller.value = taken }
-        viewModelScope.launch {
+        // Dispatched, not run in place: when every read below answers at once (settings cached, the database quick) the
+        // body would otherwise reach the fields declared further down this class before the constructor has set them.
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
             val prefs = settings.current()
             lowLatencyChannels = settings.lowLatencyChannels.first()
             numericTimeoutMs = prefs.numericEntryTimeoutMs
