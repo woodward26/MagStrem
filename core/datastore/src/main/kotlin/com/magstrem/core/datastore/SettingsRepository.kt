@@ -38,7 +38,11 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val epgShift = intPreferencesKey("epg_shift_minutes")
         val showStreamInfo = booleanPreferencesKey("show_stream_info")
         val lastChannel = longPreferencesKey("last_channel_id")
+        /** Before "When the app opens": true meant the last channel. Read once, as the start-up choice's default. */
         val autoPlayLast = booleanPreferencesKey("autoplay_last")
+        val startUp = stringPreferencesKey("start_up")
+        val continueUnfinished = booleanPreferencesKey("continue_unfinished")
+        val leftPlace = stringPreferencesKey("left_place")
         val groupVariants = booleanPreferencesKey("group_variants")
         val autoFailover = booleanPreferencesKey("auto_failover")
         val activeProfile = longPreferencesKey("active_profile_id")
@@ -146,7 +150,9 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             epgTimeShiftMinutes = p[Keys.epgShift] ?: d.epgTimeShiftMinutes,
             showStreamInfo = p[Keys.showStreamInfo] ?: d.showStreamInfo,
             lastChannelId = p[Keys.lastChannel],
-            autoPlayLastChannel = p[Keys.autoPlayLast] ?: d.autoPlayLastChannel,
+            startUp = p[Keys.startUp]?.let { name -> com.magstrem.core.model.StartUp.entries.firstOrNull { it.name == name } }
+                ?: if (p[Keys.autoPlayLast] == true) com.magstrem.core.model.StartUp.LAST_CHANNEL else d.startUp,
+            continueUnfinished = p[Keys.continueUnfinished] ?: d.continueUnfinished,
             groupVariants = p[Keys.groupVariants] ?: d.groupVariants,
             autoFailover = p[Keys.autoFailover] ?: d.autoFailover,
             timeshiftMinutes = p[Keys.timeshiftMinutes] ?: d.timeshiftMinutes,
@@ -552,8 +558,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setEpgShift(minutes: Int) = store.edit { it[Keys.epgShift] = minutes.coerceIn(-720, 720) }
     suspend fun setShowStreamInfo(show: Boolean) = store.edit { it[Keys.showStreamInfo] = show }
     suspend fun setLastChannel(id: Long) = store.edit { it[Keys.lastChannel] = id }
-    suspend fun setAutoPlayLast(enabled: Boolean) = store.edit { it[Keys.autoPlayLast] = enabled }
+    suspend fun setStartUp(startUp: com.magstrem.core.model.StartUp) = store.edit { it[Keys.startUp] = startUp.name }
+    suspend fun setContinueUnfinished(on: Boolean) = store.edit { it[Keys.continueUnfinished] = on }
+
+    /** Where the viewer was as the app went to the background (for "Where you left off" and unfinished films). */
+    suspend fun leftPlace(): com.magstrem.core.model.LeftPlace? = com.magstrem.core.model.LeftPlace.decode(store.data.first()[Keys.leftPlace])
+    suspend fun setLeftPlace(place: com.magstrem.core.model.LeftPlace?) = store.edit { if (place == null) it.remove(Keys.leftPlace) else it[Keys.leftPlace] = place.encode() }
 }
 
 /** Settings a backup never carries (they belong to this TV or to profile ids a restore renumbers). */
-private val LOCAL_ONLY = setOf("active_profile_id", "last_channel_id")
+private val LOCAL_ONLY = setOf("active_profile_id", "last_channel_id", "left_place")
