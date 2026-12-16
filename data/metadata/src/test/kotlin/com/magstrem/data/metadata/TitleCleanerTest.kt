@@ -7,6 +7,10 @@ class TitleCleanerTest {
     @Test fun `iptv vod names`() {
         assertThat(TitleCleaner.clean("EN - The Matrix (1999) 4K")).isEqualTo(CleanTitle("The Matrix", 1999))
         assertThat(TitleCleaner.clean("|FR| Le Dîner de Cons [1998]")).isEqualTo(CleanTitle("Le Dîner de Cons", 1998))
+        assertThat(TitleCleaner.clean("FR: Le Dîner de Cons")).isEqualTo(CleanTitle("Le Dîner de Cons", null))
+        // A short first word with a colon is part of the title, not a language tag.
+        assertThat(TitleCleaner.clean("Thor: Ragnarok (2017)")).isEqualTo(CleanTitle("Thor: Ragnarok", 2017))
+        assertThat(TitleCleaner.clean("EN - Dune: Part Two 4K")).isEqualTo(CleanTitle("Dune: Part Two", null))
     }
 
     @Test fun `scene file names`() {

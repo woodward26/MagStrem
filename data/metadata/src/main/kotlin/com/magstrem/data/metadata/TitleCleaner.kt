@@ -12,7 +12,8 @@ data class CleanTitle(val title: String, val year: Int?, val season: Int? = null
  */
 object TitleCleaner {
     private val extension = Regex("""\.(mkv|mp4|avi|m4v|mov|ts|m2ts|wmv|webm|mpg|mpeg|iso)$""", RegexOption.IGNORE_CASE)
-    private val prefix = Regex("""^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}]|[A-Za-z]{2,4}\s*[-:|])\s+""")
+    // A bare language tag is upper case ("EN - ", "FR: "): "Thor: Ragnarok" and "Dune: Part Two" keep their first word.
+    private val prefix = Regex("""^\s*(?:\|[A-Za-z]{2,4}\||\[[A-Za-z]{2,4}]|[A-Z]{2,4}\s*[-:|])\s+""")
     private val episodeTag = Regex("""\b[Ss](\d{1,2})\s?[Ee](\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b""")
     private val yearParen = Regex("""[(\[]\s*((?:19|20)\d{2})\s*[)\]]""")
     private val yearBare = Regex("""(?<![\d])((?:19|20)\d{2})(?![\d])""")
