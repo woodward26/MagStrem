@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
     @Inject lateinit var sleepTimer: com.magstrem.core.data.SleepTimerState
     @Inject lateinit var watchNext: com.magstrem.core.data.homescreen.WatchNextPublisher
+    @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -238,7 +239,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope)
                 }
             }
         }
@@ -253,6 +254,11 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(com.magstrem.core.data.homescreen.WatchNextPublisher.EXTRA_MEDIA_KEY)
             ?.takeIf { it.length <= 512 && MediaKey.decode(it) != null }?.let { pendingMedia.value = it }
     }
+}
+
+/** How long in the background counts as "away" for the start-up choice; tests shorten it. */
+internal object StartUpTiming {
+    @Volatile var awayAfterMs: Long = com.magstrem.core.model.StartUpPlan.AWAY_MS
 }
 
 /** A corner ticker's share of the screen's width. */
@@ -286,6 +292,8 @@ private fun MagStremApp(
     /** Leaves the screen to the TV's launcher (everything playing stops with the app going to the background). */
     stepAside: () -> Unit,
     resumeOffer: Pair<Long, String>? = null,
+    /** Outlives the screen: what is saved as the app goes to the background must not be cut short. */
+    appScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
 ) {
     var crashResume by remember { mutableStateOf(resumeOffer) }
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
@@ -384,7 +392,23 @@ private fun MagStremApp(
         nav.navigate(PlayerRoute(channel.id)) { launchSingleTop = true }
     }
 
-    // Launch flow: profile picker when several profiles exist, otherwise optionally resume the last channel.
+    // "When the app opens" (and coming back after a while away): Home, the last channel, or where the viewer left off.
+    fun applyStart(action: com.magstrem.core.model.StartAction) {
+        when (action) {
+            com.magstrem.core.model.StartAction.Stay -> Unit
+            com.magstrem.core.model.StartAction.Home -> nav.navigateTopLevel(HomeRoute)
+            // Over Home, so Back from the channel lands there (never on whatever was open before the break).
+            is com.magstrem.core.model.StartAction.Live -> nav.navigate(PlayerRoute(action.channelId)) { popUpTo(nav.graph.findStartDestination().id) }
+            is com.magstrem.core.model.StartAction.Title -> nav.navigate(VodPlayerRoute(action.key)) { launchSingleTop = true }
+            is com.magstrem.core.model.StartAction.Section -> railItems.firstOrNull { it.label == action.name }?.let { nav.navigateTopLevel(it.route) }
+        }
+    }
+    // The side-menu section the viewer was last in (for "Where you left off"; the players record their own place).
+    var lastSection by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(destination) { railItems.firstOrNull { it.matches(destination) }?.let { lastSection = it.label } }
+    val lastSectionNow by androidx.compose.runtime.rememberUpdatedState(lastSection)
+
+    // Launch flow: profile picker when several profiles exist, otherwise the start-up choice.
     var launchHandled by rememberSaveable { mutableStateOf(!firstLaunch) }
     LaunchedEffect(Unit) {
         if (launchHandled) return@LaunchedEffect
@@ -402,8 +426,44 @@ private fun MagStremApp(
             return@LaunchedEffect
         }
         val s = settings.current()
-        val last = s.lastChannelId
-        if (s.autoPlayLastChannel && last != null) nav.navigate(PlayerRoute(last))
+        val action = com.magstrem.core.model.StartUpPlan.decide(s.startUp, s.continueUnfinished, settings.leftPlace(), s.lastChannelId, cold = true)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { applyStart(action) }
+    }
+    // Back after a while in the background: the start-up choice again (a short break leaves everything as it was).
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        var stoppedAt = 0L
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    stoppedAt = android.os.SystemClock.elapsedRealtime()
+                    val e = nav.currentBackStackEntry
+                    val d = e?.destination
+                    val place: com.magstrem.core.model.LeftPlace? = when {
+                        d == null || d.hasRoute<PlayerRoute>() -> null // the live player records itself, paused or not
+                        d.hasRoute<ProfilePickerRoute>() || d.hasRoute<com.magstrem.feature.settings.OnboardingRoute>() -> null
+                        d.hasRoute<VodPlayerRoute>() -> runCatching { com.magstrem.core.model.LeftPlace.Title(e.toRoute<VodPlayerRoute>().key) }.getOrNull()
+                        else -> lastSectionNow?.let { com.magstrem.core.model.LeftPlace.Section(it) }
+                    }
+                    if (place != null) appScope.launch { runCatching { settings.setLeftPlace(place) } }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (stoppedAt > 0L) {
+                    val away = android.os.SystemClock.elapsedRealtime() - stoppedAt
+                    stoppedAt = 0L
+                    if (launchHandled && away >= StartUpTiming.awayAfterMs) scope.launch {
+                        val s = settings.current()
+                        val action = com.magstrem.core.model.StartUpPlan.decide(
+                            s.startUp, s.continueUnfinished, settings.leftPlace(), s.lastChannelId, cold = false,
+                            awayMs = away, awayThresholdMs = StartUpTiming.awayAfterMs,
+                        )
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { applyStart(action) }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(Unit) {
         pendingLink.collect { link -> if (link != null) { pendingLink.value = null; openLink(link) } }
@@ -640,6 +700,7 @@ private fun MagStremApp(
                 searchScreen(
                     onPlay = { nav.navigate(PlayerRoute(it)) },
                     onOpenMedia = { nav.navigate(DetailsRoute(it.key.encode())) },
+                    onPlayCatchup = { key -> nav.navigate(com.magstrem.feature.livetv.CatchupRoute(key)) },
                 )
                 profileScreens(
                     onPicked = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },

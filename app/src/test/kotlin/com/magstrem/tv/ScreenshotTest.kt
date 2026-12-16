@@ -2174,6 +2174,106 @@ class ScreenshotTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun `search - programmes in three lists, on now, catch-up and upcoming, in every theme - OK on catch-up plays it from the archive`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Search")
+        waitFor("Search channels and programmes", 10_000)
+        // "the": BBC One's afternoon (aired, in its two-day archive) and programmes on now and still to come.
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("the")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Upcoming (", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+            compose.onAllNodesWithText("Catch-up (", substring = true).fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("On now (", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // The cursor on a catch-up result (the test field keeps the arrows under Robolectric's text input).
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Escape to the Country").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Escape to the Country").onFirst().requestFocus()
+        Thread.sleep(300); compose.waitForIdle()
+        check(focused().contains("Escape to the Country")) { "a catch-up result should take the cursor, got ${focused()}" }
+        assertThat(compose.onAllNodesWithText("Catch-up (", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("Catch-up").fetchSemanticsNodes()).isNotEmpty() // the row's badge
+        // The programme lists read in every theme: the focused result stands out from its background.
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            runBlocking { settings.updateAppearance { it.copy(themeId = id) } }
+            Thread.sleep(500); compose.waitForIdle()
+            assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo(id)
+            val row = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the focused catch-up result should stand out").that(luminanceSpread(row)).isGreaterThan(0.25f)
+            shot("13d-search-programmes-$id")
+        }
+        runBlocking { settings.updateAppearance { it.copy(themeId = "lumen") } }
+        Thread.sleep(400); compose.waitForIdle()
+        // OK plays it from the archive, in the catch-up player.
+        press(Key.DirectionCenter)
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("Start over").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Can't play this from the archive").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertThat(compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test fun `start-up - after a long break the app opens Home or the last channel as chosen, a short break changes nothing`() {
+        seed()
+        waitFor("Live now", 20_000)
+        val scenario = compose.activityRule.scenario
+        fun awayAndBack() {
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            Thread.sleep(300)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            Thread.sleep(800); compose.waitForIdle()
+        }
+        try {
+            runBlocking { settings.setStartUp(com.magstrem.core.model.StartUp.HOME) }
+            open("Movies")
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isEmpty() }
+            // A short break: still on Movies.
+            StartUpTiming.awayAfterMs = 60 * 60_000L
+            awayAndBack()
+            assertThat(compose.onAllNodesWithText("Live now").fetchSemanticsNodes()).isEmpty()
+            // A long one (the test treats any break as long): Home.
+            StartUpTiming.awayAfterMs = 0
+            awayAndBack()
+            waitFor("Live now", 10_000)
+            // The last channel: the player opens on it.
+            val channel = runBlocking {
+                val pid = playlists.observe().first().first().id
+                channelRepo.zapList(pid).first { it.name == "BBC One" }
+            }
+            runBlocking {
+                settings.setLastChannel(channel.id)
+                settings.setStartUp(com.magstrem.core.model.StartUp.LAST_CHANNEL)
+            }
+            awayAndBack()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isEmpty() }
+            waitFor("BBC One", 10_000)
+            shot("64-start-up-last-channel")
+        } finally {
+            StartUpTiming.awayAfterMs = com.magstrem.core.model.StartUpPlan.AWAY_MS
+        }
+    }
+
+    @Test fun `timeshift - the player's pill turns it off and on for the channel, saying what that means`() {
+        seed()
+        runBlocking { settings.setTimeshiftMinutes(30) }
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        okFullScreen()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        var guard = 0
+        while (!focused().startsWith("Timeshift") && guard++ < 14) { press(Key.DirectionRight); Thread.sleep(150); compose.waitForIdle() }
+        check(focused().startsWith("Timeshift · on")) { "the Timeshift pill should be in the row, on, got ${focused()}" }
+        shot("63b-player-timeshift-pill")
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift · off").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Timeshift off: live only", 5_000)
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift · on").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }
