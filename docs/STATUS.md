@@ -7,6 +7,24 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.82.0 (2026-12-16): the side menu opens as a panel with every section named
+
+- **Side menu:** Left at a screen's edge now opens the menu as a panel over the screen: the app's mark and name at the
+  top, then every section with its icon and name (Home, Live guide, Sports, Movies, TV Shows, Recordings, Search,
+  Sources & settings). The item under the remote is filled in the theme's focus style; the section on screen keeps
+  its bar. It opens on the section on screen; Right or choosing a section closes it. A shade behind the panel keeps
+  the names clear of the picture. Each section's name is read once by accessibility services. Our own design (asked
+  for after a user compared another app's menu; nothing of that app's look or name used).
+- UI test: from the guide, Left reaches the menu on "Live guide"; the rows are panel-wide and list every section, all
+  on screen; Down moves to Sports; Right returns to the guide.
+- The ticker UI test's settings writes during playback now also keep the test's main thread running while they are
+  awaited (0.81.0 moved them off it; a later full run still hung once, because a settings read the app had started on
+  the main thread held the store until the main thread ran again; this cannot happen in the app, whose main thread
+  never stops). Passed in two runs on its own and in the full run below.
+- Gate (local): all app unit and UI tests (91) pass in one full run. Only the app module changed since 0.81.0, whose
+  module suites (core:common 33, core:model 40, core:matching 30, core:playback 87, core:data 183, core:designsystem
+  39, feature:settings 7, feature:details 7, feature:epg 18, feature:livetv 31) passed. Not run on a TV.
+
 ## 0.81.0 (2026-12-16): score ticker options (see-through, over channels, position); screens use the whole width
 
 - **Score ticker options** (Sports settings, shown when the ticker is on):
@@ -39,6 +57,8 @@ lint, but has not been run.
   SecurityGuardsTest), core:model (40), core:matching (30), core:playback (87), core:data (183), core:designsystem
   (39, incl. ThemeRulesTest and TickerRulesTest), feature:settings (7), feature:details (7), feature:epg (18) and
   feature:livetv (31) pass. Not run on a TV.
+- Gate (GitHub workflow, run 49705893632): tests, lint and signed build passed; release v0.81.0 published, APK
+  sha256 matches SHA256SUMS, versionCode 93, v2+v3 signatures verified.
 
 ## 0.80.0 (2026-12-16): soft programme colours in the guide
 
