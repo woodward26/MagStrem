@@ -146,13 +146,14 @@ New items for the features backlog (they continue its numbering):
 20. [ ] **Guide time span setting.** How many hours the grid shows across (1.5 / 2 / 3).
 21. [ ] **Playback speed for films and episodes** (0.5–2x), in the player's options; live stays at 1x.
 22. [ ] **Screen margins (overscan) setting** for TVs that crop the edges: shrink the whole interface by 0–5%.
-23. [ ] **Start-up screen setting**: Home, the guide, the last channel, Sports, Movies (check what "auto-play last
-    channel" already covers).
+23. [x] **Start-up screen setting** (0.85.0: Home, the last channel, or where you left off, which covers any side
+    menu section; also after five minutes or more away).
 24. [ ] **Hide group prefixes** ("US| ", "UK: ") in group and channel names, and a one-switch "hide adult groups"
     (check what exists: group hiding and an adult filter are in the code).
 25. [ ] **Assign a logo to a channel** (pick from the guide's logos or a link entered from the phone).
 26. [ ] **Playlist expiry date** shown where the provider gives it (Xtream `exp_date`), with a warning a week before.
-27. [ ] **Recordings:** watch a recording while it is still recording; keep a programme from catch-up as a recording;
+27. [ ] **Recordings:** watch a recording while it is still recording (0.85.0: watching the channel live while it
+    records shares the recording's connection; playing the file itself from its start is still to do); keep a programme from catch-up as a recording;
     sort, delete several at once, and delete automatically (oldest first when space runs low, or after N days).
 28. [ ] **Multiview:** a corner (picture-in-picture) layout, sound kept on one window of your choice, and "Add to
     multiview" in the channel's hold-OK options.
@@ -164,6 +165,17 @@ New items for the features backlog (they continue its numbering):
 
 Looks: their new guide is close to ours (rail, groups column with counts, preview and details on top). Keep ours,
 and check row density against it (features item 8, guide density).
+
+### TiviMate 6.0.0 Beta 2 (changelog shared by the owner, 2026-12-16)
+
+Done in 0.85.0: timeshift on/off as a remote button job and a player control (hidden by default); start-up choice
+that also applies after five minutes or more away, with unfinished films and paused channels carrying on and a
+"where you left off" choice; programme search split into On now, Catch-up and Upcoming; plain reasons for failed
+recordings; one provider connection when watching a channel that is being recorded. Already had: timeshift on
+channels with catch-up. Not applicable: rooted devices (no root check here), Stalker guides (portals not supported).
+
+33. [ ] **A recording that starts while its channel is watched** should take the player's stream (as Record in the
+    player does) instead of opening its own connection, so it works with providers that allow only one.
 
 ## IMD TV (github.com/majorleeevil/imd-tv, Kotlin, GPL-3.0; shared by the owner 2026-12-15)
 

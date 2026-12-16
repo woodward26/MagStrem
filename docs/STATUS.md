@@ -7,6 +7,61 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.85.0 (2026-12-16): timeshift button, start-up choice, catch-up in search, plain recording errors, one connection while recording
+
+From the TiviMate 6.0.0 Beta 2 changelog the owner shared, checked against our code first. **Already had:** timeshift on
+channels that also have catch-up (it runs on any direct MPEG-TS channel when set in Settings); one provider connection
+when recording from the player (the player's own stream is written). **Not applicable:** rooted devices (we have no root
+check) and Stalker portal guides (portals are not supported; the playlist check explains that).
+
+- **Timeshift on or off from the remote and the player.** A new remote button job, "Timeshift on / off (pause and rewind
+  live TV)" (Settings → UI & on-screen display → Remote buttons; no button has it by default), and a "Timeshift · on /
+  off" pill in the player's controls, shown when timeshift is set up in Settings or turned on with the button. Off stops
+  the buffer and goes back to the provider's stream, saying nothing is kept to rewind; on starts it with the Settings
+  length (30 minutes when Settings has none). For this visit to the player; Settings keep their value.
+- **When the app opens** (Settings → UI & on-screen display): Home, The last channel, or Where you left off (the side
+  menu section, the channel, or the film or episode). It also applies when the app comes back after five minutes or
+  more in the background; a shorter break leaves everything as it was. **Continue what you left unfinished** (on by
+  default): a film or episode left part-way reopens where it stopped when the app starts, and stays on screen after a
+  break, whatever the choice above; a paused channel stays put after a break. This replaces "Resume last channel on
+  launch" (a TV that had it on now opens on The last channel). The phone companion's settings list offers the same
+  choice.
+- **Programme search in three lists: On now, Catch-up and Upcoming.** Catch-up lists programmes already shown on
+  channels whose archive still reaches back to them (within each channel's catch-up days, newest first); OK plays one
+  in the catch-up player. On now and Upcoming tune to the channel as before.
+- **Recordings say why they failed in plain words.** For example "HTTP 403" now reads "The provider refused the stream
+  (HTTP 403). The login may have expired, the subscription may not include this channel, or all the connections it
+  allows were in use." Also 401, 404/410, 429/456/458/509, 5xx, time-outs, a server that cannot be found, refused or
+  dropped connections, storage full and no data. Shown on the Recordings screen (recordings made before this version
+  included) and in the notice when a recording from the player stops early.
+- **Watching a channel that is being recorded uses one provider connection.** Tuning to a channel the recorder is
+  writing now plays it from the recording's own stream: a local live window that starts with the recording's last
+  half minute (so the picture comes at once) and then follows it, with pause and rewind (the timeshift length, or 30
+  minutes). When a recording starts on the channel being watched, the player moves onto it once the recording has the
+  stream and closes its own connection. When the recording ends the player goes back to the provider's stream. If the
+  window is not ready within 4 seconds (the recording still connecting), the provider's stream opens as before.
+  Turning timeshift off is refused while watching from a recording (it would need a second connection), with a note.
+  Limit: with a provider that allows one connection, a recording that starts while the channel is watched still
+  cannot connect (the player holds it), and keeps retrying as before.
+- Tests: TimeshiftToggleTest (3), StartUpPlanTest (7: cold start for each choice, a short break changes nothing, a
+  long break, unfinished titles and paused channels carry on, the last channel already on screen stays),
+  StartUpSettingsTest (3: defaults, the old switch carried over, the left place kept and cleared),
+  RecordingFailureTest (3), ProgrammeSectionsTest (2), the repository integration test (catch-up search finds only what
+  an archive holds, newest first, and gives a catch-up key; upcoming search leaves past programmes out), two recorder
+  tests (a viewer gets a ready local window at once, with local segments only, marked finished when the recording ends
+  and deleted when handed back; a viewer leaving stops the window while the recording carries on). New UI tests: search
+  shows On now and Catch-up with its badge in all six theme presets (the focused result's contrast checked in each,
+  screenshots 13d-search-programmes-*) and OK on a catch-up result opens the catch-up player; after a break the app
+  opens Home or the last channel as chosen while a short break changes nothing; the player's Timeshift pill turns it
+  off and on with its notes. The UI test rule now starts every test with "When the app opens" on Home and no place
+  left over, as settings are shared across tests in one run.
+- Not run on a TV.
+- Gate (local): all app unit and UI tests (97, including the 3 new UI tests) pass in one full uncached run; core:model
+  50, core:common 33 (DesignRulesTest, SecurityGuardsTest), core:datastore 6, core:data 192, feature:livetv 43,
+  feature:search 3, feature:settings 7, feature:epg 18 and core:designsystem 39 pass, uncached. Search screenshots of
+  all six presets looked at: section titles, badges and the focused result readable in each. Lint runs in the GitHub
+  workflow.
+
 ## 0.84.1 (2026-12-16): player controls - notices keep clear of the score, the pills fade at the edge
 
 Daily look check (Looks backlog item 2, re-checked on the current build: both faults were still there).
