@@ -142,8 +142,8 @@ internal fun addonLine(movieRows: Int, showRows: Int, abilities: com.magstrem.co
 }
 
 internal fun linksExplained(links: com.magstrem.core.model.VodLinks): String = when (links) {
-    com.magstrem.core.model.VodLinks.PROVIDER_FIRST -> "Your IPTV provider's and servers' copies are listed first; add-on links follow. Play uses the copy you opened."
-    com.magstrem.core.model.VodLinks.ADDONS_FIRST -> "Links add-ons find are listed first, then your provider's copies. Play still uses the copy you opened."
+    com.magstrem.core.model.VodLinks.PROVIDER_FIRST -> "Your IPTV provider's and servers' copies are listed first; add-on links follow. Play uses the copy you opened. In MultiView, your provider's films and episodes try an add-on link first, so its streams stay free for live channels."
+    com.magstrem.core.model.VodLinks.ADDONS_FIRST -> "Links add-ons find are listed first, then your provider's copies. Play still uses the copy you opened. In MultiView, your provider's films and episodes try an add-on link first, so its streams stay free for live channels."
     com.magstrem.core.model.VodLinks.PROVIDER_ONLY -> "Only your IPTV provider and servers: add-ons are not asked for links (their catalogs stay)."
-    com.magstrem.core.model.VodLinks.ADDONS_ONLY -> "Only links add-ons find: Play opens the list of links. Your provider's titles still show on the tabs."
+    com.magstrem.core.model.VodLinks.ADDONS_ONLY -> "Only links add-ons find: Play opens the list of links, and MultiView plays add-on links only. Your provider's titles still show on the tabs."
 }
