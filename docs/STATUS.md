@@ -54,6 +54,8 @@ lint, but has not been run.
 - Gate (local, uncached): all app unit and UI tests (92) pass in one full run; core:common 33, core:model 40,
   core:playback 92, feature:livetv 35, feature:epg 18, feature:settings 7 pass. feature:vod compiles; it has no unit
   tests. Not run on a TV.
+- Gate (GitHub workflow, run 49728457814): tests, lint and signed build passed; release v0.83.0 published, APK sha256
+  matches SHA256SUMS, versionCode 95, v2+v3 signatures verified.
 
 ## 0.82.0 (2026-12-16): the side menu opens as a panel with every section named
 
