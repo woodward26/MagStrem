@@ -52,11 +52,19 @@ page as a QR code for a phone. Now an update can be installed on the TV itself.
   65b-home-update-ready-*). The steps are shown, not run: no test downloads or installs anything.
 - Not tested on a TV. Installing through Android's package installer cannot run in this environment (no device or
   emulator): the download, checks and Android's installer screens have not been seen working end to end.
+- **Blocked while the repository is private.** The release feed and the release downloads need no login only for a
+  public repository. Checked after the release: without credentials the download of v0.86.0's SHA256SUMS answers 404
+  (this environment's network adds a GitHub login to api.github.com, so its 200 from the feed proves nothing for a TV).
+  On a TV, Settings → About → Updates therefore says "No public release feed" and nothing can be downloaded until the
+  repository is public or the releases are also published somewhere public. The real v0.86.0 release answer was checked
+  against the parser: the app file's and SHA256SUMS's addresses start with the allowed prefix.
 - Gate (local): all app unit and UI tests (99, including the new UI test and UpdatePromptTest) pass in one full
   uncached run; core:model 50, core:common 34 (DesignRulesTest, SecurityGuardsTest), core:datastore 6, core:designsystem
   39, core:data 196 (1 skipped as before: it needs a real Samba server) and feature:settings 7 pass, uncached. Lint
   (core:data, feature:settings, app) and Semgrep (0 new findings) pass. Screenshots of the update panel and the Home
   card in all six presets looked at: readable in each.
+- Gate (GitHub workflow, run 49899229771): tests, lint and signed build passed; release v0.86.0 published, APK sha256
+  matches SHA256SUMS, versionCode 99, v2+v3 signatures verified.
 
 
 ## 0.85.0 (2026-12-16): timeshift button, start-up choice, catch-up in search, plain recording errors, one connection while recording
