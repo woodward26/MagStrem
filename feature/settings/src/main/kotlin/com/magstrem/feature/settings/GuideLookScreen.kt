@@ -1,6 +1,10 @@
 package com.magstrem.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -123,11 +127,42 @@ fun GuideLookScreen(viewModel: GuideLookViewModel = hiltViewModel()) {
             item { SectionTitle("Programmes", Modifier.padding(top = 16.dp)) }
             item { SettingRow("Start time in each programme", onOff(l.startTimes), { viewModel.change { it.copy(startTimes = !it.startTimes) } }) }
             item { SettingRow("Grey out programmes that have ended", onOff(l.dimEnded), { viewModel.change { it.copy(dimEnded = !it.dimEnded) } }) }
+            item {
+                SettingRow("Colour programmes by type", onOff(l.typeColours), { viewModel.change { it.copy(typeColours = !it.typeColours) } },
+                    subtitle = "Soft colours, light enough that titles and live scores stay easy to read. The kind comes from the guide's own " +
+                        "categories, or the channel's group when the guide gives none; anything else stays uncoloured.")
+            }
+            if (l.typeColours) item { ProgrammeTypeLegend() }
             item { SettingRow("Red dot on live sport", onOff(l.sportDots), { viewModel.change { it.copy(sportDots = !it.sportDots) } }) }
             item { SettingRow("Line at the current time", onOff(l.nowLine), { viewModel.change { it.copy(nowLine = !it.nowLine) } }) }
             item { SettingRow("Clock in the corner", onOff(l.clock), { viewModel.change { it.copy(clock = !it.clock) } }) }
 
             item { SettingRow("Back to the standard look", null, { viewModel.change { GuideLook() } }, Modifier.padding(top = 16.dp)) }
+        }
+    }
+}
+
+/** What each programme colour means, drawn as the guide draws it: the faint tint with its stronger edge. */
+@Composable
+private fun ProgrammeTypeLegend() {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(start = 8.dp, top = 2.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        com.magstrem.core.model.ProgrammeType.entries.forEach { type ->
+            val hue = com.magstrem.core.designsystem.ProgrammeTypePalette.of(type)
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+            androidx.compose.foundation.layout.Row(
+                Modifier.clip(shape).background(MagColors.overlay(0.06f)).background(hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.TINT))
+                    .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.width(3.dp).height(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                        .background(hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.EDGE)),
+                )
+                Text(type.label, style = MaterialTheme.typography.titleSmall, color = MagColors.Text)
+            }
         }
     }
 }
