@@ -54,6 +54,8 @@ data class AppSettings(
     val channelListOk: ChannelListOk = ChannelListOk.ZAP_AND_CLOSE,
     /** What OK does while just watching (nothing open over the picture). */
     val watchingOk: WatchingOk = WatchingOk.CHANNEL_LIST,
+    /** What Up and Down do while just watching (nothing open over the picture). */
+    val watchingUpDown: WatchingUpDown = WatchingUpDown.SWITCH,
     /** What Left does on the player's group list. */
     val groupsLeft: GroupsLeft = GroupsLeft.GUIDE,
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
@@ -88,6 +90,11 @@ data class AppSettings(
     val hideScores: Boolean = false,
     /** Sound formats never sent to the receiver untouched: the TV decodes them instead. */
     val passthroughOff: Set<PassthroughFormat> = emptySet(),
+    /**
+     * Surround sound (5.1, 7.1) mixed down to two channels on the box, with the centre (dialogue) channel kept at
+     * full level. Dolby and DTS are then decoded here instead of passed on. Takes effect from the next stream.
+     */
+    val stereoDownmix: Boolean = false,
     val captions: CaptionSettings = CaptionSettings(),
     /**
      * Tunnelled playback: video and audio go straight from the decoders to the TV, which keeps them in sync itself
@@ -240,6 +247,16 @@ enum class WatchingOk(val label: String) {
     CHANNEL_LIST("Channel list"),
     /** Pause or play at once, without waking the controls. */
     PLAY_PAUSE("Pause / play"),
+}
+
+/** Up and Down while just watching a live channel, with nothing open over the picture. CH+/CH− always switch. */
+enum class WatchingUpDown(val label: String) {
+    /** Up: next channel number, Down: the one before (the default). */
+    SWITCH("Switch channel"),
+    /** Up: the channel before, as in a list read from the top; Down: the next one. */
+    SWITCH_REVERSED("Switch channel, reversed"),
+    /** Either key opens the channel list. */
+    CHANNEL_LIST("Open channel list"),
 }
 
 /** OK on a channel in the player's channel list. */
