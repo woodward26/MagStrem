@@ -35,6 +35,12 @@ class AppearancePersistenceTest {
         // Partial update keeps everything else.
         settings.updateAppearance { it.copy(parallax = false) }
         assertThat(settings.current().appearance).isEqualTo(chosen.copy(parallax = false))
+        // The whole screen width is on by default, kept when turned off, and on for a value stored before it existed.
+        assertThat(AppearanceSettings.Default.fullWidth).isTrue()
+        settings.updateAppearance { it.copy(fullWidth = false) }
+        assertThat(settings.current().appearance.fullWidth).isFalse()
+        assertThat(AppearanceSettings.decode(AppearanceSettings.Default.copy(fullWidth = false).encode()).fullWidth).isFalse()
+        assertThat(AppearanceSettings.decode("theme=lumen;density=STANDARD").fullWidth).isTrue()
         // Reset writes exactly the canonical default.
         settings.setAppearance(AppearanceSettings.Default)
         assertThat(settings.current().appearance).isEqualTo(AppearanceSettings.Default)
