@@ -29,7 +29,7 @@ class ModelTest {
 
     @Test fun `guide look round trips, tolerates bad values and keeps one way to tell channels apart`() {
         val custom = GuideLook(channelNumbers = false, rowSize = GuideRowSize.COMPACT, hoursOnScreen = 3f, textSize = GuideTextSize.LARGE,
-            header = GuideHeaderMode.OFF, categories = GuideCategoryMode.ALWAYS, startTimes = true, dimEnded = false, clock = false)
+            header = GuideHeaderMode.OFF, categories = GuideCategoryMode.ALWAYS, startTimes = true, dimEnded = false, clock = false, typeColours = true)
         assertThat(GuideLook.decode(custom.encode())).isEqualTo(custom)
         assertThat(GuideLook.decode(null)).isEqualTo(GuideLook())
         assertThat(GuideLook.decode("hours=7;row=HUGE;num=0;junk")).isEqualTo(GuideLook(channelNumbers = false))
