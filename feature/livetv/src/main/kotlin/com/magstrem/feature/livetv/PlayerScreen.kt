@@ -115,7 +115,8 @@ private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, SOURCES, STATS, GAM
 /**
  * Full-screen live player.
  *
- * Remote mapping while just watching: Up/Down or CH+/CH− zap (with a short banner), digits tune directly,
+ * Remote mapping while just watching (hold Back: leave and stop the stream; a press keeps it in the guide's window):
+ * Up/Down or CH+/CH− zap (with a short banner), digits tune directly,
  * OK and Left open the channel list over the picture, Right and Info show the controls, Guide opens the guide,
  * Menu opens audio tracks, Play/Pause toggles. Back closes whatever is open first; only then does it leave.
  */
@@ -310,11 +311,38 @@ fun PlayerScreen(
     }
     BackHandler { onBack() }
 
+    // Hold Back on the clean picture: leave and stop the stream (the guide's window stays empty instead of carrying
+    // the channel on). A press leaves as before, keeping the picture in the guide's window.
+    val backHold = remember { com.magstrem.core.designsystem.BackHold() }
+    fun cleanPicture() = voicePick.isEmpty() && !backLayers.hasOpen && ui.numericPending == null && panel == Panel.NONE && !hudVisible && !fanOpen
+    fun stopAndLeave() = onExit()
+
     CompositionLocalProvider(LocalBackLayers provides backLayers) {
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onPreviewKeyEvent { e ->
+                if (!com.magstrem.core.designsystem.isBackKey(e) || ui.lockedChannel != null) return@onPreviewKeyEvent false
+                val n = e.nativeKeyEvent
+                when (e.type) {
+                    KeyEventType.KeyDown -> when {
+                        // A repeat (or a second down without a release between) belongs to the press being held.
+                        backHold.pressed -> { if (backHold.held(n.eventTime)) stopAndLeave(); true }
+                        n.repeatCount == 0 && cleanPicture() -> { backHold.down(n.eventTime); true }
+                        else -> false
+                    }
+                    KeyEventType.KeyUp -> if (!backHold.pressed) false else {
+                        when (backHold.up(n.eventTime)) {
+                            com.magstrem.core.designsystem.BackHold.Release.TAP -> onBack()
+                            com.magstrem.core.designsystem.BackHold.Release.HOLD -> stopAndLeave()
+                            com.magstrem.core.designsystem.BackHold.Release.NONE -> Unit
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
             .onBackKey(::onBack)
             .onPreviewKeyEvent { event ->
                 // The OK press that brings up the controls moves focus onto their first button; its key-up must not
