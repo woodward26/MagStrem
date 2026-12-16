@@ -7,6 +7,58 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.86.0 (2026-12-16): updates install from the TV
+
+The owner asked whether the app updates itself. It did not: it only checked the release feed and showed the release
+page as a QR code for a phone. Now an update can be installed on the TV itself.
+
+- **Settings → About → Updates: "Download and install vX".** The app downloads the release's app file, shows how far it
+  has got, checks it, then hands it to Android's installer. The app closes while the update goes in; open it again
+  afterwards. The QR code stays as the other way.
+- **Checks before installing.** The app file is taken only from this project's own release downloads
+  (`github.com/woodward26/MagStrem/releases/download/…`, redirects only to GitHub's own hosts, HTTPS only), never the
+  debug build. It must match the SHA-256 listed in the release's SHA256SUMS, be this app (same package), have a higher
+  version code than the one installed, and be signed with the same key (Android refuses a differently signed update
+  anyway; checking first gives a plain reason, for example when a test build is installed). Failures say why in plain
+  words, and so do the installer's answers (cancelled, blocked, conflicting key, no storage).
+- **Android's permission, once.** The first time, Android asks to allow MagStrem to install apps (Android's "Install
+  unknown apps" page; a button opens it). Back from that page the update carries on. Android also asks to confirm the
+  update itself.
+- **Install updates automatically** (on by default, Settings → About). A newer release is downloaded and checked by
+  itself and offered on Home in a card: "MagStrem vX is ready to install · Press OK to install · Back for later". The
+  card shows on Home only, never over a player; Back leaves that version until the app is next opened. On Android 12
+  and later, once MagStrem has installed an update itself, Android can let later updates through without asking: then
+  a ready update installs while the app has been in the background for 10 seconds and nothing is recording. If Android
+  asks after all, nothing pops up later; the update waits on Home.
+- **Never during a recording.** Installing closes the app, so it is refused while a recording runs ("install the update
+  when the recording has finished"). Recording alarms are set again after an update (already the case).
+- The release feed is asked again when the app comes to the front and the last answer is over 12 hours old (a TV app can
+  stay open for days). A downloaded file is kept until it is installed and reused after the app is closed if it still
+  matches the checksum. A file that failed its checks is not downloaded again by itself until the app restarts.
+- **New permissions:** `REQUEST_INSTALL_PACKAGES` (Android asks the viewer before it allows anything) and
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (lets Android 12+ skip the confirmation for MagStrem's own updates). One new
+  receiver, not exported, for the installer's answer. Its PendingIntent is the only mutable one in the app (the
+  installer has to add its result to it); it names that receiver explicitly. SecurityGuardsTest allows only that one and
+  now also checks that only the updater uses the package installer.
+- **This version must be installed by hand once** (0.85.0 and earlier cannot install updates). From 0.86.0 on, updates
+  install from the TV.
+- Tests: UpdateCheckerTest (new: the release's app file and checksum list are read only from the project's downloads,
+  never the debug build; anything else falls back to the QR code), UpdateVerificationTest (3: checksum lines in both
+  sha256sum forms; each check that blocks an install; the installer's answers), UpdatePromptTest (when the Home card
+  shows), SecurityGuardsTest (new: only the updater installs packages). New UI test: About offers "Download and install",
+  shows progress, Android's permission step and "Install now" (and "Ask Android again" while installing, for when
+  Android's screen was left without an answer); Home shows the card for a downloaded update and Back
+  leaves it; both checked for readable text in all six theme presets (screenshots 65-settings-update-downloading-*,
+  65b-home-update-ready-*). The steps are shown, not run: no test downloads or installs anything.
+- Not tested on a TV. Installing through Android's package installer cannot run in this environment (no device or
+  emulator): the download, checks and Android's installer screens have not been seen working end to end.
+- Gate (local): all app unit and UI tests (99, including the new UI test and UpdatePromptTest) pass in one full
+  uncached run; core:model 50, core:common 34 (DesignRulesTest, SecurityGuardsTest), core:datastore 6, core:designsystem
+  39, core:data 196 (1 skipped as before: it needs a real Samba server) and feature:settings 7 pass, uncached. Lint
+  (core:data, feature:settings, app) and Semgrep (0 new findings) pass. Screenshots of the update panel and the Home
+  card in all six presets looked at: readable in each.
+
+
 ## 0.85.0 (2026-12-16): timeshift button, start-up choice, catch-up in search, plain recording errors, one connection while recording
 
 From the TiviMate 6.0.0 Beta 2 changelog the owner shared, checked against our code first. **Already had:** timeshift on
