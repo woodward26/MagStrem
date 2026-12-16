@@ -210,7 +210,7 @@ fun DetailsScreen(
                 )
             }
             Backdrop((item.backdropUrl ?: item.posterUrl).takeIf { s.trailer == null }, accent)
-            Row(Modifier.fillMaxSize().padding(start = 35.dp, end = 26.dp, top = 30.dp)) {
+            Row(Modifier.fillMaxSize().padding(start = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) com.magstrem.core.designsystem.Spacing.SafeHorizontal else 35.dp, end = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) com.magstrem.core.designsystem.Spacing.SafeHorizontal else 26.dp, top = 30.dp)) {
                 // ---- Left: the title ----
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
