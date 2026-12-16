@@ -81,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -243,6 +244,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     val look = s.look
     // The grid runs the full width under the picture and the programme, so its rows show number, logo and name.
     val rowLook = look
+    // Group names by id: with programme colours on, a programme the guide gives no fitting category takes its kind from
+    // the channel's group ("UK | Sports").
+    val groupNames = remember(s.categories) { s.categories.associate { it.id to it.name } }
     val geometry = remember(rowLook) { GuideGeometry.of(rowLook) }
     // Moving in time slides the grid to its new start (a quarter of a second) instead of jumping there.
     val slide = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -524,6 +528,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                             look = rowLook,
                                             geometry = geometry,
                                             locked = locks.isLocked(lc.primary),
+                                            groupName = lc.primary.categoryId?.let { groupNames[it] },
                                         )
                                         }
                                     }
@@ -1177,6 +1182,8 @@ private fun GuideRow(
     geometry: GuideGeometry,
     /** Parental lock in force: marked beside the name. */
     locked: Boolean = false,
+    /** The channel's group, for programme colours when the guide data gives no fitting category. */
+    groupName: String? = null,
 ) {
     val c = lc.primary
     val now = System.currentTimeMillis()
@@ -1234,10 +1241,22 @@ private fun GuideRow(
                 // Flat cells with a hairline gap; the cursor's programme is tinted and outlined in the accent colour.
                 // The fill fades from cell to cell and is read while drawing, so a move repaints without recomposing.
                 val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.2f) else MagColors.overlay(0.06f), MagMotion.quick(), label = "cell")
+                // Optional soft colour for the kind of programme (from its guide categories, else the channel's group):
+                // a faint tint behind the text and a thin stronger edge. The cursor's cell keeps the focus fill and the
+                // edge. Placeholders and empty slots are never coloured.
+                val kind = if (look.typeColours && p != null && !p.synthetic) remember(p, groupName) { com.magstrem.core.model.ProgrammeTypes.of(p.categories, groupName) } else null
+                val hue = kind?.let { com.magstrem.core.designsystem.ProgrammeTypePalette.of(it) }
+                val coloured = hue != null && !focused
+                // In a coloured cell the theme's grey secondary text is too faint on the lighter colours; the title colour at
+                // reduced alpha replaces it, and badges get a dark backing (both held to their contrast in ThemeRulesTest).
+                val quiet = androidx.compose.ui.graphics.ColorProducer { if (focused) MagColors.Text.copy(alpha = 0.8f) else if (hue != null) MagColors.Text.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.SECONDARY_TEXT_ALPHA) else MagColors.Mute }
+                val badgeBacking = if (coloured) MagColors.scrim(com.magstrem.core.designsystem.ProgrammeTypePalette.BADGE_BACKING) else null
                 // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
                 val dimmed = !focused && p != null && ended && look.dimEnded && !replayable
                 Box(
                     Modifier.offset(x = x).width(w.coerceAtLeast(2.dp)).fillMaxHeight()
+                        // A coloured programme says its kind to accessibility services too ("Sport"), not by colour alone.
+                        .then(if (kind != null) Modifier.semantics { stateDescription = kind.label } else Modifier)
                         .padding(bottom = 1.dp)
                         .graphicsLayer {
                             clip = true
@@ -1248,6 +1267,14 @@ private fun GuideRow(
                             val tile = Size((size.width - 2 * gx).coerceAtLeast(0f), (size.height - 2 * gy).coerceAtLeast(0f))
                             val corner = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
                             drawRoundRect(fill.value, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner)
+                            if (hue != null) {
+                                if (!focused) drawRoundRect(hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.TINT), topLeft = Offset(gx, gy), size = tile, cornerRadius = corner)
+                                val edge = 3.dp.toPx()
+                                drawRoundRect(
+                                    hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.EDGE), topLeft = Offset(gx + 2.dp.toPx(), gy + 3.dp.toPx()),
+                                    size = Size(edge, (tile.height - 6.dp.toPx()).coerceAtLeast(0f)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(edge / 2),
+                                )
+                            }
                             if (focused) drawRoundRect(
                                 MagColors.Sky, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner,
                                 style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
@@ -1257,15 +1284,17 @@ private fun GuideRow(
                 ) {
                     Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (look.sportDots && p != null && p.isSport() && airing && game == null) Box(Modifier.size(5.dp).clip(CircleShape).background(MagColors.Live))
+                            if (look.sportDots && p != null && p.isSport() && airing && game == null) Box(
+                                (if (badgeBacking != null) Modifier.background(badgeBacking, CircleShape).padding(2.dp) else Modifier).size(5.dp).clip(CircleShape).background(MagColors.Live),
+                            )
                             // The score of the game this channel shows, on the programme airing now.
                             // Wide enough cells also show both teams' crests.
                             if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game, logos = w > 230.dp)
-                            if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.Text else MagColors.Sky, modifier = Modifier.size(12.dp))
+                            if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused || coloured) MagColors.Text else MagColors.Sky, modifier = Modifier.size(12.dp))
                             // Colours are produced at draw time (ColorProducer): a theme change repaints the cell, it does not recompose it.
                             if (look.startTimes && !timesLine && p != null && w > 70.dp) androidx.compose.foundation.text.BasicText(
                                 timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
-                                color = { MagColors.Mute }, maxLines = 1, softWrap = false,
+                                color = { if (hue != null && !focused) quiet() else MagColors.Mute }, maxLines = 1, softWrap = false,
                             )
                             // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                             androidx.compose.foundation.text.BasicText(
@@ -1280,16 +1309,16 @@ private fun GuideRow(
                             )
                             if (p != null && w > 140.dp) {
                                 // What the guide says about the programme: live broadcast, new episode, and a 4K channel.
-                                if (p.isLive && airing && game == null) CellBadge("LIVE", MagColors.Live)
-                                if (p.isNew) CellBadge("NEW", if (focused) MagColors.Text else MagColors.Sky)
-                                if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", if (focused) MagColors.Text else MagColors.TextSecondary)
+                                if (p.isLive && airing && game == null) CellBadge("LIVE", MagColors.Live, badgeBacking)
+                                if (p.isNew) CellBadge("NEW", if (focused) MagColors.Text else MagColors.Sky, badgeBacking)
+                                if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", if (focused || coloured) MagColors.Text else MagColors.TextSecondary, badgeBacking)
                             }
                         }
                         // Its times, quieter, under the title.
                         if (timesLine && p != null && !p.synthetic && w > 70.dp) androidx.compose.foundation.text.BasicText(
                             timeFmt.format(Date(p.startMillis)) + " – " + timeFmt.format(Date(p.stopMillis)),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = MagType.atLeast(11.5.sp * scale), fontFeatureSettings = "tnum"),
-                            color = { if (focused) MagColors.Text.copy(alpha = 0.8f) else MagColors.Mute }, maxLines = 1, softWrap = false,
+                            color = quiet, maxLines = 1, softWrap = false,
                         )
                     }
                     // Reminder and recording marks in the cell's top corner.
@@ -1297,7 +1326,10 @@ private fun GuideRow(
                         Modifier.align(Alignment.TopEnd).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (p.startMillis in reminderStarts) Icon(MagIcons.Bell, contentDescription = "Reminder set", tint = MagColors.Text, modifier = Modifier.size(13.dp))
-                        if (p.startMillis in recordStarts) Text("● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
+                        if (p.startMillis in recordStarts) Text(
+                            "● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live,
+                            modifier = if (badgeBacking != null) Modifier.background(badgeBacking, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp) else Modifier,
+                        )
                     }
                 }
                 }
@@ -1426,11 +1458,12 @@ private fun ProgrammeDetails(
 
 /** A small label inside a guide cell: LIVE, NEW, 4K. */
 @Composable
-private fun CellBadge(text: String, color: Color) {
+private fun CellBadge(text: String, color: Color, backing: Color? = null) {
     Text(
         text, maxLines = 1, softWrap = false,
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = color,
-        modifier = Modifier.border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+        modifier = (if (backing != null) Modifier.background(backing, RoundedCornerShape(3.dp)) else Modifier)
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
     )
 }
 
