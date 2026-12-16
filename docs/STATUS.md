@@ -58,6 +58,12 @@ lint, but has not been run.
   by the unit tests only.
 - Not run on a TV. Add-on links are only as good as the add-ons the viewer installed; the add-on's copy may be a
   different release, so a saved place can be a few seconds off.
+- Gate (local): all app unit and UI tests (93) pass in one full uncached run, after the channel-list fix; before that
+  run, the three MultiView UI tests passed four runs in a row (12/12) with the fix and temporary trace output in.
+  Module suites, uncached: core:common 33, core:data 189, core:matching 30, core:model 40, core:playback 95,
+  data:addons 6, data:mediaservers 11, data:metadata 15, data:xtream 10, feature:details 7, feature:epg 18,
+  feature:livetv 35 (rerun after the channel-list fix), feature:settings 7, all passing. Lint runs in the GitHub
+  workflow.
 
 ## 0.83.0 (2026-12-16): MultiView 2.0 — films, series and live channels together
 
