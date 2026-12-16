@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
             androidx.compose.runtime.SideEffect {
                 if (com.magstrem.core.designsystem.ActiveTheme.tokens != tokens) com.magstrem.core.designsystem.ActiveTheme.tokens = tokens
                 if (com.magstrem.core.designsystem.TypeScale.scale != fontScale) com.magstrem.core.designsystem.TypeScale.scale = fontScale
+                if (com.magstrem.core.designsystem.ScreenEdges.fullWidth != appearance.fullWidth) com.magstrem.core.designsystem.ScreenEdges.fullWidth = appearance.fullWidth
             }
             // Screen density: the whole interface is drawn at this share of its designed size, so more fits on the TV.
             val baseDensity = androidx.compose.ui.platform.LocalDensity.current
@@ -695,6 +696,7 @@ private fun MagStremApp(
                 modifier = Modifier.focusRequester(railRequester),
                 // Shown only while it has the remote: choosing a section hands the whole width to that screen.
                 shown = railFocused,
+                screen = contentRequester,
             )
             // The guide and Live TV fill the top of the screen with what is on; the pills would sit on top of it.
             val fullBleed = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true

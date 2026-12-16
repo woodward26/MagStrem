@@ -69,8 +69,12 @@ import java.time.format.FormatStyle
 internal data class RailItem(val label: String, val icon: ImageVector, val route: Any, val matches: (NavDestination?) -> Boolean)
 
 internal val RailCollapsed = 56.dp
-/** The screen's own left margin: the rail is hidden while the screen has the remote, so nothing is set aside for it. */
-internal val ContentStart = 28.dp
+/**
+ * The app's own left margin, under each screen's: the rail is hidden while the screen has the remote, so nothing is set
+ * aside for it. None when screens use the whole width (screens then keep only [com.magstrem.core.designsystem.Spacing]'s
+ * small edge).
+ */
+internal val ContentStart: androidx.compose.ui.unit.Dp get() = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) 0.dp else 28.dp
 private val RailScrimWidth = 180.dp
 private val RailItemHeight = 34.dp
 private val RailItemGap = 4.dp
@@ -93,6 +97,11 @@ internal fun SideRail(
     onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     shown: Boolean = true,
+    /**
+     * Where Right goes from the rail: the screen. Named rather than found by position, because a screen using the
+     * whole width starts at the TV's left edge, under the rail, where a search to the right would never find it.
+     */
+    screen: FocusRequester? = null,
 ) {
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
@@ -146,7 +155,8 @@ internal fun SideRail(
                             focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE,
                             container = if (i == current) MagColors.overlay(0.10f) else Color.Transparent,
                             interactionSource = source,
-                            modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i]),
+                            modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i])
+                                .focusProperties { if (screen != null) right = screen },
                         ) {
                             Icon(
                                 item.icon, contentDescription = item.label, modifier = Modifier.align(Alignment.Center).size(16.dp),

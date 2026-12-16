@@ -1102,12 +1102,16 @@ class ScreenshotTest {
         (config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } +
             config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }).joinToString(", ")
 
+    /** Whether [n] is one of the side rail's items (each carries its section's name), not something on the screen. */
+    private fun isRailItem(n: androidx.compose.ui.semantics.SemanticsNode) =
+        n.boundsInRoot.left < 200f && n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) { emptyList() }.any { it in rail }
+
     /** Focusable items on the same line as [n], in the screen area right of the rail, left to right. */
     private fun line(n: androidx.compose.ui.semantics.SemanticsNode) =
         compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
             // Same line, and the same kind of item (similar height): a side list beside a wall is not part of the wall's line.
             .filter {
-                kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && it.boundsInRoot.left >= 40f &&
+                kotlin.math.abs(it.boundsInRoot.center.y - n.boundsInRoot.center.y) < 14f && it.boundsInRoot.width > 1f && !isRailItem(it) &&
                     kotlin.math.abs(it.boundsInRoot.height - n.boundsInRoot.height) < n.boundsInRoot.height * 0.3f
             }
             .sortedBy { it.boundsInRoot.left }
@@ -1151,8 +1155,8 @@ class ScreenshotTest {
         // Cards of this shelf fully on screen: exactly six fit between the safe-area paddings.
         val shelf = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
             .filter { kotlin.math.abs(it.boundsInRoot.center.y - card.boundsInRoot.center.y) < 14f && kotlin.math.abs(it.size.width - card.size.width) < 8 }
-        // The safe-area padding is 48 dp at the screen density in use.
-        val pad = 48f * compose.density.density * com.magstrem.core.model.ScreenDensity.STANDARD.scale
+        // The side margin (the small edge with the whole width in use) at the screen density in use.
+        val pad = com.magstrem.core.designsystem.Spacing.SafeHorizontal.value * compose.density.density * com.magstrem.core.model.ScreenDensity.STANDARD.scale
         val visible = shelf.filter { it.boundsInRoot.left >= 0f && it.boundsInRoot.right <= 1920f - pad + 4f }
         assertWithMessage("cards on the first shelf: ${shelf.map { it.boundsInRoot }}").that(visible.size).isEqualTo(6)
         shot("30-home-six-up-classic-teal")
@@ -2039,7 +2043,7 @@ class ScreenshotTest {
         assertThat(home.boundsInRoot.top).isWithin(12f).of(heroTop)
 
         // Left at the start of a row goes to the side rail, and Right comes back to where the viewer was.
-        fun inRail() = focusedNode().boundsInRoot.left < 40f
+        fun inRail() = isRailItem(focusedNode())
         press(Key.DirectionLeft); compose.waitForIdle()
         assertWithMessage("Left from the billboard's first button should reach the rail, got ${focused()}").that(inRail()).isTrue()
         assertThat(step(Key.DirectionRight).label()).isEqualTo(heroLabel)
@@ -2739,6 +2743,71 @@ class ScreenshotTest {
         } finally {
             // The settings store outlives a test.
             runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook()) }
+        }
+    }
+
+    /**
+     * The whole screen width (the default): Home's rows keep only a small edge and the guide runs to both sides of the
+     * TV. The switch in Appearance & themes brings back the margins, for TVs that crop the picture's edges.
+     */
+    @Test fun `whole width - screens run to the sides by default, the margins come back with the switch off`() {
+        seed()
+        try {
+            waitFor("Live now", 20_000)
+            Thread.sleep(1200); compose.waitForIdle()
+            val dp = compose.density.density * com.magstrem.core.model.ScreenDensity.STANDARD.scale // pixels per dp
+            fun homeEdge(): Float {
+                step(Key.DirectionDown) // into the first shelf
+                return line(focusedNode()).first().boundsInRoot.left
+            }
+            fun guideEdges(): Pair<Float, Float> {
+                waitFor("Live TV", 20_000)
+                Thread.sleep(1200); compose.waitForIdle()
+                val picture = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("guide-picture")).fetchSemanticsNodes().first().boundsInRoot
+                val right = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes()
+                    .filter { it.boundsInRoot.width > 1f && it.boundsInRoot.top > picture.bottom }.maxOf { it.boundsInRoot.right }
+                return picture.left to right
+            }
+            check(com.magstrem.core.designsystem.ScreenEdges.fullWidth) { "the whole width is the default" }
+            val wideHome = homeEdge()
+            check(wideHome < 16f * dp) { "Home's first card should start at the small edge, at $wideHome px" }
+            shot("53-whole-width-home")
+            open("Live guide")
+            val (wideLeft, wideRight) = guideEdges()
+            check(wideLeft < 2f * dp) { "the guide should start at the screen's left edge, at $wideLeft px" }
+            check(wideRight > 1920f - 4f * dp) { "the guide should reach the screen's right edge, ends at $wideRight px" }
+            shot("54-whole-width-guide")
+            for ((section, name) in listOf("Movies" to "54c-whole-width-movies", "Sports" to "54d-whole-width-sports", "Search" to "54e-whole-width-search")) {
+                open(section)
+                Thread.sleep(1500); compose.waitForIdle()
+                shot(name)
+            }
+
+            // Settings → Appearance & themes → the switch.
+            open("Sources & settings")
+            Thread.sleep(800); compose.waitForIdle()
+            shot("54b-whole-width-settings")
+            compose.onAllNodesWithText("Appearance & themes").onFirst().requestFocus()
+            compose.waitForIdle()
+            scrollToText("Use the whole screen width")
+            activate("Use the whole screen width")
+            compose.waitUntil(5_000) { !com.magstrem.core.designsystem.ScreenEdges.fullWidth }
+            assertWithMessage("stored").that(runBlocking { settings.current().appearance.fullWidth }).isFalse()
+            Thread.sleep(500); compose.waitForIdle()
+            shot("55-whole-width-switch-off")
+
+            // The margins are back: Home's rows start well in from the edge, and the guide stops short of both sides.
+            open("Home")
+            Thread.sleep(1200); compose.waitForIdle()
+            val safeHome = homeEdge()
+            check(safeHome > 48f * dp) { "with the switch off Home's rows keep the margin, first card at $safeHome px" }
+            open("Live guide")
+            val (safeLeft, safeRight) = guideEdges()
+            check(safeLeft > 30f * dp && safeRight < 1920f - 40f * dp) { "with the switch off the guide keeps the margins: $safeLeft to $safeRight px" }
+            shot("56-margins-guide")
+        } finally {
+            // The settings store outlives a test.
+            runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default) }
         }
     }
 
