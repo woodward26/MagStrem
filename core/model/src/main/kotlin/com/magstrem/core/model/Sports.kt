@@ -188,6 +188,34 @@ data class SportsSettings(
 
 data class ScoreAlert(val fixtureId: String, val title: String, val message: String)
 
+/** Where the score ticker sits: a strip across the bottom or the top, or a shorter box in a bottom corner. */
+enum class TickerPosition(val label: String) {
+    BOTTOM("Bottom"),
+    BOTTOM_LEFT("Bottom left"),
+    BOTTOM_RIGHT("Bottom right"),
+    TOP("Top");
+
+    val corner: Boolean get() = this == BOTTOM_LEFT || this == BOTTOM_RIGHT
+}
+
+/**
+ * How solid the ticker's background is. Below solid the picture shows through; 65% is the floor, where every theme's
+ * ticker text still reads at 4.5:1 over a white picture (TickerRulesTest).
+ */
+enum class TickerOpacity(val label: String, val alpha: Float) {
+    SOLID("Solid", 1f),
+    HIGH("85%", 0.85f),
+    MEDIUM("75%", 0.75f),
+    LOW("65%", 0.65f),
+}
+
+/** The ticker's look and where it shows. [overChannels]: also over a live channel played full screen. */
+data class TickerLook(
+    val opacity: TickerOpacity = TickerOpacity.SOLID,
+    val position: TickerPosition = TickerPosition.BOTTOM,
+    val overChannels: Boolean = false,
+)
+
 /** What the score ticker can carry; the viewer picks any set of these. [espnPath] is the ESPN league path. */
 enum class TickerFeed(val label: String, val espnPath: String?) {
     NFL("NFL", "football/nfl"),
