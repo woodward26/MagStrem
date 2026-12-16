@@ -34,8 +34,15 @@ lint, but has not been run.
   series shows the half-watched film "Resumes at 42:18"; Search finds it; picked, it opens at 42:18 in the window; the
   menu opens on Play with −10 s / +10 s; +10 s moves it to 42:28; refresh reopens at 42:26; leaving MultiView saves
   42:26 to Continue Watching. The existing picker test passes with the renamed title.
-- Gate (local): all app unit and UI tests (92) pass in one full run; core:playback 92 and feature:livetv 35 pass. The
-  other changed module (feature:vod) compiles; it has no unit tests. Not run on a TV.
+- **CI no longer hangs silently.** The 0.82.0 workflow run (49712143523) stopped at the job's 60-minute limit inside the
+  app tests (they finish in about 12 minutes; one test stalled on GitHub's machine, and the log could not say which),
+  so 0.82.0 was never published; its side menu ships in this release. Now: each UI test runs under a 5-minute
+  watchdog that prints where the test is stuck and interrupts it, so a stall becomes a named failure that the workflow
+  runs once more; the log names every app test as it starts and ends; the app test task stops itself after 35
+  minutes. A temporary probe confirmed the watchdog ends a sleep, a blocked coroutine and a loop under Robolectric. The
+  ticker test's main-thread pumping is bounded (50 tasks per check), since an endless idle() could not be interrupted.
+- Gate (local): all app unit and UI tests (92) pass in one full run with the watchdog in place; core:playback 92 and
+  feature:livetv 35 pass. The other changed module (feature:vod) compiles; it has no unit tests. Not run on a TV.
 
 ## 0.82.0 (2026-12-16): the side menu opens as a panel with every section named
 
@@ -54,6 +61,8 @@ lint, but has not been run.
 - Gate (local): all app unit and UI tests (91) pass in one full run. Only the app module changed since 0.81.0, whose
   module suites (core:common 33, core:model 40, core:matching 30, core:playback 87, core:data 183, core:designsystem
   39, feature:settings 7, feature:details 7, feature:epg 18, feature:livetv 31) passed. Not run on a TV.
+- Gate (GitHub workflow, run 49712143523): stopped at the 60-minute job limit during the app tests; not published.
+  Shipped in 0.83.0.
 
 ## 0.81.0 (2026-12-16): score ticker options (see-through, over channels, position); screens use the whole width
 
