@@ -41,8 +41,19 @@ lint, but has not been run.
   runs once more; the log names every app test as it starts and ends; the app test task stops itself after 35
   minutes. A temporary probe confirmed the watchdog ends a sleep, a blocked coroutine and a loop under Robolectric. The
   ticker test's main-thread pumping is bounded (50 tasks per check), since an endless idle() could not be interrupted.
-- Gate (local): all app unit and UI tests (92) pass in one full run with the watchdog in place; core:playback 92 and
-  feature:livetv 35 pass. The other changed module (feature:vod) compiles; it has no unit tests. Not run on a TV.
+- The first 0.83.0 workflow run (49722319795) finished in time and named three problems, all fixed:
+  - **Player start-up crash (app bug):** when settings and the database answered at once, the live player's start-up
+    reached a field declared further down its class before the constructor had set it (NullPointerException; seen in
+    the guide's Back test on GitHub's machine). The start-up now runs after construction.
+  - **The stall:** the "whole width" UI test wrote a setting with runBlocking on the test's main thread (the same
+    deadlock as the ticker test's). The watchdog stopped it at 5 minutes with the stuck line. That test and two other
+    clean-up writes now go off the main thread.
+  - **Design rule:** the side menu (0.82.0) used a font weight below Medium for unselected items; now Medium. The local
+    gate had missed it because Gradle reused a cached result of the rule (it reads other modules' sources, which Gradle
+    does not track); the local gate now runs uncached.
+- Gate (local, uncached): all app unit and UI tests (92) pass in one full run; core:common 33, core:model 40,
+  core:playback 92, feature:livetv 35, feature:epg 18, feature:settings 7 pass. feature:vod compiles; it has no unit
+  tests. Not run on a TV.
 
 ## 0.82.0 (2026-12-16): the side menu opens as a panel with every section named
 
