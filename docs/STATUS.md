@@ -7,6 +7,61 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.87.0 (2026-12-16): smoother live motion, stereo sound, HLS addresses that carry MPEG-TS, Up/Down choice
+
+The owner pointed at the Nuviofy 2.1.5 release notes and asked what would make the player look and feel better or
+add features. Nuviofy is GPL-3.0 and written in C on SDL2/OpenGL: only the ideas were used, no code. What was taken:
+
+- **Live channels at 25/50 fps can move the TV to 50 Hz.** Most live MPEG-TS channels do not declare a frame rate,
+  so "Match refresh rate to video" had nothing to match and a 60 Hz screen showed uneven motion. The player now
+  measures the rate from the frames it shows (the middle half of the gaps between frames, snapped to a broadcast or
+  film rate: 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 119.88, 120; nothing is named while the gaps vary
+  too much) and uses it when the stream declares none. Measuring starts again at each channel.
+- **Stream statistics: a "Frame rate" row** with the video's rate next to the TV's ("50 fps (measured) · TV at
+  60 Hz", "measuring…" until it is known). When the TV's rate is not a multiple of the video's, a note says motion
+  can look uneven and where the setting is.
+- **Convert surround sound to stereo** (Settings → Audio, video & codecs, off by default). 5.1 and 7.1 sound is mixed
+  to two channels on the box with the dialogue (centre) channel at full level, the surrounds at half level and the
+  LFE channel left out; peaks are rounded off so loud scenes do not crackle. While it is on, Dolby and DTS are decoded
+  on the box instead of passed to a receiver (only decoded sound can be mixed). The mpv player (films and series) uses
+  mpv's own standard stereo mix. Applies from the next channel or title. Other layouts (mono, stereo, unusual
+  channel counts) are left to Android as before.
+- **MPEG-TS behind an address that ends in ".m3u8"** (common with IPTV panels) now plays: when the answer is not a
+  playlist, the stream is opened once more as a plain stream and its own bytes decide the format. Before, the player
+  retried the playlist four times and stopped with ERROR_CODE_PARSING_MANIFEST_MALFORMED.
+- **Up / Down while watching** (Settings → UI & on-screen display, next to "OK while watching"): Switch channel (default), Switch channel,
+  reversed, or Open channel list. CH+ and CH− always switch; lists and controls keep normal focus movement.
+
+Already in the app, so nothing to do: the last frame stays on screen while switching channel; MP2 (and other sound the
+TV cannot decode) plays through FFmpeg; the guide scrolls continuously.
+
+Left out: the Home hero, Continue watching, title page, search and pause-screen redesigns are that app's own design;
+an IMDb parental guide (IMDb offers no public API for it, so it would mean scraping their pages); an update channel
+(there are no test builds published to choose); Ko-fi support panel; Report a problem by QR (diagnostics export
+exists already); SIMKL, Trakt comments and the rest of their fixes concern features this app does not have or has
+done differently.
+
+- Tests: FrameRateEstimatorTest (4: a steady stream is named and snapped; skipped frames and jitter do not change it
+  while variable timing gives no answer; a jump back or a stall starts again; the statistics line and the mismatch
+  note), StereoDownmixTest (6: centre at full level in both sides, LFE left out,
+  surrounds at half, 7.1, peaks below full scale, the processor turns 16-bit 5.1 into stereo only while on and leaves
+  stereo and encoded sound alone), AudioOutputPolicyTest (new: nothing encoded is passed on while mixing to stereo),
+  MpvConfigTest (new: stereo option and no passthrough), PlayerHelpersTest (new: when a ".m3u8" address is opened as a
+  plain stream), PlainStreamFallbackTest (new, on the real ExoPlayer pipeline: a local server answers a ".m3u8"
+  address with an MPEG-TS clip; it plays — the same test with the fallback turned off ends in ERROR after five
+  requests), PlayerKeyMapTest (new: Up/Down per setting, CH± unchanged). New UI test: the statistics panel shows the
+  Frame rate row, on screen and readable against the panel, in all six theme presets (screenshots
+  66-player-stats-*; looked at).
+- Not tested on a TV: the refresh-rate switch from a measured rate, the stereo mix through real speakers, and a real
+  provider's MPEG-TS-at-".m3u8" stream have not been seen working on hardware.
+- Gate (local): all app unit and UI tests (100, including the new statistics test) pass in one full uncached run;
+  core:playback 99, core:model 50, core:common 34 (DesignRulesTest, SecurityGuardsTest), core:player 61, core:mpv 17,
+  core:datastore 6, core:designsystem 39, feature:settings 7 and feature:livetv 44 pass, uncached (feature:vod has no
+  unit tests; it compiles). Lint (core:player, core:mpv, feature:settings, feature:livetv, feature:vod, app) and
+  Semgrep (499 files, 0 new findings) pass. The first full app run showed the new statistics test leaving a theme
+  behind for the tests after it and once hanging on a settings save; it now puts the theme back and saves off the main
+  thread, and the next full run passed.
+
 ## 0.86.0 (2026-12-16): updates install from the TV
 
 The owner asked whether the app updates itself. It did not: it only checked the release feed and showed the release
