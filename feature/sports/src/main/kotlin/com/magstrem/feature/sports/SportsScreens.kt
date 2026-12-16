@@ -137,7 +137,7 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val error by viewModel.lastError.collectAsStateWithLifecycle()
     AmbientBackground {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Sports data", style = MaterialTheme.typography.displaySmall)
             Text(
                 "Keyed sources: football-data.org (free plan: top football leagues, 10 requests/min, no live minute or statistics). " +
