@@ -461,6 +461,8 @@ private fun MagStremApp(
 
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            // First of all: note whether this is a held key repeating, for the focus rules further in (HeldKeys).
+            com.magstrem.core.designsystem.HeldKeys.track(e)
             val code = e.key.nativeKeyCode
             if (okGuard.swallow(code, e.type == KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount, nav.visibleEntries.value.size > 1)) return@onPreviewKeyEvent true
             // A remapped button does its new job everywhere, its normal one nowhere (both press and release).

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
@@ -2620,6 +2621,81 @@ class ScreenshotTest {
         press(Key.DirectionCenter) // Done
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Channel made").fetchSemanticsNodes().isEmpty() }
         runBlocking { made.forEach { customTv.delete(it.id) } }
+    }
+
+    /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
+    private fun hold(key: Key, repeats: Int, firstPressToo: Boolean = true) {
+        val code = key.nativeKeyCode
+        fun send(action: Int, repeat: Int) {
+            compose.onRoot().performKeyPress(androidx.compose.ui.input.key.KeyEvent(android.view.KeyEvent(0L, 0L, action, code, repeat)))
+            compose.waitForIdle()
+        }
+        if (firstPressToo) send(android.view.KeyEvent.ACTION_DOWN, 0)
+        for (r in 1..repeats) send(android.view.KeyEvent.ACTION_DOWN, r)
+        send(android.view.KeyEvent.ACTION_UP, 0)
+        Thread.sleep(300); compose.waitForIdle()
+    }
+
+    /**
+     * A held arrow walks through a panel but never out of it (HeldKeys): the guide's groups, the guide's grid and
+     * both halves of Settings keep the cursor while the key repeats, and a fresh press still crosses as before.
+     */
+    @Test fun `held arrows - stay inside the guide's groups and grid and the Settings panes, a fresh press crosses`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+        Thread.sleep(500); compose.waitForIdle()
+        check(focused().startsWith("All channels")) { "should start on the groups, got ${focused()}" }
+
+        // On the groups, a held Right (a hold that began in the menu) and a held Left stay on the groups.
+        hold(Key.DirectionRight, 4, firstPressToo = false)
+        check(focused().startsWith("All channels")) { "a held Right must not leave the groups, got ${focused()}" }
+        hold(Key.DirectionLeft, 4, firstPressToo = false)
+        check(focused().startsWith("All channels")) { "a held Left must not open the menu, got ${focused()}" }
+
+        // A fresh Right reaches the channels; two more go to later programmes.
+        press(Key.DirectionRight)
+        Thread.sleep(400); compose.waitForIdle()
+        check(!focused().startsWith("All channels")) { "a fresh Right should reach the channels, got ${focused()}" }
+        press(Key.DirectionRight, 2)
+        Thread.sleep(300); compose.waitForIdle()
+        // Holding Left walks back to now and stops there: neither the groups nor the menu.
+        hold(Key.DirectionLeft, 8)
+        val onNow = focused()
+        check(!onNow.startsWith("All channels") && !onNow.contains("Live guide")) { "a held Left must stop in the grid, got $onNow" }
+        // Let go and press again: the groups.
+        press(Key.DirectionLeft)
+        Thread.sleep(500); compose.waitForIdle()
+        check(focused().startsWith("All channels")) { "a fresh Left from now should reach the groups, got ${focused()}" }
+        shot("03r-guide-held-left-stops")
+
+        // Settings: the cursor arrives on the list of areas.
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        assertThat(focusedNode().label()).isEqualTo("Playlists & sources")
+        // Held Right or Left on the areas stays there (no pane, no menu).
+        hold(Key.DirectionRight, 4, firstPressToo = false)
+        assertThat(focusedNode().label()).isEqualTo("Playlists & sources")
+        hold(Key.DirectionLeft, 4, firstPressToo = false)
+        assertThat(focusedNode().label()).isEqualTo("Playlists & sources")
+        // A fresh Right enters the pane; walk to the playlist row's own buttons.
+        step(Key.DirectionRight)
+        var guard = 0
+        while (!focusedNode().label().startsWith("Demo IPTV,") && guard++ < 14) step(Key.DirectionDown)
+        assertThat(step(Key.DirectionDown).label()).isEqualTo("Refresh")
+        assertThat(step(Key.DirectionRight).label()).startsWith("Auto-refresh: ")
+        // A held Left walks back along the row and stops at its start, inside the pane.
+        hold(Key.DirectionLeft, 5)
+        assertThat(focusedNode().label()).isEqualTo("Refresh")
+        // On a whole-width line (the playlist itself), a held Left stays too.
+        assertThat(step(Key.DirectionUp).label()).startsWith("Demo IPTV,")
+        hold(Key.DirectionLeft, 3, firstPressToo = false)
+        assertThat(focusedNode().label()).startsWith("Demo IPTV,")
+        // A fresh Left goes back to the areas, as before.
+        assertThat(step(Key.DirectionLeft).label()).isEqualTo("Playlists & sources")
     }
 
     @Test fun `d-pad - live guide, on demand and settings`() {
