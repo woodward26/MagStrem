@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The TV's Play Next row (Watch Next programmes of this app only). A normal permission, granted at install. -->
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <!-- TV-first app: requires the leanback feature, works without a touchscreen. -->
     <uses-feature android:name="android.software.leanback" android:required="true" />

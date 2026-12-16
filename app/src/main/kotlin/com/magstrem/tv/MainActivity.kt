@@ -143,9 +143,12 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var remoteCommands: com.magstrem.core.data.RemoteCommands
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
     @Inject lateinit var sleepTimer: com.magstrem.core.data.SleepTimerState
+    @Inject lateinit var watchNext: com.magstrem.core.data.homescreen.WatchNextPublisher
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
+    /** A film or episode to resume, from the TV's Play Next row (an encoded media key). */
+    private val pendingMedia = MutableStateFlow<String?>(null)
     internal val pip = com.magstrem.core.player.PipHost()
     @Volatile internal var pipWanted = false
 
@@ -194,6 +197,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) consumeLink(intent)
         addOnNewIntentListener { consumeLink(it) }
+        watchNext.start() // the TV's Play Next row follows the active profile from here on
         lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture; updatePipParams() } }
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
         setContent {
@@ -231,7 +235,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer)
                 }
             }
         }
@@ -242,6 +246,9 @@ class MainActivity : ComponentActivity() {
         val rid = intent?.getStringExtra(ReminderWorker.EXTRA_REMOTE_ID)
         if (pid >= 0 && rid != null) pendingLink.value = ChannelLink(pid, rid)
         intent?.getStringExtra(MatchReminderWorker.EXTRA_FIXTURE_ID)?.let { pendingFixture.value = it }
+        // Only a well-formed media key is taken (this activity is exported; the key only opens a title in the player).
+        intent?.getStringExtra(com.magstrem.core.data.homescreen.WatchNextPublisher.EXTRA_MEDIA_KEY)
+            ?.takeIf { it.length <= 512 && MediaKey.decode(it) != null }?.let { pendingMedia.value = it }
     }
 }
 
@@ -266,6 +273,7 @@ private fun MagStremApp(
     playlists: com.magstrem.core.data.PlaylistRepository,
     pendingLink: MutableStateFlow<ChannelLink?>,
     pendingFixture: MutableStateFlow<String?>,
+    pendingMedia: MutableStateFlow<String?>,
     firstLaunch: Boolean,
     remoteCommands: com.magstrem.core.data.RemoteCommands,
     sleep: com.magstrem.core.data.SleepTimerState,
@@ -367,7 +375,7 @@ private fun MagStremApp(
     LaunchedEffect(Unit) {
         if (launchHandled) return@LaunchedEffect
         launchHandled = true
-        if (pendingLink.value != null) return@LaunchedEffect
+        if (pendingLink.value != null || pendingMedia.value != null) return@LaunchedEffect
         // A TV with no playlist whose owner has not finished or skipped setup starts in the setup wizard.
         val playlistCount = runCatching { playlists.observe().first().size }.getOrDefault(1)
         if (com.magstrem.feature.settings.OnboardingGate.shouldStart(playlistCount, settings.onboardingDone.first())) {
@@ -391,6 +399,8 @@ private fun MagStremApp(
     LaunchedEffect(Unit) { scoreAlerts.alerts.collect { if (!settings.current().hideScores) scoreAlert = it } }
     LaunchedEffect(scoreAlert) { if (scoreAlert != null) { kotlinx.coroutines.delay(12_000); scoreAlert = null } }
     LaunchedEffect(Unit) { pendingFixture.collect { id -> if (id != null) { pendingFixture.value = null; nav.navigate(FixtureRoute(id)) } } }
+    // A title from the TV's Play Next row resumes where it stopped (a locked profile still asks for its PIN first).
+    LaunchedEffect(Unit) { pendingMedia.collect { key -> if (key != null) { pendingMedia.value = null; nav.navigate(VodPlayerRoute(key)) { launchSingleTop = true } } } }
     LaunchedEffect(alert) { if (alert != null) { kotlinx.coroutines.delay(20_000); alert = null } }
 
     // The viewer's own remote buttons (Settings → Remote buttons).
