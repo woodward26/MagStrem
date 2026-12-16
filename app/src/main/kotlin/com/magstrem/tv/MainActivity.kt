@@ -125,6 +125,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.first
 import androidx.navigation.compose.composable
 import javax.inject.Inject
@@ -147,6 +148,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var sleepTimer: com.magstrem.core.data.SleepTimerState
     @Inject lateinit var watchNext: com.magstrem.core.data.homescreen.WatchNextPublisher
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
+    @Inject lateinit var updates: com.magstrem.core.data.UpdateChecker
+    @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -193,8 +196,41 @@ class MainActivity : ComponentActivity() {
         scoreAlerts.start()
         // In the foreground Android always allows the recording service: start anything the alarm could not.
         lifecycleScope.launch { runCatching { recordingScheduler.sync() } }
+        // A TV app can stay open for days: the release feed is asked again after half a day.
+        appScope.launch { runCatching { updates.checkIfStale(installedVersion()) } }
     }
-    override fun onStop() { scoreAlerts.stop(); super.onStop() }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Android's "install unknown apps" page with installs now allowed: carry on with the update.
+        if (appUpdater.state.value is com.magstrem.core.data.UpdateInstall.NeedsPermission && appUpdater.canInstall()) {
+            appScope.launch { appUpdater.install() }
+        }
+    }
+
+    override fun onStop() {
+        scoreAlerts.stop()
+        super.onStop()
+        if (!isChangingConfigurations) appScope.launch { installQuietlyWhenIdle() }
+    }
+
+    private fun installedVersion() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+
+    /**
+     * "Install updates automatically": a downloaded, checked update goes in while the app is closed, but only when
+     * nothing is recording, the viewer has not come back, and Android said it installs without asking (otherwise it
+     * waits on Home for the viewer). Installing ends the app's process.
+     */
+    private suspend fun installQuietlyWhenIdle() {
+        if (appUpdater.state.value !is com.magstrem.core.data.UpdateInstall.Ready || !settings.current().autoUpdate) return
+        kotlinx.coroutines.delay(QUIET_INSTALL_AFTER_MS) // the players have let go of their streams by then
+        val away = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        if (!away || appUpdater.state.value !is com.magstrem.core.data.UpdateInstall.Ready) return
+        if (appUpdater.recordingNow() || !appUpdater.installsWithoutAsking()) return
+        appUpdater.install(quietly = true)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,6 +239,19 @@ class MainActivity : ComponentActivity() {
         watchNext.start() // the TV's Play Next row follows the active profile from here on
         lifecycleScope.launch { settings.settings.collect { pipWanted = it.pictureInPicture; updatePipParams() } }
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { pip.eligible }.collect { updatePipParams() } }
+        // Android's own "install this update?" screen can only be opened from the app in front.
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                appUpdater.confirmation.collect { confirm ->
+                    if (confirm != null) { runCatching { startActivity(confirm) }; appUpdater.confirmationShown() }
+                }
+            }
+        }
+        // "Install updates automatically": a newer release is downloaded and checked by itself, then offered on Home.
+        lifecycleScope.launch {
+            kotlinx.coroutines.flow.combine(updates.status, settings.settings.map { it.autoUpdate }.distinctUntilChanged()) { st, auto -> st.takeIf { auto } }
+                .collect { st -> if (st is com.magstrem.core.data.UpdateStatus.Available && st.installable) appUpdater.start(st, thenInstall = false) }
+        }
         setContent {
             val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
             // After a crash during playback: offered once on Home, never tuned by itself.
@@ -239,7 +288,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope, updater = appUpdater)
                 }
             }
         }
@@ -255,6 +304,9 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { it.length <= 512 && MediaKey.decode(it) != null }?.let { pendingMedia.value = it }
     }
 }
+
+/** How long the app waits in the background before installing an update by itself. */
+private const val QUIET_INSTALL_AFTER_MS = 10_000L
 
 /** How long in the background counts as "away" for the start-up choice; tests shorten it. */
 internal object StartUpTiming {
@@ -294,6 +346,8 @@ private fun MagStremApp(
     resumeOffer: Pair<Long, String>? = null,
     /** Outlives the screen: what is saved as the app goes to the background must not be cut short. */
     appScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
+    /** Installs a downloaded update (offered on Home). */
+    updater: com.magstrem.core.data.AppUpdater? = null,
 ) {
     var crashResume by remember { mutableStateOf(resumeOffer) }
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
@@ -483,6 +537,13 @@ private fun MagStremApp(
     val showFrameCounter by remember { settings.settings.map { it.showFrameCounter }.distinctUntilChanged() }.collectAsStateWithLifecycle(false)
     val livePlayer = destination?.hasRoute<PlayerRoute>() == true
     val anyPlayer = livePlayer || destination?.hasRoute<VodPlayerRoute>() == true
+    // A downloaded update, offered on Home only (never over a player): OK installs it, Back leaves it for later.
+    val updateInstall by (updater?.state ?: remember { MutableStateFlow(com.magstrem.core.data.UpdateInstall.Idle) }).collectAsStateWithLifecycle()
+    var updateLater by rememberSaveable { mutableStateOf<String?>(null) }
+    var updateAsked by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val updatePrompt = UpdatePrompt.shown(updateInstall, later = updateLater, asked = updateAsked)
+        ?.takeIf { destination?.hasRoute<HomeRoute>() == true && !inPip }
     // Sleep timer and "nobody is watching": asked once a second; they only ever act while a player is on screen.
     val watching = anyPlayer || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
         destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true // (mpv plays inside the on-demand player's route)
@@ -569,6 +630,23 @@ private fun MagStremApp(
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { crashResume = null; nav.navigate(PlayerRoute(offer.first)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_BACK -> { crashResume = null; return@onPreviewKeyEvent true }
                 }
+            }
+            if (alert == null) updatePrompt?.let { u ->
+                val ok = e.key.nativeKeyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.key.nativeKeyCode == KeyEvent.KEYCODE_ENTER
+                if (!ok && e.key.nativeKeyCode != KeyEvent.KEYCODE_BACK) return@let
+                when (u) {
+                    is com.magstrem.core.data.UpdateInstall.Ready ->
+                        if (ok) { updateAsked = u.version; appScope.launch { updater?.install() } } else updateLater = u.version
+                    is com.magstrem.core.data.UpdateInstall.NeedsPermission ->
+                        if (ok) { updateAsked = u.version; updater?.let { runCatching { context.startActivity(it.permissionIntent()) } } } else updateLater = u.version
+                    is com.magstrem.core.data.UpdateInstall.Failed -> {
+                        if (!ok) updateLater = updateAsked
+                        updateAsked = null
+                        updater?.reset() // back to the checked file, offered again unless left for later
+                    }
+                    else -> if (!ok) { updateLater = updateAsked; updateAsked = null }
+                }
+                return@onPreviewKeyEvent true
             }
             val a = alert ?: return@onPreviewKeyEvent false
             when (e.key.nativeKeyCode) {
@@ -853,6 +931,10 @@ private fun MagStremApp(
                     Text("Press OK to watch · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                 }
             }
+        }
+        AnimatedVisibility(updatePrompt != null && alert == null && scoreAlert == null && crashResume == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
+            val u = updatePrompt ?: return@AnimatedVisibility
+            UpdatePrompt.Panel(u)
         }
         AnimatedVisibility(alert != null && !inPip, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopEnd).padding(32.dp)) {
             val a = alert ?: return@AnimatedVisibility

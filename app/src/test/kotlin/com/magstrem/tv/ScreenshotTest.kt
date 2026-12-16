@@ -119,6 +119,8 @@ class ScreenshotTest {
     @Inject lateinit var channelRepo: com.magstrem.core.data.ChannelRepository
     @Inject lateinit var libraryRepo: com.magstrem.core.data.media.LibraryRepository
     @Inject lateinit var progressRepo: com.magstrem.core.data.media.ProgressRepository
+    @Inject lateinit var updateChecker: com.magstrem.core.data.UpdateChecker
+    @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -2209,6 +2211,72 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes()).isEmpty()
     }
 
+    @Test fun `updates - About downloads and installs a new version, Home offers a downloaded one, in every theme`() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val themes = listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")
+        fun theme(id: String) {
+            runBlocking { settings.updateAppearance { it.copy(themeId = id) } }
+            Thread.sleep(500); compose.waitForIdle()
+            assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo(id)
+        }
+        val base = com.magstrem.core.data.UpdateChecker.DOWNLOAD_PREFIX + "v9.9.0/"
+        try {
+            // Nothing is downloaded in the test: automatic updates off, and every step is shown, not run.
+            runBlocking { settings.setAutoUpdate(false); settings.settings.first { !it.autoUpdate } }
+            Thread.sleep(500); compose.waitForIdle() // the activity has seen it before a release appears
+            updateChecker.showForTest(com.magstrem.core.data.UpdateStatus.Available(
+                "9.9.0", "https://github.com/woodward26/MagStrem/releases/tag/v9.9.0",
+                apkUrl = base + "magstrem-ai-9.9.0.apk", apkName = "magstrem-ai-9.9.0.apk", apkBytes = 41_000_000, sumsUrl = base + "SHA256SUMS",
+            ))
+            open("Sources & settings")
+            waitFor("Playlists & sources", 10_000)
+            activate("About")
+            waitFor("Update available: v9.9.0", 10_000)
+            waitFor("Download and install v9.9.0", 5_000)
+            assertThat(shown("Install updates automatically")).isTrue()
+            assertThat(shown("scan the code to get it on your phone")).isTrue() // the QR code stays as the other way
+            // While downloading: how far it has got, readable in every theme.
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Downloading("9.9.0", 42))
+            waitFor("Downloading v9.9.0… 42%", 5_000)
+            for (id in themes) {
+                theme(id)
+                val panel = compose.onNodeWithTag("update-install").captureToImage().asAndroidBitmap()
+                assertWithMessage("$id: the download's progress should read against the pane").that(luminanceSpread(panel)).isGreaterThan(0.25f)
+                shot("65-settings-update-downloading-$id")
+            }
+            theme("lumen")
+            // Android's one-time permission, then ready to install.
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.NeedsPermission("9.9.0"))
+            waitFor("Allow installs from MagStrem", 5_000)
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Ready("9.9.0"))
+            waitFor("Install v9.9.0 now", 5_000)
+            // Home offers the downloaded update in a card: readable in every theme, Back leaves it for later.
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Idle) // (the rail's OK would install it)
+            open("Home")
+            waitFor("Live now", 10_000)
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Ready("9.9.0"))
+            waitFor("MagStrem 9.9.0 is ready to install", 10_000)
+            assertThat(shown("Press OK to install · Back for later")).isTrue()
+            for (id in themes) {
+                theme(id)
+                val card = compose.onNodeWithTag("update-prompt").captureToImage().asAndroidBitmap()
+                // Its text covers a small share of the card: the brightest text against the card's middle tone.
+                assertWithMessage("$id: the update card should read against its glass").that(textContrast(card)).isGreaterThan(0.4f)
+                shot("65b-home-update-ready-$id")
+            }
+            theme("lumen")
+            press(Key.Back)
+            compose.waitUntil(5_000) { !shown("is ready to install") }
+            assertThat(shown("Live now")).isTrue() // still Home
+        } finally {
+            appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Idle)
+            updateChecker.showForTest(null)
+            runBlocking { settings.setAutoUpdate(true); settings.updateAppearance { it.copy(themeId = "lumen") } }
+        }
+    }
+
     @Test fun `start-up - after a long break the app opens Home or the last channel as chosen, a short break changes nothing`() {
         seed()
         waitFor("Live now", 20_000)
@@ -2439,6 +2507,19 @@ class ScreenshotTest {
     }
 
     /** Spread between the darker and lighter tenth of [b]'s pixels by luminance: text that reads has a wide one. */
+    /** Text against its panel when the text is a small share of the pixels: near-brightest minus the middle tone. */
+    private fun textContrast(b: Bitmap): Float {
+        val l = ArrayList<Float>(b.width * b.height)
+        for (y in 0 until b.height) for (x in 0 until b.width) {
+            val c = b.getPixel(x, y)
+            l += (0.2126f * android.graphics.Color.red(c) + 0.7152f * android.graphics.Color.green(c) + 0.0722f * android.graphics.Color.blue(c)) / 255f
+        }
+        l.sort()
+        return if (l.isEmpty()) 0f else kotlin.math.abs(l[(l.size * 0.99f).toInt().coerceAtMost(l.size - 1)] - l[l.size / 2]).let { hi ->
+            maxOf(hi, kotlin.math.abs(l[l.size / 2] - l[(l.size * 0.01f).toInt()]))
+        }
+    }
+
     private fun luminanceSpread(b: Bitmap): Float {
         val l = ArrayList<Float>(b.width * b.height)
         for (y in 0 until b.height) for (x in 0 until b.width) {
