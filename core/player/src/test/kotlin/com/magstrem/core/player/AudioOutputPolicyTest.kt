@@ -37,6 +37,15 @@ class AudioOutputPolicyTest {
         assertThat(rules.blocks(null, PassthroughFormat.entries.toSet(), bluetooth = true)).isFalse()
     }
 
+    @Test fun `mixing to stereo needs decoded sound, so nothing encoded is passed on`() {
+        assertThat(rules.blocks(MimeTypes.AUDIO_AC3, emptySet(), bluetooth = false, stereo = true)).isTrue()
+        assertThat(rules.blocks(MimeTypes.AUDIO_E_AC3_JOC, emptySet(), bluetooth = false, stereo = true)).isTrue()
+        assertThat(rules.blocks(MimeTypes.AUDIO_DTS_HD, emptySet(), bluetooth = false, stereo = true)).isTrue()
+        assertThat(rules.blocks(MimeTypes.AUDIO_RAW, emptySet(), bluetooth = false, stereo = true)).isFalse()
+        // Any encoded format is decoded here (AAC was never passed on anyway).
+        assertThat(rules.blocks(MimeTypes.AUDIO_AAC, emptySet(), bluetooth = false, stereo = true)).isTrue()
+    }
+
     @Test fun `output label says decoded or bitstream, with the route`() {
         assertThat(rules.describeOutput(C.ENCODING_PCM_16BIT, 6, AudioRoute.HDMI)).isEqualTo("PCM 5.1 (decoded) · HDMI")
         assertThat(rules.describeOutput(C.ENCODING_PCM_FLOAT, 2, AudioRoute.BLUETOOTH)).isEqualTo("PCM stereo (decoded) · Bluetooth")

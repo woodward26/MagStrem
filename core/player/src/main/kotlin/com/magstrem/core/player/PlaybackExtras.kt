@@ -93,10 +93,11 @@ internal class MagRenderersFactory(
     }
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+        val downmix = StereoDownmixProcessor { policy?.downmixToStereo == true }
         val sink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             // Tap first: captions hear the original level, in step with the stream; the sync shift comes last.
-            .setAudioProcessors(arrayOf(tap, gain, delay))
+            .setAudioProcessors(arrayOf(tap, downmix, gain, delay))
             .build()
         return if (policy != null) PolicyAudioSink(sink, policy) else sink
     }

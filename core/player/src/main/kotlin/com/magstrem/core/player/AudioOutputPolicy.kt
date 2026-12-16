@@ -37,6 +37,9 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
     /** Formats the viewer never wants sent to the receiver. */
     @Volatile var passthroughOff: Set<PassthroughFormat> = emptySet()
 
+    /** Surround sound is mixed to stereo on the box ([StereoDownmixProcessor]), so nothing encoded is passed on. */
+    @Volatile var downmixToStereo: Boolean = false
+
     private var routeAt = 0L
     private var cachedRoute: AudioRoute? = null
 
@@ -54,7 +57,8 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
     }
 
     /** True when [format] is an encoded format that must be decoded on the TV rather than passed on. */
-    fun blocks(format: Format): Boolean = Rules.blocks(format.sampleMimeType, passthroughOff, route() == AudioRoute.BLUETOOTH)
+    fun blocks(format: Format): Boolean =
+        Rules.blocks(format.sampleMimeType, passthroughOff, route() == AudioRoute.BLUETOOTH, stereo = downmixToStereo)
 
     /** Pure rules, separate from Android so they can be tested directly. */
     object Rules {
@@ -67,11 +71,12 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
             else -> null
         }
 
-        fun blocks(mime: String?, off: Set<PassthroughFormat>, bluetooth: Boolean): Boolean {
+        fun blocks(mime: String?, off: Set<PassthroughFormat>, bluetooth: Boolean, stereo: Boolean = false): Boolean {
             if (mime == null || mime == MimeTypes.AUDIO_RAW) return false // decoded sound always passes
             val format = formatOf(mime)
             return when {
                 bluetooth -> true // any encoded format: headphones cannot decode a bitstream
+                stereo -> true // only decoded sound can be mixed down
                 format != null -> format in off
                 else -> false
             }

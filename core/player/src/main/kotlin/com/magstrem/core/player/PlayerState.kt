@@ -29,6 +29,8 @@ data class VideoInfo(
     val codec: String?,
     val bitrate: Int?,
     val hdr: String?,
+    /** [frameRate] was measured from the frames shown (the stream did not declare it). */
+    val frameRateMeasured: Boolean = false,
 ) {
     /** Compact "1080p50" form stored as the channel's last-seen video format. */
     val shortLabel: String?

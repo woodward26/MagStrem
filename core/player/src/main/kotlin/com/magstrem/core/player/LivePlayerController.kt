@@ -143,6 +143,12 @@ class LivePlayerController internal constructor(
     private val decoders = DecoderManager()
     /** FFmpeg was already tried for the current item after a decoder error (never loops). */
     private var ffmpegRetried = false
+
+    /**
+     * The address said HLS (".m3u8") but the server answered with something that is not a playlist, usually the
+     * raw MPEG-TS stream itself: this request is then opened as a plain stream and its content decides the format.
+     */
+    private var ignoreHint = false
     private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
     private val watchdog = StallWatchdog()
     private val noPicture = com.magstrem.core.playback.NoPictureCheck()
@@ -229,6 +235,19 @@ class LivePlayerController internal constructor(
     private var qualityCapped = false
     private val startupSamples = ArrayDeque<Long>()
     private var hadFirstFrame = false
+    /** The frame rate measured from the frames shown, for streams that do not declare one (most live MPEG-TS). */
+    private val frameRates = com.magstrem.core.playback.FrameRateEstimator()
+    @Volatile private var measuredFps: Float? = null
+    private val frameTimes = androidx.media3.exoplayer.video.VideoFrameMetadataListener { presentationTimeUs, _, _, _ ->
+        // On the playback thread, once per frame: the state changes only when the measured rate does.
+        val fps = frameRates.onFrame(presentationTimeUs) ?: return@VideoFrameMetadataListener
+        if (fps == measuredFps) return@VideoFrameMetadataListener
+        measuredFps = fps
+        _state.update { s ->
+            val v = s.video ?: return@update s
+            if (v.frameRate != null && !v.frameRateMeasured) s else s.copy(video = v.copy(frameRate = fps, frameRateMeasured = true))
+        }
+    }
 
     /** Media currently buffered ahead of the playhead, for the stats panel. */
     val bufferedMs: Long get() = player.totalBufferedDuration
@@ -289,6 +308,12 @@ class LivePlayerController internal constructor(
         override fun onPlayerError(error: PlaybackException) {
             val request = current ?: return
             if (tryFfmpeg(error, request)) return
+            if (shouldIgnoreHint(error.errorCode, mimeHint(request.url), ignoreHint)) {
+                Log.i(TAG, "not a playlist (${error.errorCodeName}); opening as a plain stream")
+                ignoreHint = true
+                prepare(request, keepSubtitles = true)
+                return
+            }
             // An archive the server says is not there (or not there any more) does not come back by asking again.
             val code = httpStatus(error)
             if (request.archive && code in ARCHIVE_GONE) {
@@ -375,6 +400,7 @@ class LivePlayerController internal constructor(
         decoders.attach(player)
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
+        player.setVideoFrameMetadataListener(frameTimes)
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
         watchdogJob = scope.launch { watchStalls() }
         // A trailer with sound lowers this player (it keeps playing); restored when the trailer collapses.
@@ -608,6 +634,7 @@ class LivePlayerController internal constructor(
         // A recording belongs to the channel it started on: another channel ends it (its file is finished first).
         if (synchronized(tapLock) { tapSink != null && tapChannelId != request.channelId }) endTapIfAny()
         ffmpegRetried = false
+        ignoreHint = false
         // A quality step-down belongs to the stream that needed it, not to the next channel.
         if (qualityCapped && current?.channelId != request.channelId) {
             qualityCapped = false
@@ -624,6 +651,7 @@ class LivePlayerController internal constructor(
         }
         if (request.isLive && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
         hadFirstFrame = false
+        frameRates.reset(); measuredFps = null
         noPicture.onTune()
         prepare(request)
     }
@@ -639,7 +667,8 @@ class LivePlayerController internal constructor(
         // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
         // A progressive live stream is read through the tap, so a recording can share this connection. HLS and DASH
         // (playlists, segments, keys, renditions), DRM and archives are not tapped.
-        val tappable = request.isLive && !request.archive && request.drm == null && mimeHint(request.url) == null &&
+        val hint = if (ignoreHint) null else mimeHint(request.url)
+        val tappable = request.isLive && !request.archive && request.drm == null && hint == null &&
             cache == null && openers.none { it.canOpen(request.url) }
         tapCapable = tappable
         val upstream: androidx.media3.datasource.DataSource.Factory = when {
@@ -656,7 +685,7 @@ class LivePlayerController internal constructor(
         val item = MediaItem.Builder()
             .setUri(request.url)
             // Protected IPTV streams are DASH almost without exception, often behind URLs that do not say so.
-            .setMimeType(mimeHint(request.url) ?: MimeTypes.APPLICATION_MPD.takeIf { request.drm != null })
+            .setMimeType(hint ?: MimeTypes.APPLICATION_MPD.takeIf { request.drm != null })
             .setSubtitleConfigurations(
                 sideloaded.map { sub ->
                     MediaItem.SubtitleConfiguration.Builder(sub.url.toUri())
@@ -678,7 +707,7 @@ class LivePlayerController internal constructor(
                 request.drm?.let { setDrmConfiguration(PlaylistDrm.configuration(it)) }
             }
             .build()
-        val source = mediaSource(dataSource, item, PlaylistDrm.sessions(request.drm, http))
+        val source = mediaSource(dataSource, item, PlaylistDrm.sessions(request.drm, http), plain = ignoreHint)
         // On-demand always starts at an explicit position, 0 included. Without one, a live-type window (catch-up
         // served as a live HLS playlist) starts at its default position, the live edge: the archive would
         // silently play live.
@@ -700,6 +729,8 @@ class LivePlayerController internal constructor(
         dataSource: androidx.media3.datasource.DataSource.Factory,
         item: MediaItem,
         drm: androidx.media3.exoplayer.drm.DrmSessionManagerProvider?,
+        /** Read the stream's own bytes to find its format, whatever the address ends with. */
+        plain: Boolean = false,
     ): androidx.media3.exoplayer.source.MediaSource {
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
         if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
@@ -713,6 +744,9 @@ class LivePlayerController internal constructor(
             .setTsExtractorFlags(tsFlags)
             .setTsExtractorTimestampSearchBytes(1500 * androidx.media3.extractor.ts.TsExtractor.TS_PACKET_SIZE)
             .setConstantBitrateSeekingEnabled(true)
+        // DefaultMediaSourceFactory would still pick HLS from a ".m3u8" path, so a plain read goes straight to the extractors.
+        if (plain) return androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSource, extractors)
+            .apply { drm?.let(::setDrmSessionManagerProvider) }.createMediaSource(item)
         return DefaultMediaSourceFactory(dataSource, extractors).apply { drm?.let(::setDrmSessionManagerProvider) }.createMediaSource(item)
     }
 
@@ -900,12 +934,14 @@ class LivePlayerController internal constructor(
     private fun refreshVideo() {
         val f = player.videoFormat ?: return
         val size = player.videoSize
+        val declared = f.frameRate.takeIf { r -> r > 0 }
         _state.update {
             it.copy(
                 video = VideoInfo(
                     width = if (size.width > 0) size.width else f.width,
                     height = if (size.height > 0) size.height else f.height,
-                    frameRate = f.frameRate.takeIf { r -> r > 0 },
+                    frameRate = declared ?: measuredFps,
+                    frameRateMeasured = declared == null && measuredFps != null,
                     codec = codecName(f.sampleMimeType),
                     bitrate = f.bitrate.takeIf { b -> b > 0 },
                     hdr = hdrName(f),
@@ -976,6 +1012,18 @@ class LivePlayerController internal constructor(
             val path = url.substringBefore('?').lowercase()
             return !path.endsWith(".m3u8") && !path.endsWith(".mpd") && !path.endsWith(".ism") && !path.contains("/manifest")
         }
+
+        /**
+         * True when a stream opened as HLS because of its ".m3u8" address failed because the answer was not a
+         * playlist: worth one plain open (many IPTV servers send the raw MPEG-TS stream at such addresses).
+         */
+        internal fun shouldIgnoreHint(errorCode: Int, hint: String?, alreadyIgnored: Boolean): Boolean =
+            !alreadyIgnored && hint == MimeTypes.APPLICATION_M3U8 && errorCode in NOT_A_PLAYLIST
+
+        private val NOT_A_PLAYLIST = setOf(
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+        )
 
         internal fun mimeHint(url: String): String? {
             val path = url.substringBefore('?').lowercase(Locale.ROOT)
