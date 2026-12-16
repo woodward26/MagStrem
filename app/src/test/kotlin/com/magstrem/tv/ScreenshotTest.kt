@@ -2813,6 +2813,39 @@ class ScreenshotTest {
     }
 
     /**
+     * The side menu opens as a panel over the screen: every section with its icon and name, the one under the remote
+     * filled. It starts on the section on screen; Right closes it and returns to the screen.
+     */
+    @Test fun `side menu - Left opens a panel with every section named, Right returns to the screen`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        val dp = compose.density.density * com.magstrem.core.model.ScreenDensity.STANDARD.scale
+        var guard = 0
+        while (!isRailItem(focusedNode()) && guard++ < 8) { press(Key.DirectionLeft); Thread.sleep(200); compose.waitForIdle() }
+        val item = focusedNode()
+        check(isRailItem(item)) { "Left should reach the side menu, got ${focused()}" }
+        assertWithMessage("the menu opens on the section on screen").that(item.label()).isEqualTo("Live guide")
+        // A panel row wide enough for the name beside the icon, every section listed.
+        assertWithMessage("menu row width ${item.boundsInRoot.width}").that(item.boundsInRoot.width).isGreaterThan(180f * dp)
+        val rows = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Focused)).fetchSemanticsNodes().filter { isRailItem(it) }
+        assertWithMessage("menu rows: ${rows.map { it.label() }}").that(rows.map { it.label() }).containsAtLeastElementsIn(rail)
+        assertWithMessage("rows fully on screen").that(rows.all { it.boundsInRoot.left >= 0f && it.boundsInRoot.top >= 0f && it.boundsInRoot.bottom <= 1080f }).isTrue()
+        Thread.sleep(400); compose.waitForIdle()
+        shot("57-side-menu-open")
+        press(Key.DirectionDown)
+        Thread.sleep(300); compose.waitForIdle()
+        assertThat(focusedNode().label()).isEqualTo("Sports")
+        press(Key.DirectionUp)
+        press(Key.DirectionRight)
+        Thread.sleep(500); compose.waitForIdle()
+        check(!isRailItem(focusedNode())) { "Right should return to the screen, got ${focused()}" }
+        waitFor("Live TV")
+    }
+
+    /**
      * A settings write while a channel plays: run off the test's main thread and waited for there, so the player's own
      * work on the main thread is never stuck behind the write (blocking it with runBlocking can deadlock the test).
      */

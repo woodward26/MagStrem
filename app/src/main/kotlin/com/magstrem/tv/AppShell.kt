@@ -1,15 +1,11 @@
 package com.magstrem.tv
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentWidth
 import com.magstrem.core.designsystem.MagMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -52,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.navigation.NavDestination
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -68,26 +65,26 @@ import java.time.format.FormatStyle
 
 internal data class RailItem(val label: String, val icon: ImageVector, val route: Any, val matches: (NavDestination?) -> Boolean)
 
-internal val RailCollapsed = 56.dp
 /**
  * The app's own left margin, under each screen's: the rail is hidden while the screen has the remote, so nothing is set
  * aside for it. None when screens use the whole width (screens then keep only [com.magstrem.core.designsystem.Spacing]'s
  * small edge).
  */
 internal val ContentStart: androidx.compose.ui.unit.Dp get() = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) 0.dp else 28.dp
-private val RailScrimWidth = 180.dp
-private val RailItemHeight = 34.dp
+/** The open menu: a panel this wide with every section's icon and name. */
+private val RailPanelWidth = 236.dp
+/** The shade behind the open menu reaches this far across the screen. */
+private val RailScrimWidth = 560.dp
+private val RailItemHeight = 42.dp
 private val RailItemGap = 4.dp
-private val RailGlassWidth = 42.dp
-private val RailGlassShape = RoundedCornerShape(21.dp)
-private val RailLabelShape = RoundedCornerShape(10.dp)
+private val RailPanelShape = RoundedCornerShape(20.dp)
+private val RailItemShape = RoundedCornerShape(12.dp)
 
 /**
- * Side rail: a floating glass capsule of icons (the same glass as the player's panel) that never widens and never
- * covers the screen. The item under the
- * remote shows its name in a small label beside it, and the section on screen keeps an amber marker that
- * slides between items. Entering the rail always lands on the current section's item, so Left then OK never
- * jumps somewhere unexpected.
+ * The side menu. Out of sight while the screen has the remote; Left at the screen's edge opens it over the screen as a
+ * panel listing every section with its icon and name, the one under the remote filled, the section on screen marked
+ * with a bar. Entering the menu always lands on the current section, so Left then OK never jumps somewhere
+ * unexpected; Right (or choosing a section) closes it and hands the remote back to the screen.
  */
 @Composable
 internal fun SideRail(
@@ -106,17 +103,16 @@ internal fun SideRail(
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
     val marker by animateDpAsState((RailItemHeight + RailItemGap) * current.coerceAtLeast(0), MagMotion.spring(), label = "marker")
-    // Out of sight while the screen has the remote; Left at the screen's edge slides it back in over the screen.
-    // It stays in place for focus (just off the left edge), so Left still finds it.
+    // It stays in place for focus while hidden (just off the left edge), so Left still finds it.
     val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f, MagMotion.quick(), label = "rail")
-    // A shade behind the open rail, so its icons and labels read over whatever the screen shows there.
+    // A shade behind the open menu, so it reads as a layer over the screen and its names stay clear of the picture.
     if (reveal > 0f) Box(
         Modifier.width(RailScrimWidth).fillMaxHeight().graphicsLayer { alpha = reveal }
-            .background(Brush.horizontalGradient(listOf(MagColors.Background.copy(alpha = 0.92f), MagColors.Background.copy(alpha = 0.6f), Color.Transparent))),
+            .background(Brush.horizontalGradient(listOf(MagColors.Background.copy(alpha = 0.9f), MagColors.Background.copy(alpha = 0.55f), Color.Transparent))),
     )
     Box(
         modifier
-            .width(RailCollapsed)
+            .width(RailPanelWidth + 24.dp)
             .fillMaxHeight()
             .graphicsLayer { translationX = -size.width * (1f - reveal); alpha = reveal }
             .onFocusChanged { onFocusChange(it.hasFocus) }
@@ -127,52 +123,49 @@ internal fun SideRail(
         Modifier
             // Centred on the screen's height, so the remote's reach is the same up and down.
             .align(Alignment.CenterStart)
-            .padding(start = 7.dp)
-            // A capsule as tall as its icons, painted, not clipped: the focused item's name and lift reach past its edge.
-            .width(RailGlassWidth)
-            .background(MagColors.Glass, RailGlassShape)
-            .border(1.dp, MagColors.Line, RailGlassShape)
-            .padding(horizontal = 4.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(start = 12.dp)
+            .width(RailPanelWidth)
+            .background(MagColors.S2.copy(alpha = 0.97f), RailPanelShape)
+            .border(1.dp, MagColors.Line, RailPanelShape)
+            .padding(horizontal = 10.dp, vertical = 14.dp),
     ) {
-        Box(
-            Modifier.padding(top = 2.dp, bottom = 12.dp).size(18.dp)
-                .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(MagColors.AccentLight, MagColors.Sky, MagColors.AccentDeep), center = Offset(18f, 14f), radius = 40f)),
-        )
+        // The app's mark and name at the top of the panel.
+        Row(Modifier.padding(start = 12.dp, top = 2.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(18.dp)
+                    .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
+                    .background(Brush.radialGradient(listOf(MagColors.AccentLight, MagColors.Sky, MagColors.AccentDeep), center = Offset(18f, 14f), radius = 40f)),
+            )
+            Text("MagStrem", style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.Text, maxLines = 1)
+        }
         Box {
-            // Read in the layout phase: the marker glides without recomposing the rail on every frame.
-            if (current >= 0) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 8.dp).roundToPx()) }.size(width = 2.dp, height = RailItemHeight - 16.dp).clip(RoundedCornerShape(1.dp)).background(MagColors.Sky))
+            // Read in the layout phase: the marker glides without recomposing the menu on every frame.
+            if (current >= 0) Box(
+                Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 11.dp).roundToPx()) }
+                    .size(width = 3.dp, height = RailItemHeight - 22.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.Sky),
+            )
             Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
                 items.forEachIndexed { i, item ->
                     val source = remember { MutableInteractionSource() }
                     val focused by source.collectIsFocusedAsState()
-                    Box(Modifier.fillMaxWidth().height(RailItemHeight)) {
-                        MagFocusSurface(
-                            onClick = { onSelect(item) },
-                            shape = RoundedCornerShape(9.dp),
-                            border = null,
-                            focusedScale = com.magstrem.core.designsystem.FocusSpec.CARD_SCALE,
-                            container = if (i == current) MagColors.overlay(0.10f) else Color.Transparent,
-                            interactionSource = source,
-                            modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i])
-                                .focusProperties { if (screen != null) right = screen },
-                        ) {
-                            Icon(
-                                item.icon, contentDescription = item.label, modifier = Modifier.align(Alignment.Center).size(16.dp),
-                                tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> MagColors.Mute },
-                            )
-                        }
-                        // The name of the focused item, beside the rail. A label, not a panel: nothing slides over the screen.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = focused,
-                            modifier = Modifier.align(Alignment.CenterStart).wrapContentWidth(Alignment.Start, unbounded = true).offset(x = 48.dp),
-                            enter = fadeIn(MagMotion.quick()) + slideInHorizontally(MagMotion.spring()) { -it / 3 },
-                            exit = fadeOut(MagMotion.quick()),
-                        ) {
+                    MagFocusSurface(
+                        onClick = { onSelect(item) },
+                        shape = RailItemShape,
+                        border = null,
+                        focusedScale = 1.03f,
+                        container = if (i == current) MagColors.overlay(0.08f) else Color.Transparent,
+                        interactionSource = source,
+                        modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i])
+                            .focusProperties { if (screen != null) right = screen },
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            val tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> MagColors.TextSecondary }
+                            // The section's name is said once, from the icon; the written name repeats it for the eye only.
+                            Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = tint)
                             Text(
-                                item.label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Text,
-                                modifier = Modifier.clip(RailLabelShape).background(MagColors.Glass).border(1.dp, MagColors.Line, RailLabelShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                                item.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
+                                color = tint, modifier = Modifier.clearAndSetSemantics { },
                             )
                         }
                     }
