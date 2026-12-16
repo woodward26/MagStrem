@@ -7,6 +7,36 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.83.0 (2026-12-16): MultiView 2.0 — films, series and live channels together
+
+- **MultiView windows play films and episodes as well as live channels.** Each window holds a live channel or a title
+  from the viewer's own sources (media servers, Stremio add-ons). The device ceiling is unchanged (the planner decides
+  how many windows the TV can run); only the audio window is unmuted.
+- **Titles keep their place.** A film or episode opens where it was left (Continue Watching) and saves its place every
+  10 s while playing, on pause, and when its window is changed, closed or MultiView is left. A refresh reopens it 2 s
+  before where it was.
+- **Window menu** (hold OK on a window): for a title, a progress bar with the time and length, then −10 s,
+  Pause / Play and +10 s (it opens on Pause / Play), "Change title" and "Refresh (keeps your place)". A live window
+  says "Live · seeking is off" and offers "Refresh window". The focused title window shows its progress under its name.
+  The remote's Play/Pause, Rewind and Fast-forward act on a focused title window.
+- **Refresh live** (top bar, when any live window is open) reconnects every live window; films and episodes are not
+  touched.
+- **Picker** ("Add to MultiView"): tabs Recent, Sports, All channels, **Movies & series** (titles in progress, with
+  where each resumes) and **Search** (channels, films and series from one field). The channel tabs gain a **"Find a
+  channel" bar** (every word in the name, any case, accents ignored, or the start of a channel number). A series opens
+  to its seasons, a season to its episodes; Left or Back goes up a level.
+- **From the film player:** a "MultiView" button opens MultiView with the film in the first window at its current
+  position (standard player; not in the mpv player yet).
+- Our own design, asked for after a user shared another app's release notes; nothing of that app's look or name used.
+- Tests: MultiViewTitlesTest (seek bounds, progress, clock, refresh point, save cadence, live-only refresh) and four new
+  MultiViewPickingTest cases (channel search bar, title lines, series opening, episode order). A new UI test, backed
+  by a demo add-on with a streamable film: the live window menu; the channel search bar finds BBC One only; Movies &
+  series shows the half-watched film "Resumes at 42:18"; Search finds it; picked, it opens at 42:18 in the window; the
+  menu opens on Play with −10 s / +10 s; +10 s moves it to 42:28; refresh reopens at 42:26; leaving MultiView saves
+  42:26 to Continue Watching. The existing picker test passes with the renamed title.
+- Gate (local): all app unit and UI tests (92) pass in one full run; core:playback 92 and feature:livetv 35 pass. The
+  other changed module (feature:vod) compiles; it has no unit tests. Not run on a TV.
+
 ## 0.82.0 (2026-12-16): the side menu opens as a panel with every section named
 
 - **Side menu:** Left at a screen's edge now opens the menu as a panel over the screen: the app's mark and name at the
