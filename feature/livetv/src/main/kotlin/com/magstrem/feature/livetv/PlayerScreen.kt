@@ -315,6 +315,11 @@ fun PlayerScreen(
     // the channel on). A press leaves as before, keeping the picture in the guide's window.
     val backHold = remember { com.magstrem.core.designsystem.BackHold() }
     fun cleanPicture() = voicePick.isEmpty() && !backLayers.hasOpen && ui.numericPending == null && panel == Panel.NONE && !hudVisible && !fanOpen
+    // A score ticker shown over the channel steps aside while anything of the player's own is on the picture.
+    val tickerOverlay = com.magstrem.core.designsystem.LocalPlayerOverlay.current
+    val covering = !cleanPicture() || bannerVisible
+    androidx.compose.runtime.SideEffect { tickerOverlay.covering = covering }
+    androidx.compose.runtime.DisposableEffect(tickerOverlay) { onDispose { tickerOverlay.covering = false } }
     fun stopAndLeave() = onExit()
 
     CompositionLocalProvider(LocalBackLayers provides backLayers) {
