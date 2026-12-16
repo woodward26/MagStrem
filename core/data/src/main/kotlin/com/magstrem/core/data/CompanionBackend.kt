@@ -129,7 +129,7 @@ class CompanionBackend @Inject constructor(
                 add(option("timeshiftMinutes", "Pause & rewind live TV", s.timeshiftMinutes.toString(), listOf(0, 15, 30, 60, 120).map { "$it" to if (it == 0) "Off" else "$it min" }))
                 add(option("frameRateMode", "Match refresh rate", s.frameRateMode.name, FrameRateMode.entries.map { it.name to it.label }))
                 add(option("subtitleSize", "Subtitle size", s.subtitleStyle.size.name, SubtitleSize.entries.map { it.name to it.label }))
-                add(option("autoPlayLastChannel", "Resume last channel on launch", onOff(s.autoPlayLastChannel), ON_OFF))
+                add(option("startUp", "When the app opens", s.startUp.name, com.magstrem.core.model.StartUp.entries.map { it.name to it.label }))
                 add(option("autoFailover", "Automatic failover", onOff(s.autoFailover), ON_OFF))
                 add(option("groupVariants", "Group stream versions", onOff(s.groupVariants), ON_OFF))
                 add(option("privateViewing", "Private viewing", onOff(s.privateViewing), ON_OFF))
@@ -160,7 +160,7 @@ class CompanionBackend @Inject constructor(
                 val size = SubtitleSize.entries.firstOrNull { it.name == value } ?: throw IllegalArgumentException("Invalid value")
                 settings.setSubtitleStyle(settings.current().subtitleStyle.copy(size = size))
             }
-            "autoPlayLastChannel" -> settings.setAutoPlayLast(bool())
+            "startUp" -> settings.setStartUp(com.magstrem.core.model.StartUp.entries.firstOrNull { it.name == value } ?: throw IllegalArgumentException("Invalid value"))
             "autoFailover" -> settings.setAutoFailover(bool())
             "groupVariants" -> settings.setGroupVariants(bool())
             "privateViewing" -> settings.setPrivateViewing(bool())

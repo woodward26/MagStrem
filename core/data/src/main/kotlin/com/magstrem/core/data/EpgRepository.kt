@@ -432,6 +432,19 @@ class EpgRepository @Inject constructor(
         }
     }
 
+    /** Programmes already shown that can still be watched from their channel's catch-up archive, newest first. */
+    suspend fun searchCatchup(query: String, limit: Int = 40): List<ProgrammeHit> = withContext(io) {
+        val q = query.trim().replace("%", "")
+        if (q.length < 2) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        epgDao.searchCatchupProgrammes(q, now, limit, profiles.activeId()).map {
+            ProgrammeHit(
+                it.channelDbId, it.channelName, it.channelNumber, it.logoUrl, EpgProgramme(it.remoteId, it.startMillis, it.stopMillis, it.title, it.subTitle),
+                catchupKey = com.magstrem.core.model.MediaKey.catchup(it.playlistId, it.remoteId, it.startMillis, it.stopMillis).encode(),
+            )
+        }
+    }
+
     suspend fun searchGuideChannels(query: String, limit: Int = 50): List<EpgChannelOption> = withContext(io) {
         epgDao.searchChannels(query.trim().replace("%", ""), limit).map {
             EpgChannelOption(it.sourceId, it.xmltvId, it.displayNames.substringBefore('\n').ifBlank { it.xmltvId }, it.iconUrl)

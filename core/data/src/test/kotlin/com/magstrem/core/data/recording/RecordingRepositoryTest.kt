@@ -202,6 +202,66 @@ ${server.url("/hls/index.m3u8")}
         assertThat(file.exists()).isFalse()
     }
 
+    @Test fun `watching a channel being recorded plays from the recording's connection`() = runBlocking<Unit> {
+        val (one, two) = load()
+        val id = (repo.recordNow(one, "Live test", minutes = 1) as ScheduleResult.Scheduled).recording.id
+        var offset = 0L
+        engine.clock = { System.currentTimeMillis() + offset }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            engine.tick(scope)
+            withTimeout(10_000) { while ((db.recordingDao().get(id)?.bytes ?: 0) == 0L) delay(10) }
+            // Another channel is not being recorded: nothing to share.
+            assertThat(engine.share(two.playlistId, "no-such-channel", 60_000)).isNull()
+            val watch = engine.share(one.playlistId, one.remoteId, 60_000)!!
+            assertThat(watch.recordingId).isEqualTo(id)
+            // The window starts from what the file already holds, so it is playable at once.
+            val ready = withTimeout(10_000) { watch.status.first { it is SharedWatchState.Ready && it.bufferedMs >= 4_000 } }
+            assertThat(ready).isInstanceOf(SharedWatchState.Ready::class.java)
+            val text = watch.playlist.readText()
+            assertThat(text).contains("#EXTINF")
+            assertThat(text).doesNotContain("#EXT-X-ENDLIST")
+            assertThat(text).doesNotContain("http") // local segments only, never the provider's address
+
+            // The recording ends: the viewer is told to go back to the provider; the window is marked finished.
+            offset = 2 * 60_000
+            withTimeout(10_000) { watch.status.first { it == SharedWatchState.Ended } }
+            withTimeout(10_000) { while (engine.active.value.isNotEmpty()) delay(10) }
+            assertThat(watch.playlist.readText()).contains("#EXT-X-ENDLIST")
+            engine.unshare(watch)
+            assertThat(watch.playlist.parentFile!!.listFiles().orEmpty()).isEmpty()
+        } finally {
+            scope.cancel()
+        }
+        assertThat(db.recordingDao().get(id)!!.state).isEqualTo(RecordingState.COMPLETED.name)
+    }
+
+    @Test fun `a viewer leaving the channel stops the shared window and the recording carries on`() = runBlocking<Unit> {
+        val (one) = load()
+        val id = (repo.recordNow(one, "Live test", minutes = 1) as ScheduleResult.Scheduled).recording.id
+        var offset = 0L
+        engine.clock = { System.currentTimeMillis() + offset }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            engine.tick(scope)
+            withTimeout(10_000) { while ((db.recordingDao().get(id)?.bytes ?: 0) == 0L) delay(10) }
+            val watch = engine.share(one.playlistId, one.remoteId, 60_000)!!
+            withTimeout(10_000) { watch.status.first { it is SharedWatchState.Ready } }
+            engine.unshare(watch)
+            assertThat(watch.status.value).isEqualTo(SharedWatchState.Ended)
+            assertThat(watch.playlist.parentFile!!.listFiles().orEmpty()).isEmpty()
+            val before = db.recordingDao().get(id)!!.bytes
+            withTimeout(10_000) { while (db.recordingDao().get(id)!!.bytes <= before) delay(10) }
+            assertThat(engine.active.value).containsExactly(id)
+            offset = 2 * 60_000
+            withTimeout(10_000) { while (engine.active.value.isNotEmpty()) delay(10) }
+        } finally {
+            scope.cancel()
+        }
+        // Nothing was written into the window after the viewer left.
+        assertThat(File(StorageLocations(context).timeshiftDir(), "rec$id").listFiles().orEmpty()).isEmpty()
+    }
+
     @Test fun `HLS channels fail with a clear reason`() = runBlocking {
         val hls = load().first { it.name == "Hls Channel" }
         val id = (repo.recordNow(hls, null, minutes = 1) as ScheduleResult.Scheduled).recording.id

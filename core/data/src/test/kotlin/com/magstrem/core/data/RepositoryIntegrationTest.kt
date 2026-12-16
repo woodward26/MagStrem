@@ -122,14 +122,19 @@ class RepositoryIntegrationTest {
 
     private fun xmltvTime(ms: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
 
-    private fun guide(): String {
+    /** [past]: also two programmes shown earlier today on CNN (inside a three-day catch-up archive). */
+    private fun guide(past: Boolean = false): String {
         val now = System.currentTimeMillis()
+        val earlier = if (!past) "" else
+            """<programme start="${xmltvTime(now - 5 * 3_600_000)}" stop="${xmltvTime(now - 4 * 3_600_000)}" channel="CNN.us"><title>Early Brief</title></programme>""" +
+                """<programme start="${xmltvTime(now - 3 * 3_600_000)}" stop="${xmltvTime(now - 2 * 3_600_000)}" channel="CNN.us"><title>Morning Brief</title></programme>"""
         return """<tv>
             <channel id="CNN.us"><display-name>CNN</display-name></channel>
             <channel id="BBCNews.uk"><display-name>BBC News</display-name></channel>
             <programme start="${xmltvTime(now - 600_000)}" stop="${xmltvTime(now + 600_000)}" channel="CNN.us"><title>Newsroom</title></programme>
             <programme start="${xmltvTime(now + 600_000)}" stop="${xmltvTime(now + 1_200_000)}" channel="CNN.us"><title>Later</title></programme>
             <programme start="${xmltvTime(now - 600_000)}" stop="${xmltvTime(now + 600_000)}" channel="BBCNews.uk"><title>BBC Bulletin</title><desc>Headlines, then the weather.</desc></programme>
+            $earlier
         </tv>"""
     }
 
@@ -434,6 +439,21 @@ class RepositoryIntegrationTest {
         // Outside the archive, or a channel without one: refused.
         assertThat(runCatching { channels.catchupRequest(id, "11", start - 5 * 86_400_000L, start) }.isFailure).isTrue()
         assertThat(runCatching { channels.catchupRequest(id, "12", start, start + 60_000) }.isFailure).isTrue()
+    }
+
+    @Test fun `programme search finds what a channel's catch-up archive still holds`() = runBlocking<Unit> {
+        xmltvBody = guide(past = true)
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        assertThat(playlists.refresh(id)).isInstanceOf(RefreshOutcome.Success::class.java)
+        epg.refreshAll()
+        val hits = epg.searchCatchup("brief")
+        assertThat(hits.map { it.programme.title }).containsExactly("Morning Brief", "Early Brief").inOrder() // newest first
+        val key = com.magstrem.core.model.MediaKey.decode(hits.first().catchupKey!!)
+        assertThat(key?.sourceId).isEqualTo(com.magstrem.core.model.MediaKey.CATCHUP_SOURCE)
+        // On now or still to come: not catch-up; and the upcoming search leaves past programmes out.
+        assertThat(epg.searchCatchup("newsroom")).isEmpty()
+        assertThat(epg.searchProgrammes("brief")).isEmpty()
+        assertThat(epg.searchProgrammes("newsroom").map { it.programme.title }).containsExactly("Newsroom")
     }
 
     @Test fun `guide from the store needs no network, the panel fills the rest and a failed answer is left out to retry`() = runBlocking<Unit> {

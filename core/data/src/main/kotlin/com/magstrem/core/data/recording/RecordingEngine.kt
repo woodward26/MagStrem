@@ -10,6 +10,7 @@ import com.magstrem.core.data.forStreaming
 import com.magstrem.core.database.RecordingDao
 import com.magstrem.core.database.RecordingEntity
 import com.magstrem.core.model.RecordingState
+import com.magstrem.data.recording.HlsRing
 import com.magstrem.data.recording.PlannedRecording
 import com.magstrem.data.recording.RecordingPlanner
 import com.magstrem.data.recording.StreamRecorder
@@ -64,7 +65,9 @@ class RecordingEngine @Inject constructor(
     internal var retryDelayMs = 5_000L
     internal var progressIntervalMs = 5_000L
 
-    private class Handle(@Volatile var until: Long) {
+    private class Handle(@Volatile var until: Long, val playlistId: Long, val remoteId: String) {
+        /** A viewer watching this channel from this recording's connection (see [share]). */
+        @Volatile var mirror: Mirror? = null
         @Volatile var stopped = false
         @Volatile var stopReason: String? = null
         @Volatile var recorder: StreamRecorder? = null
@@ -75,6 +78,60 @@ class RecordingEngine @Inject constructor(
             stopped = true
             recorder?.stop()
             call?.cancel()
+        }
+    }
+
+    /**
+     * The recording's stream, also cut into a rolling local HLS window for the live player. It starts with the
+     * last [SEED_MS] already in the file, so there is a picture at once, and then follows every packet the
+     * recording receives. Fed on the recording's own thread, in order; closed by the viewer or when the
+     * recording ends.
+     */
+    private class Mirror(val watch: SharedWatch, dir: File, windowMs: Long) {
+        private val ring = HlsRing(dir, windowMs, MIRROR_MAX_BYTES)
+        private val segmenter = TsSegmenter(2_000) { seg ->
+            ring.add(seg)
+            watch.state.value = SharedWatchState.Ready(ring.durationMs)
+        }
+        @Volatile var seeded = false
+        private var closed = false
+
+        @Synchronized fun feed(b: ByteArray, off: Int, len: Int) {
+            if (!closed) runCatching { segmenter.feed(b, off, len) }
+        }
+
+        /** The last [SEED_MS] of [file] (whole packets: the file only ever holds whole ones), as a start. */
+        fun seed(file: File, bytes: Long, recordedMs: Long) {
+            seeded = true
+            val length = file.length() - file.length() % TS_PACKET
+            if (length <= 0) return
+            val want = if (recordedMs > 0) bytes * SEED_MS / recordedMs else SEED_MIN_BYTES
+            val tail = (want.coerceIn(SEED_MIN_BYTES, SEED_MAX_BYTES).coerceAtMost(length) / TS_PACKET) * TS_PACKET
+            runCatching {
+                java.io.RandomAccessFile(file, "r").use { raf ->
+                    raf.seek(length - tail)
+                    val buf = ByteArray(256 * 1024)
+                    var left = tail
+                    while (left > 0) {
+                        val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                        if (n <= 0) break
+                        feed(buf, 0, n)
+                        left -= n
+                    }
+                }
+            }
+        }
+
+        @Synchronized fun end() {
+            if (closed) return
+            runCatching { segmenter.finish(); ring.end() }
+            watch.state.value = SharedWatchState.Ended
+        }
+
+        @Synchronized fun close() {
+            closed = true
+            ring.clear()
+            if (watch.state.value !is SharedWatchState.Ended) watch.state.value = SharedWatchState.Ended
         }
     }
 
@@ -104,6 +161,34 @@ class RecordingEngine @Inject constructor(
         RecordingPlanner.nextWake(planned, now)
     }
 
+    /**
+     * Watching a channel this engine is recording right now: rather than a second provider connection, the player
+     * plays a local live window fed from the recording's connection ([SharedWatch.playlist], once
+     * [SharedWatchState.Ready]). Null when the channel is not being recorded. [windowMs]: how far back the viewer
+     * can rewind. Hand it back with [unshare] when the player leaves the channel.
+     */
+    fun share(playlistId: Long, remoteId: String, windowMs: Long): SharedWatch? {
+        val (id, handle) = running.entries.firstOrNull { (_, h) -> h.playlistId == playlistId && h.remoteId == remoteId && !h.stopped }
+            ?.let { it.key to it.value } ?: return null
+        synchronized(handle) {
+            handle.mirror?.let { old -> old.close(); handle.mirror = null }
+            val dir = File(storage.timeshiftDir(), "rec$id")
+            val watch = SharedWatch(id, File(dir, "live.m3u8"))
+            handle.mirror = Mirror(watch, dir, windowMs.coerceAtLeast(MIN_MIRROR_WINDOW_MS))
+            return watch
+        }
+    }
+
+    /** The viewer left the channel: stop cutting the recording into the local window and delete it. */
+    fun unshare(watch: SharedWatch) {
+        val handle = running[watch.recordingId]
+        if (handle != null) synchronized(handle) {
+            handle.mirror?.takeIf { it.watch === watch }?.let { it.close(); handle.mirror = null }
+        }
+        // The recording finished already (its window was left to play out): delete what is left of it.
+        if (handle == null) runCatching { watch.playlist.parentFile?.listFiles()?.forEach { it.delete() } }
+    }
+
     /** Stops one job and waits until its file is closed (before the file is deleted, for example). */
     suspend fun stop(id: Long) {
         val handle = running[id] ?: return
@@ -119,7 +204,7 @@ class RecordingEngine @Inject constructor(
     }
 
     private fun start(scope: CoroutineScope, row: RecordingEntity) {
-        val handle = Handle(row.stopMillis + row.postPaddingMs)
+        val handle = Handle(row.stopMillis + row.postPaddingMs, row.playlistId, row.channelRemoteId)
         running[row.id] = handle
         _active.update { it + row.id }
         handle.job = scope.launch(io) {
@@ -157,8 +242,11 @@ class RecordingEngine @Inject constructor(
                                 if (handle.stopped) recorder.stop()
                                 // Whole packets only, so a reconnect appended to the file starts on a packet boundary.
                                 val aligner = TsPacketAligner { b, off, len ->
+                                    // A viewer just asked to watch: start their window from what is already in the file.
+                                    handle.mirror?.takeIf { !it.seeded }?.let { m -> out.flush(); m.seed(file, bytes, recordedMs) }
                                     out.write(b, off, len)
                                     segmenter.feed(b, off, len)
+                                    handle.mirror?.feed(b, off, len)
                                     bytes += len
                                 }
                                 recorder.copy(response.body.byteStream()) { b, n ->
@@ -192,6 +280,8 @@ class RecordingEngine @Inject constructor(
                 lastError = Redaction.text(e.message ?: e.javaClass.simpleName)
             } finally {
                 withContext(NonCancellable) {
+                    // A viewer watching from this recording goes back to the provider (its window plays out first).
+                    synchronized(handle) { handle.mirror?.end() }
                     finalize(row.id, bytes, recordedMs, handle.stopReason ?: lastError)
                     running.remove(row.id)
                     _active.update { it - row.id }
@@ -225,7 +315,30 @@ class RecordingEngine @Inject constructor(
         private const val TAG = "MagDvr"
         const val UNSUPPORTED = "Recording needs a direct MPEG-TS stream; this channel is HLS/DASH"
         private const val MIN_FREE_BYTES = 200L * 1024 * 1024
+        private const val TS_PACKET = 188L
+        /** How much of the recording a viewer's window starts with. */
+        private const val SEED_MS = 30_000L
+        private const val SEED_MIN_BYTES = 1L * 1024 * 1024
+        private const val SEED_MAX_BYTES = 48L * 1024 * 1024
+        private const val MIN_MIRROR_WINDOW_MS = 60_000L
+        private const val MIRROR_MAX_BYTES = 4L * 1024 * 1024 * 1024
 
         fun RecordingEntity.toPlanned() = PlannedRecording(id, playlistId, channelRemoteId, startMillis, stopMillis, prePaddingMs, postPaddingMs, episode)
     }
+}
+
+/** What a [SharedWatch] can be played from yet. */
+sealed interface SharedWatchState {
+    /** Waiting for the recording's first packets. */
+    data object Starting : SharedWatchState
+    /** [bufferedMs] of the channel are in the local window. */
+    data class Ready(val bufferedMs: Long) : SharedWatchState
+    /** The recording finished (or the watch was handed back): play the channel from the provider again. */
+    data object Ended : SharedWatchState
+}
+
+/** A channel watched from the connection of a recording in progress (see [RecordingEngine.share]). */
+class SharedWatch internal constructor(val recordingId: Long, val playlist: File) {
+    internal val state = MutableStateFlow<SharedWatchState>(SharedWatchState.Starting)
+    val status: StateFlow<SharedWatchState> = state.asStateFlow()
 }
