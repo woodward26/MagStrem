@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,7 @@ import com.magstrem.core.designsystem.AmbientBackground
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.LocalMagAccent
 import com.magstrem.core.designsystem.MagButton
+import com.magstrem.core.designsystem.PillShape
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.MagIcons
@@ -689,29 +691,85 @@ private fun LazyListScope.aboutPane(a: SettingsActions) {
 }
 
 /**
- * Updates: what the background check found (it runs once, well after launch), and a re-check. A newer version shows
- * its page as a QR code to open on a phone; the TV never downloads or installs anything itself.
+ * Updates: what the background check found (it runs once, well after launch), and a re-check. A newer version can be
+ * downloaded and installed from here (the file is checked first, then Android's installer takes over and the app
+ * closes); its page stays as a QR code for installing from a phone instead.
  */
 @Composable
 private fun UpdateRow(viewModel: SettingsViewModel = hiltViewModel()) {
     val status by viewModel.updateStatus.collectAsStateWithLifecycle()
+    val install by viewModel.updateInstall.collectAsStateWithLifecycle()
+    val ui by viewModel.state.collectAsStateWithLifecycle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val installed = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
     val (value, subtitle) = when (val st = status) {
-        null -> "Not checked" to "Checks the project's public release feed for a newer version. Nothing is installed by the app."
+        null -> "Not checked" to "Checks the project's public release feed for a newer version."
         com.magstrem.core.data.UpdateStatus.Checking -> "Checking…" to null
         is com.magstrem.core.data.UpdateStatus.Current -> "Up to date" to "Version ${st.version} is the latest."
         is com.magstrem.core.data.UpdateStatus.Unknown -> "Unknown" to st.reason
-        is com.magstrem.core.data.UpdateStatus.Available -> "Update available: v${st.version}" to "Scan the code with your phone to download it, then install it on this TV."
+        is com.magstrem.core.data.UpdateStatus.Available -> "Update available: v${st.version}" to
+            if (st.installable) "Install it from here, or scan the code to get it on your phone." else "Scan the code with your phone to download it, then install it on this TV."
     }
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingRow("Updates", value, { viewModel.checkForUpdates(installed) }, subtitle = subtitle)
         (status as? com.magstrem.core.data.UpdateStatus.Available)?.let { st ->
+            if (st.installable) UpdateInstallPanel(
+                st.version, install,
+                start = { viewModel.installUpdate(st) },
+                allow = { runCatching { ctx.startActivity(viewModel.updatePermissionIntent()) } },
+            )
             Row(Modifier.padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 QrCode(st.pageUrl, Modifier.size(160.dp))
                 Text(st.pageUrl, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 2)
             }
         }
+        SwitchRow(
+            "Install updates automatically", ui.settings.autoUpdate, { viewModel.toggleAutoUpdate() },
+            subtitle = "Downloads a new version by itself and offers it on Home. Where Android lets MagStrem update itself " +
+                "without asking, it installs while the app is closed and nothing is recording.",
+        )
+    }
+}
+
+/** One step at a time: the button to start, then what is happening, then (if needed) Android's permission page. */
+@Composable
+private fun UpdateInstallPanel(version: String, install: com.magstrem.core.data.UpdateInstall, start: () -> Unit, allow: () -> Unit) {
+    Column(Modifier.padding(start = 16.dp).testTag("update-install"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when (install) {
+            is com.magstrem.core.data.UpdateInstall.Downloading -> {
+                Text("Downloading v${install.version}… ${install.percent}%", style = MaterialTheme.typography.titleMedium)
+                UpdateProgress(install.percent / 100f)
+            }
+            is com.magstrem.core.data.UpdateInstall.Verifying -> Text("Checking the download…", style = MaterialTheme.typography.titleMedium)
+            is com.magstrem.core.data.UpdateInstall.Installing -> {
+                Text("Installing v${install.version}. Android may ask you to confirm; MagStrem closes while it updates.", style = MaterialTheme.typography.titleMedium)
+                // Android's screen left without an answer (Home pressed on it): ask again.
+                MagButton("Ask Android again", start)
+            }
+            is com.magstrem.core.data.UpdateInstall.NeedsPermission -> {
+                Text(
+                    "Android asks once that MagStrem be allowed to install apps. Turn it on, then press Back: the update installs.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                MagButton("Allow installs from MagStrem", allow)
+            }
+            is com.magstrem.core.data.UpdateInstall.Ready -> {
+                Text("v${install.version} is downloaded and checked. Installing closes MagStrem; open it again afterwards.", style = MaterialTheme.typography.bodyLarge)
+                MagButton("Install v${install.version} now", start)
+            }
+            is com.magstrem.core.data.UpdateInstall.Failed -> {
+                Text(install.reason, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
+                MagButton("Try again", start)
+            }
+            com.magstrem.core.data.UpdateInstall.Idle -> MagButton("Download and install v$version", start)
+        }
+    }
+}
+
+@Composable
+private fun UpdateProgress(fraction: Float) {
+    Box(Modifier.width(360.dp).height(6.dp).background(MagColors.overlay(0.16f), PillShape)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(MagColors.Accent, PillShape))
     }
 }
 

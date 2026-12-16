@@ -41,6 +41,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val playlists: PlaylistRepository,
     private val updates: com.magstrem.core.data.UpdateChecker,
+    private val updater: com.magstrem.core.data.AppUpdater,
     private val transfer: com.magstrem.core.data.DeviceTransfer,
     private val epg: EpgRepository,
     private val settingsRepo: SettingsRepository,
@@ -205,6 +206,12 @@ class SettingsViewModel @Inject constructor(
     val updateStatus = updates.status
 
     fun checkForUpdates(installed: String) = viewModelScope.launch { updates.check(installed) }
+
+    /** Installing from the TV: download, checks, Android's installer (it carries on if Settings is left). */
+    val updateInstall = updater.state
+    fun installUpdate(release: com.magstrem.core.data.UpdateStatus.Available) = updater.start(release, thenInstall = true)
+    fun updatePermissionIntent(): android.content.Intent = updater.permissionIntent()
+    fun toggleAutoUpdate() = viewModelScope.launch { settingsRepo.setAutoUpdate(!state.value.settings.autoUpdate) }
 
     fun cycleWatchingOk() = viewModelScope.launch {
         val all = com.magstrem.core.model.WatchingOk.entries
