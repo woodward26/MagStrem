@@ -116,6 +116,8 @@ class ScreenshotTest {
     @Inject lateinit var highlightsRepo: com.magstrem.core.data.highlights.HighlightsRepository
     @Inject lateinit var customTv: com.magstrem.core.data.customtv.CustomTvRepository
     @Inject lateinit var channelRepo: com.magstrem.core.data.ChannelRepository
+    @Inject lateinit var libraryRepo: com.magstrem.core.data.media.LibraryRepository
+    @Inject lateinit var progressRepo: com.magstrem.core.data.media.ProgressRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -1670,7 +1672,7 @@ class ScreenshotTest {
             press(Key.DirectionCenter)
         }
         openPicker()
-        waitFor("Select channel for MultiView", 5_000)
+        waitFor("Add to MultiView", 5_000)
         Thread.sleep(600); compose.waitForIdle()
         shot("32-multiview-picker")
         val groups = listOf("All", "Sports", "Entertainment", "Movies", "News", "Kids")
@@ -1692,15 +1694,118 @@ class ScreenshotTest {
         Thread.sleep(300); compose.waitForIdle()
         press(Key.DirectionLeft)
         Thread.sleep(600); compose.waitForIdle()
-        assertThat(compose.onAllNodesWithText("Select channel for MultiView").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Add to MultiView").fetchSemanticsNodes()).isEmpty()
         // Back from the picker closes it too, never MultiView itself.
         Thread.sleep(400); compose.waitForIdle()
         openPicker()
-        waitFor("Select channel for MultiView", 5_000)
+        waitFor("Add to MultiView", 5_000)
         press(Key.Back)
         Thread.sleep(600); compose.waitForIdle()
-        assertThat(compose.onAllNodesWithText("Select channel for MultiView").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Add to MultiView").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    /** From the guide: a channel full screen, its actions in the channel list, "Watch in MultiView"; ends on its window. */
+    private fun enterMultiView() {
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        okFullScreen()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(4500); compose.waitForIdle()
+        press(Key.DirectionLeft)
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
+        val focusedChannel = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitFor("Watch in MultiView", 5_000)
+        compose.onAllNodesWithText("Watch in MultiView").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun `multiview 2 - a film plays in a window from where it was left, with its own controls, search and the channel search bar`() {
+        seed()
+        // A film add-on whose film has a stream; the film is half-watched (Continue Watching at 42:18).
+        val night = runBlocking {
+            val id = mediaSources.addAddon(server.url("/night/manifest.json").toString())
+            val item = libraryRepo.item(com.magstrem.core.model.MediaKey(id, "movie|mv1"))
+            progressRepo.save(item, 2_538_000, 5_700_000, com.magstrem.data.mediaservers.PlaybackState.PROGRESS)
+            item
+        }
+        enterMultiView()
+        fun windowMenu() {
+            compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+            waitFor("Sound from this window", 5_000)
+        }
+        fun pickerOpen() = compose.onAllNodesWithText("Add to MultiView").fetchSemanticsNodes().isNotEmpty()
+        fun tab(name: String) {
+            // The tabs row hands focus to its first tab; Right walks to the one wanted, as on a remote.
+            compose.onAllNodesWithText(name).onFirst().requestFocus()
+            Thread.sleep(200); compose.waitForIdle()
+            repeat(5) { if (!focused().startsWith(name)) press(Key.DirectionRight) }
+            check(focused().startsWith(name)) { "the $name tab should have focus, got ${focused()}" }
+            press(Key.DirectionCenter)
+            Thread.sleep(400); compose.waitForIdle()
+        }
+        // A live window's menu: no seeking, a refresh, and the picker.
+        windowMenu()
+        waitFor("Live · seeking is off", 5_000)
+        assertThat(compose.onAllNodesWithText("Refresh window").fetchSemanticsNodes()).isNotEmpty()
+        compose.onAllNodesWithText("Change channel").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Add to MultiView", 5_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // The channel search bar: "bbc" leaves BBC One.
+        tab("All channels")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextReplacement("bbc")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Disney Channel").fetchSemanticsNodes().isEmpty() }
+        assertThat(compose.onAllNodesWithText("BBC One").fetchSemanticsNodes()).isNotEmpty()
+        shot("58-multiview-find-channel")
+        // Movies & series: what is in progress, and where it picks up.
+        tab("Movies & series")
+        waitFor("Resumes at 42:18", 10_000)
+        shot("59-multiview-in-progress")
+        // Search: one field for channels, films and series.
+        tab("Search")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst().performTextReplacement("night")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Night Train (2021)").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(400); compose.waitForIdle()
+        shot("60-multiview-search")
+        // The film from the results: it opens in the window at its saved place.
+        compose.onAllNodesWithText("Night Train (2021)").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !pickerOpen() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // Its menu: how far through, −10 s, Pause / Play, +10 s; a refresh keeps the place.
+        windowMenu()
+        waitFor("Change title", 5_000)
+        waitFor("42:18", 5_000)
+        for (b in listOf("−10 s", "+10 s", "Refresh (keeps your place)")) assertThat(compose.onAllNodesWithText(b).fetchSemanticsNodes()).isNotEmpty()
+        compose.waitUntil(5_000) { focused().startsWith("Pause") || focused().startsWith("Play") }
+        assertThat(compose.onAllNodesWithText("Live · seeking is off").fetchSemanticsNodes()).isEmpty()
+        shot("61-multiview-film-menu")
+        compose.onAllNodesWithText("+10 s").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("42:28", 5_000)
+        compose.onAllNodesWithText("Refresh (keeps your place)").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Change title").fetchSemanticsNodes().isEmpty() }
+        // Reopened two seconds back, so nothing is missed.
+        Thread.sleep(800); compose.waitForIdle()
+        windowMenu()
+        waitFor("42:26", 5_000)
+        // Leaving MultiView saves the place to Continue Watching.
+        press(Key.Back)
+        Thread.sleep(400); compose.waitForIdle()
+        press(Key.Back)
+        compose.waitUntil(20_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val saved = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { progressRepo.resolve(night) }
+            saved != null && saved.positionMs in 2_545_000L..2_548_000L
+        }
     }
 
     @Test fun `backup source - a stream answering 404 switches to the same channel from another playlist, inside the player`() {

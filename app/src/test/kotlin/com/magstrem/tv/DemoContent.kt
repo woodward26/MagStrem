@@ -151,6 +151,14 @@ object DemoContent {
         "resources":["catalog","meta"],"types":["movie"],"idPrefixes":["sr"],
         "catalogs":[{"type":"movie","id":"replays","name":"Sports Replays"}]}"""
 
+    /** A film add-on whose one film has a stream (it keeps loading), for MultiView's film windows. */
+    private const val nightManifest = """{"id":"org.magstrem.demonight","version":"1.0.0","name":"Demo Night","description":"A playable film for screenshots",
+        "resources":["catalog","meta","stream"],"types":["movie"],"idPrefixes":["mv"],
+        "catalogs":[{"type":"movie","id":"night","name":"Night films","extra":[{"name":"search"}],"extraSupported":["search"]}]}"""
+
+    private fun nightJson(base: String) =
+        """{"id":"mv1","type":"movie","name":"Night Train","releaseInfo":"2021","runtime":"95 min","poster":"${base}art/poster-3.jpg","background":"${base}art/back-3.jpg","description":"A sleeper train, a missing ticket and one long night across the Alps."}"""
+
     private const val showsManifest = """{"id":"org.magstrem.demoshows","version":"1.0.0","name":"Demo Shows","description":"A series for screenshots",
         "resources":["catalog","meta"],"types":["series"],"idPrefixes":["show"],
         "catalogs":[{"type":"series","id":"shows","name":"Featured shows"}]}"""
@@ -284,6 +292,13 @@ object DemoContent {
                     val vid = "dm" + (q.hashCode().toUInt() % 100000u).toString().padStart(9, '0')
                     ok("""{"items":[{"id":{"kind":"youtube#video","videoId":"$vid"},"snippet":{"publishedAt":"${java.time.Instant.now()}","channelTitle":"Demo Sports","title":"$q | Highlights"}}]}""")
                 }
+                path == "/night/manifest.json" -> ok(nightManifest)
+                path.startsWith("/night/catalog/movie/night") -> ok("{\"metas\":[" + nightJson(baseUrl()) + "]}")
+                path == "/night/meta/movie/mv1.json" -> ok("{\"meta\":" + nightJson(baseUrl()) + "}")
+                path == "/night/stream/movie/mv1.json" -> ok("""{"streams":[{"name":"Demo","title":"Night Train 1080p","url":"${baseUrl()}film/night.mp4"}]}""")
+                // The film answers slowly (it stays loading), so its window keeps the place it was opened at.
+                path == "/film/night.mp4" -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")
+                    .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/shows/manifest.json" -> ok(showsManifest)
                 path == "/shows/catalog/series/shows.json" -> ok("{\"metas\":[" + showJson(baseUrl(), false) + "]}")
                 path == "/shows/meta/series/show0.json" -> ok("{\"meta\":" + showJson(baseUrl(), true) + "}")

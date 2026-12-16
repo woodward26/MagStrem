@@ -576,6 +576,10 @@ private fun MagStremApp(
                 vodPlayerScreen(
                     onExit = { if (!nav.popBackStack()) nav.navigate(HomeRoute) },
                     onSwitch = { route -> nav.navigate(route) { popUpTo<VodPlayerRoute> { inclusive = true } } },
+                    // MultiView replaces the film player (frees its decoder and connection); the film carries on in window 1.
+                    onMultiView = { key, at ->
+                        nav.navigate(com.magstrem.feature.livetv.MultiViewRoute(title = key, titleAtMs = at)) { popUpTo<VodPlayerRoute> { inclusive = true } }
+                    },
                 )
                 sportsScreens(
                     onOpenFixture = { nav.navigate(FixtureRoute(it)) },
