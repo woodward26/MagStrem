@@ -208,14 +208,14 @@ message when a playlist address returns a web page, per-playlist guide time offs
 
 New backlog items:
 
-39. [ ] **Sound but no picture: reconnect once.** A live stream that starts with audio and a video track but renders
+39. [x] **Sound but no picture: reconnect once.** A live stream that starts with audio and a video track but renders
     no frame within a few seconds is reopened once, then left alone.
-40. [ ] **Versions of a channel ranked by the resolution actually played.** Remember the height each version really
+40. [x] **Versions of a channel ranked by the resolution actually played.** Remember the height each version really
     played at; use the name's quality tag ("FHD", "4K") only for versions never played.
-41. [ ] **Hold Back in full screen stops the stream** (a single Back keeps today's behaviour).
-42. [ ] **Arrow keys never spill over:** a held arrow in the guide's groups and in Settings cannot open the next page
+41. [x] **Hold Back in full screen stops the stream** (a single Back keeps today's behaviour).
+42. [x] **Arrow keys never spill over:** a held arrow in the guide's groups and in Settings cannot open the next page
     or land on the screen after it (check against the remote contract in docs/REMOTE.md).
-43. [ ] **Android TV home screen: Play Next row** with the last channel and part-watched films and episodes
+43. [x] **Android TV home screen: Play Next row** with the last channel and part-watched films and episodes
     (platform TV provider API, minSdk 26 already allows it; no new library).
 44. [ ] **Catch-up time offset per playlist**, if catch-up requests do not already follow the playlist's guide
     offset (check first).

@@ -45,6 +45,10 @@ given.
 - The focused item is scrolled fully into view. Poster walls and guide rows keep the focused row at a fixed place, so
   the screen does not jump.
 - Hidden things never take focus (a folded rail, a closed panel, a covered row).
+- **A held arrow stays in its panel.** Holding a direction walks through a list or row quickly but never out of it:
+  it stops at the start of a row (the rail does not slide in), on now in the guide, and inside the guide's groups and
+  both halves of Settings. Leaving a panel takes a fresh press. (Remotes that resend a held key as separate presses
+  without a release count as held too.)
 
 ## Live TV, full screen (Watching mode)
 
@@ -61,7 +65,8 @@ given.
 | Left / Right while rewound | 10 s back / forward |
 | Menu | Audio track (subtitles, picture size and the rest are one row down in the controls) |
 | Guide | The guide, on the channel playing |
-| Back | Closes what is open; with nothing open, leaves the player (to the guide when it came from there, on the channel now playing) |
+| Back | Closes what is open; with nothing open, leaves the player (to the guide when it came from there, on the channel now playing, still playing in its window) |
+| Hold Back | With nothing open: stops the channel and leaves the player (nothing keeps playing in the guide's window) |
 
 The blueprint had Up = previous channel. A TV's channel-up goes Up, and CH+ and the D-pad agree, so Up stays channel up.
 
@@ -115,5 +120,8 @@ timeline shown is faster and is what people expect, and nothing is lost: the jum
 - `app/.../RemoteNavigationTest` and the `ScreenshotTest` screens: real key presses through rail, guide, player,
   Movies, Sports and Settings, with checks that the focused item is whole on screen after each step.
 - `app/.../DoublePressGuardTest` and ScreenshotTest "remote - OK pressed twice fast opens a title once…".
+- `core/designsystem/.../KeyRepeatTrackerTest`, `BackHoldTest`, and ScreenshotTest "held arrows - stay inside…" and
+  "guide - Back from full screen keeps the picture in the window, holding Back stops it" (repeats sent as the
+  system sends them).
 - None of this has been run on a physical TV yet. Remotes differ: some send ENTER instead of DPAD_CENTER, some have
   no Menu or Guide key. Both are covered by the key maps, but only a real device proves it.
