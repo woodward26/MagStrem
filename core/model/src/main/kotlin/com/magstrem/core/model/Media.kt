@@ -71,6 +71,8 @@ data class MediaSourceInfo(
     /** Display-safe address (credentials redacted). */
     val address: String?,
     val lastError: String?,
+    /** For an IPTV provider's on-demand library: the playlist (account) its films and episodes stream from. */
+    val playlistId: Long? = null,
 )
 
 enum class MediaType { MOVIE, SERIES, SEASON, EPISODE, FOLDER, VIDEO }
