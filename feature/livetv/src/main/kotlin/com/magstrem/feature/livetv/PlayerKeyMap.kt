@@ -23,13 +23,19 @@ sealed interface PlayerKeyAction {
 
 /**
  * Remote-control mapping for the live player, as a pure function of the Android key code so it is
- * unit-testable. While just watching: Up/Down (and CH±) change channel, OK and Left open the channel list,
+ * unit-testable. While just watching: Up/Down (as the viewer set them) and CH± change channel, OK and Left open the channel list,
  * Right and Info show the controls. When something is open over the picture, D-pad and OK keys are left
  * to normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
  * While rewound in the timeshift buffer, Left/Right seek 10 s instead.
  */
 object PlayerKeyMap {
-    fun map(keyCode: Int, overlayOpen: Boolean, timeshift: Boolean = false, okPauses: Boolean = false): PlayerKeyAction? {
+    fun map(
+        keyCode: Int,
+        overlayOpen: Boolean,
+        timeshift: Boolean = false,
+        okPauses: Boolean = false,
+        upDown: com.magstrem.core.model.WatchingUpDown = com.magstrem.core.model.WatchingUpDown.SWITCH,
+    ): PlayerKeyAction? {
         digit(keyCode)?.let { return PlayerKeyAction.Digit(it) }
         when (keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> return PlayerKeyAction.ChannelUp
@@ -43,8 +49,7 @@ object PlayerKeyMap {
         }
         if (overlayOpen) return null
         return when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> PlayerKeyAction.ChannelUp
-            KeyEvent.KEYCODE_DPAD_DOWN -> PlayerKeyAction.ChannelDown
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> upOrDown(keyCode == KeyEvent.KEYCODE_DPAD_UP, upDown)
             // OK pauses or plays when the viewer chose that (a number being typed still takes OK first, in the screen).
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (okPauses) PlayerKeyAction.ConfirmOrTogglePause else PlayerKeyAction.ConfirmOrOpenList
             KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.OpenChannelList
@@ -52,6 +57,12 @@ object PlayerKeyMap {
             KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
             else -> null
         }
+    }
+
+    private fun upOrDown(up: Boolean, mode: com.magstrem.core.model.WatchingUpDown): PlayerKeyAction = when (mode) {
+        com.magstrem.core.model.WatchingUpDown.SWITCH -> if (up) PlayerKeyAction.ChannelUp else PlayerKeyAction.ChannelDown
+        com.magstrem.core.model.WatchingUpDown.SWITCH_REVERSED -> if (up) PlayerKeyAction.ChannelDown else PlayerKeyAction.ChannelUp
+        com.magstrem.core.model.WatchingUpDown.CHANNEL_LIST -> PlayerKeyAction.OpenChannelList
     }
 
     private fun digit(keyCode: Int): Int? = when (keyCode) {

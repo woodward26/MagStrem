@@ -59,4 +59,19 @@ class PlayerKeyMapTest {
         // Left still opens the list either way.
         assertThat(PlayerKeyMap.map(android.view.KeyEvent.KEYCODE_DPAD_LEFT, overlayOpen = false, okPauses = true)).isEqualTo(PlayerKeyAction.OpenChannelList)
     }
+
+    @Test fun `up and down follow the viewer's choice while watching`() {
+        val up = KeyEvent.KEYCODE_DPAD_UP
+        val down = KeyEvent.KEYCODE_DPAD_DOWN
+        val reversed = com.magstrem.core.model.WatchingUpDown.SWITCH_REVERSED
+        val list = com.magstrem.core.model.WatchingUpDown.CHANNEL_LIST
+        assertThat(PlayerKeyMap.map(up, overlayOpen = false, upDown = reversed)).isEqualTo(PlayerKeyAction.ChannelDown)
+        assertThat(PlayerKeyMap.map(down, overlayOpen = false, upDown = reversed)).isEqualTo(PlayerKeyAction.ChannelUp)
+        assertThat(PlayerKeyMap.map(up, overlayOpen = false, upDown = list)).isEqualTo(PlayerKeyAction.OpenChannelList)
+        assertThat(PlayerKeyMap.map(down, overlayOpen = false, upDown = list)).isEqualTo(PlayerKeyAction.OpenChannelList)
+        // Lists and controls keep normal focus movement; CH+/CH- always switch.
+        assertThat(PlayerKeyMap.map(up, overlayOpen = true, upDown = list)).isNull()
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_CHANNEL_UP, overlayOpen = false, upDown = list)).isEqualTo(PlayerKeyAction.ChannelUp)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_CHANNEL_UP, overlayOpen = false, upDown = reversed)).isEqualTo(PlayerKeyAction.ChannelUp)
+    }
 }

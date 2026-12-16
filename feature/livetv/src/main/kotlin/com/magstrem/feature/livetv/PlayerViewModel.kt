@@ -817,6 +817,10 @@ class PlayerViewModel @Inject constructor(
     val okPauses: StateFlow<Boolean> = settings.settings.map { it.watchingOk == com.magstrem.core.model.WatchingOk.PLAY_PAUSE }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** What Up and Down do while just watching (the viewer's setting). */
+    val upDown: StateFlow<com.magstrem.core.model.WatchingUpDown> = settings.settings.map { it.watchingUpDown }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.magstrem.core.model.WatchingUpDown.SWITCH)
+
     /** What OK does on a channel and Left on the groups, as the viewer set them. */
     val listPrefs: StateFlow<Pair<com.magstrem.core.model.ChannelListOk, com.magstrem.core.model.GroupsLeft>> =
         settings.settings.map { it.channelListOk to it.groupsLeft }.distinctUntilChanged()

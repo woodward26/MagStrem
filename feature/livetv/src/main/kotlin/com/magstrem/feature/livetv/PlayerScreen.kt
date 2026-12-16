@@ -170,6 +170,7 @@ fun PlayerScreen(
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
     val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
     val okPauses by viewModel.okPauses.collectAsStateWithLifecycle()
+    val upDown by viewModel.upDown.collectAsStateWithLifecycle()
     val listFocusNow by viewModel.listFocusNow.collectAsStateWithLifecycle()
     val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
     val liveBoard by viewModel.liveBoard.collectAsStateWithLifecycle()
@@ -380,7 +381,7 @@ fun PlayerScreen(
                 }
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
-                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive, okPauses = okPauses)
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive, okPauses = okPauses, upDown = upDown)
                     ?: return@onPreviewKeyEvent false
                 // In the channel list, CH± and Page keys page through the list instead of changing channel.
                 if (panel == Panel.CHANNELS && (action == PlayerKeyAction.ChannelUp || action == PlayerKeyAction.ChannelDown)) return@onPreviewKeyEvent false
@@ -1192,6 +1193,11 @@ private fun StatsPanel(
             StatRow("Buffered ahead", "%.1f s".format(buffered / 1000f))
             StatRow("Behind the broadcast", behindLive?.let { "%.1f s".format(it / 1000f) } ?: "not signalled by this kind of stream")
             if (player.qualityLowered) StatRow("Quality", "lowest, after repeated stalls (until the next channel)")
+            // Motion: the video's frame rate against the TV's refresh rate (uneven when one is not a multiple of the other).
+            val refreshHz = androidx.compose.ui.platform.LocalView.current.display?.refreshRate
+            val v = player.video
+            StatRow("Frame rate", com.magstrem.core.playback.MotionLine.value(v?.frameRate, v?.frameRateMeasured == true, refreshHz) ?: "measuring…")
+            com.magstrem.core.playback.MotionLine.note(v?.frameRate, refreshHz)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Warning) }
             StatRow("Dropped frames", player.droppedFrames.toString())
             StatRow("Rebuffers", player.rebufferCount.toString())
             StatRow("First frame", player.lastStartupMs?.let { "$it ms" } ?: "—")
