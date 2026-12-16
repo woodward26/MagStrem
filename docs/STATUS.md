@@ -63,6 +63,13 @@ done differently.
   thread, and the next full run passed.
 - Gate (GitHub workflow, run 49924031923): tests, lint and signed build passed; release v0.87.0 published, APK sha256
   matches SHA256SUMS, versionCode 100, v2+v3 signatures verified.
+- **Repository public (owner, after this release): in-app updates are no longer blocked.** Checked without a login:
+  the v0.87.0 app file and SHA256SUMS addresses now answer with a redirect to GitHub's asset host (allowed by the
+  updater), where before the change they answered 404. The release feed (api.github.com) could not be asked without a
+  login from here, because this environment's network adds one; GitHub answers it for public repositories without a
+  login (60 requests an hour per address; the app asks at start, from Settings → About → Updates, and after 12 hours in
+  the front). The feed's latest release is v0.87.0 and its two files carry the allowed prefix. Before the change the
+  whole history was scanned for key files and tokens: none found. Not tested on a TV.
 
 ## 0.86.0 (2026-12-16): updates install from the TV
 
@@ -109,7 +116,7 @@ page as a QR code for a phone. Now an update can be installed on the TV itself.
   65b-home-update-ready-*). The steps are shown, not run: no test downloads or installs anything.
 - Not tested on a TV. Installing through Android's package installer cannot run in this environment (no device or
   emulator): the download, checks and Android's installer screens have not been seen working end to end.
-- **Blocked while the repository is private.** The release feed and the release downloads need no login only for a
+- **Blocked while the repository is private** (resolved: made public after 0.87.0, see there). The release feed and the release downloads need no login only for a
   public repository. Checked after the release: without credentials the download of v0.86.0's SHA256SUMS answers 404
   (this environment's network adds a GitHub login to api.github.com, so its 200 from the feed proves nothing for a TV).
   On a TV, Settings → About → Updates therefore says "No public release feed" and nothing can be downloaded until the
