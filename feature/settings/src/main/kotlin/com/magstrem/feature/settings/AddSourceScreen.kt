@@ -33,7 +33,7 @@ fun AddSourceScreen(onDone: () -> Unit, viewModel: AddSourceViewModel = hiltView
     LaunchedEffect(s.done) { if (s.done) onDone() }
     AmbientBackground {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp).width(720.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp).width(720.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(

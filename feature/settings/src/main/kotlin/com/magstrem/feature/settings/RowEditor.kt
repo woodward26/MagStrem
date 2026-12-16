@@ -155,7 +155,7 @@ fun RowEditorScreen(viewModel: RowEditorViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     val tab = if (s.type == VodContentType.SERIES) "TV Shows" else "Movies"
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(Modifier.padding(bottom = 6.dp)) {
                     Text("Rows on $tab", style = MaterialTheme.typography.displaySmall)

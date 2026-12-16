@@ -127,6 +127,12 @@ internal fun LazyListScope.appearancePane(state: SettingsUiState, viewModel: Set
             subtitle = "How much fits on the TV: Dense shows the most channels and titles at once, Large draws everything bigger. Applies to every screen.",
         )
     }
+    item {
+        SwitchRow(
+            "Use the whole screen width", a.fullWidth, { set { it.copy(fullWidth = !it.fullWidth) } },
+            subtitle = "Screens run to the left and right edges of the TV. Turn off if your TV cuts off the edges of the picture.",
+        )
+    }
     item { SectionTitle("Text") }
     item {
         val scales = AppearanceSettings.FONT_SCALES

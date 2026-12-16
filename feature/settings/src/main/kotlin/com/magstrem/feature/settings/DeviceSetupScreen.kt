@@ -131,7 +131,7 @@ fun DeviceSetupScreen(viewModel: DeviceSetupViewModel = hiltViewModel()) {
         LaunchedEffect(Unit) { first.requestWhenReady() }
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 1100.dp),
-            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp),
+            contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { Text("Set up for this TV", style = MaterialTheme.typography.displaySmall) }

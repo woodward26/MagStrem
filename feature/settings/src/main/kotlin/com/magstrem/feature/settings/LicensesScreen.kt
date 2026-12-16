@@ -46,7 +46,7 @@ fun LicensesScreen() {
     var open by remember { mutableStateOf<String?>(null) }
     val text = remember(open) { open?.let { name -> runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrNull() } }
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("Open-source licences", style = MaterialTheme.typography.displaySmall)

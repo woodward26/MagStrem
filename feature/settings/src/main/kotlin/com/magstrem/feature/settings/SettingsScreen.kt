@@ -157,7 +157,7 @@ fun SettingsScreen(
             if (paneFocused && languagePicker == null) runCatching { railFocus.getValue(section).requestFocus() }.isSuccess else false
         },
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 28.dp, end = Spacing.SafeHorizontal, top = 30.dp, bottom = Spacing.SafeVertical), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.fillMaxSize().padding(start = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) Spacing.SafeHorizontal else 28.dp, end = Spacing.SafeHorizontal, top = 30.dp, bottom = Spacing.SafeVertical), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             // ---- Rail (~28%) ----
             // Scrollable: with more areas than fit (Developer options in debug builds), an item below the edge would
             // otherwise be laid out with no size at the top left corner, and Left would land on it instead of the menu.

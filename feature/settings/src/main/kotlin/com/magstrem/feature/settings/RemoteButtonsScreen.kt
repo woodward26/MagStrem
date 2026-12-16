@@ -89,7 +89,7 @@ fun RemoteButtonsScreen(viewModel: RemoteButtonsViewModel = hiltViewModel()) {
     AmbientBackground {
         LazyColumn(
             modifier = Modifier.fillMaxSize().widthIn(max = 1000.dp),
-            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp),
+            contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { Text("Remote buttons", style = MaterialTheme.typography.displaySmall) }

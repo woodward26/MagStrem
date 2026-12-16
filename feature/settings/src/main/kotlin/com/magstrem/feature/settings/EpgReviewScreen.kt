@@ -52,7 +52,7 @@ fun EpgReviewScreen(viewModel: EpgReviewViewModel = hiltViewModel()) {
             StateMessage("Nothing to review", "All guide links are either exact or confident matches.", Modifier.align(Alignment.Center))
             return@AmbientBackground
         }
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("Review guide matches", style = MaterialTheme.typography.displaySmall)

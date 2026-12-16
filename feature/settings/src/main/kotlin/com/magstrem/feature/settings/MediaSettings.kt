@@ -196,7 +196,7 @@ fun MediaSourcesScreen(
 ) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("Media servers", style = MaterialTheme.typography.displaySmall)
@@ -326,7 +326,7 @@ fun AddServerScreen(onDone: () -> Unit, viewModel: AddServerViewModel = hiltView
     val jf = s.kind == MediaServerKind.JELLYFIN
     val addon = s.kind == MediaServerKind.ADDON
     AmbientBackground {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (jf) "Add Jellyfin or Emby" else if (addon) "Add an add-on" else "Add network share", style = MaterialTheme.typography.displaySmall)
             Text(
                 when {

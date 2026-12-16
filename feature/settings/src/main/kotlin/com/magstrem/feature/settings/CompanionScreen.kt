@@ -116,7 +116,7 @@ class CompanionViewModel @Inject constructor(backend: CompanionBackend) : ViewMo
 fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     AmbientBackground {
-        Row(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 40.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Phone & web setup", style = MaterialTheme.typography.displaySmall)
                 Text(

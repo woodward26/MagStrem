@@ -95,7 +95,7 @@ class ParentalLocksViewModel @Inject constructor(
 fun ParentalLocksScreen(viewModel: ParentalLocksViewModel = hiltViewModel()) {
     val s by viewModel.ui.collectAsStateWithLifecycle()
     AmbientBackground {
-        LazyColumn(Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text("Parental locks", style = MaterialTheme.typography.displaySmall)
                 Text(

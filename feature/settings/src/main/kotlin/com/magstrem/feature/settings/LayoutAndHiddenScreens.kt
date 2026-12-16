@@ -65,7 +65,7 @@ class HomeLayoutViewModel @Inject constructor(
 fun HomeLayoutScreen(viewModel: HomeLayoutViewModel = hiltViewModel()) {
     val rows by viewModel.rows.collectAsStateWithLifecycle()
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("Home screen", style = MaterialTheme.typography.displaySmall)
@@ -98,7 +98,7 @@ fun HiddenChannelsScreen(viewModel: HiddenChannelsViewModel = hiltViewModel()) {
     val hidden by viewModel.hidden.collectAsStateWithLifecycle()
     AmbientBackground {
         val list = hidden ?: return@AmbientBackground
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("Hidden channels", style = MaterialTheme.typography.displaySmall)

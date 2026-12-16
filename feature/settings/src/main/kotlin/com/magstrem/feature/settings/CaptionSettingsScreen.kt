@@ -84,7 +84,7 @@ fun CaptionSettingsScreen(viewModel: CaptionSettingsViewModel = hiltViewModel())
     var language by remember(c.language) { mutableStateOf(c.language) }
     val host = viewModel.host(c)
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Text("AI live captions", style = MaterialTheme.typography.displaySmall)

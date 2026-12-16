@@ -111,7 +111,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
         when (val s = state) {
             DiagnosticsState.Loading -> LoadingSpinner(Modifier.align(Alignment.Center))
             is DiagnosticsState.Failed -> Text("Could not read device capabilities: ${s.message}", Modifier.align(Alignment.Center))
-            is DiagnosticsState.Ready -> LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            is DiagnosticsState.Ready -> LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Text("Device diagnostics", style = MaterialTheme.typography.displaySmall) }
                 item {
                     SettingRow(
