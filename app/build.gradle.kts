@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.magstrem.android.application)
     alias(libs.plugins.magstrem.android.compose)
@@ -17,7 +19,20 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // Each UI test is named in the log as it starts and ends, so a test that stalls on a CI machine is known.
+            test.testLogging {
+                events(org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED, org.gradle.api.tasks.testing.logging.TestLogEvent.PASSED,
+                    org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED, org.gradle.api.tasks.testing.logging.TestLogEvent.SKIPPED)
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+            }
+            // Backstop: the whole app suite takes about 12 minutes; one that has not ended in 35 has stalled (each UI test
+            // also has its own 5-minute watchdog). Failing here leaves the CI job time to report it.
+            test.timeout.set(Duration.ofMinutes(35))
+        }
+    }
 
     // The native parsers (rust_core/, built by :core:native:cargoAndroid for both ABIs above).
     sourceSets["main"].jniLibs.srcDir(project(":core:native").layout.buildDirectory.dir("jniLibs").get().asFile)

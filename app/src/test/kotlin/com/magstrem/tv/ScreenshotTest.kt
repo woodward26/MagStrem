@@ -105,7 +105,7 @@ class ScreenshotTest {
             WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         }
     }
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(hilt).around(workManager).around(OnboardingRule()).around(compose)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(TestWatchdog()).around(hilt).around(workManager).around(OnboardingRule()).around(compose)
 
     @Inject lateinit var playlists: PlaylistRepository
     @Inject lateinit var epg: EpgRepository
@@ -2960,7 +2960,13 @@ class ScreenshotTest {
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { write(); done.set(true) }
         try {
-            compose.waitUntil(10_000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); done.get() }
+            // A bounded number of main-thread tasks per check: idle() would run forever if a task keeps posting itself
+            // (playback is running), and nothing could interrupt it.
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            compose.waitUntil(10_000) {
+                repeat(50) { if (!main.isIdle) main.runOneTask() }
+                done.get()
+            }
         } finally { job.cancel() }
     }
 
