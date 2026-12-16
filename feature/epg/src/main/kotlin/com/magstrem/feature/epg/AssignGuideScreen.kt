@@ -99,7 +99,7 @@ fun AssignGuideScreen(onDone: () -> Unit, viewModel: AssignGuideViewModel = hilt
     val s by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(s.done) { if (s.done) onDone() }
     AmbientBackground {
-        Column(Modifier.fillMaxSize().padding(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 s.channel?.let { ChannelLogo(it.logoUrl, it.name, size = 64.dp) }
                 Column {

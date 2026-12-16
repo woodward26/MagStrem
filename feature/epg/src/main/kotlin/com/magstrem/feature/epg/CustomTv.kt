@@ -127,7 +127,7 @@ fun CustomTvScreen(onPlay: (Long) -> Unit, onBack: () -> Unit, viewModel: Custom
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
 
     Row(
-        Modifier.fillMaxSize().background(MagColors.Background).padding(horizontal = 48.dp, vertical = 32.dp)
+        Modifier.fillMaxSize().background(MagColors.Background).padding(horizontal = com.magstrem.core.designsystem.Spacing.SafeHorizontal, vertical = 32.dp)
             .onBackKey { if (ui.creating) viewModel.cancelCreating() else onBack(); true },
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {

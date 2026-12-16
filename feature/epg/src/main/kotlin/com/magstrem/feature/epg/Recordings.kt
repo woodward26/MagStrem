@@ -124,7 +124,7 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
     val done = s.recordings.filter { it.state == RecordingState.COMPLETED || it.state == RecordingState.FAILED }
 
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Recordings", style = MaterialTheme.typography.displaySmall)

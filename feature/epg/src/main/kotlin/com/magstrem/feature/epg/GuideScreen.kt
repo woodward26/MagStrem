@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.items
 import com.magstrem.core.designsystem.hairlineDivider
 import androidx.compose.ui.text.drawText
+import com.magstrem.core.designsystem.ScreenEdges
 import com.magstrem.core.designsystem.Spacing
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -378,9 +379,10 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
             s.playlists.isEmpty() -> StateMessage("No playlists", "Add a playlist and a guide source in Sources & settings.", Modifier.align(Alignment.Center))
             // One column, as on a TV's own live guide: the "Live TV · group" line and clock, the programme under the
             // cursor, then the channels. The groups slide in on the left with Left. The grid stops short of the right
-            // and bottom edges (TV safe area). Focus coming into the guide from the menu lands in the grid.
+            // and bottom edges (TV safe area), or runs to the sides with the whole screen width in use. Focus coming
+            // into the guide from the menu lands in the grid.
             else -> Column(
-                Modifier.fillMaxSize().padding(start = 14.dp, top = 10.dp, end = Spacing.SafeHorizontal, bottom = Spacing.SafeVertical)
+                Modifier.fillMaxSize().padding(start = if (ScreenEdges.fullWidth) 0.dp else 14.dp, top = 10.dp, end = ScreenEdges.panel, bottom = Spacing.SafeVertical)
                     .onFocusChanged { guideFocused = it.hasFocus }
                     // Coming in from the menu: back into the plane focus left from (the categories, on the group shown,
                     // or the grid, on its row).
@@ -1481,7 +1483,9 @@ private const val SLIDE_MAX_MS = 6 * 3_600_000L
 @Composable
 private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: Boolean, fmt: DateFormat, onDay: (Long) -> Unit) {
     val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(15_000); value = System.currentTimeMillis() } }
-    Row(Modifier.fillMaxWidth().height(46.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // With the whole width in use the panels reach the sides; the words above them keep the small edge.
+    val edge = if (ScreenEdges.fullWidth) ScreenEdges.EDGE else 0.dp
+    Row(Modifier.fillMaxWidth().height(46.dp).padding(start = edge, end = edge, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Live TV", style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = MagColors.Text, modifier = Modifier.padding(start = 4.dp))
         Text(
             "  ·  $group", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = MagColors.TextSecondary,
@@ -1573,7 +1577,7 @@ private fun GuideKeyHints(catchup: Boolean) {
         add("0–9" to "Channel number")
     }
     Row(
-        Modifier.fillMaxWidth().padding(top = 6.dp).height(20.dp),
+        Modifier.fillMaxWidth().padding(top = 6.dp, end = if (ScreenEdges.fullWidth) ScreenEdges.EDGE else 0.dp).height(20.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
     ) {
         hints.forEach { (key, action) ->

@@ -239,7 +239,7 @@ fun CatchupGuideScreen(onPlay: (Long) -> Unit, onPlayCatchup: (String) -> Unit, 
                 Text("No catch-up channels", style = MaterialTheme.typography.headlineSmall)
                 Text("None of your channels keeps an archive of past programmes.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
             }
-            else -> Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 48.dp, top = 28.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            else -> Row(Modifier.fillMaxSize().padding(start = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) com.magstrem.core.designsystem.Spacing.SafeHorizontal else 24.dp, end = com.magstrem.core.designsystem.Spacing.SafeHorizontal, top = 28.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // ---- Channels (30 %) ----
                 Column(Modifier.weight(0.30f).fillMaxHeight().pane(0.9f).then(paneKeys(null, listFocus))) {
                     PaneTitle("Catch-up channels")
