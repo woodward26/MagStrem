@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import coil3.request.allowHardware
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performImeAction
@@ -709,6 +710,13 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("Live TV").fetchSemanticsNodes()).isEmpty()
         // Zone 1 first: play/pause in the middle; Down reaches the row of pills (zone 2), Up comes back.
         check(focused().contains("Pause") || focused().contains("Play")) { "the controls should open on play/pause, got ${focused()}" }
+        // A notice (here: Fan View is on offer) never covers the score bug, clock and crests included.
+        val scoreBug = compose.onAllNodesWithTag("score-bug").fetchSemanticsNodes()
+        val notices = compose.onAllNodesWithTag("player-notice").fetchSemanticsNodes()
+        check(scoreBug.isNotEmpty() && notices.isNotEmpty()) { "expected the score bug and the Fan View notice on screen (score ${scoreBug.size}, notices ${notices.size})" }
+        notices.forEach { n ->
+            check(!n.boundsInRoot.overlaps(scoreBug.first().boundsInRoot)) { "the notice ${n.boundsInRoot} covers the score bug ${scoreBug.first().boundsInRoot}" }
+        }
         shot("08-player-hud")
         press(Key.DirectionDown)
         Thread.sleep(400); compose.waitForIdle()
@@ -2328,6 +2336,48 @@ class ScreenshotTest {
             all++; if (l > min) bright++
         }
         return if (all == 0) 0f else bright.toFloat() / all
+    }
+
+    /** Spread between the darker and lighter tenth of [b]'s pixels by luminance: text that reads has a wide one. */
+    private fun luminanceSpread(b: Bitmap): Float {
+        val l = ArrayList<Float>(b.width * b.height)
+        for (y in 0 until b.height) for (x in 0 until b.width) {
+            val c = b.getPixel(x, y)
+            l += (0.2126f * android.graphics.Color.red(c) + 0.7152f * android.graphics.Color.green(c) + 0.0722f * android.graphics.Color.blue(c)) / 255f
+        }
+        l.sort()
+        return if (l.isEmpty()) 0f else l[(l.size * 0.9f).toInt().coerceAtMost(l.size - 1)] - l[(l.size * 0.1f).toInt()]
+    }
+
+    @Test fun `player controls - in every theme the notice keeps clear of the score, the pills fade at the edge, the focused pill reads`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        okFullScreen()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            runBlocking { settings.updateAppearance { it.copy(themeId = id) } }
+            Thread.sleep(500); compose.waitForIdle()
+            assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo(id)
+            // Controls up, the cursor on the first pill (Back first puts away controls left up by the last theme).
+            if (compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().isNotEmpty()) { press(Key.Back); Thread.sleep(500); compose.waitForIdle() }
+            press(Key.DirectionRight)
+            Thread.sleep(600); compose.waitForIdle()
+            press(Key.DirectionDown)
+            Thread.sleep(400); compose.waitForIdle()
+            check(focused().startsWith("Guide")) { "$id: the first pill should have the cursor, got ${focused()}" }
+            val score = compose.onAllNodesWithTag("score-bug").fetchSemanticsNodes()
+            compose.onAllNodesWithTag("player-notice").fetchSemanticsNodes().forEach { n ->
+                score.forEach { s -> check(!n.boundsInRoot.overlaps(s.boundsInRoot)) { "$id: the notice ${n.boundsInRoot} covers the score bug ${s.boundsInRoot}" } }
+            }
+            val pill = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().captureToImage().asAndroidBitmap()
+            // Measured 0.34 (Classic Teal: light label on a dark pill with a ring) to 0.82 (Lumen); text that vanished is near 0.
+            assertWithMessage("$id: the focused pill's label should stand out from its background").that(luminanceSpread(pill)).isGreaterThan(0.25f)
+            shot("63-player-controls-$id")
+        }
     }
 
     @Test fun `OLED Black - sidebar icons stay visible under the cursor, QR codes sit on white, main screens`() {
