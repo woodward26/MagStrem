@@ -494,6 +494,10 @@ private fun LazyListScope.audioVideoPane(state: SettingsUiState, viewModel: Sett
         SettingRow("Audio language", com.magstrem.core.model.PreferredLanguages.name(s.preferredAudioLanguage) ?: "Stream default", a.onAudioLanguage,
             modifier = Modifier.focusRequester(audioLangRow), subtitle = "Picked automatically when a channel or film has several sound tracks.")
     }
+    item {
+        SwitchRow("Convert surround sound to stereo", s.stereoDownmix, { viewModel.toggleStereoDownmix() },
+            subtitle = "For TV speakers, stereo soundbars and headphones: 5.1 and 7.1 sound is mixed to two channels with the dialogue channel kept at full level. Dolby and DTS are decoded on this box while it is on. Starts with the next channel or title.")
+    }
     item { SectionTitle("Sound to your receiver", Modifier.padding(top = 10.dp)) }
     item {
         Text(
@@ -540,6 +544,10 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     item {
         SettingRow("OK while watching", s.watchingOk.label, viewModel::cycleWatchingOk,
             subtitle = "With nothing on screen: \"Channel list\" opens the list (Left does too); \"Pause / play\" pauses at once without waking the controls.")
+    }
+    item {
+        SettingRow("Up / Down while watching", s.watchingUpDown.label, viewModel::cycleWatchingUpDown,
+            subtitle = "With nothing on screen: switch to the next or previous channel (or the other way round), or open the channel list. CH+ and CH− always switch.")
     }
     item {
         SettingRow("OK in the player's channel list", s.channelListOk.label, viewModel::cycleChannelListOk,

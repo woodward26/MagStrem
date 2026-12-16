@@ -213,6 +213,11 @@ class SettingsViewModel @Inject constructor(
     fun updatePermissionIntent(): android.content.Intent = updater.permissionIntent()
     fun toggleAutoUpdate() = viewModelScope.launch { settingsRepo.setAutoUpdate(!state.value.settings.autoUpdate) }
 
+    fun cycleWatchingUpDown() = viewModelScope.launch {
+        val all = com.magstrem.core.model.WatchingUpDown.entries
+        settingsRepo.setWatchingUpDown(all[(state.value.settings.watchingUpDown.ordinal + 1) % all.size])
+    }
+
     fun cycleWatchingOk() = viewModelScope.launch {
         val all = com.magstrem.core.model.WatchingOk.entries
         settingsRepo.setWatchingOk(all[(state.value.settings.watchingOk.ordinal + 1) % all.size])
@@ -290,6 +295,7 @@ class SettingsViewModel @Inject constructor(
         val off = state.value.settings.passthroughOff
         settingsRepo.setPassthroughOff(if (format in off) off - format else off + format)
     }
+    fun toggleStereoDownmix() = viewModelScope.launch { settingsRepo.setStereoDownmix(!state.value.settings.stereoDownmix) }
     fun togglePosterDepth() = viewModelScope.launch { settingsRepo.setPosterDepth(!state.value.settings.posterDepth) }
     fun togglePrivateViewing() = viewModelScope.launch { settingsRepo.setPrivateViewing(!state.value.settings.privateViewing) }
 
