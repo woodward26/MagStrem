@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -219,7 +220,9 @@ private fun RecordingRow(
                 val size = if (r.bytes > 0) " · ${Formatter.formatShortFileSize(context, r.bytes)}" else ""
                 val length = if (r.recordedMs > 0) " · ${r.recordedMs / 60_000} min" else ""
                 Text("${r.channelName} · ${fmt.format(Date(r.startMillis))}$length$size", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                r.error?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MagColors.Warning, maxLines = 2) }
+                com.magstrem.core.model.RecordingFailure.explain(r.error)?.let {
+                    Text(it, Modifier.testTag("recording-error"), style = MaterialTheme.typography.labelMedium, color = MagColors.Warning, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (r.isPlayable) MagButton("Play", { onPlay(r.id) })
             when (r.state) {
