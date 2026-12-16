@@ -7,6 +7,58 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.84.0 (2026-12-16): MultiView plays films and series from add-on links first
+
+- **A film or episode from the IPTV provider's on-demand library tries an add-on link first in MultiView.** The
+  provider's own copy would hold one of the account's few simultaneous streams for as long as it plays; an add-on
+  link holds none, so live channel windows keep the account's streams. The provider's copy is the fallback.
+  Asked for by a user: "prefer those over IPTV so it doesn't use a connection".
+- **Which link.** Add-ons find links by IMDb id. Provider titles rarely carry one, so it comes from the title itself,
+  the metadata provider (the viewer's own TMDB key, if set), or an installed add-on's catalogue search with the same
+  title and year (provider tags such as "EN -" or "4K" removed; with no year, only an unambiguous match counts, so a
+  remake is never guessed). Only direct links are used automatically: a torrent needs the viewer's go-ahead before it
+  is added to their debrid service (given on the title page) and a web page does not play here. Windows are small,
+  so links of 1080p or less come first, then links that do not say, then 4K; ties go to the viewer's add-on order,
+  then the smaller file. Up to three add-on links are kept to fall back on.
+- **Falling back.** A link that fails moves the window on to the next one (another add-on link, then the provider's
+  copy), at the same place. The window menu says which copy plays ("Playing an add-on link: … Your IPTV streams stay
+  free." or "Playing from your IPTV provider (uses one of its streams)") and offers "Try another link (N more)".
+  While links are being looked for, the window says "Finding a link for …".
+- **Settings → Add-ons link choice is respected.** "Only your provider": add-ons are not asked (as before). "Both"
+  (either order): add-on links first in MultiView, provider copy as fallback. "Only add-on links": add-on links only
+  in MultiView, also for server titles; if none plays here the window says so. Titles from Jellyfin, Emby, Plex and
+  shares otherwise play their own copy (they use no IPTV stream). The Settings explanations say this.
+- **The account's limit is checked per window, not by capping the window count.** Before, an account allowing one
+  stream limited MultiView to one window. Now, when the viewer has anything that plays without an account stream (a
+  media server or share, or an add-on that finds links), the device still decides the number of windows, and each
+  live channel or provider copy checks its account's free streams before opening: when all are in use the window
+  says "All N of your IPTV account's streams are in use. Close a channel window, or play a film or series from an
+  add-on here." MultiView opens with a note when the account allows fewer streams than there are windows. Without
+  such sources the old cap stays. (The account's limit is the Xtream max_connections; M3U playlists do not say one,
+  so they are not checked, as before.)
+- **Fix: provider names with a short first word.** The title cleaner took "Thor:", "Dune:" and similar for a language
+  tag and dropped them ("Thor: Ragnarok" → "Ragnarok"), which also hurt metadata matching. A bare tag now has to be
+  upper case ("EN - ", "FR: "); "|en|" and "[en]" forms are unchanged.
+- **Fix: the player's channel list could open with the cursor on the groups instead of the channel playing.** The
+  list's first frame is a placeholder (the database has not answered, or the channel is still loading); it was taken
+  for "this group has no channels" and the cursor went to the groups. The list now waits for the real channels.
+  Found by the MultiView UI tests, which open MultiView from that list and failed now and then under load.
+- Tests: WindowLinksTest (6: which sources ask add-ons first per link choice; direct links only, ≤1080p first,
+  unknown, then 4K, three kept; add-on order then smaller file; provider copy last or not at all; the menu lines;
+  IMDb id from catalogue search by title and year, ambiguous year-less names left alone). MultiViewAccountsTest (3:
+  live windows and provider copies hold streams, add-on links none; room per account; messages). TitleCleanerTest
+  gains "Thor: Ragnarok (2017)", "EN - Dune: Part Two 4K", "FR: …". A new UI test with a demo IPTV panel (Xtream
+  API, one stream allowed, a film named "EN - Night Train" with no IMDb id) and a demo link add-on (catalogue search
+  with two same-named films years apart; 4K, 1080p and torrent links for the newer): the half-watched film picked
+  from Movies & series plays the 1080p add-on link at 20:00, the provider's file and the 4K link are not asked for,
+  the torrent is not used, the menu says "Playing an add-on link: Demo Links · 1080p. Your IPTV streams stay free."
+  with "Try another link (2 more)" (screenshot 62); "Try another link" opens the 4K link at 20:00, then the
+  provider's copy ("Playing from your IPTV provider (uses one of its streams)"), after which no further link is
+  offered. The test machine's decoder allows one window, so per-account counting across several windows is covered
+  by the unit tests only.
+- Not run on a TV. Add-on links are only as good as the add-ons the viewer installed; the add-on's copy may be a
+  different release, so a saved place can be a few seconds off.
+
 ## 0.83.0 (2026-12-16): MultiView 2.0 — films, series and live channels together
 
 - **MultiView windows play films and episodes as well as live channels.** Each window holds a live channel or a title
