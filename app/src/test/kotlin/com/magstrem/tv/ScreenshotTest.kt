@@ -2846,13 +2846,17 @@ class ScreenshotTest {
     }
 
     /**
-     * A settings write while a channel plays: run off the test's main thread and waited for there, so the player's own
-     * work on the main thread is never stuck behind the write (blocking it with runBlocking can deadlock the test).
+     * A settings write while a channel plays: run off the test's main thread, and the main thread kept running while it
+     * is waited for. A settings read the app started on the main thread can hold the store until the main thread runs
+     * again; blocking it (runBlocking) or waiting without running it deadlocks the test (never the app, whose main
+     * thread never stops).
      */
     private fun offMain(write: suspend () -> Unit) {
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
         val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { write(); done.set(true) }
-        try { compose.waitUntil(10_000) { done.get() } } finally { job.cancel() }
+        try {
+            compose.waitUntil(10_000) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); done.get() }
+        } finally { job.cancel() }
     }
 
     /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
