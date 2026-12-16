@@ -2623,6 +2623,76 @@ class ScreenshotTest {
         runBlocking { made.forEach { customTv.delete(it.id) } }
     }
 
+    /**
+     * Programme colours: off by default; Customise guide turns them on and shows what each colour means; the guide's
+     * programmes then carry their kind (from the guide's categories, else the channel's group), said to accessibility
+     * services and drawn as a faint tint with a stronger edge in the kind's colour.
+     */
+    @Test fun `guide colours - programmes softly coloured by kind, turned on in Customise guide, with a legend`() {
+        seed()
+        try {
+            waitFor("Live now", 20_000)
+            open("Live guide")
+            waitFor("Live TV", 20_000)
+            Thread.sleep(1200); compose.waitForIdle()
+            fun kind(k: String) = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, k)).fetchSemanticsNodes()
+            check(kind("Sport").isEmpty() && kind("News").isEmpty()) { "programmes should not be coloured until the option is on" }
+
+            // Groups, up to Customise guide, OK.
+            repeat(4) { if (!focused().startsWith("All channels")) press(Key.DirectionLeft) }
+            var ups = 0
+            while (!focused().startsWith("Customise guide") && ups++ < 10) press(Key.DirectionUp)
+            check(focused().startsWith("Customise guide")) { "should reach Customise guide, got ${focused()}" }
+            press(Key.DirectionCenter)
+            waitFor("Guide appearance", 10_000)
+            scrollToText("Colour programmes by type")
+            activate("Colour programmes by type")
+            // The legend: every kind, by name.
+            for (label in com.magstrem.core.model.ProgrammeType.entries.map { it.label }) waitFor(label, 5_000)
+            Thread.sleep(400); compose.waitForIdle()
+            shot("03s-guide-colours-setting")
+
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("Live TV", 10_000)
+            Thread.sleep(1000); compose.waitForIdle()
+            // The demo's groups are Sports, News, Movies, Kids and Entertainment; its games also carry the category Sports.
+            // What is drawn: the edge at a programme's left is in its kind's colour (green for sport, blue for news).
+            val density = compose.density.density
+            fun edge(k: String): Int {
+                val bmp = compose.onRoot().captureToImage().asAndroidBitmap()
+                val n = kind(k).first { it.boundsInRoot.width > 60f && it.boundsInRoot.left >= 0f && it.boundsInRoot.bottom <= bmp.height }
+                val b = n.boundsInRoot
+                return bmp.getPixel((b.left + 4.5f * density).toInt(), b.center.y.toInt())
+            }
+            fun red(c: Int) = android.graphics.Color.red(c)
+            fun green(c: Int) = android.graphics.Color.green(c)
+            fun blue(c: Int) = android.graphics.Color.blue(c)
+            check(kind("Sport").isNotEmpty()) { "the sports channels at the top should be coloured" }
+            shot("03t-guide-colours")
+            val sport = edge("Sport")
+            check(green(sport) > red(sport) + 40 && green(sport) > blue(sport)) { "a sport programme's edge should be green, was #${Integer.toHexString(sport)}" }
+
+            // Down the channels: the demo's other groups (News, Movies, Kids, Entertainment) give the other kinds.
+            if (focused().startsWith("Customise guide")) { press(Key.DirectionRight); Thread.sleep(400); compose.waitForIdle() }
+            val seen = mutableSetOf<String>()
+            var news: Int? = null
+            var downs = 0
+            while (seen.size < 5 && downs++ < 30) {
+                for (k in listOf("Sport", "News", "Films", "Kids", "Shows")) if (kind(k).isNotEmpty()) seen += k
+                if (news == null && kind("News").isNotEmpty()) news = edge("News")
+                press(Key.DirectionDown)
+                Thread.sleep(150); compose.waitForIdle()
+            }
+            check(seen.size == 5) { "every kind in the demo should be coloured, saw $seen" }
+            shot("03u-guide-colours-lower")
+            val n = checkNotNull(news)
+            check(blue(n) > red(n) + 40 && blue(n) > green(n)) { "a news programme's edge should be blue, was #${Integer.toHexString(n)}" }
+        } finally {
+            // The settings store outlives a test.
+            runBlocking { settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
+        }
+    }
+
     /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
     private fun hold(key: Key, repeats: Int, firstPressToo: Boolean = true) {
         val code = key.nativeKeyCode
