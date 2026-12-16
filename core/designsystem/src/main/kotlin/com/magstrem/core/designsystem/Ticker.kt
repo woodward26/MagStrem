@@ -127,7 +127,7 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
             label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
             // Across the screen it starts inside the TV's title-safe margin, so overscan never cuts the label; a corner
             // box is already placed inside it.
-            modifier = Modifier.padding(start = if (corner) 8.dp else 48.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(start = if (corner) 8.dp else Spacing.SafeHorizontal, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { translationX = offset.floatValue }, verticalAlignment = Alignment.CenterVertically) {
