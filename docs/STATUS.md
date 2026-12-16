@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.80.0 (2026-12-16): soft programme colours in the guide
+
+- **Colour programmes by type** (Customise guide → Programmes; off by default): each programme gets a faint tint and
+  a thin stronger edge for its kind: Sport (green), News (blue), Films (purple), Kids (yellow), Factual (teal), Shows
+  (pink). The kind comes from the guide's own categories (several languages and the standard DVB content names);
+  when the guide gives none that fit, from the channel's group name ("UK | Sports", "Kids"). Never guessed from the
+  title: anything else stays uncoloured. A group-based kind is only as right as the provider's grouping (a talk show on
+  a channel in a sports group is coloured as sport). The setting shows a legend; each coloured programme also says its
+  kind to accessibility services.
+- **Readable on purpose:** no colour is near the red of LIVE, REC or the live-score dot. In a coloured programme the
+  times use the title colour at 80% (the theme's grey fell under 4.5:1 on the lighter colours), and LIVE, NEW, REC and
+  the live-sport dot get a dark backing. ThemeRulesTest checks every kind on every theme's backgrounds: titles at least
+  7:1, times 4.5:1, scores 7:1, badges at least as readable as with colours off (or 4.5:1), ended programmes 3:1. The
+  cursor's programme keeps the normal focus fill (with the kind's edge).
+- UI test: off by default; turned on in Customise guide (legend shown); every kind in the demo guide is coloured, and
+  the drawn edge of a sport programme is green and of a news programme blue (read from the rendered screen).
+- Gate (local): all app unit and UI tests (88) pass in one full run; core:common (33, incl. DesignRulesTest,
+  SecurityGuardsTest), core:model (40), core:matching (30), core:playback (87), core:data (183), core:designsystem
+  (36, incl. ThemeRulesTest), feature:settings (7), feature:details (7), feature:epg (18) and feature:livetv (31) pass.
+  Not run on a TV.
+
 ## 0.79.0 (2026-12-16): reconnect on sound without picture, versions ranked by real resolution, Play Next row, hold Back to stop, held arrows stay put
 
 Five items picked from a peer app's release notes (read only; no code or design taken), checked against the remote
