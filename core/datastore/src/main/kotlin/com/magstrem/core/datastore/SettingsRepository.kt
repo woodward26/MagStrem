@@ -117,6 +117,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val vodLinks = stringPreferencesKey("vod_links")
         val tmdbBannerDismissed = booleanPreferencesKey("tmdb_banner_dismissed")
         val trailerAutoUnmute = booleanPreferencesKey("trailer_auto_unmute")
+        val homeScreenRow = booleanPreferencesKey("home_screen_row")
         val fanViewAutoOpen = booleanPreferencesKey("fan_view_auto_open")
         val simulateLiveSports = booleanPreferencesKey("dev_simulate_live_sports")
         val fanViewSplit = intPreferencesKey("fan_view_split")
@@ -391,6 +392,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     /** Expanding a trailer turns its sound on (other playback is lowered, not paused). On by default. */
     val trailerAutoUnmute: Flow<Boolean> = store.data.map { it[Keys.trailerAutoUnmute] ?: true }
     suspend fun setTrailerAutoUnmute(on: Boolean) = store.edit { it[Keys.trailerAutoUnmute] = on }
+
+    /** The last channel and unfinished titles in the TV's Play Next row (on unless turned off). */
+    val homeScreenRow: Flow<Boolean> = store.data.map { it[Keys.homeScreenRow] ?: true }
+    suspend fun setHomeScreenRow(on: Boolean) = store.edit { it[Keys.homeScreenRow] = on }
 
     /** Fan View opens by itself when the programme on now is matched to a live game (off by default). */
     val fanViewAutoOpen: Flow<Boolean> = store.data.map { it[Keys.fanViewAutoOpen] ?: false }
