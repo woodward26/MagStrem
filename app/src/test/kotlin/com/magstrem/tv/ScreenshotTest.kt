@@ -2693,6 +2693,55 @@ class ScreenshotTest {
         }
     }
 
+    /**
+     * The score ticker's options: hidden over a channel unless asked; then shown over it at the place chosen, stepping
+     * aside for the player's controls; see-through; the guide keeps clear of it at the top as at the bottom.
+     */
+    @Test fun `ticker - over a live channel when asked, at the top or a corner, see-through, out of the way of the controls`() {
+        seed()
+        try {
+            waitFor("Live now", 20_000)
+            fun label() = compose.onAllNodesWithText("LATEST SCORES").fetchSemanticsNodes()
+            compose.waitUntil(20_000) { label().isNotEmpty() } // on Home, as before
+            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.LOW, position = com.magstrem.core.model.TickerPosition.TOP)) }
+            open("Live guide")
+            waitFor("Live TV", 20_000)
+            Thread.sleep(1200); compose.waitForIdle()
+            // At the top, and the guide starts below it.
+            compose.waitUntil(10_000) { label().isNotEmpty() && label().first().boundsInRoot.top < 60f }
+            val tickerBottom = label().first().boundsInRoot.bottom
+            val header = compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().first().boundsInRoot
+            check(header.top >= tickerBottom) { "the guide should start below a ticker at the top: header at ${header.top}, ticker ends at $tickerBottom" }
+            shot("50-ticker-top-guide")
+
+            // Full screen: no ticker until it is asked for over channels.
+            okFullScreen()
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+            Thread.sleep(1500); compose.waitForIdle()
+            check(label().isEmpty()) { "the ticker should stay off over a channel unless asked" }
+            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.LOW, position = com.magstrem.core.model.TickerPosition.TOP, overChannels = true)) }
+            compose.waitUntil(10_000) { label().isNotEmpty() }
+            check(label().first().boundsInRoot.top < 60f) { "over the channel, at the top: ${label().first().boundsInRoot}" }
+            shot("51-ticker-over-channel-top")
+
+            // The player's controls: the ticker steps aside, and comes back when they close.
+            press(Key.DirectionRight)
+            compose.waitUntil(5_000) { label().isEmpty() }
+            press(Key.Back)
+            compose.waitUntil(15_000) { label().isNotEmpty() }
+
+            // In the bottom right corner: a shorter box on the right, above the bottom edge.
+            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.MEDIUM, position = com.magstrem.core.model.TickerPosition.BOTTOM_RIGHT, overChannels = true)) }
+            compose.waitUntil(5_000) { label().isNotEmpty() && label().first().boundsInRoot.left > 960f }
+            val b = label().first().boundsInRoot
+            check(b.bottom < 1080f - 10f && b.top > 900f) { "a corner ticker sits at the bottom, inside the edge: $b" }
+            shot("52-ticker-over-channel-corner")
+        } finally {
+            // The settings store outlives a test.
+            runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook()) }
+        }
+    }
+
     /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
     private fun hold(key: Key, repeats: Int, firstPressToo: Boolean = true) {
         val code = key.nativeKeyCode

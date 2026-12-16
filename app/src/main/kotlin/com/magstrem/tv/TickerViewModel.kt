@@ -18,9 +18,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Feeds the score ticker. It fetches only while the ticker is on a screen ([setActive]): never during
- * full-screen playback, so it does not compete with the stream for the connection. Scores refresh every
- * minute; the repository refreshes headlines every ten.
+ * Feeds the score ticker. It fetches only while the ticker is on a screen ([setActive]): during full-screen
+ * playback only when the viewer has it shown over live channels (one small request a minute beside the stream).
+ * Scores refresh every minute; the repository refreshes headlines every ten.
  */
 @HiltViewModel
 class TickerViewModel @Inject constructor(private val sports: SportsRepository, settings: SettingsRepository) : ViewModel() {
@@ -28,6 +28,7 @@ class TickerViewModel @Inject constructor(private val sports: SportsRepository, 
     private val _items = MutableStateFlow<List<TickerItem>>(emptyList())
     val items: StateFlow<List<TickerItem>> = _items.asStateFlow()
     val enabled: StateFlow<Boolean> = settings.tickerEnabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val look: StateFlow<com.magstrem.core.model.TickerLook> = settings.tickerLook.stateIn(viewModelScope, SharingStarted.Eagerly, com.magstrem.core.model.TickerLook())
     private var lastFetch = 0L
 
     init {

@@ -13,7 +13,9 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import com.magstrem.core.designsystem.MagIcons
 import com.magstrem.core.designsystem.MagMotion
+import com.magstrem.core.designsystem.Spacing
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
@@ -252,6 +254,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** A corner ticker's share of the screen's width. */
+private const val TICKER_CORNER_WIDTH = 0.42f
+
 private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
@@ -327,9 +332,17 @@ private fun MagStremApp(
     val hideScores = com.magstrem.core.designsystem.LocalHideScores.current
     val tickerItems = if (hideScores) allTickerItems.filterIsInstance<com.magstrem.core.model.TickerItem.Score>() else allTickerItems
     val tickerScreen = atHome || destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true || destination?.hasRoute<SportsRoute>() == true
-    val tickerWanted = tickerEnabled && tickerScreen && !fullScreen
+    val tickerLook by ticker.look.collectAsState()
+    // Over a live channel played full screen too, when the viewer asked for it (not films, series, catch-up, multi-view
+    // or the guide's corner window). It steps aside while the player's own controls, lists or banner are up.
+    val playerOverlay = remember { com.magstrem.core.designsystem.PlayerOverlayState() }
+    val tickerOverChannel = tickerLook.overChannels && destination?.hasRoute<PlayerRoute>() == true && !inPip
+    val tickerWanted = tickerEnabled && ((tickerScreen && !fullScreen) || tickerOverChannel)
     LaunchedEffect(tickerWanted) { ticker.setActive(tickerWanted) }
-    val showTicker = tickerWanted && tickerItems.isNotEmpty()
+    val showTicker = tickerWanted && tickerItems.isNotEmpty() && !(tickerOverChannel && playerOverlay.covering)
+    // The screens keep clear of the ticker (over a channel the picture runs under it).
+    val tickerRoom = if (showTicker && !fullScreen) com.magstrem.core.designsystem.tickerReserve(tickerLook.position) else 0.dp
+    val tickerOnTop = tickerLook.position == com.magstrem.core.model.TickerPosition.TOP
     val topLevelScreen = railItems.any { it.matches(destination) }
 
     // Profile limits: Live TV can be off for a profile, and a locked first profile owns Settings.
@@ -507,14 +520,18 @@ private fun MagStremApp(
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(start = if (fullScreen) 0.dp else ContentStart, bottom = if (showTicker) com.magstrem.core.designsystem.TickerHeight else 0.dp)
+                .padding(start = if (fullScreen) 0.dp else ContentStart, top = if (tickerOnTop) tickerRoom else 0.dp, bottom = if (tickerOnTop) 0.dp else tickerRoom)
                 .onFocusChanged { contentFocused = it.hasFocus }
                 .focusRequester(contentRequester)
                 .focusRestorer()
                 .focusGroup(),
         ) {
             // Rows at the left edge hand Left to the rail directly (see TvFocus.kt); there is no rail in full screen.
-            androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen }, com.magstrem.core.designsystem.LocalScreenBleed provides if (fullScreen) 0.dp else ContentStart) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen },
+                com.magstrem.core.designsystem.LocalScreenBleed provides if (fullScreen) 0.dp else ContentStart,
+                com.magstrem.core.designsystem.LocalPlayerOverlay provides playerOverlay,
+            ) {
             NavHost(
                 navController = nav, startDestination = HomeRoute,
                 // Screens arrive with a short fade and a slight settle; the one leaving gets out of the way faster.
@@ -715,12 +732,19 @@ private fun MagStremApp(
             wantContent = false
         }
 
+        // Across the bottom or the top, or a shorter box in a bottom corner inside the TV's title-safe area.
+        val tickerPlace = when (tickerLook.position) {
+            com.magstrem.core.model.TickerPosition.BOTTOM -> Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            com.magstrem.core.model.TickerPosition.TOP -> Modifier.align(Alignment.TopCenter).fillMaxWidth()
+            com.magstrem.core.model.TickerPosition.BOTTOM_LEFT -> Modifier.align(Alignment.BottomStart).padding(start = Spacing.SafeHorizontal, bottom = com.magstrem.core.designsystem.TickerCornerInset).fillMaxWidth(TICKER_CORNER_WIDTH)
+            com.magstrem.core.model.TickerPosition.BOTTOM_RIGHT -> Modifier.align(Alignment.BottomEnd).padding(end = Spacing.SafeHorizontal, bottom = com.magstrem.core.designsystem.TickerCornerInset).fillMaxWidth(TICKER_CORNER_WIDTH)
+        }
         AnimatedVisibility(
-            showTicker, modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(MagMotion.standard()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { it },
+            showTicker, modifier = tickerPlace,
+            enter = fadeIn(MagMotion.standard()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { if (tickerOnTop) -it else it },
             exit = fadeOut(MagMotion.standard()),
         ) {
-            com.magstrem.core.designsystem.ScoreTicker(tickerItems, label = if (hideScores) "Games" else "Latest scores")
+            com.magstrem.core.designsystem.ScoreTicker(tickerItems, label = if (hideScores) "Games" else "Latest scores", look = tickerLook)
         }
 
         if (showFrameCounter && !inPip) com.magstrem.core.designsystem.FrameCounterOverlay(resetKey = route, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
