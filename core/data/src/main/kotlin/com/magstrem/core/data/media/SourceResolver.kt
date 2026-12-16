@@ -127,6 +127,16 @@ class SourceResolver @Inject constructor(
         }
     }
 
+    /**
+     * The add-on links for [item] that came in within [waitMs], best first: every add-on is asked by IMDb id [imdb] (an
+     * episode's series id); each answers within 15 s or is left out. The viewer's provider and servers are not asked.
+     */
+    suspend fun addonLinks(item: MediaItem, imdb: String, waitMs: Long = 10_000): List<VodSource> {
+        var latest = emptyList<VodSource>()
+        withTimeoutOrNull(waitMs) { resolve(item, imdb, com.magstrem.core.model.VodLinks.ADDONS_ONLY).collect { latest = it } }
+        return latest
+    }
+
     /** The player request for an add-on stream chosen from [resolve], resuming [item] unless [fromStart]. Null if unknown. */
     suspend fun request(sourceId: String, item: MediaItem, fromStart: Boolean): PlaybackRequest? {
         val s = chosen[sourceId] ?: return null

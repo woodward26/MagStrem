@@ -59,7 +59,7 @@ class MediaSourceRepository @Inject constructor(
     private val shares = HashMap<Long, SmbShare>()
 
     fun observe(): Flow<List<MediaSourceInfo>> = dao.observeAll().map { list ->
-        list.map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError) }
+        list.map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError, it.playlistId) }
     }
 
     /** Every Xtream playlist also offers movies/series; create its media source on first use. */
@@ -72,7 +72,7 @@ class MediaSourceRepository @Inject constructor(
     }
 
     suspend fun all(): List<MediaSourceInfo> = withContext(io) {
-        dao.getAll().map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError) }
+        dao.getAll().map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError, it.playlistId) }
     }
 
     suspend fun addJellyfin(name: String, url: String, username: String, password: String): Long = withContext(io) {
