@@ -91,7 +91,8 @@ class PlayerChoiceViewModel @javax.inject.Inject constructor(
 }
 
 /** [onSwitch] reopens the title in the other player (replacing this screen). */
-fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRoute) -> Unit = {}) {
+/** [onMultiView]: open MultiView with this title in its first window, at the given position (encoded MediaKey, ms). */
+fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRoute) -> Unit = {}, onMultiView: ((String, Long) -> Unit)? = null) {
     composable<VodPlayerRoute> { entry ->
         val route: VodPlayerRoute = entry.toRoute()
         val choice: PlayerChoiceViewModel = hiltViewModel()
@@ -100,7 +101,7 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRout
         when (if (customChannel) com.magstrem.core.model.VodEngine.STANDARD else choice.engine.collectAsStateWithLifecycle().value) {
             null -> Box(Modifier.fillMaxSize().background(Color.Black))
             com.magstrem.core.model.VodEngine.MPV -> MpvPlayerScreen(onExit, onUseStandard = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.STANDARD.name, route.source)) })
-            com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name, route.source)) })
+            com.magstrem.core.model.VodEngine.STANDARD -> VodPlayerScreen(onExit, onPlayWithMpv = { onSwitch(VodPlayerRoute(route.key, false, com.magstrem.core.model.VodEngine.MPV.name, route.source)) }, onMultiView = onMultiView.takeIf { !customChannel })
         }
     }
 }
@@ -117,7 +118,7 @@ fun formatTime(ms: Long): String {
  * Fast-forward seek 30 s, Play/Pause toggles, Back hides controls, then exits (position is saved).
  */
 @Composable
-fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, viewModel: VodPlayerViewModel = hiltViewModel()) {
+fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onMultiView: ((String, Long) -> Unit)? = null, viewModel: VodPlayerViewModel = hiltViewModel()) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -285,6 +286,9 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, vie
                     MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
                     MagButton("AI captions", { viewModel.toggleCaptions() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
+                    // Beside other windows (live channels, more films), from where it is now.
+                    val item = ui.item
+                    if (onMultiView != null && item != null && item.isPlayable) MagButton("MultiView", { onMultiView(item.key.encode(), controller?.positionMs ?: ui.positionMs) }, icon = com.magstrem.core.designsystem.MagIcons.MultiView)
                 }
                 com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput)
             }
