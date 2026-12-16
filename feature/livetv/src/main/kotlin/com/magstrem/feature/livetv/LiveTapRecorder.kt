@@ -97,7 +97,7 @@ class LiveTapRecorder internal constructor(
         onEnded?.invoke(
             when {
                 result.bytes == 0L -> "The recording of \"${s.title}\" received no data"
-                !result.complete -> "Recording of \"${s.title}\" stopped early: ${result.error}. What was recorded is kept."
+                !result.complete -> "Recording of \"${s.title}\" stopped early: ${com.magstrem.core.model.RecordingFailure.explain(result.error)?.trimEnd('.') ?: result.error}. What was recorded is kept."
                 else -> "Recording of \"${s.title}\" saved"
             },
         )

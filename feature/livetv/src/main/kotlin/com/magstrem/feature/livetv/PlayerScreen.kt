@@ -180,6 +180,7 @@ fun PlayerScreen(
     val timeshiftState by viewModel.timeshiftState.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val recording by viewModel.recording.collectAsStateWithLifecycle()
+    val timeshiftOn by viewModel.timeshiftOn.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Panel.NONE) }
@@ -276,6 +277,7 @@ fun PlayerScreen(
                 com.magstrem.core.model.RemoteAction.FAVOURITE -> viewModel.toggleFavorite()
                 com.magstrem.core.model.RemoteAction.MULTIVIEW -> ui.channel?.let { onMultiView(it.id) }
                 com.magstrem.core.model.RemoteAction.FAN_VIEW -> viewModel.toggleFanView()
+                com.magstrem.core.model.RemoteAction.TIMESHIFT -> viewModel.toggleTimeshift()
                 else -> Unit
             }
         }
@@ -548,6 +550,8 @@ fun PlayerScreen(
                 onFavorite = viewModel::toggleFavorite,
                 onRecord = viewModel::recordCurrent,
                 recordingNow = recording != null,
+                onTimeshift = if (viewModel.timeshiftOffered) viewModel::toggleTimeshift else null,
+                timeshiftOn = timeshiftOn,
                 // The programme on now, from its start, out of the channel's archive.
                 onStartOver = viewModel.startOverKey()?.let { key -> { onPlayCatchup(key) } },
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
@@ -1239,6 +1243,8 @@ private fun Hud(
     onGoLive: () -> Unit,
     onRecord: () -> Unit,
     recordingNow: Boolean = false,
+    onTimeshift: (() -> Unit)? = null,
+    timeshiftOn: Boolean = false,
     onStartOver: (() -> Unit)? = null,
     onBoost: () -> Unit,
     onPicture: () -> Unit,
@@ -1341,6 +1347,8 @@ private fun Hud(
                     if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
                     if (onStartOver != null) item { MagButton("Start over", onStartOver, icon = MagIcons.History, compact = true) }
+                    // Only when timeshift is set up (Settings) or turned on here: "Timeshift · on" keeps the buffer.
+                    if (onTimeshift != null) item { MagButton(if (timeshiftOn) "Timeshift · on" else "Timeshift · off", onTimeshift, compact = true) }
                     item { MagButton(if (recordingNow) "Stop recording" else "Record", onRecord, icon = MagIcons.Record, compact = true) }
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton("AI captions", onCaptions, compact = true) }

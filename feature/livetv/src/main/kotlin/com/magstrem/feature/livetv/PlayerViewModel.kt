@@ -93,6 +93,7 @@ class PlayerViewModel @Inject constructor(
     private val sports: SportsRepository,
     private val timeshift: TimeshiftSession,
     private val recordings: com.magstrem.core.data.recording.RecordingRepository,
+    private val recordingEngine: com.magstrem.core.data.recording.RecordingEngine,
     private val liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
@@ -140,7 +141,7 @@ class PlayerViewModel @Inject constructor(
             val result = if (programme != null) recordings.schedule(ch, programme) else recordings.recordNow(ch, null, minutes = 60)
             _notice.value = when (result) {
                 is com.magstrem.core.model.ScheduleResult.Scheduled ->
-                    "Recording \"${result.recording.title}\". This stream cannot be recorded from the player, so it uses a second connection: if your provider allows only one stream, playback or the recording may stop."
+                    "Recording \"${result.recording.title}\". This stream cannot be recorded from the player, so the recording opens its own connection; once it has the stream, the player watches from it and closes its own. If your provider allows only one stream, the recording may not start."
                 is com.magstrem.core.model.ScheduleResult.AlreadyScheduled -> "Already recording"
                 is com.magstrem.core.model.ScheduleResult.Rejected -> result.reason
             }
@@ -386,11 +387,21 @@ class PlayerViewModel @Inject constructor(
                 if (autoFailover) failover()
                 return@launch
             }).let { r -> if (lowLatencyKey(channel) in lowLatencyChannels) r.copy(lowLatency = true) else r }
-            val running = _controller.value?.request
-            if (adopted && running?.channelId == request.channelId && running.url == request.url) adopted = false
-            else { adopted = false; _controller.value?.play(request) }
             lastRequestUrl = request.url
-            startTimeshift(request)
+            liveRequest = request
+            releaseShared()
+            // Being recorded right now: watch from the recording's connection rather than open a second one.
+            val shared = shareRecording(channel, request)
+            if (shared != null) {
+                adopted = false
+                _controller.value?.timeshiftActive = true
+                _controller.value?.play(shared)
+            } else {
+                val running = _controller.value?.request
+                if (adopted && running?.channelId == request.channelId && running.url == request.url) adopted = false
+                else { adopted = false; _controller.value?.play(request) }
+                startTimeshift(request)
+            }
             val variants = runCatching { channels.variants(channel) }.getOrDefault(listOf(channel))
             _ui.update { if (it.channel?.id == channel.id) it.copy(variants = variants) else it }
             // Other playlists that carry this channel: switching to one re-tunes in place (same player, no new screen).
@@ -403,6 +414,7 @@ class PlayerViewModel @Inject constructor(
             launch { channels.markWatched(channel) }
             launch { if (!settings.current().privateViewing) settings.setLastChannel(channel.id) }
             launch { prefetchNeighbours() }
+            launch { followRecording(channel) }
         }
         watchScores(channel)
         watchFanView(channel)
@@ -425,11 +437,14 @@ class PlayerViewModel @Inject constructor(
      */
     private fun startTimeshift(request: PlaybackRequest) {
         timeshift.stop()
+        timeshiftJob?.cancel()
         timeshiftSwitched = false
         _controller.value?.timeshiftActive = false
-        if (timeshiftMinutes <= 0) return
-        timeshift.start(viewModelScope, request, timeshiftMinutes)
-        viewModelScope.launch {
+        val minutes = effectiveTimeshiftMinutes()
+        _timeshiftOn.value = minutes > 0
+        if (minutes <= 0) return
+        timeshift.start(viewModelScope, request, minutes)
+        timeshiftJob = viewModelScope.launch {
             timeshift.state.collect { s ->
                 if (s is TimeshiftState.Buffering && !timeshiftSwitched && playerState.value.phase == PlaybackPhase.PLAYING) {
                     timeshift.playableRequest(request)?.let { local ->
@@ -446,6 +461,118 @@ class PlayerViewModel @Inject constructor(
                     _ui.update { it.copy(notice = "Timeshift stopped (${s.message}); back to the live stream") }
                 }
             }
+        }
+    }
+
+    /** Watching a channel the DVR is recording, from the recording's connection (see [shareRecording]); null otherwise. */
+    private var sharedWatch: com.magstrem.core.data.recording.SharedWatch? = null
+    private var sharedJob: Job? = null
+    /** Between ON_STOP and ON_START: a recording that ends meanwhile is followed up when the viewer is back. */
+    private var stopped = false
+
+    /**
+     * The local copy of [request]'s channel when the DVR is recording it now and its window is ready (it starts with
+     * the recording's last half minute, so this is quick); null when not recorded, or not ready in time. While it
+     * plays, the provider sees one connection; pause and rewind work on the window. When the recording ends the
+     * player goes back to the provider's stream.
+     */
+    private suspend fun shareRecording(channel: Channel, request: PlaybackRequest): PlaybackRequest? {
+        val minutes = effectiveTimeshiftMinutes().takeIf { it > 0 } ?: SHARED_WINDOW_MINUTES
+        val watch = recordingEngine.share(channel.playlistId, channel.remoteId, minutes * 60_000L) ?: return null
+        val ready = kotlinx.coroutines.withTimeoutOrNull(SHARE_WAIT_MS) {
+            watch.status.first { it is com.magstrem.core.data.recording.SharedWatchState.Ready && it.bufferedMs >= SHARE_MIN_BUFFER_MS || it is com.magstrem.core.data.recording.SharedWatchState.Ended }
+        }
+        if (ready !is com.magstrem.core.data.recording.SharedWatchState.Ready) {
+            recordingEngine.unshare(watch)
+            return null
+        }
+        sharedWatch = watch
+        timeshift.stop()
+        timeshiftJob?.cancel()
+        timeshiftSwitched = true // playing from a local window: pause keeps its place, and the guide preview is not handed it
+        _timeshiftOn.value = true
+        sharedJob = viewModelScope.launch {
+            watch.status.first { it == com.magstrem.core.data.recording.SharedWatchState.Ended }
+            if (sharedWatch !== watch) return@launch
+            if (stopped) return@launch // picked up in onStart
+            backToProvider("The recording finished; ${channel.name} now plays from your provider again.")
+        }
+        return request.copy(url = watch.playlist.toURI().toString(), headers = emptyMap(), isLive = true)
+    }
+
+    /**
+     * A recording of this channel starting while it is watched: once the recording has the stream, the player moves
+     * onto its window and lets go of its own connection, so the provider is back to one.
+     */
+    private suspend fun followRecording(channel: Channel) {
+        recordingEngine.active.collect { ids ->
+            if (ids.isEmpty() || sharedWatch != null || stopped) return@collect
+            val request = liveRequest?.takeIf { it.channelId == channel.id } ?: return@collect
+            shareRecording(channel, request)?.let { local ->
+                _controller.value?.timeshiftActive = true
+                _controller.value?.switchSource(local)
+                _notice.value = "Recording ${channel.name}: it now plays from the recording's connection, so only one is used."
+            }
+        }
+    }
+
+    /** Leaves a recording's window (channel change, player closed); the recording itself carries on. */
+    private fun releaseShared() {
+        sharedJob?.cancel()
+        sharedJob = null
+        sharedWatch?.let { recordingEngine.unshare(it) }
+        sharedWatch = null
+    }
+
+    private fun backToProvider(notice: String?) {
+        val request = liveRequest ?: return
+        releaseShared()
+        timeshiftSwitched = false
+        _controller.value?.timeshiftActive = false
+        _controller.value?.switchSource(request)
+        startTimeshift(request)
+        if (notice != null) _notice.value = notice
+    }
+
+    /** The upstream request now playing (not the local timeshift copy), to go back to when timeshift is turned off. */
+    private var liveRequest: PlaybackRequest? = null
+    private var timeshiftJob: Job? = null
+    /** Set by the viewer for this visit to the player (the Timeshift button or pill): 0 off, else minutes; null follows Settings. */
+    private var timeshiftOverride: Int? = null
+    private val _timeshiftOn = MutableStateFlow(false)
+    /** Whether timeshift runs for this channel now (the pill's state). */
+    val timeshiftOn: StateFlow<Boolean> = _timeshiftOn.asStateFlow()
+    /** Whether the pill is offered: timeshift is set up in Settings, or the viewer turned it on here. */
+    val timeshiftOffered: Boolean get() = timeshiftMinutes > 0 || (timeshiftOverride ?: 0) > 0
+
+    private fun effectiveTimeshiftMinutes(): Int = TimeshiftToggle.minutes(timeshiftMinutes, timeshiftOverride)
+
+    /**
+     * Timeshift on or off for the rest of this visit to the player (the remote's Timeshift button, or the pill).
+     * Off stops the buffer and, when playing from it, goes back to the live stream on the provider's connection;
+     * on starts the buffer, with the Settings length or [TimeshiftToggle.DEFAULT_MINUTES] when Settings has none.
+     */
+    fun toggleTimeshift() {
+        val request = liveRequest ?: return
+        if (sharedWatch != null) {
+            // Turning it off would mean a second connection to the provider while the recording holds the first.
+            _notice.value = "This channel plays from its recording's connection: pause and rewind stay on while it records."
+            return
+        }
+        timeshiftOverride = TimeshiftToggle.toggled(timeshiftMinutes, timeshiftOverride)
+        val wasSwitched = timeshiftSwitched
+        if (effectiveTimeshiftMinutes() <= 0) {
+            timeshift.stop()
+            timeshiftJob?.cancel()
+            timeshiftSwitched = false
+            _controller.value?.timeshiftActive = false
+            _timeshiftOn.value = false
+            if (wasSwitched) _controller.value?.switchSource(request)
+            _notice.value = "Timeshift off: live only, nothing is kept to rewind."
+        } else {
+            startTimeshift(request)
+            _notice.value = (timeshift.state.value as? TimeshiftState.Unavailable)?.reason
+                ?: "Timeshift on: pause and rewind up to ${effectiveTimeshiftMinutes()} minutes."
         }
     }
 
@@ -1016,14 +1143,30 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onStart() {
+        stopped = false
         _ui.value.channel?.let { if (session == null) session = it to System.currentTimeMillis() }
+        val shared = sharedWatch
+        if (shared != null && shared.status.value == com.magstrem.core.data.recording.SharedWatchState.Ended) {
+            // The recording finished while the app was away: the provider's stream again.
+            releaseShared()
+            _ui.value.channel?.let { tune(it, userInitiated = false) }
+            return
+        }
+        if (shared != null) timeshiftSwitched = true
         _controller.value?.resumePlayback()
     }
     fun onStop() {
+        // Where the viewer was, for "When the app opens" (a paused channel stays on screen when they come back).
+        _ui.value.channel?.let { ch ->
+            val paused = _controller.value?.state?.value?.phase == PlaybackPhase.PAUSED
+            appScope.launch { runCatching { settings.setLeftPlace(com.magstrem.core.model.LeftPlace.Live(ch.id, paused)) } }
+        }
+        stopped = true
         flushSession()
         timeshift.stop()
         timeshiftSwitched = false
-        _controller.value?.timeshiftActive = false
+        // A recording's window stays (it costs no connection) so the channel comes back as it was.
+        _controller.value?.timeshiftActive = sharedWatch != null
         _controller.value?.suspendPlayback()
     }
 
@@ -1049,6 +1192,7 @@ class PlayerViewModel @Inject constructor(
         com.magstrem.core.common.Breadcrumbs.add("player closed")
         flushSession()
         timeshift.stop()
+        releaseShared()
         gate.release()
         _controller.value?.release()
         _controller.value = null
@@ -1067,6 +1211,11 @@ class PlayerViewModel @Inject constructor(
         /** How long the cursor rests on a group before the channel list follows it. */
         private const val GROUP_SETTLE_MS = 120L
         private const val PREFETCH_TTL_MS = 60_000L
+        /** Rewind window when watching a recording in progress and timeshift is not set up. */
+        private const val SHARED_WINDOW_MINUTES = 30
+        /** How long to wait for a recording's window before opening the provider's stream instead. */
+        private const val SHARE_WAIT_MS = 4_000L
+        private const val SHARE_MIN_BUFFER_MS = 4_000L
         /** Presses closer together than this are one surf: open the stream after the last. */
         private const val ZAP_BURST_MS = 350L
         /** How long the presses must stop before the surfed-to channel opens. */
