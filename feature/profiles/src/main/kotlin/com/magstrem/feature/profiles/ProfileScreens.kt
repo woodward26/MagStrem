@@ -91,7 +91,7 @@ private fun ProfilePinPad(ask: PinAsk, viewModel: ProfilesViewModel) {
 fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     AmbientBackground {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Profiles", style = MaterialTheme.typography.displaySmall)
