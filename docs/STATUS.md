@@ -40,6 +40,8 @@ contract in docs/REMOTE.md.
 - Gate (local): all app unit and UI tests (87) pass in one full run; core:common (33, incl. DesignRulesTest,
   SecurityGuardsTest), core:model (36), core:matching (30), core:playback (87), core:data (183), core:designsystem
   (34), feature:settings (7), feature:details (7), feature:epg (18) and feature:livetv (31) pass. Not run on a TV.
+- Gate (GitHub workflow, run 49684500905): tests, lint and signed build passed; release v0.79.0 published, APK
+  sha256 matches SHA256SUMS, versionCode 91, v2+v3 signatures verified.
 
 ## 0.78.0 (2026-12-15): Add-ons get their own settings area; choose which links play; first-run list for playlist, add-ons and keys
 
