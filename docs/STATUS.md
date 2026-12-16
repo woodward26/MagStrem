@@ -32,6 +32,8 @@ Daily look check (Looks backlog item 2, re-checked on the current build: both fa
   in one full uncached run; feature:livetv 40 (with NoticeLanesTest 5) and core:common 33 (DesignRulesTest,
   SecurityGuardsTest) pass, uncached. Screenshots of all six presets looked at: focused pill readable in each, the
   fade the same in each. Lint runs in the GitHub workflow.
+- Gate (GitHub workflow, run 49832166377): tests, lint and signed build passed; release v0.84.1 published, APK sha256
+  matches SHA256SUMS, versionCode 97, v2+v3 signatures verified.
 
 ## 0.84.0 (2026-12-16): MultiView plays films and series from add-on links first
 
