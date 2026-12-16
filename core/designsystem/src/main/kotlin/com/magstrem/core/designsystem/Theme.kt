@@ -293,3 +293,32 @@ object SportsPalette {
     val Gold = Color(0xFFF5C542)
     val Ball = Color(0xFF4CAF50)
 }
+
+/**
+ * The guide's optional colours for kinds of programme (Customise guide). Fixed hues, the same in every theme, none of
+ * them red, so nothing reads as the red of LIVE, recording or the live-score dot. Drawn faint behind the text
+ * ([TINT]) with a thin stronger edge ([EDGE]) on the left of each programme; ThemeRulesTest holds every theme's text,
+ * badges and the score pill readable on them.
+ */
+object ProgrammeTypePalette {
+    const val TINT = 0.14f
+    const val EDGE = 0.9f
+
+    /**
+     * Secondary text (times) in a coloured programme: the title colour at this alpha. The theme's grey secondary
+     * text falls under 4.5:1 on the lighter colours (kids' yellow on Lumen).
+     */
+    const val SECONDARY_TEXT_ALPHA = 0.8f
+
+    /** Badges and marks in a coloured programme (LIVE, NEW, REC, the live-sport dot) sit on the theme's scrim at this alpha. */
+    const val BADGE_BACKING = 0.55f
+
+    fun of(type: com.magstrem.core.model.ProgrammeType): Color = when (type) {
+        com.magstrem.core.model.ProgrammeType.SPORT -> Color(0xFF3CCB7F)
+        com.magstrem.core.model.ProgrammeType.NEWS -> Color(0xFF4F8EF7)
+        com.magstrem.core.model.ProgrammeType.FILM -> Color(0xFFA77BF3)
+        com.magstrem.core.model.ProgrammeType.KIDS -> Color(0xFFF2C14E)
+        com.magstrem.core.model.ProgrammeType.FACTUAL -> Color(0xFF2FC6C6)
+        com.magstrem.core.model.ProgrammeType.SHOWS -> Color(0xFFEC6FA9)
+    }
+}
