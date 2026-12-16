@@ -288,7 +288,11 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleGroupVariants() = viewModelScope.launch { settingsRepo.setGroupVariants(!state.value.settings.groupVariants) }
     fun toggleAutoFailover() = viewModelScope.launch { settingsRepo.setAutoFailover(!state.value.settings.autoFailover) }
-    fun toggleAutoPlay() = viewModelScope.launch { settingsRepo.setAutoPlayLast(!state.value.settings.autoPlayLastChannel) }
+    fun cycleStartUp() = viewModelScope.launch {
+        val all = com.magstrem.core.model.StartUp.entries
+        settingsRepo.setStartUp(all[(all.indexOf(state.value.settings.startUp) + 1) % all.size])
+    }
+    fun toggleContinueUnfinished() = viewModelScope.launch { settingsRepo.setContinueUnfinished(!state.value.settings.continueUnfinished) }
 
     // ---------- Sliders (Left/Right steps) ----------
 
