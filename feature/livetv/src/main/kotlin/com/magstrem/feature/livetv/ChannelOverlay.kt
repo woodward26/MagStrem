@@ -90,7 +90,12 @@ data class ChannelGroupRow(val id: Long, val name: String, val count: Int?)
  * another's). Each entry is one row: a channel with its versions (HD, FHD, 4K, backup) when there are several.
  */
 @Immutable
-data class ChannelPage(val group: Long, val entries: List<com.magstrem.core.model.LogicalChannel>) {
+data class ChannelPage(
+    val group: Long,
+    val entries: List<com.magstrem.core.model.LogicalChannel>,
+    /** False only for the placeholder shown before the database answers: "no channels" is not known yet. */
+    val loaded: Boolean = true,
+) {
     val ids: List<Long> get() = entries.map { it.primary.id }
 }
 
@@ -214,7 +219,9 @@ internal fun ChannelOverlay(
     // Enter the channel list once it shows the group asked for (the list follows the database a moment later).
     LaunchedEffect(enterGroup, page) {
         val g = enterGroup ?: return@LaunchedEffect
-        if (page.group != g) return@LaunchedEffect
+        // The placeholder (before the database answers) is empty: wait for the real list, or the cursor would land on
+        // the groups instead of the channel playing.
+        if (page.group != g || !page.loaded) return@LaunchedEffect
         enterGroup = null
         if (page.entries.isEmpty()) focusGroups() else focusChannel(landing(g, page.entries))
     }
@@ -285,7 +292,8 @@ internal fun ChannelOverlay(
             ) {
                 Tag(groups.firstOrNull { it.id == page.group }?.name ?: "Channels", Modifier.padding(start = 8.dp, bottom = 8.dp))
                 if (page.entries.isEmpty()) {
-                    Text(
+                    // Nothing to say until the database answers.
+                    if (page.loaded) Text(
                         when (page.group) {
                             PlayerViewModel.FAVOURITES -> "No favourites yet. Hold OK on a channel to add it."
                             PlayerViewModel.LIVE_GAMES, PlayerViewModel.MY_TEAMS -> "No live games on your channels right now."

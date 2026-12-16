@@ -665,7 +665,8 @@ class PlayerViewModel @Inject constructor(
         .flatMapLatest { (pid, g) ->
             fun single(list: List<Channel>) = list.map { LogicalChannel(it, listOf(it)) }
             when {
-                pid == null -> flowOf(ChannelPage(g, emptyList()))
+                // No channel yet (the list opened while it loads): its playlist's list follows.
+                pid == null -> flowOf(ChannelPage(g, emptyList(), loaded = false))
                 g == FAVOURITES -> favourites.map { ChannelPage(g, single(it)) }
                 g == RECENT -> channels.observeRecent(40).map { list -> ChannelPage(g, single(list.filter { it.playlistId == pid })) }
                 g == LIVE_GAMES || g == MY_TEAMS -> liveIds.map { (all, mine) ->
@@ -679,7 +680,7 @@ class PlayerViewModel @Inject constructor(
                 else -> channels.observeLogical(pid, g.takeIf { it != ALL_CHANNELS }, groupVariants, hideOffline).map { ChannelPage(g, it) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChannelPage(ALL_CHANNELS, emptyList(), loaded = false))
 
     /** How long the channel banner stays after a zap (Settings → UI & on-screen display). */
     val osdTimeoutMs: StateFlow<Long> = settings.settings.map { it.osdTimeoutSeconds * 1_000L }.distinctUntilChanged()

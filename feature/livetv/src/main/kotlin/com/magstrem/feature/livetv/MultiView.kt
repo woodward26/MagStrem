@@ -56,6 +56,9 @@ import com.magstrem.core.designsystem.ProgressLine
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaKey
 import com.magstrem.core.model.ResumeEntry
+import com.magstrem.core.data.media.WindowLink
+import com.magstrem.core.data.media.WindowLinkFinder
+import com.magstrem.core.playback.MultiViewAccounts
 import com.magstrem.core.playback.MultiViewTitles
 import com.magstrem.core.playback.WindowKind
 import com.magstrem.data.mediaservers.PlaybackState
@@ -120,9 +123,23 @@ sealed interface WindowContent {
     }
 }
 
-data class MultiViewWindow(val content: WindowContent?, val controller: LivePlayerController?, val heightCap: Int) {
+/**
+ * One window. A title's [link] is the copy playing and [spare] the ones still to fall back on, in order; while
+ * [opening] is not 0 the window is looking for a link (and has no player yet).
+ */
+data class MultiViewWindow(
+    val content: WindowContent?,
+    val controller: LivePlayerController?,
+    val heightCap: Int,
+    val link: WindowLink? = null,
+    val spare: List<WindowLink> = emptyList(),
+    val opening: Long = 0,
+) {
     val channel: Channel? get() = (content as? WindowContent.Live)?.channel
     val item: MediaItem? get() = (content as? WindowContent.Title)?.item
+
+    /** The IPTV account (playlist) this window holds a stream of, or null. */
+    val account: Long? get() = channel?.playlistId ?: (link as? WindowLink.Own)?.account
 }
 
 data class MultiViewUiState(
@@ -168,6 +185,7 @@ class MultiViewViewModel @Inject constructor(
     private val progress: ProgressRepository,
     private val playlists: com.magstrem.core.data.PlaylistRepository,
     @param:ApplicationScope private val appScope: CoroutineScope,
+    private val links: WindowLinkFinder,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MultiViewUiState())
     val state: StateFlow<MultiViewUiState> = _state.asStateFlow()
@@ -199,15 +217,19 @@ class MultiViewViewModel @Inject constructor(
             // Opened from a film: the channels come from the playlist watched last (else the first one).
             val playlistId = start?.playlistId ?: runCatching { channels.observeRecentChannels().first().firstOrNull()?.playlistId ?: playlists.observe().first().firstOrNull()?.id }.getOrNull()
             if (start == null && title == null) return@launch
-            val limit = playlistId?.let { runCatching { channels.connectionLimit(it) }.getOrNull() }
-            val profile = capabilities.read(runCatching { streamChoice.estimateKbps() }.getOrNull(), limit)
+            val limit = playlistId?.let { limitOf(it) }
+            // Films and series from add-ons and servers use none of the account's streams, so when there are any the
+            // account's limit is checked window by window instead of capping the number of windows.
+            val beyond = limit != null && runCatching { links.videoBeyondAccounts() }.getOrDefault(false)
+            val profile = capabilities.read(runCatching { streamChoice.estimateKbps() }.getOrNull(), limit.takeUnless { beyond })
             val plan = MultiViewPlanner.plan(MultiViewPlanner.MAX_EXPERIMENTAL, profile)
             // Start at 2×2 when allowed; 3×3 is one Layout press away on capable devices.
             val layout = if (plan.windows >= 4) MultiViewLayout.GRID_4 else MultiViewLayout.SPLIT_2
             val list = playlistId?.let { runCatching { channels.zapList(it) }.getOrNull() }.orEmpty()
             _state.update {
                 it.copy(plan = plan, layout = layout, channels = list, windows = List(minOf(layout.windows, plan.windows)) { MultiViewWindow(null, null, plan.maxHeightPerWindow) },
-                    notice = plan.limits.firstOrNull()?.let { l -> "MultiView limited to ${plan.windows}: $l" })
+                    notice = plan.limits.firstOrNull()?.let { l -> "MultiView limited to ${plan.windows}: $l" }
+                        ?: limit?.takeIf { beyond && it < minOf(layout.windows, plan.windows) }?.let(MultiViewAccounts::fewerStreams))
             }
             if (title != null) {
                 runCatching { library.item(title) }.onSuccess { assignTitle(0, it, titleAt.takeIf { at -> at >= 0 }) }
@@ -241,39 +263,94 @@ class MultiViewViewModel @Inject constructor(
 
     /** Opens [channel] in [index], replacing what was there. */
     fun assign(index: Int, channel: Channel) = viewModelScope.launch {
+        val limit = limitOf(channel.playlistId)
         val s = _state.value
         val w = s.windows.getOrNull(index) ?: return@launch
+        if (!MultiViewAccounts.roomFor(s.windows.map { it.account }, channel.playlistId, index, limit)) {
+            _state.update { it.copy(notice = MultiViewAccounts.full(limit ?: 0)) }
+            return@launch
+        }
         persist(w, PlaybackState.STOPPED)
         w.controller?.release()
+        // A title still looking for a link in this window stops looking.
+        replace(index) { it.copy(opening = 0) }
         val c = newPlayer(index, w)
         val request = runCatching { channels.playbackRequest(channel.id) }.getOrElse { e ->
             _state.update { it.copy(notice = e.message ?: "Cannot open ${channel.name}") }
             c.release()
-            replace(index) { it.copy(content = null, controller = null) }
+            replace(index) { it.copy(content = null, controller = null, link = null, spare = emptyList(), opening = 0) }
             return@launch
         }
         c.play(request)
         lastCounters.remove(index)
-        replace(index) { it.copy(content = WindowContent.Live(channel), controller = c) }
+        replace(index) { it.copy(content = WindowContent.Live(channel), controller = c, link = null, spare = emptyList(), opening = 0) }
     }
 
-    /** Opens a film or episode in [index], at [startAtMs] when given, else where it was left (Continue Watching). */
-    fun assignTitle(index: Int, item: MediaItem, startAtMs: Long? = null) = viewModelScope.launch {
-        val s = _state.value
-        val w = s.windows.getOrNull(index) ?: return@launch
+    /**
+     * Opens a film or episode in [index], at [startAtMs] when given, else where it was left (Continue Watching). The
+     * copies to try come from [WindowLinkFinder]: for a title from the IPTV provider, an add-on link first, so the
+     * account's streams stay free for live windows. [known]: copies already found (a refresh), tried in order.
+     */
+    fun assignTitle(index: Int, item: MediaItem, startAtMs: Long? = null, known: List<WindowLink>? = null) = viewModelScope.launch {
+        val w = _state.value.windows.getOrNull(index) ?: return@launch
         persist(w, PlaybackState.STOPPED)
         w.controller?.release()
-        val c = newPlayer(index, w)
-        val opened = runCatching { library.playback(item, fromStart = false) }.getOrElse { e ->
-            _state.update { it.copy(notice = e.message ?: "Cannot open ${item.title}") }
-            c.release()
-            replace(index) { it.copy(content = null, controller = null) }
-            return@launch
+        val id = ++opened
+        replace(index) { it.copy(content = WindowContent.Title(item), controller = null, link = null, spare = emptyList(), opening = id) }
+        val candidates = known ?: runCatching { links.candidates(item) }.getOrNull()
+        openFrom(id, item, candidates.orEmpty(), startAtMs, lookedUp = candidates != null)
+    }
+
+    /** Counts the windows' opening attempts; a window's [MultiViewWindow.opening] names the one it waits for. */
+    private var opened = 0L
+
+    /**
+     * Plays the first of [candidates] that opens in the window waiting for [id] (wherever it has moved meanwhile), and
+     * keeps the rest to fall back on. A provider copy is skipped while its account's streams are all in use.
+     */
+    private suspend fun openFrom(id: Long, item: MediaItem, candidates: List<WindowLink>, startAtMs: Long?, lookedUp: Boolean = true) {
+        // Found nothing at all: only add-on links are wanted (Settings → Add-ons) and none plays here.
+        var why: String? = if (candidates.isEmpty() && lookedUp) "No add-on link for ${item.title} plays here (links are set to add-ons only)" else null
+        for ((n, link) in candidates.withIndex()) {
+            val index = indexOfOpening(id) ?: return
+            val account = (link as? WindowLink.Own)?.account
+            if (account != null) {
+                val limit = limitOf(account)
+                if (!MultiViewAccounts.roomFor(_state.value.windows.map { it.account }, account, index, limit)) { why = MultiViewAccounts.full(limit ?: 0); continue }
+            }
+            val request = runCatching { links.request(link, item) }.getOrElse { e -> why = e.message ?: "Cannot open ${item.title}"; continue }
+            val c = newPlayer(indexOfOpening(id) ?: return, _state.value.windows[indexOfOpening(id) ?: return])
+            // The window may have moved (Make main window) or been given something else while the player was made.
+            val at = indexOfOpening(id) ?: run { c.release(); return }
+            c.setMaxVideoHeight(_state.value.windows[at].heightCap)
+            c.setMuted(at != _state.value.audioWindow)
+            c.play(if (startAtMs != null) request.copy(startPositionMs = startAtMs) else request)
+            savedAt[c] = System.currentTimeMillis()
+            lastCounters.remove(at)
+            replace(at) { it.copy(controller = c, link = link, spare = candidates.drop(n + 1), opening = 0) }
+            return
         }
-        c.play(if (startAtMs != null) opened.copy(startPositionMs = startAtMs) else opened)
-        savedAt[c] = System.currentTimeMillis()
-        lastCounters.remove(index)
-        replace(index) { it.copy(content = WindowContent.Title(item), controller = c) }
+        indexOfOpening(id)?.let { at -> replace(at) { it.copy(content = null, controller = null, link = null, spare = emptyList(), opening = 0) } }
+        _state.update { it.copy(notice = why ?: "Cannot open ${item.title}") }
+    }
+
+    private fun indexOfOpening(id: Long): Int? = _state.value.windows.indexOfFirst { it.opening == id }.takeIf { it >= 0 }
+
+    /** A title window moves on to its next copy (its link failed, or the viewer asked), keeping its place. */
+    fun nextLink(index: Int) {
+        val w = _state.value.windows.getOrNull(index) ?: return
+        val item = w.item ?: return
+        if (w.spare.isEmpty()) return
+        val at = w.controller?.positionMs?.takeIf { it > 0 }
+        assignTitle(index, item, at, w.spare)
+    }
+
+    /** Simultaneous streams each IPTV account allows, asked once per account (null: not known). */
+    private val accountLimits = HashMap<Long, Int?>()
+
+    private suspend fun limitOf(playlistId: Long): Int? {
+        if (playlistId in accountLimits) return accountLimits[playlistId]
+        return runCatching { channels.connectionLimit(playlistId) }.getOrNull().also { accountLimits[playlistId] = it }
     }
 
     /** A Continue Watching entry: the source's full item is fetched first (its stream needs more than the summary). */
@@ -321,7 +398,8 @@ class MultiViewViewModel @Inject constructor(
         val w = _state.value.windows.getOrNull(index) ?: return
         when (val content = w.content) {
             is WindowContent.Live -> assign(index, content.channel)
-            is WindowContent.Title -> assignTitle(index, content.item, MultiViewTitles.refreshAt(w.controller?.positionMs ?: 0))
+            // The copy playing is opened again (then the rest); nothing is searched anew.
+            is WindowContent.Title -> assignTitle(index, content.item, MultiViewTitles.refreshAt(w.controller?.positionMs ?: 0), listOfNotNull(w.link) + w.spare)
             null -> Unit
         }
     }
@@ -339,7 +417,10 @@ class MultiViewViewModel @Inject constructor(
         }
     }
 
-    fun close(index: Int) = replace(index) { w -> persist(w, PlaybackState.STOPPED); w.controller?.release(); w.copy(content = null, controller = null) }
+    fun close(index: Int) = replace(index) { w ->
+        persist(w, PlaybackState.STOPPED); w.controller?.release()
+        w.copy(content = null, controller = null, link = null, spare = emptyList(), opening = 0)
+    }
 
     fun cycleLayout() {
         val s = _state.value
@@ -417,7 +498,11 @@ class MultiViewViewModel @Inject constructor(
                 if (c.isPlaying && MultiViewTitles.dueForSave(savedAt[c] ?: 0, now)) persist(w, PlaybackState.PROGRESS)
                 if (c.state.value.phase == PlaybackPhase.ENDED && finished.add(c)) persist(w, PlaybackState.STOPPED)
             }
-            val stats = windows.mapIndexedNotNull { i, w ->
+            // A title whose link failed moves on to its next copy (another add-on link, then the provider's).
+            windows.forEachIndexed { i, w ->
+                if (w.item != null && w.spare.isNotEmpty() && w.controller?.state?.value?.phase == PlaybackPhase.ERROR) nextLink(i)
+            }
+            val stats = _state.value.windows.mapIndexedNotNull { i, w ->
                 val c = w.controller ?: return@mapIndexedNotNull null
                 val (rendered, dropped) = c.videoFrameCounters()
                 val (pr, pd) = lastCounters[i] ?: (rendered to dropped)
@@ -427,7 +512,7 @@ class MultiViewViewModel @Inject constructor(
             }
             for (a in fallback.onTick(stats)) when (a) {
                 is MultiViewFallback.Action.LowerResolution -> {
-                    windows.getOrNull(a.window)?.controller?.setMaxVideoHeight(a.height)
+                    _state.value.windows.getOrNull(a.window)?.controller?.setMaxVideoHeight(a.height)
                     replace(a.window) { it.copy(heightCap = a.height) }
                 }
                 is MultiViewFallback.Action.CloseWindow -> { close(a.window); _state.update { it.copy(notice = a.reason) } }
@@ -519,6 +604,10 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                     ) {
                         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = if (w.content == null) Arrangement.Center else Arrangement.Bottom, horizontalAlignment = if (w.content == null) Alignment.CenterHorizontally else Alignment.Start) {
                             if (w.content == null) Text("+ Add a channel or film", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                            else if (w.opening != 0L) Text(
+                                "Finding a link for ${w.content.name}…", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
                             else if (focused == i) {
                                 Row(
                                     Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
@@ -567,10 +656,14 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(w?.content?.name ?: "Window ${index + 1}", style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     when (w?.content) {
-                        is WindowContent.Title -> TitleControls(
-                            w.controller, w.item?.runtimeMs, focus,
-                            onSeek = { viewModel.seekBy(index, it) }, onToggle = { viewModel.togglePause(index) },
-                        )
+                        is WindowContent.Title -> {
+                            TitleControls(
+                                w.controller, w.item?.runtimeMs, focus,
+                                onSeek = { viewModel.seekBy(index, it) }, onToggle = { viewModel.togglePause(index) },
+                            )
+                            // Which copy plays: an add-on link leaves the IPTV account's streams to the live windows.
+                            Text(w.link?.label ?: "Finding a link…", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                        }
                         is WindowContent.Live -> Text("Live · seeking is off", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                         null -> Unit
                     }
@@ -578,6 +671,10 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                     MagButton(if (title) "Change title" else "Change channel", { picking = index; actionsFor = null }, Modifier.fillMaxWidth().then(if (title) Modifier else Modifier.focusRequester(focus)))
                     if (w?.content != null) MagButton(
                         if (title) "Refresh (keeps your place)" else "Refresh window", { viewModel.refresh(index); actionsFor = null }, Modifier.fillMaxWidth(),
+                    )
+                    // The next copy found for the title (another add-on link, or the provider's), at the same place.
+                    if (title && w.spare.isNotEmpty()) MagButton(
+                        "Try another link (${w.spare.size} more)", { viewModel.nextLink(index); actionsFor = null }, Modifier.fillMaxWidth(),
                     )
                     if (index != 0) MagButton("Make main window", { viewModel.makePrimary(index); actionsFor = null }, Modifier.fillMaxWidth())
                     MagButton("Sound from this window", { viewModel.setAudio(index); actionsFor = null }, Modifier.fillMaxWidth())
