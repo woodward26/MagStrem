@@ -181,7 +181,7 @@ private fun HomeContent(
         item(key = "hero", contentType = "hero") {
             Box(headerScroll.header.onFocusChanged { if (it.hasFocus) memory.record(HERO) }) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
-                else Column(Modifier.padding(start = 35.dp, top = 40.dp)) {
+                else Column(Modifier.padding(start = Spacing.ContentStart, top = 40.dp)) {
                     Text("MagStrem", style = MagType.ScreenTitle, color = MagColors.Sky)
                     if (state.refreshing) Tag("Updating playlists and guide…")
                 }
@@ -274,7 +274,7 @@ private fun HomeContent(
                 }
                 HomeRow.CATEGORIES -> if (state.categories.isNotEmpty()) item(key = row.name) {
                     Column {
-                        SectionTitle("Browse ${state.playlists.first().name}", Modifier.padding(start = 35.dp))
+                        SectionTitle("Browse ${state.playlists.first().name}", Modifier.padding(start = Spacing.ContentStart))
                         TvLazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(start = Spacing.ContentStart, end = Spacing.SafeHorizontal, top = 7.dp, bottom = 7.dp)) {
                             items(state.categories, key = { "c" + it.id }) { c ->
                                 MagChip("${c.name}  ${c.channelCount}", selected = false, onClick = { onOpenCategory(c.playlistId, c.id) })
@@ -314,7 +314,7 @@ private fun LazyListScope.shelf(key: String, title: String, note: String? = null
     val cardsWidth = maxWidth - Spacing.ContentStart - Spacing.SafeHorizontal
     androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalShelfWidth provides cardsWidth) {
     Column {
-        SectionTitle(title, Modifier.padding(start = 35.dp), note = note)
+        SectionTitle(title, Modifier.padding(start = Spacing.ContentStart), note = note)
         TvLazyRow(
             modifier = if (memory != null) Modifier.focusMemory(memory, key, rowFocus) else Modifier,
             focusRequester = rowFocus,
@@ -379,7 +379,7 @@ private fun Billboard(
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to MagColors.Night)))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.35f to MagColors.Night.copy(alpha = 0.72f), 0.7f to Color.Transparent)))
 
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 35.dp, bottom = 22.dp).widthIn(max = 520.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = Spacing.ContentStart, bottom = 22.dp).widthIn(max = 520.dp)) {
             val buttons = Modifier.padding(top = 14.dp)
                 .onFocusChanged { focused = it.hasFocus }
                 .onPreviewKeyEvent { e ->
@@ -448,7 +448,7 @@ private fun Billboard(
                 Box(Modifier.size(width = if (i == index) 14.dp else 4.dp, height = 4.dp).clip(CircleShape).background(if (i == index) Color.White else MagColors.overlay(0.4f)))
             }
         }
-        if (state.refreshing) Tag("Updating playlists and guide…", Modifier.align(Alignment.TopStart).padding(start = 35.dp, top = 18.dp))
+        if (state.refreshing) Tag("Updating playlists and guide…", Modifier.align(Alignment.TopStart).padding(start = Spacing.ContentStart, top = 18.dp))
     }
 }
 
