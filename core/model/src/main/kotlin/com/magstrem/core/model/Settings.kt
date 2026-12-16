@@ -27,6 +27,11 @@ data class AppSettings(
     val startUp: StartUp = StartUp.HOME,
     /** A film or episode left unfinished, or a paused channel, carries on instead of the start-up choice. */
     val continueUnfinished: Boolean = true,
+    /**
+     * Download a new release by itself and offer it on Home; where Android allows the app to update itself without
+     * asking (Android 12+, after MagStrem installed itself), install it while the app is in the background and idle.
+     */
+    val autoUpdate: Boolean = true,
     /** Show "Sports HD / FHD / 4K" as one channel with selectable versions. */
     val groupVariants: Boolean = true,
     /** On a playback error, automatically try the channel's next version. */
