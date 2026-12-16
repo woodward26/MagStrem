@@ -66,6 +66,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val frameRateDelay = intPreferencesKey("frame_rate_switch_delay_ms")
         val channelListOk = stringPreferencesKey("channel_list_ok")
         val watchingOk = stringPreferencesKey("watching_ok")
+        val watchingUpDown = stringPreferencesKey("watching_up_down")
         val dnsProvider = stringPreferencesKey("dns_provider")
         val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
@@ -92,6 +93,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val subtitleLang = stringPreferencesKey("preferred_subtitle_language")
         val hideScores = booleanPreferencesKey("hide_scores")
         val passthroughOff = stringPreferencesKey("passthrough_off")
+        val stereoDownmix = booleanPreferencesKey("stereo_downmix")
         val setupUndo = stringPreferencesKey("device_setup_undo")
         val capProvider = stringPreferencesKey("captions_provider")
         val capUrl = stringPreferencesKey("captions_cloud_url")
@@ -167,6 +169,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             frameRateSwitchDelayMs = (p[Keys.frameRateDelay] ?: d.frameRateSwitchDelayMs).coerceIn(0, 5_000),
             channelListOk = enumOr(p[Keys.channelListOk], d.channelListOk),
             watchingOk = enumOr(p[Keys.watchingOk], d.watchingOk),
+            watchingUpDown = enumOr(p[Keys.watchingUpDown], d.watchingUpDown),
             groupsLeft = enumOr(p[Keys.groupsLeft], d.groupsLeft),
             subtitleStyle = SubtitleStyle(
                 size = enumOr(p[Keys.subSize], d.subtitleStyle.size),
@@ -197,6 +200,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             hideScores = p[Keys.hideScores] ?: d.hideScores,
             passthroughOff = p[Keys.passthroughOff]?.split(',')
                 ?.mapNotNull { n -> com.magstrem.core.model.PassthroughFormat.entries.firstOrNull { it.name == n } }?.toSet() ?: d.passthroughOff,
+            stereoDownmix = p[Keys.stereoDownmix] ?: d.stereoDownmix,
             captions = CaptionSettings(
                 provider = enumOr(p[Keys.capProvider], d.captions.provider),
                 cloudBaseUrl = p[Keys.capUrl] ?: d.captions.cloudBaseUrl,
@@ -296,6 +300,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setFrameRateSwitchDelayMs(ms: Int) = store.edit { it[Keys.frameRateDelay] = ms.coerceIn(0, 5_000) }
     suspend fun setChannelListOk(mode: com.magstrem.core.model.ChannelListOk) = store.edit { it[Keys.channelListOk] = mode.name }
     suspend fun setWatchingOk(mode: com.magstrem.core.model.WatchingOk) = store.edit { it[Keys.watchingOk] = mode.name }
+    suspend fun setWatchingUpDown(mode: com.magstrem.core.model.WatchingUpDown) = store.edit { it[Keys.watchingUpDown] = mode.name }
     suspend fun setDnsProvider(provider: com.magstrem.core.model.DnsProvider) = store.edit { it[Keys.dnsProvider] = provider.name }
     suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
@@ -494,6 +499,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     }
     suspend fun setPassthroughOff(formats: Set<com.magstrem.core.model.PassthroughFormat>) =
         store.edit { it[Keys.passthroughOff] = formats.joinToString(",") { f -> f.name } }
+    suspend fun setStereoDownmix(on: Boolean) = store.edit { it[Keys.stereoDownmix] = on }
 
     /** Saves caption settings. Changing the service address clears consent: a new host must be agreed to again. */
     suspend fun setCaptions(c: CaptionSettings) = store.edit {
