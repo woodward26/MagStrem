@@ -480,7 +480,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                                 KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.moveVertical(+8); true }
                                                 // Left from the programme on now (never back through a catch-up archive) goes to the
                                                 // categories, on the one shown; Left again reaches the menu.
-                                                KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run { focusCategories(); true }
+                                                // A held Left stops on now; the groups take a fresh press.
+                                                KeyEvent.KEYCODE_DPAD_LEFT -> viewModel.moveHorizontal(-1) || run { if (e.nativeKeyEvent.repeatCount == 0) focusCategories(); true }
                                                 // The archive of a catch-up channel: one programme back per press.
                                                 KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.browseArchive(); true }
                                                 KeyEvent.KEYCODE_DPAD_RIGHT -> viewModel.moveHorizontal(+1)
@@ -982,9 +983,15 @@ private fun CategoryColumn(
         state = list,
         modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true).width(CATEGORY_COLUMN).fillMaxHeight()
             .padding(end = 10.dp).clip(GuideGlassShape).background(GuideGlass).border(1.dp, MagColors.Line, GuideGlassShape)
-            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { onRight(); true } else false }
-            // Up at the top and Down at the bottom stay in the list.
-            .focusProperties { onExit = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up || requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) cancelFocusChange() } },
+            // Right goes to the channels; held, it stays here (leaving the groups takes a fresh press).
+            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) { if (!com.magstrem.core.designsystem.HeldKeys.repeating) onRight(); true } else false }
+            // Up at the top and Down at the bottom stay in the list, and so does a held Left (no menu).
+            .focusProperties {
+                onExit = {
+                    val d = requestedFocusDirection
+                    if (d == androidx.compose.ui.focus.FocusDirection.Up || d == androidx.compose.ui.focus.FocusDirection.Down || com.magstrem.core.designsystem.HeldKeys.holdsSideways(d)) cancelFocusChange()
+                }
+            },
         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
