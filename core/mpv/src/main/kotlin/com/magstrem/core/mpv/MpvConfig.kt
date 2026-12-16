@@ -22,6 +22,8 @@ object MpvConfig {
         configDir: String,
         cacheMegabytes: Int = 96,
         upscalerShader: String? = null,
+        /** Surround sound mixed to two channels (mpv's own standard mix); nothing encoded is passed on then. */
+        stereo: Boolean = false,
     ): List<Pair<String, String>> {
         val base = listOf(
             "config" to "no",
@@ -33,7 +35,7 @@ object MpvConfig {
             "osc" to "no",
             "save-position-on-quit" to "no",
             "ao" to "audiotrack,opensles",
-            "audio-spdif" to spdif(passthrough),
+            "audio-spdif" to spdif(if (stereo) emptySet() else passthrough),
             "demuxer-max-bytes" to "${cacheMegabytes}MiB",
             "demuxer-max-back-bytes" to "${cacheMegabytes / 3}MiB",
             "cache" to "yes",
@@ -41,7 +43,8 @@ object MpvConfig {
             "tls-verify" to "yes",
             "hwdec-codecs" to HW_CODECS,
         )
-        return base + when (settings.picture) {
+        val sound = if (stereo) listOf("audio-channels" to "stereo") else emptyList()
+        return base + sound + when (settings.picture) {
             // The TV's decoder renders straight into the surface: HDR metadata reaches the TV, nothing to composite.
             MpvPicture.DIRECT -> listOf("vo" to "mediacodec_embed", "hwdec" to "mediacodec", "sub-visibility" to "no")
             MpvPicture.ENHANCED -> listOf(

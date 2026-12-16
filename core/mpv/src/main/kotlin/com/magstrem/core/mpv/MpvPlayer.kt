@@ -185,10 +185,11 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
             passthrough: Set<PassthroughFormat>,
             subtitleStyle: SubtitleStyle,
             upscalerShader: String? = null,
+            stereo: Boolean = false,
         ): MpvPlayer? = try {
             val lib = MPVLib.create(context) ?: throw IllegalStateException("mpv did not start")
             val dir = MpvShaders.mpvDir(context).absolutePath
-            MpvConfig.startOptions(settings, passthrough, dir, upscalerShader = upscalerShader).forEach { (k, v) -> lib.setOptionString(k, v) }
+            MpvConfig.startOptions(settings, passthrough, dir, upscalerShader = upscalerShader, stereo = stereo).forEach { (k, v) -> lib.setOptionString(k, v) }
             MpvConfig.subtitleOptions(subtitleStyle).forEach { (k, v) -> lib.setOptionString(k, v) }
             lib.init()
             MpvPlayer(lib).also { p ->

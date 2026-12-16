@@ -23,6 +23,15 @@ class MpvConfigTest {
         assertThat(o["config"]).isEqualTo("no") // no user config files can change behaviour
     }
 
+    @Test fun `stereo conversion mixes surround down and passes nothing on untouched`() {
+        val off = MpvConfig.startOptions(MpvSettings(), setOf(PassthroughFormat.AC3), "/data/mpv").toMap()
+        assertThat(off).doesNotContainKey("audio-channels") // mpv's default
+        assertThat(off["audio-spdif"]).isNotEqualTo("no")
+        val on = MpvConfig.startOptions(MpvSettings(), setOf(PassthroughFormat.AC3), "/data/mpv", stereo = true).toMap()
+        assertThat(on["audio-channels"]).isEqualTo("stereo")
+        assertThat(on["audio-spdif"]).isEqualTo("no")
+    }
+
     @Test fun `direct mode hands frames to the TV and hides subtitles it cannot draw`() {
         val o = opts(MpvSettings(MpvPicture.DIRECT))
         assertThat(o["vo"]).isEqualTo("mediacodec_embed")
