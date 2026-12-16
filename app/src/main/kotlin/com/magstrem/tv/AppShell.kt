@@ -164,7 +164,7 @@ internal fun SideRail(
                             Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = tint)
                             Text(
                                 item.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
+                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
                                 color = tint, modifier = Modifier.clearAndSetSemantics { },
                             )
                         }

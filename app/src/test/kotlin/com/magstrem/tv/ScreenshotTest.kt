@@ -976,7 +976,7 @@ class ScreenshotTest {
 
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {
         // The settings store outlives a test: put the group back as the playlist gives it for the tests after this one.
-        try { guideGroups() } finally { runBlocking { settings.updateGuideFixes { com.magstrem.core.model.GuideFixes() } } }
+        try { guideGroups() } finally { offMain { settings.updateGuideFixes { com.magstrem.core.model.GuideFixes() } } }
     }
 
     private fun guideGroups() {
@@ -2799,7 +2799,7 @@ class ScreenshotTest {
             check(blue(n) > red(n) + 40 && blue(n) > green(n)) { "a news programme's edge should be blue, was #${Integer.toHexString(n)}" }
         } finally {
             // The settings store outlives a test.
-            runBlocking { settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
+            offMain { settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
         }
     }
 
@@ -2898,7 +2898,7 @@ class ScreenshotTest {
             scrollToText("Use the whole screen width")
             activate("Use the whole screen width")
             compose.waitUntil(5_000) { !com.magstrem.core.designsystem.ScreenEdges.fullWidth }
-            assertWithMessage("stored").that(runBlocking { settings.current().appearance.fullWidth }).isFalse()
+            assertWithMessage("stored").that(offMain { settings.current().appearance.fullWidth }).isFalse()
             Thread.sleep(500); compose.waitForIdle()
             shot("55-whole-width-switch-off")
 
@@ -2912,8 +2912,9 @@ class ScreenshotTest {
             check(safeLeft > 30f * dp && safeRight < 1920f - 40f * dp) { "with the switch off the guide keeps the margins: $safeLeft to $safeRight px" }
             shot("56-margins-guide")
         } finally {
-            // The settings store outlives a test.
-            runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default) }
+            // The settings store outlives a test. Written off the main thread: a settings read the app started there
+            // holds the store until that thread runs again (a stall seen on the CI machine).
+            offMain { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default) }
         }
     }
 
@@ -2956,18 +2957,19 @@ class ScreenshotTest {
      * again; blocking it (runBlocking) or waiting without running it deadlocks the test (never the app, whose main
      * thread never stops).
      */
-    private fun offMain(write: suspend () -> Unit) {
-        val done = java.util.concurrent.atomic.AtomicBoolean(false)
-        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { write(); done.set(true) }
+    private fun <T> offMain(work: suspend () -> T): T {
+        val box = java.util.concurrent.atomic.AtomicReference<Result<T>?>(null)
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { box.set(runCatching { work() }) }
         try {
             // A bounded number of main-thread tasks per check: idle() would run forever if a task keeps posting itself
             // (playback is running), and nothing could interrupt it.
             val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
             compose.waitUntil(10_000) {
                 repeat(50) { if (!main.isIdle) main.runOneTask() }
-                done.get()
+                box.get() != null
             }
         } finally { job.cancel() }
+        return box.get()!!.getOrThrow()
     }
 
     /** A held key as the remote sends it: one press, [repeats] repeated presses, then the release. */
