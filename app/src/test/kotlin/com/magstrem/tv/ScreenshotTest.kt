@@ -907,6 +907,39 @@ class ScreenshotTest {
         compose.waitUntil(15_000) { !shown("Live TV") }
     }
 
+    @Test fun `guide - Back from full screen keeps the picture in the window, holding Back stops it`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") } // the grid has the cursor
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun settle(ms: Long = 700) { Thread.sleep(ms); compose.waitForIdle() }
+        val playing = androidx.compose.ui.test.hasContentDescription("Playing in the preview")
+        fun previewPlaying() = compose.onAllNodes(playing).fetchSemanticsNodes().isNotEmpty()
+        fun fullScreen() {
+            press(Key.DirectionCenter); settle(1500) // the window (or straight to full screen when it already plays there)
+            if (shown("Live TV")) press(Key.DirectionCenter)
+            compose.waitUntil(15_000) { !shown("Live TV") }
+            settle(1200)
+        }
+        // A press of Back: back in the guide with the channel still playing in its window.
+        fullScreen()
+        press(Key.Back)
+        compose.waitUntil(15_000) { shown("Live TV") }
+        settle(1200)
+        assertWithMessage("a press of Back keeps the channel in the window").that(previewPlaying()).isTrue()
+        // Held: back in the guide, nothing playing.
+        fullScreen()
+        compose.onRoot().performKeyInput { keyDown(Key.Back); advanceEventTime(1_200); keyUp(Key.Back) }
+        compose.waitUntil(15_000) { shown("Live TV") }
+        settle(1200)
+        assertWithMessage("holding Back stops the stream").that(previewPlaying()).isFalse()
+        shot("03p-guide-after-hold-back")
+    }
+
     /**
      * Group options, held OK on a group in the guide: the channel order (Name A–Z puts CBS first in Sports), the
      * playlist's guide time, a new name, and hiding the group (it moves to Hidden groups, from where it comes back).
