@@ -1,6 +1,7 @@
 package com.magstrem.core.designsystem
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,35 @@ import java.util.Date
 
 val TickerHeight = 36.dp
 
+/** A corner ticker sits this far in from the bottom edge (inside the TV's title-safe area). */
+val TickerCornerInset = 14.dp
+
+/** Room the screens leave for the ticker at [position] (at the bottom, or the top for [TickerPosition.TOP]). */
+fun tickerReserve(position: com.magstrem.core.model.TickerPosition) = if (position.corner) TickerHeight + TickerCornerInset else TickerHeight
+
+/**
+ * The ticker's colours. Solid: the elevated surface with the theme's own text colours. See-through: the theme's
+ * background at the chosen alpha, with text brightened so it reads over any picture, even white (TickerRulesTest):
+ * secondary text is the title colour at [SECONDARY], a beaten team's at [BEATEN], and LIVE becomes a red badge.
+ */
+object TickerColors {
+    const val SECONDARY = 0.9f
+    const val BEATEN = 0.7f
+
+    fun strip(t: ThemeTokens, opacity: com.magstrem.core.model.TickerOpacity): Color =
+        if (opacity == com.magstrem.core.model.TickerOpacity.SOLID) t.surfaceElevated else t.background.copy(alpha = opacity.alpha)
+}
+
+/** Whether the ticker being drawn is see-through (its entries then use the brightened colours). */
+private val LocalTickerClear = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * Set by the full-screen player while its own controls, lists or channel banner are on the picture, so a ticker shown
+ * over the channel steps aside for them. The app shell provides one; elsewhere it is a harmless spare.
+ */
+class PlayerOverlayState { var covering by mutableStateOf(false) }
+val LocalPlayerOverlay = androidx.compose.runtime.staticCompositionLocalOf { PlayerOverlayState() }
+
 /**
  * Score ticker: a strip along the bottom of the screen that scrolls continuously. It is not focusable, so it
  * never takes the remote away from the guide or the player, and new results are swapped in only when the
@@ -54,7 +84,7 @@ val TickerHeight = 36.dp
  * draw phase): no layout or recomposition per frame.
  */
 @Composable
-fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: String = "Latest scores") {
+fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: String = "Latest scores", look: com.magstrem.core.model.TickerLook = com.magstrem.core.model.TickerLook()) {
     var shown by remember { mutableStateOf(items) }
     var pending by remember { mutableStateOf<List<TickerItem>?>(null) }
     LaunchedEffect(items) { if (shown.isEmpty() || items.isEmpty()) shown = items else if (items != shown) pending = items }
@@ -77,23 +107,35 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
             }
         }
     }
+    val clear = look.opacity != com.magstrem.core.model.TickerOpacity.SOLID
+    val corner = look.position.corner
+    val top = look.position == com.magstrem.core.model.TickerPosition.TOP
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier.fillMaxWidth().height(TickerHeight)
-            // A solid elevated strip with a hairline on top: content above never shows through it.
-            .background(MagColors.S2)
-            .drawBehind { drawRect(MagColors.Line, size = Size(size.width, 1.dp.toPx())) },
+            .then(if (corner) Modifier.clip(shape) else Modifier)
+            // A strip with a hairline on the side facing the screen (a box in a corner has a thin outline instead).
+            // Solid by default; see-through at the viewer's choice, never below what keeps the text readable.
+            .background(TickerColors.strip(ActiveTheme.tokens, look.opacity))
+            .then(
+                if (corner) Modifier.border(1.dp, MagColors.Line, shape)
+                else Modifier.drawBehind { drawRect(MagColors.Line, topLeft = Offset(0f, if (top) size.height - 1.dp.toPx() else 0f), size = Size(size.width, 1.dp.toPx())) },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
-            // Starts inside the TV's title-safe margin, so the label is never cut off by overscan.
-            modifier = Modifier.padding(start = 48.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
+            // Across the screen it starts inside the TV's title-safe margin, so overscan never cuts the label; a corner
+            // box is already placed inside it.
+            modifier = Modifier.padding(start = if (corner) 8.dp else 48.dp, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { translationX = offset.floatValue }, verticalAlignment = Alignment.CenterVertically) {
                 // Two copies side by side: when the first has scrolled out, the second sits exactly where it began.
-                Row(Modifier.onSizeChanged { loopWidth = it.width }, verticalAlignment = Alignment.CenterVertically) { shown.forEach { TickerEntry(it) } }
-                Row(verticalAlignment = Alignment.CenterVertically) { shown.forEach { TickerEntry(it) } }
+                androidx.compose.runtime.CompositionLocalProvider(LocalTickerClear provides clear) {
+                    Row(Modifier.onSizeChanged { loopWidth = it.width }, verticalAlignment = Alignment.CenterVertically) { shown.forEach { TickerEntry(it) } }
+                    Row(verticalAlignment = Alignment.CenterVertically) { shown.forEach { TickerEntry(it) } }
+                }
             }
         }
     }
@@ -101,6 +143,8 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
 
 @Composable
 private fun TickerEntry(item: TickerItem) {
+    val clear = LocalTickerClear.current
+    val quiet = if (clear) MagColors.Text.copy(alpha = TickerColors.SECONDARY) else MagColors.Mute
     Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LeagueMark(item)
         when (item) {
@@ -112,36 +156,44 @@ private fun TickerEntry(item: TickerItem) {
                 Side(item.away, item.awayScore.takeUnless { hide }, dim = homeWon)
                 Side(item.home, item.homeScore.takeUnless { hide }, dim = awayWon)
                 when (item.state) {
-                    TickerItem.State.LIVE -> {
+                    // See-through, red text could sink into the picture behind: LIVE becomes a solid red badge.
+                    TickerItem.State.LIVE -> if (clear) {
+                        Text(
+                            "LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text,
+                            modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 4.dp),
+                        )
+                        Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = quiet, maxLines = 1)
+                    } else {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Live))
                         Text("LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
                         Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = MagColors.Mute, maxLines = 1)
                     }
                     // "F/OT" would tell how close it was.
-                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute)
+                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = quiet)
                     TickerItem.State.UPCOMING -> Text(
                         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.startMillis)),
-                        style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Sky,
+                        style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = if (clear) quiet else MagColors.Sky,
                     )
                 }
             }
             is TickerItem.Headline -> {
-                Icon(MagIcons.News, contentDescription = null, tint = MagColors.Mute, modifier = Modifier.size(14.dp))
+                Icon(MagIcons.News, contentDescription = null, tint = quiet, modifier = Modifier.size(14.dp))
                 Text("NEWS", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text)
                 Text(item.text, style = MagType.Badge.copy(fontSize = 12.sp, letterSpacing = 0.sp), color = MagColors.Text, maxLines = 1)
             }
         }
         Spacer(Modifier.width(8.dp))
         // A full-height hairline between games, so neighbouring scores never read as one.
-        Box(Modifier.width(1.dp).height(20.dp).background(MagColors.Line))
+        Box(Modifier.width(1.dp).height(20.dp).background(if (clear) MagColors.Text.copy(alpha = 0.3f) else MagColors.Line))
     }
 }
 
 @Composable
 private fun Side(team: String, score: String?, dim: Boolean) {
+    val beaten = if (LocalTickerClear.current) MagColors.Text.copy(alpha = TickerColors.BEATEN) else MagColors.Mute
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(team, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = MagFonts.Display), color = if (dim) MagColors.Mute else MagColors.Text)
-        if (score != null) Text(score, style = MagType.Score.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = if (dim) MagColors.Mute else MagColors.Text)
+        Text(team, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = MagFonts.Display), color = if (dim) beaten else MagColors.Text)
+        if (score != null) Text(score, style = MagType.Score.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"), color = if (dim) beaten else MagColors.Text)
     }
 }
 
@@ -154,6 +206,6 @@ private fun LeagueMark(item: TickerItem) {
         AsyncImage(model = logo, contentDescription = item.feed.label, onError = { failed = true }, modifier = Modifier.size(18.dp))
     } else {
         Text(item.feed.label.split(' ').joinToString("") { it.take(1) }.takeIf { item.feed.label.contains(' ') } ?: item.feed.label,
-            style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Sky)
+            style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = if (LocalTickerClear.current) MagColors.Text else MagColors.Sky)
     }
 }
