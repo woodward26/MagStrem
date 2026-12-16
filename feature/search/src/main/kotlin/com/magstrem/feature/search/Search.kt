@@ -67,8 +67,25 @@ import javax.inject.Inject
 /** [voice]: start listening as soon as the screen opens (the remote's search or mic button). */
 @Serializable data class SearchRoute(val query: String = "", val voice: Boolean = false)
 
-fun NavGraphBuilder.searchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit) {
-    composable<SearchRoute> { entry -> SearchScreen(onPlay, onOpenMedia, listenOnOpen = entry.savedStateHandle.get<Boolean>("voice") == true) }
+fun NavGraphBuilder.searchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, onPlayCatchup: (String) -> Unit = {}) {
+    composable<SearchRoute> { entry -> SearchScreen(onPlay, onOpenMedia, listenOnOpen = entry.savedStateHandle.get<Boolean>("voice") == true, onPlayCatchup = onPlayCatchup) }
+}
+
+/** Programme results split the way they are listed: on now, then catch-up, then still to come. */
+internal object ProgrammeSections {
+    data class Split(val onNow: List<ProgrammeHit>, val upcoming: List<ProgrammeHit>)
+
+    /**
+     * [hits] from the upcoming search, split at [now]; each part in start order. One that ended since the search ran
+     * (the list stays on screen a while) is left out of both.
+     */
+    fun split(hits: List<ProgrammeHit>, now: Long): Split {
+        val sorted = hits.sortedBy { it.programme.startMillis }
+        return Split(
+            onNow = sorted.filter { it.programme.startMillis <= now && it.programme.stopMillis > now },
+            upcoming = sorted.filter { it.programme.startMillis > now },
+        )
+    }
 }
 
 data class SearchUiState(
@@ -76,6 +93,8 @@ data class SearchUiState(
     val searching: Boolean = false,
     val channels: List<Channel> = emptyList(),
     val programmes: List<ProgrammeHit> = emptyList(),
+    /** Programmes already shown that the channel's catch-up archive still holds (newest first). */
+    val catchup: List<ProgrammeHit> = emptyList(),
     /** Every on-demand result (both types); [shownMedia] is what the chosen chip lets through. */
     val media: List<MediaItem> = emptyList(),
     val mediaFilter: MediaFilter = MediaFilter.ALL,
@@ -113,16 +132,17 @@ class SearchViewModel @Inject constructor(
             // collectLatest cancels a running search when the user keeps typing.
             query.debounce(350).collectLatest { q ->
                 if (q.trim().length < 2) {
-                    _state.update { it.copy(searching = false, channels = emptyList(), programmes = emptyList(), media = emptyList()) }
+                    _state.update { it.copy(searching = false, channels = emptyList(), programmes = emptyList(), catchup = emptyList(), media = emptyList()) }
                     return@collectLatest
                 }
                 _state.update { it.copy(searching = true) }
                 val ch = runCatching { channels.search(q) }.getOrDefault(emptyList())
                 val pr = runCatching { epg.searchProgrammes(q) }.getOrDefault(emptyList())
-                _state.update { it.copy(channels = ch, programmes = pr) }
+                val past = runCatching { epg.searchCatchup(q) }.getOrDefault(emptyList())
+                _state.update { it.copy(channels = ch, programmes = pr, catchup = past) }
                 // Media servers can be slow; show live results first, then add on-demand titles.
                 val media = runCatching { library.search(q) }.getOrDefault(emptyList()).filter { it.type != MediaType.SEASON }
-                if (ch.isEmpty() && pr.isEmpty() && media.isEmpty()) {
+                if (ch.isEmpty() && pr.isEmpty() && past.isEmpty() && media.isEmpty()) {
                     // Nothing as typed: try close spellings ("Avatr" → Avatar). Candidates come from the same searches run on
                     // the query's first and last three letters, then are ranked by edit distance on the whole title.
                     val close = closeMatches(q)
@@ -158,7 +178,13 @@ class SearchViewModel @Inject constructor(
 }
 
 @Composable
-fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, listenOnOpen: Boolean = false, viewModel: SearchViewModel = hiltViewModel()) {
+fun SearchScreen(
+    onPlay: (Long) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+    listenOnOpen: Boolean = false,
+    onPlayCatchup: (String) -> Unit = {},
+    viewModel: SearchViewModel = hiltViewModel(),
+) {
     val s by viewModel.state.collectAsStateWithLifecycle()
     // Voice: the transcript fills the field and the search runs at once; nothing heard leaves the field alone.
     var voiceNote by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -191,7 +217,7 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, liste
             }
             voiceNote?.let { note -> item { Text(note, color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyMedium) } }
             if (s.closeMatches) item { Text("Nothing matched \"${s.query.trim()}\" exactly. Close spellings:", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
-            if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.media.isEmpty()) {
+            if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.catchup.isEmpty() && s.media.isEmpty()) {
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             }
             if (s.media.isNotEmpty()) {
@@ -228,25 +254,44 @@ fun SearchScreen(onPlay: (Long) -> Unit, onOpenMedia: (MediaItem) -> Unit, liste
                     }
                 }
             }
-            if (s.programmes.isNotEmpty()) {
-                item { SectionTitle("Programmes (${s.programmes.size})", Modifier.padding(top = 16.dp)) }
-                items(s.programmes, key = { "p${it.channelId}:${it.programme.startMillis}" }) { hit ->
-                    val p = hit.programme
-                    val airing = p.isAiringAt(System.currentTimeMillis())
-                    ResultRow(onClick = { onPlay(hit.channelId) }) {
-                        ChannelLogo(hit.logoUrl, hit.channelName, size = 44.dp)
-                        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                            Text(p.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${hit.channelName} · ${dayFmt.format(Date(p.startMillis))} ${fmt.format(Date(p.startMillis))}–${fmt.format(Date(p.stopMillis))}",
-                                style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
-                            )
-                        }
-                        if (airing) Badge("On now", color = MagColors.Live)
-                    }
+            // Programmes as three lists: on now (OK tunes in), catch-up (OK plays it from the archive) and upcoming.
+            val sections = ProgrammeSections.split(s.programmes, System.currentTimeMillis())
+            fun whenOn(p: com.magstrem.core.model.EpgProgramme) =
+                "${dayFmt.format(Date(p.startMillis))} ${fmt.format(Date(p.startMillis))}–${fmt.format(Date(p.stopMillis))}"
+            if (sections.onNow.isNotEmpty()) {
+                item(key = "h-now") { SectionTitle("On now (${sections.onNow.size})", Modifier.padding(top = 16.dp)) }
+                items(sections.onNow, key = { "n${it.channelId}:${it.programme.startMillis}" }) { hit ->
+                    ProgrammeRow(hit, whenOn(hit.programme), onClick = { onPlay(hit.channelId) }) { Badge("On now", color = MagColors.Live) }
+                }
+            }
+            if (s.catchup.isNotEmpty()) {
+                item(key = "h-catchup") { SectionTitle("Catch-up (${s.catchup.size})", Modifier.padding(top = 16.dp)) }
+                items(s.catchup, key = { "a${it.channelId}:${it.programme.startMillis}" }) { hit ->
+                    ProgrammeRow(hit, whenOn(hit.programme), onClick = { hit.catchupKey?.let(onPlayCatchup) ?: onPlay(hit.channelId) }) { Badge("Catch-up") }
+                }
+            }
+            if (sections.upcoming.isNotEmpty()) {
+                item(key = "h-upcoming") { SectionTitle("Upcoming (${sections.upcoming.size})", Modifier.padding(top = 16.dp)) }
+                items(sections.upcoming, key = { "u${it.channelId}:${it.programme.startMillis}" }) { hit ->
+                    ProgrammeRow(hit, whenOn(hit.programme), onClick = { onPlay(hit.channelId) })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProgrammeRow(hit: ProgrammeHit, time: String, onClick: () -> Unit, badge: @Composable () -> Unit = {}) {
+    ResultRow(onClick = onClick) {
+        ChannelLogo(hit.logoUrl, hit.channelName, size = 44.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(hit.programme.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${hit.channelName} · $time",
+                style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        badge()
     }
 }
 
