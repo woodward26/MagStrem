@@ -95,4 +95,6 @@ data class ProgrammeHit(
     val channelNumber: Int,
     val logoUrl: String?,
     val programme: EpgProgramme,
+    /** Encoded catch-up media key for a programme already shown that the channel's archive still holds. */
+    val catchupKey: String? = null,
 )

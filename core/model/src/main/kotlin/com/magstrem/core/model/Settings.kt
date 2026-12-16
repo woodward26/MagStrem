@@ -23,7 +23,10 @@ data class AppSettings(
     val epgTimeShiftMinutes: Int = 0,
     val showStreamInfo: Boolean = true,
     val lastChannelId: Long? = null,
-    val autoPlayLastChannel: Boolean = false,
+    /** What the app opens on; also when it comes back after five minutes or more in the background. */
+    val startUp: StartUp = StartUp.HOME,
+    /** A film or episode left unfinished, or a paused channel, carries on instead of the start-up choice. */
+    val continueUnfinished: Boolean = true,
     /** Show "Sports HD / FHD / 4K" as one channel with selectable versions. */
     val groupVariants: Boolean = true,
     /** On a playback error, automatically try the channel's next version. */
