@@ -2561,6 +2561,56 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun `stream statistics - in every theme the frame-rate row is shown and reads`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        okFullScreen()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo(id)
+            // The controls' Stats pill opens the statistics.
+            if (compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().isNotEmpty()) { press(Key.Back); Thread.sleep(500); compose.waitForIdle() }
+            press(Key.DirectionRight); Thread.sleep(600); compose.waitForIdle()
+            press(Key.DirectionDown); Thread.sleep(400); compose.waitForIdle()
+            var steps = 0
+            while (!focused().startsWith("Stats") && steps++ < 20) { press(Key.DirectionRight); Thread.sleep(150); compose.waitForIdle() }
+            check(focused().startsWith("Stats")) { "$id: no Stats pill, focused ${focused()}" }
+            press(Key.DirectionCenter)
+            runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("Stream statistics").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
+                shot("66-player-stats-FAILED-$id")
+                throw AssertionError("$id: statistics did not open; focused=${focused()} hud=${compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().size}", it)
+            }
+            Thread.sleep(400); compose.waitForIdle()
+            val row = compose.onAllNodesWithText("Frame rate").fetchSemanticsNodes()
+            check(row.isNotEmpty()) { "$id: no Frame rate row" }
+            check(row.first().boundsInRoot.bottom < 1080f) { "$id: the Frame rate row is off screen: ${row.first().boundsInRoot}" }
+            val label = compose.onAllNodesWithText("Frame rate").onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the Frame rate label should read against the panel").that(textContrast(label)).isGreaterThan(0.4f)
+            shot("66-player-stats-$id")
+            // Put the panel and the controls away for the next theme.
+            press(Key.Back); Thread.sleep(400); compose.waitForIdle()
+            if (compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().isNotEmpty()) { press(Key.Back); Thread.sleep(400); compose.waitForIdle() }
+            check(compose.onAllNodesWithText("Stream statistics").fetchSemanticsNodes().isEmpty()) { "$id: statistics still open" }
+        }
+        // Settings live for the whole test process: put the theme back for the tests that follow.
+        setThemeWhileRunning("lumen")
+    }
+
+    /**
+     * Saves the theme from a background thread while the main thread keeps running: a blocking save on the main
+     * thread can wait for work queued there and hang the test.
+     */
+    private fun setThemeWhileRunning(id: String) {
+        val save = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { settings.updateAppearance { it.copy(themeId = id) } }
+        compose.waitUntil(20_000) { save.isCompleted && com.magstrem.core.designsystem.ActiveTheme.tokens.id == id }
+    }
+
     @Test fun `OLED Black - sidebar icons stay visible under the cursor, QR codes sit on white, main screens`() {
         seed()
         runBlocking { settings.updateAppearance { it.copy(themeId = "oled_black") } }

@@ -80,7 +80,12 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
             if (com.magstrem.core.player.OnDeviceSpeechTranscriber.isAvailable(this)) com.magstrem.core.player.OnDeviceSpeechTranscriber(this) else null
         }
         // Every player follows the viewer's choice of sound formats to decode on the TV.
-        appScope.launch { settings.settings.collect { audioPolicy.passthroughOff = it.passthroughOff } }
+        appScope.launch {
+            settings.settings.collect {
+                audioPolicy.passthroughOff = it.passthroughOff
+                audioPolicy.downmixToStereo = it.stereoDownmix
+            }
+        }
         // The resolver chosen in Settings, applied as soon as it is read and whenever it changes (no restart).
         appScope.launch { settings.settings.collect { dnsSwitch.apply(it.dnsProvider) } }
         // One line for field diagnostics; the voice buttons are hidden on such a TV.
