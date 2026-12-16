@@ -66,12 +66,15 @@ data class AppearanceSettings(
     val parallax: Boolean = true,
     /** How much fits on screen (see [ScreenDensity]). */
     val screenDensity: ScreenDensity = ScreenDensity.STANDARD,
+    /** Screens use the whole width of the TV (the default); off keeps margins at the sides for TVs that crop the edges. */
+    val fullWidth: Boolean = true,
 ) {
     fun encode(): String = listOf(
         "theme=$themeId", "accent=${accentCode(accent)}", "night=${nightMode.name}", "rows=${channelRows.name}", "home=${homeRows.name}",
         "osdpos=${osdPosition.name}", "osdbg=${osdBackdrop.name}",
         "osdinfo=" + listOf(osdInfo.audioCodec, osdInfo.resolution, osdInfo.bitrate, osdInfo.clock, osdInfo.catchupTag).joinToString("") { if (it) "1" else "0" },
         "font=$fontScale", "parallax=${if (parallax) 1 else 0}", "density=${screenDensity.name}",
+        "wide=${if (fullWidth) 1 else 0}",
     ).joinToString(";")
 
     companion object {
@@ -111,6 +114,7 @@ data class AppearanceSettings(
                 fontScale = m["font"]?.toFloatOrNull()?.coerceIn(0.85f, 1.25f) ?: d.fontScale,
                 parallax = m["parallax"]?.let { it == "1" } ?: d.parallax,
                 screenDensity = m["density"]?.let { n -> ScreenDensity.entries.firstOrNull { it.name == n } } ?: d.screenDensity,
+                fullWidth = m["wide"]?.let { it == "1" } ?: d.fullWidth,
             )
         }
     }
