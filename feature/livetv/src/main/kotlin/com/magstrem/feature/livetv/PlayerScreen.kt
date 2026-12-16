@@ -1,5 +1,11 @@
 package com.magstrem.feature.livetv
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.focus.focusProperties
@@ -488,17 +494,21 @@ fun PlayerScreen(
         var topBarPx by remember { mutableStateOf(0) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         val belowTopBar = if (topBarShown && topBarPx > 0) with(density) { topBarPx.toDp() } - 30.dp else if (topBarShown) 120.dp else 24.dp
+        // Where the score bug and the live stats card are, so notices are laid out beside them, never over them.
+        var scoreBox by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        var statsBox by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         AnimatedVisibility(
             scoreShown, modifier = Modifier.align(Alignment.TopStart),
             enter = fadeIn(MagMotion.quick()) + androidx.compose.animation.slideInVertically(MagMotion.spring()) { -it / 2 },
             exit = fadeOut(MagMotion.quick()),
         ) {
-            scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar)) }
+            scoreboard?.let { d -> ScoreBug(d, Modifier.padding(start = 30.dp, top = belowTopBar).onGloballyPositioned { scoreBox = it.boundsInRoot() }) }
         }
         // The live stats card, top right, only when it fits above the controls' glass sheet (never over it).
         val screenDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
         val statsFit = hudPx == 0 || screenDp - with(density) { hudPx.toDp() } - belowTopBar >= STATS_CARD_ROOM
-        scoreboard?.takeIf { hudVisible && statsFit && panel == Panel.NONE && !ui.hideScores && !fanOpen }?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar)) }
+        val statsShown = scoreboard != null && hudVisible && statsFit && panel == Panel.NONE && !ui.hideScores && !fanOpen
+        if (statsShown) scoreboard?.let { d -> LiveStatsCard(d, Modifier.align(Alignment.TopEnd).padding(end = 30.dp, top = belowTopBar).onGloballyPositioned { statsBox = it.boundsInRoot() }) }
         // The channel and programme details sit at the top, or just above the controls at the bottom.
         val clock by produceState(initialValue = clockText()) { while (true) { kotlinx.coroutines.delay(1_000); value = clockText() } }
         val quickInfo = OsdLook.quickInfo(appearance.osdInfo, player.video, player.audioSummary, player.bandwidthKbps, (ui.channel?.catchupDays ?: 0) > 0, clock)
@@ -589,10 +599,7 @@ fun PlayerScreen(
             )
         }
 
-        notice?.let { msg ->
-            LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); viewModel.clearNotice() }
-            GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
-        }
+        notice?.let { msg -> LaunchedEffect(msg) { kotlinx.coroutines.delay(6_000); viewModel.clearNotice() } }
 
         AnimatedVisibility(
             visible = panel == Panel.GAMES,
@@ -673,12 +680,70 @@ fun PlayerScreen(
             }
         }
 
-        ui.notice?.let { notice ->
-            GlassPanel(Modifier.align(Alignment.TopStart).padding(40.dp).width(560.dp), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-                Text(notice, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
+        // Notices in the free strip at the top, beside the score bug and the live stats card, never over them. A tip
+        // (Fan View on offer) waits while a side panel is open; a warning (a backup source took over) always shows.
+        val tip = notice?.takeIf { panel == Panel.NONE }
+        if (tip != null || ui.notice != null) {
+            NoticeLane(
+                top = maxOf(32.dp, belowTopBar),
+                score = scoreBox.takeIf { scoreShown },
+                stats = statsBox.takeIf { statsShown },
+            ) {
+                ui.notice?.let { warning ->
+                    GlassPanel(Modifier.widthIn(max = 560.dp).testTag("player-notice"), padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                        Text(warning, style = MaterialTheme.typography.bodyLarge, color = MagColors.Warning)
+                    }
+                }
+                tip?.let { GlassPanel(Modifier.widthIn(max = 720.dp).testTag("player-notice")) { Text(it, style = MaterialTheme.typography.bodyLarge) } }
             }
         }
     }
+    }
+}
+
+/**
+ * Fades the last [width] of the content out to the right while [active] (read when drawing, so a scrolling row never
+ * recomposes for it).
+ */
+private fun Modifier.fadeTrailingEdge(width: androidx.compose.ui.unit.Dp = 72.dp, active: () -> Boolean): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (!active()) return@drawWithContent
+            val w = width.toPx().coerceAtMost(size.width / 3)
+            drawRect(
+                Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - w, endX = size.width),
+                topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+
+/**
+ * Notices across the top of the picture, centred and stacked in the strip [NoticeLanes] leaves free beside the
+ * score bug and the live stats card.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.NoticeLane(
+    top: androidx.compose.ui.unit.Dp,
+    score: androidx.compose.ui.geometry.Rect?,
+    stats: androidx.compose.ui.geometry.Rect?,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    BoxWithConstraints(Modifier.align(Alignment.TopStart).fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        // The boxes are measured in the root's pixels; the lane works in this box's dp.
+        fun box(r: androidx.compose.ui.geometry.Rect?) = r?.let {
+            with(density) { NoticeLanes.Box((it.left - origin.x).toDp().value, (it.right - origin.x).toDp().value, (it.bottom - origin.y).toDp().value) }
+        }
+        val lane = NoticeLanes.place(maxWidth.value, top.value, box(score), box(stats))
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().padding(start = lane.start.dp, end = lane.end.dp, top = lane.top.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
     }
 }
 
@@ -687,7 +752,7 @@ fun PlayerScreen(
 private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
     val f = d.fixture
     Column(modifier) {
-        Row(Modifier.clip(RoundedCornerShape(7.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.testTag("score-bug").clip(RoundedCornerShape(7.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
             // Crests either side of "HOME 17 – 14 AWAY": the logo when there is one, else the team's monogram in its colour.
             com.magstrem.core.designsystem.TeamCrest(f.home.abbr(), f.home.badgeUrl, Modifier.padding(start = 8.dp), size = 26.dp, teamColor = f.home.color)
             Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
@@ -1248,8 +1313,12 @@ private fun Hud(
                 )
             }
             if (interactive) {
+                val pills = androidx.compose.foundation.lazy.rememberLazyListState()
                 com.magstrem.core.designsystem.TvLazyRow(
-                    Modifier.fillMaxWidth(),
+                    // More pills off to the right fade out at the edge instead of ending in a cut-off word. Only the
+                    // trailing edge: the focused pill always sits at the leading one.
+                    Modifier.fillMaxWidth().fadeTrailingEdge { pills.canScrollForward },
+                    state = pills,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp, horizontal = 2.dp),
