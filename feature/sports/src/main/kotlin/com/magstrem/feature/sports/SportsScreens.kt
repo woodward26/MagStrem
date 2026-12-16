@@ -184,10 +184,23 @@ fun SportsSettingsScreen(viewModel: SportsSettingsViewModel = hiltViewModel()) {
             )
             SettingRow(
                 "Score ticker", if (s.tickerEnabled) "On" else "Off", viewModel::toggleTicker,
-                subtitle = "Scores and headlines scrolling along the bottom of Home, the guide, Live TV and Sports. Hidden while you watch full screen. " +
-                    "From ESPN's public site data, so it needs the ESPN source on.",
+                subtitle = "Scores and headlines scrolling across Home, the guide, Live TV and Sports. Hidden while you watch full screen, " +
+                    "unless it is set to show over live channels. From ESPN's public site data, so it needs the ESPN source on.",
             )
             if (s.tickerEnabled) {
+                SettingRow(
+                    "Ticker over live channels", if (s.tickerLook.overChannels) "On" else "Off", viewModel::toggleTickerOverChannels,
+                    subtitle = "Keeps the ticker on while you watch a channel full screen (not films, series or catch-up). It steps aside while " +
+                        "the player's controls, lists or channel banner are up. Fetches scores once a minute while showing.",
+                )
+                SettingRow(
+                    "Ticker position", s.tickerLook.position.label, viewModel::cycleTickerPosition,
+                    subtitle = "Across the bottom or the top, or a shorter box in the bottom left or right corner. Over a channel, the top keeps it clear of subtitles.",
+                )
+                SettingRow(
+                    "Ticker background", s.tickerLook.opacity.label, viewModel::cycleTickerOpacity,
+                    subtitle = "Solid, or see-through so the picture shows behind it. The text is brightened when see-through, so it stays readable even on a white picture.",
+                )
                 Text("Show in the ticker", style = MaterialTheme.typography.titleSmall, color = MagColors.TextSecondary)
                 com.magstrem.core.designsystem.TvLazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
                     items(com.magstrem.core.model.TickerFeed.entries.size) { i ->

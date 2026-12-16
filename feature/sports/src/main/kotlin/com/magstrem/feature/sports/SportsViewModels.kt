@@ -357,6 +357,7 @@ data class SportsSettingsUi(
     val saved: Boolean = false,
     val tickerEnabled: Boolean = true,
     val tickerFeeds: Set<com.magstrem.core.model.TickerFeed> = com.magstrem.core.model.TickerFeed.DEFAULT,
+    val tickerLook: com.magstrem.core.model.TickerLook = com.magstrem.core.model.TickerLook(),
     val hideScores: Boolean = false,
     /** Fan View opens by itself on a matched game. */
     val fanViewAutoOpen: Boolean = false,
@@ -373,6 +374,7 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
         f.copy(settings = s, tickerEnabled = te, tickerFeeds = tf, hideScores = hide)
     }
         .combine(kotlinx.coroutines.flow.combine(settings.fanViewAutoOpen, settings.fanViewSplit) { a, b -> a to b }) { st, (auto, split) -> st.copy(fanViewAutoOpen = auto, fanViewSplit = split) }
+        .combine(settings.tickerLook) { st, look -> st.copy(tickerLook = look) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SportsSettingsUi())
     val lastError = sports.lastError
 
@@ -403,6 +405,10 @@ class SportsSettingsViewModel @Inject constructor(private val sports: SportsRepo
     fun toggleEspn() = viewModelScope.launch { sports.setEspnEnabled(!state.value.settings.espnEnabled) }
     fun toggleLeagueFeeds() = viewModelScope.launch { sports.setLeagueFeedsEnabled(!state.value.settings.leagueFeedsEnabled) }
     fun toggleTicker() = viewModelScope.launch { settings.setTickerEnabled(!state.value.tickerEnabled) }
+    private fun changeTicker(update: (com.magstrem.core.model.TickerLook) -> com.magstrem.core.model.TickerLook) = viewModelScope.launch { settings.setTickerLook(update(state.value.tickerLook)) }
+    fun cycleTickerOpacity() = changeTicker { it.copy(opacity = com.magstrem.core.model.TickerOpacity.entries.let { e -> e[(it.opacity.ordinal + 1) % e.size] }) }
+    fun cycleTickerPosition() = changeTicker { it.copy(position = com.magstrem.core.model.TickerPosition.entries.let { e -> e[(it.position.ordinal + 1) % e.size] }) }
+    fun toggleTickerOverChannels() = changeTicker { it.copy(overChannels = !it.overChannels) }
     fun toggleHideScores() = viewModelScope.launch { settings.setHideScores(!state.value.hideScores) }
     fun toggleFanViewAutoOpen() = viewModelScope.launch { settings.setFanViewAutoOpen(!state.value.fanViewAutoOpen) }
     fun cycleFanViewSplit() = viewModelScope.launch { settings.setFanViewSplit(if (state.value.fanViewSplit == 65) 70 else 65) }
