@@ -1147,6 +1147,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun onStart() {
+        // The screen's first ON_START arrives as soon as it is shown (the app is already started): nothing was stopped,
+        // so nothing is resumed. Resuming then would restart a player taken over from the guide's window, which is
+        // already playing: a black screen and a second request for the stream while it starts again.
+        if (!stopped) return
         stopped = false
         _ui.value.channel?.let { if (session == null) session = it to System.currentTimeMillis() }
         val shared = sharedWatch
