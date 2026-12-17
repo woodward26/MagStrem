@@ -2789,7 +2789,7 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
     }
 
-    @Test fun `title page sources - an IPTV film with no IMDb id gets add-on links found by title and year, torrents say they need a debrid key`() {
+    @Test fun `title page sources - an IPTV film with no IMDb id gets add-on links found by title and year, plain torrents point to the add-on's debrid settings`() {
         seed()
         waitFor("Live now", 20_000)
         // The provider's film has no IMDb id and there is no TMDB key; the add-on's own search catalogue knows the title.
@@ -2811,10 +2811,21 @@ class ScreenshotTest {
         // Both web links from the add-on, beside the provider's own copy; the torrent is hidden and the switch says why.
         compose.waitUntil(30_000) { shown("Night Train 2160p HDR") }
         assertThat(shown("Night Train 1080p WEB-DL")).isTrue()
-        assertThat(shown("1 torrent link hidden (add a debrid key in Settings → API keys)")).isTrue()
+        assertThat(shown("1 plain torrent link hidden")).isTrue()
+        assertThat(shown("sent plain torrent links, without debrid")).isTrue()
+        assertThat(shown("no key needed in MagStrem")).isTrue()
         assertThat(shown("Add-on links need this title's IMDb id")).isFalse()
         assertThat(DemoContent.requested.any { it.startsWith("/links/stream/movie/tt7000001") }).isTrue()
         shot("10g-title-addon-links")
+        // The note about plain torrents reads in every theme.
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            val note = compose.onAllNodesWithText("sent plain torrent links", substring = true).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the plain-torrent note should read against the page").that(textContrast(note)).isGreaterThan(0.4f)
+            if (id != "lumen") shot("10g-title-addon-links-$id")
+        }
+        setThemeWhileRunning("lumen")
     }
 
     @Test fun `title page sources - with no way to find the IMDb id, the add-on note says how to get links`() {
