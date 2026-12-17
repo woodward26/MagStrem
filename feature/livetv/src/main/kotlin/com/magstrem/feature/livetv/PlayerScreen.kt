@@ -146,6 +146,8 @@ fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val captionStatus by remember(controller) { controller?.captions?.status ?: kotlinx.coroutines.flow.MutableStateFlow(com.magstrem.core.player.CaptionEngine.Status.Off) }.collectAsStateWithLifecycle()
+    val captionsOn = captionStatus !is com.magstrem.core.player.CaptionEngine.Status.Off
     val handedBack by viewModel.handedBack.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -309,6 +311,7 @@ fun PlayerScreen(
             voicePick.isNotEmpty() -> voicePick = emptyList()
             backLayers.dismissTop() -> Unit
             viewModel.cancelNumeric() -> Unit
+            panel == Panel.SUBSYNC -> panel = Panel.SUBTITLES // back to the Subtitles panel it was opened from
             panel != Panel.NONE -> panel = Panel.NONE
             hudVisible -> hudVisible = false
             // Fan View: Back from the panel returns to the picture; Back on the picture closes Fan View. Never leaves the player.
@@ -556,11 +559,10 @@ fun PlayerScreen(
                 // The programme on now, from its start, out of the channel's archive.
                 onStartOver = viewModel.startOverKey()?.let { key -> { onPlayCatchup(key) } },
                 onMultiView = { ui.channel?.let { onMultiView(it.id) } },
-                onCaptions = viewModel::toggleCaptions,
+                captionsOn = captionsOn,
                 onBoost = viewModel::cycleBoost,
                 onPicture = viewModel::cyclePictureMode,
                 onSync = { panel = Panel.SYNC },
-                onSubtitleSync = { panel = Panel.SUBSYNC },
                 onRetry = viewModel::retry,
                 // Goal marks on the timeline would give the score away in spoiler-free mode.
                 events = if (ui.hideScores) emptyList() else scoreboard?.events.orEmpty(),
@@ -671,6 +673,21 @@ fun PlayerScreen(
                         if (panel == Panel.AUDIO) option?.let(viewModel::selectAudio) else viewModel.selectSubtitle(option)
                         panel = Panel.NONE
                     },
+                    extras = if (panel != Panel.SUBTITLES) null else ({
+                        item { Text("More", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
+                        if (player.textTracks.isNotEmpty()) item {
+                            ListItem(
+                                selected = false, onClick = { panel = Panel.SUBSYNC }, headlineContent = { Text("Subtitle timing") },
+                                supportingContent = { Text(if (player.subtitleOffsetMs == 0L) "In time · move them earlier or later" else "Moved ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s") },
+                            )
+                        }
+                        item {
+                            ListItem(
+                                selected = captionsOn, onClick = { viewModel.toggleCaptions(); panel = Panel.NONE }, headlineContent = { Text(if (captionsOn) "AI captions · on" else "AI captions") },
+                                supportingContent = { Text(if (captionsOn) "OK turns them off" else "Captions made from the sound (Settings → Subtitles)") },
+                            )
+                        }
+                    }),
                 )
                 Panel.VERSIONS -> VersionsPanel(ui, panelFocus, onPin = viewModel::togglePin) { v -> viewModel.selectVariant(v); panel = Panel.NONE }
                 Panel.SOURCES -> SourcesPanel(ui, panelFocus) { ch -> viewModel.selectVariant(ch); panel = Panel.NONE }
@@ -1255,9 +1272,8 @@ private fun Hud(
     onBoost: () -> Unit,
     onPicture: () -> Unit,
     onSync: () -> Unit,
-    onSubtitleSync: () -> Unit = {},
     onMultiView: () -> Unit,
-    onCaptions: () -> Unit,
+    captionsOn: Boolean = false,
     onSeek: (Long) -> Unit,
     onTogglePause: () -> Unit,
     timeshiftActive: Boolean,
@@ -1344,10 +1360,8 @@ private fun Hud(
                     if (onGames != null) item { MagButton("Live games", onGames, icon = MagIcons.Sports, compact = true) }
                     if (onFanView != null) item { MagButton(if (fanViewOpen) "Close Fan View" else "Fan View", onFanView, icon = MagIcons.Sports, compact = true) }
                     item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
-                    item { MagButton(if (player.subtitlesEnabled) "CC on" else "CC", onSubtitles, enabled = player.textTracks.isNotEmpty(), compact = true) }
-                    if (player.subtitlesEnabled) item {
-                        MagButton(if (player.subtitleOffsetMs == 0L) "CC sync" else "CC ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s", onSubtitleSync, compact = true)
-                    }
+                    // Tracks, timing and AI captions all live behind one button.
+                    item { MagButton(if (captionsOn) "Subtitles · AI on" else if (player.subtitlesEnabled) "Subtitles · on" else "Subtitles", onSubtitles, compact = true) }
                     if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
                     // The same channel from the viewer's other playlists: switch provider without leaving the player.
                     if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }
@@ -1357,7 +1371,6 @@ private fun Hud(
                     if (onTimeshift != null) item { MagButton(if (timeshiftOn) "Timeshift · on" else "Timeshift · off", onTimeshift, compact = true) }
                     item { MagButton(if (recordingNow) "Stop recording" else "Record", onRecord, icon = MagIcons.Record, compact = true) }
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
-                    item { MagButton("AI captions", onCaptions, compact = true) }
                     item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }
                     item { MagButton("Picture · ${ui.pictureMode.label}", onPicture, compact = true) }
                     item { MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", onSync, compact = true) }
@@ -1537,6 +1550,8 @@ private fun TrackPanel(
     offSelected: Boolean,
     focus: FocusRequester,
     onSelect: (TrackOption?) -> Unit,
+    /** More rows under the tracks (the Subtitles panel: timing and AI captions). */
+    extras: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
 ) {
     GlassPanel(Modifier.fillMaxHeight().width(420.dp).padding(vertical = 24.dp)) {
         Column {
@@ -1557,6 +1572,7 @@ private fun TrackPanel(
                         trailingContent = if (o.isSelected) ({ Icon(Icons.Filled.Check, contentDescription = "Selected") }) else null,
                     )
                 }
+                extras?.invoke(this)
             }
         }
     }
