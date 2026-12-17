@@ -29,6 +29,8 @@ lint, but has not been run.
 - Not re-checked on the TV yet.
 - Gate (local): app 102 tests pass (1 skipped: the opt-in promo pictures), feature:livetv 44 pass, lint on
   feature:livetv passes. The new hand-off test failed before the change (two stream requests) and passes after.
+- Gate (GitHub workflow, run 49956528623): success. The release APK (versionCode 101) matches SHA256SUMS, reports
+  0.87.1 and is signed with v2 and v3 (CN=Mag Stream).
 
 ## 0.87.0 (2026-12-16): smoother live motion, stereo sound, HLS addresses that carry MPEG-TS, Up/Down choice
 
