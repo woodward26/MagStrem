@@ -56,6 +56,10 @@ side menu.
   app run: 106 tests, 104 pass, 1 skipped (the opt-in promo pictures), 1 failed (recent channels, above), fixed and
   passing 4 runs out of 4; the player, hand-off, timeshift and recent-channel UI tests and feature:livetv (44) pass
   after the fix. Lint passes.
+- Gate (GitHub workflow, run 49974497703): success on the second attempt. The first stopped before any test when
+  Maven Central answered 429 (too many requests) while fetching the Kotlin Gradle plugin; the job was run again
+  unchanged. The release APK (versionCode 102) matches SHA256SUMS, reports 0.88.0 and is signed with v2 and v3
+  (CN=Mag Stream).
 
 ## 0.87.1 (2026-12-17): OK from the guide's window goes full screen without restarting the stream
 
