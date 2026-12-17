@@ -152,11 +152,18 @@ fun SettingsScreen(
         performanceCheck = onOpenPerformanceCheck,
     )
 
-    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalLargeRows provides true) {
+    // Open drop-down lists (ChoiceRow) join these: Back closes the newest one before anything else.
+    val backLayers = com.magstrem.core.designsystem.rememberBackLayers()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.magstrem.core.designsystem.LocalLargeRows provides true,
+        com.magstrem.core.designsystem.LocalBackLayers provides backLayers,
+    ) {
     AmbientBackground(
         Modifier.onBackKey {
-            // Back in a pane returns to the rail; on the rail it leaves Settings (not handled here).
-            if (paneFocused && languagePicker == null) runCatching { railFocus.getValue(section).requestFocus() }.isSuccess else false
+            // Back closes an open list first; in a pane it returns to the rail; on the rail it leaves Settings
+            // (not handled here).
+            if (backLayers.dismissTop()) true
+            else if (paneFocused && languagePicker == null) runCatching { railFocus.getValue(section).requestFocus() }.isSuccess else false
         },
     ) {
         Row(Modifier.fillMaxSize().padding(start = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) Spacing.SafeHorizontal else 28.dp, end = Spacing.SafeHorizontal, top = 30.dp, bottom = Spacing.SafeVertical), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -412,8 +419,18 @@ private fun LazyListScope.playerPane(state: SettingsUiState, viewModel: Settings
     }
     item { SectionTitle("Network", Modifier.padding(top = 10.dp)) }
     item {
-        SettingRow("DNS resolver", s.dnsProvider.label, viewModel::cycleDns,
-            subtitle = "Who looks up the addresses of your playlists, guides and streams. Cloudflare and Google are asked over HTTPS, so a router that breaks name lookups cannot get in the way; the system's resolver answers when they cannot. Applies at once: press Retry in the player to reconnect.")
+        com.magstrem.core.designsystem.ChoiceRow(
+            "Private DNS", com.magstrem.core.model.DnsProvider.entries, s.dnsProvider, { it.label }, viewModel::setDns,
+            subtitle = "Off unless you pick one. A free public resolver, asked over HTTPS, looks up the addresses of your playlists, guides and streams: it gets round an internet provider that blocks or redirects them through DNS (not one that blocks the server itself). If it cannot be reached, this TV's own DNS answers. Applies at once: press Retry in the player to reconnect.",
+            detail = { it.detail },
+        )
+    }
+    item {
+        com.magstrem.core.designsystem.ChoiceRow(
+            "User agent", com.magstrem.core.model.UserAgentChoice.entries, s.userAgent, { it.label }, viewModel::setUserAgent,
+            subtitle = "How MagStrem introduces itself when it loads playlists and guides and opens streams. Some providers only answer certain players: if one refuses, try another here. A user agent your playlist sets, or that you typed when adding it, always wins. Applies to the next request.",
+            detail = { it.value ?: com.magstrem.core.common.HttpIdentity.APP_DEFAULT },
+        )
     }
     item {
         val result by viewModel.dnsTest.collectAsStateWithLifecycle()

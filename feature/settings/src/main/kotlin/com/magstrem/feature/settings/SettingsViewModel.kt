@@ -58,20 +58,25 @@ class SettingsViewModel @Inject constructor(
     private val _dnsTest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val dnsTest: StateFlow<String?> = _dnsTest
 
-    /** Next resolver: applied at once (DnsSwitch), so a Retry in the player re-resolves with it. */
-    fun cycleDns() = viewModelScope.launch {
-        val all = com.magstrem.core.model.DnsProvider.entries
-        val next = all[(state.value.settings.dnsProvider.ordinal + 1) % all.size]
-        settingsRepo.setDnsProvider(next)
-        dns.apply(next)
+    /** The resolver picked: applied at once (DnsSwitch), so a Retry in the player re-resolves with it. */
+    fun setDns(provider: com.magstrem.core.model.DnsProvider) = viewModelScope.launch {
+        settingsRepo.setDnsProvider(provider)
+        dns.apply(provider)
         _dnsTest.value = null
+    }
+
+    /** The user agent picked: the next playlist, guide or stream request uses it. */
+    fun setUserAgent(choice: com.magstrem.core.model.UserAgentChoice) = viewModelScope.launch {
+        settingsRepo.setUserAgent(choice)
+        com.magstrem.core.common.HttpIdentity.chosen = choice.value
     }
 
     /** Resolves a neutral public host with the chosen resolver and says what happened. */
     fun testDns() = viewModelScope.launch {
         _dnsTest.value = "Testing…"
         val r = dns.test(DNS_TEST_HOST)
-        _dnsTest.value = r.error ?: "Resolved ${r.host} in ${r.millis} ms · ${r.answeredBy?.label ?: "?"}" +
+        val by = when (val p = r.answeredBy) { null -> "?"; com.magstrem.core.model.DnsProvider.SYSTEM -> "this TV's DNS"; else -> p.label }
+        _dnsTest.value = r.error ?: "Resolved ${r.host} in ${r.millis} ms · $by" +
             (if (r.answeredBy != null && r.answeredBy != dns.provider) " (fallback)" else "")
     }
 
