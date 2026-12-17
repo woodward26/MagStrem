@@ -7,6 +7,44 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.89.0 (2026-12-17): private DNS and user-agent drop-downs in Settings
+
+From the owner: some internet providers block IPTV servers through their DNS. Add a built-in DNS option, off by
+default, with a drop-down of free services, and a drop-down of user agents to use instead of the default.
+
+- **Private DNS** (Settings → Player & buffering → Network) is now a drop-down: Off (the default: this TV's own DNS),
+  Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.10, its service without threat blocking) and AdGuard
+  (94.140.14.140, its unfiltered service). Each choice says what it is. All four are free and filter nothing. An earlier
+  build already had a Cloudflare/Google switch on this row. It is now a list with two more services, and it asks them
+  in the standard DNS-over-HTTPS format (RFC 8484), which all four answer. If the chosen one cannot be reached, this
+  TV's own DNS answers. The change applies at once, and Retry in the player reconnects. Only the lookup changes: a
+  provider that blocks the server's address itself is not helped by this. Addresses and DoH URLs come from each
+  provider's own documentation; none was reached from this build environment.
+- **Fixed:** with a private DNS chosen, a server name starting with a digit (such as `123tv.example`) was taken for
+  an IP address and looked up through this TV's DNS instead.
+- **Not covered by Private DNS:** the mpv engine looks names up itself, through this TV's DNS. Trailers, subtitle
+  search and Trakt keep their own connections.
+- **User agent** (just below) is a drop-down too: MagStrem (default), VLC, Kodi, Android system player, Chrome
+  (Windows), Apple TV, Samsung smart TV. Each choice shows the exact string it sends. It is used for playlist and guide
+  downloads, Xtream logins, streams (both engines), stream checks, recordings and timeshift. A user agent the playlist
+  sets for a channel, or one typed when adding the playlist, still wins. The presets carry those products' names
+  because they are the strings those players send; no other IPTV app's user agent is included.
+- **Fixed:** the mpv engine kept the previous stream's user agent when the next stream had none.
+- The drop-down: OK opens the list under the row, with the current choice ticked and focused. OK on a choice picks it
+  and closes the list. Back closes it unchanged. Focus goes back to the row either way.
+- Tests:
+  - DoH query format, and reply parsing: CNAME chains, A/AAAA filtering, NXDOMAIN, truncated input and junk.
+  - A local server checks the `dns` parameter and the Accept header.
+  - A digit-leading name is asked of the service; a literal address is not.
+  - The user agent reaches playlist fetches, Xtream logins and a played stream, and the playlist's own one wins.
+  - End to end in Settings: the DNS list opens on Off, Back closes it unchanged, Quad9 is picked and saved; the
+    user-agent list picks VLC and the app uses it; the choices read in all six themes.
+- Not tested on a TV.
+- Gate (local): `:core:data:testDebugUnitTest` 206/206, `:core:player:testDebugUnitTest` 65/65, `:data:xtream:test` 10/10,
+  `:core:designsystem` 39/39, `:feature:settings` 7/7, `:core:datastore` 6/6, `:core:common:test` 34/34 (SecurityGuardsTest
+  included); ScreenshotTest: the new drop-down test and the Settings d-pad walk pass; lint on data, player,
+  designsystem, settings, mpv and datastore: no new issues.
+
 ## 0.88.3 (2026-12-17): a film that loses its connection carries on where it was
 
 From the owner: anything to use or fix from another IPTV player's public changelog. Each item was checked against
@@ -25,6 +63,8 @@ MagStrem; one real bug came out of it.
   fixed, the subtitle check fails. A 404 subtitle and an 8-second subtitle server do not delay the picture.
 - Not tested on a TV.
 - Gate (local): `:core:player:testDebugUnitTest` 64/64, `:core:player:lintDebug` clean, SecurityGuardsTest 7/7.
+- Gate (GitHub workflow, run 50162529382): success. Release APK versionCode 105 / 0.88.3, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.88.2 (2026-12-17): add-ons with debrid set up need no key in MagStrem
 
