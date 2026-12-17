@@ -120,6 +120,8 @@ fun formatTime(ms: Long): String {
 @Composable
 fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onMultiView: ((String, Long) -> Unit)? = null, viewModel: VodPlayerViewModel = hiltViewModel()) {
     val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val captionStatus by remember(controller) { controller?.captions?.status ?: kotlinx.coroutines.flow.MutableStateFlow(com.magstrem.core.player.CaptionEngine.Status.Off) }.collectAsStateWithLifecycle()
+    val captionsOn = captionStatus !is com.magstrem.core.player.CaptionEngine.Status.Off
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var controls by remember { mutableStateOf(true) }
@@ -162,6 +164,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
         when {
             asking -> onExit()
             ui.nextCountdown != null -> viewModel.cancelAutoplay()
+            panel == VodPanel.FIND || panel == VodPanel.TIMING -> panel = VodPanel.SUBTITLES
             panel != VodPanel.NONE -> panel = VodPanel.NONE
             controls -> controls = false
             else -> onExit()
@@ -276,15 +279,13 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                     MagButton("+30 s", { viewModel.seekBy(30_000) })
                     MagButton("Start over", { viewModel.restart() })
                     MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
-                    MagButton("Subtitles (${player.textTracks.size})", { panel = VodPanel.SUBTITLES }, enabled = player.textTracks.isNotEmpty())
-                    MagButton("Find subtitles", { panel = VodPanel.FIND; if (viewModel.hasOpenSubtitlesKey) viewModel.findSubtitles() })
-                    if (player.textTracks.isNotEmpty()) MagButton(if (player.subtitleOffsetMs == 0L) "Subtitle timing" else "Subtitles ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s", { panel = VodPanel.TIMING })
+                    // Tracks, finding more, timing and AI captions all live behind one button.
+                    MagButton(subtitlesLabel(player.textTracks.size, player.subtitlesEnabled, captionsOn), { panel = VodPanel.SUBTITLES })
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
                     MagButton("Picture · ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
                     MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", { panel = VodPanel.SYNC })
                     MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
-                    MagButton("AI captions", { viewModel.toggleCaptions() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
                     // Beside other windows (live channels, more films), from where it is now.
                     val item = ui.item
@@ -324,6 +325,15 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                     }
                 }
             }
+        } else if (panel == VodPanel.SUBTITLES) {
+            SubtitlesPanel(
+                player.textTracks, offSelected = !player.subtitlesEnabled, offsetMs = player.subtitleOffsetMs, captionsOn = captionsOn,
+                focus = panelFocus, modifier = Modifier.align(Alignment.CenterEnd),
+                onSelect = { o -> viewModel.selectSubtitle(o); panel = VodPanel.NONE },
+                onFind = { panel = VodPanel.FIND; if (viewModel.hasOpenSubtitlesKey) viewModel.findSubtitles() },
+                onTiming = { panel = VodPanel.TIMING },
+                onCaptions = { viewModel.toggleCaptions(); panel = VodPanel.NONE },
+            )
         } else if (panel != VodPanel.NONE) {
             Tracks(
                 if (panel == VodPanel.AUDIO) player.audioTracks else player.textTracks,
@@ -407,6 +417,54 @@ private fun FindSubtitlesPanel(
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+/** The Subtitles button's label: how many tracks, whether one shows, and whether AI captions are on. */
+internal fun subtitlesLabel(tracks: Int, enabled: Boolean, captionsOn: Boolean): String =
+    "Subtitles" + when {
+        captionsOn -> " · AI on"
+        tracks > 0 && enabled -> " · on"
+        tracks > 0 -> " ($tracks)"
+        else -> ""
+    }
+
+/**
+ * Everything about subtitles in one panel: Off and the title's tracks (OK picks one and closes), then Find subtitles,
+ * Subtitle timing (with tracks to time) and AI captions (OK turns them on or off and closes, so its message shows).
+ */
+@Composable
+private fun SubtitlesPanel(
+    tracks: List<TrackOption>, offSelected: Boolean, offsetMs: Long, captionsOn: Boolean, focus: FocusRequester, modifier: Modifier,
+    onSelect: (TrackOption?) -> Unit, onFind: () -> Unit, onTiming: () -> Unit, onCaptions: () -> Unit,
+) {
+    GlassPanel(modifier.fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { Text("Subtitles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 6.dp)) }
+            item { ListItem(selected = offSelected, onClick = { onSelect(null) }, modifier = Modifier.focusRequester(focus), headlineContent = { Text("Off") }) }
+            items(tracks) { o ->
+                ListItem(
+                    selected = o.isSelected, onClick = { onSelect(o) }, enabled = o.isSupported, headlineContent = { Text(o.label) },
+                    supportingContent = if (!o.isSupported) ({ Text("Not supported on this device") }) else null,
+                )
+            }
+            item { Text("More", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
+            item {
+                ListItem(selected = false, onClick = onFind, headlineContent = { Text("Find subtitles") }, supportingContent = { Text("Search OpenSubtitles for this title") })
+            }
+            if (tracks.isNotEmpty()) item {
+                ListItem(
+                    selected = false, onClick = onTiming, headlineContent = { Text("Subtitle timing") },
+                    supportingContent = { Text(if (offsetMs == 0L) "In time · move them earlier or later" else "Moved ${"%+.1f".format(offsetMs / 1000.0)} s") },
+                )
+            }
+            item {
+                ListItem(
+                    selected = captionsOn, onClick = onCaptions, headlineContent = { Text(if (captionsOn) "AI captions · on" else "AI captions") },
+                    supportingContent = { Text(if (captionsOn) "OK turns them off" else "Captions made from the sound (Settings → Subtitles)") },
+                )
             }
         }
     }
