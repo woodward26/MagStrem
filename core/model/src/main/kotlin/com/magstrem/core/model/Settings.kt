@@ -105,6 +105,8 @@ data class AppSettings(
     val softwareAudioDecoder: Boolean = true,
     /** Which resolver looks up host names for every request (playlists, guide, streams). */
     val dnsProvider: DnsProvider = DnsProvider.SYSTEM,
+    /** How the app introduces itself to IPTV servers; a playlist's own user agent wins over it. */
+    val userAgent: UserAgentChoice = UserAgentChoice.APP,
     /** Skip intro / recap / credits buttons from TheIntroDB (one lookup per title played). */
     val skipSegments: Boolean = true,
     /** Ad breaks found in finished recordings: a Skip ad button (default), skipped by themselves, or not looked for. */
@@ -224,14 +226,32 @@ data class CaptionSettings(
 )
 
 /**
- * Who answers the app's name lookups. The public resolvers are asked over HTTPS (DNS-over-HTTPS), so a router or
- * network that breaks or filters plain DNS cannot interfere; when they cannot be reached the system's resolver
- * answers instead.
+ * Who answers the app's name lookups. The public resolvers are free, need no account, and are asked over HTTPS
+ * (DNS-over-HTTPS), so an internet provider or router that blocks or breaks plain DNS cannot interfere; when they
+ * cannot be reached the system's resolver answers instead. [SYSTEM] (off) is the default. [detail] is the one-line
+ * note shown in the choice list.
  */
-enum class DnsProvider(val label: String) {
-    SYSTEM("System default"),
-    CLOUDFLARE("Cloudflare (1.1.1.1)"),
-    GOOGLE("Google (8.8.8.8)"),
+enum class DnsProvider(val label: String, val detail: String) {
+    SYSTEM("Off", "This TV's own DNS, usually your internet provider's. Nothing is sent elsewhere."),
+    CLOUDFLARE("Cloudflare (1.1.1.1)", "Free, no filtering."),
+    GOOGLE("Google (8.8.8.8)", "Free, no filtering."),
+    QUAD9("Quad9 (9.9.9.10)", "Free, no filtering (Quad9's service without threat blocking)."),
+    ADGUARD("AdGuard (94.140.14.140)", "Free, no filtering (AdGuard's unfiltered service: no ad blocking)."),
+}
+
+/**
+ * How the app introduces itself to IPTV servers (the HTTP User-Agent). Some providers only answer certain players;
+ * picking one they accept can let a playlist, guide or stream load. A user agent set by the playlist itself (or
+ * typed when the playlist was added) always wins over this choice. [value] null means the app's own.
+ */
+enum class UserAgentChoice(val label: String, val value: String?) {
+    APP("MagStrem (default)", null),
+    VLC("VLC media player", "VLC/3.0.21 LibVLC/3.0.21"),
+    KODI("Kodi", "Kodi/21.2 (Linux; Android 12) Android/12.0.0 Sys_CPU/aarch64 App_Bitness/64 Version/21.2"),
+    ANDROID("Android system player", "Dalvik/2.1.0 (Linux; U; Android 12; Android TV Build/SP1A.210812.016)"),
+    CHROME("Chrome browser (Windows)", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"),
+    APPLE_TV("Apple TV", "AppleCoreMedia/1.0.0.22K557 (Apple TV; U; CPU OS 18_3 like Mac OS X; en_us)"),
+    SMART_TV("Samsung smart TV", "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36"),
 }
 
 /** What the player does with the ad breaks found in a recording. */
