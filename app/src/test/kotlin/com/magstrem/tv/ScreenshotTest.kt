@@ -2828,6 +2828,71 @@ class ScreenshotTest {
         setThemeWhileRunning("lumen")
     }
 
+    @Test fun `settings - private DNS and user agent drop-downs - open on the current choice, pick with OK, Back closes`() {
+        seed()
+        waitFor("Live now", 20_000)
+        try {
+            open("Sources & settings")
+            Thread.sleep(800); compose.waitForIdle()
+            var guard = 0
+            while (focusedNode().label() != "Player & buffering" && guard++ < 12) step(Key.DirectionDown)
+            assertThat(focusedNode().label()).isEqualTo("Player & buffering")
+            step(Key.DirectionRight)
+            scrollToText("Private DNS")
+            guard = 0
+            while (!focusedNode().label().startsWith("Private DNS") && guard++ < 30) step(Key.DirectionDown)
+            assertThat(focusedNode().label()).startsWith("Private DNS")
+            assertThat(focusedNode().label()).endsWith(", Off") // off by default
+            // OK opens the list under the row, on the current choice.
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("Off, This TV's own DNS")
+            for (p in com.magstrem.core.model.DnsProvider.entries) assertThat(compose.onAllNodesWithText(p.detail).fetchSemanticsNodes()).isNotEmpty()
+            shot("12f-settings-dns-choices")
+            assertThat(step(Key.DirectionDown).label()).startsWith("Cloudflare (1.1.1.1)")
+            // Back closes the list unchanged, back on the row.
+            press(Key.Back); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("Private DNS")
+            assertThat(focusedNode().label()).endsWith(", Off")
+            assertThat(compose.onAllNodesWithText("Quad9 (9.9.9.10)").fetchSemanticsNodes()).isEmpty()
+            // Pick one: the row shows it, the setting is saved and focus is back on the row.
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            repeat(3) { step(Key.DirectionDown) }
+            assertThat(focusedNode().label()).startsWith("Quad9 (9.9.9.10)")
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("Private DNS")
+            assertThat(focusedNode().label()).endsWith(", Quad9 (9.9.9.10)")
+            compose.waitUntil(5_000) { runBlocking { settings.settings.first().dnsProvider } == com.magstrem.core.model.DnsProvider.QUAD9 }
+            // The user agent, just below: same drop-down.
+            assertThat(step(Key.DirectionDown).label()).startsWith("User agent")
+            assertThat(focusedNode().label()).endsWith(", MagStrem (default)")
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("MagStrem (default), ${com.magstrem.core.common.HttpIdentity.APP_DEFAULT}")
+            assertThat(step(Key.DirectionDown).label()).startsWith("VLC media player, VLC/3.0.21")
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).endsWith(", VLC media player")
+            compose.waitUntil(5_000) { runBlocking { settings.settings.first().userAgent } == com.magstrem.core.model.UserAgentChoice.VLC }
+            assertThat(com.magstrem.core.common.HttpIdentity.current).isEqualTo(com.magstrem.core.model.UserAgentChoice.VLC.value)
+            // Open again: the choices read in every theme.
+            press(Key.DirectionCenter); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("VLC media player")
+            shot("12g-settings-user-agent-choices")
+            for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+                setThemeWhileRunning(id)
+                Thread.sleep(500); compose.waitForIdle()
+                for (t in listOf("MagStrem (default)", "VLC media player", "Kodi")) { // on screen: plain, picked + focused, plain
+                    val img = compose.onAllNodesWithText(t).onFirst().captureToImage().asAndroidBitmap()
+                    assertWithMessage("$id: the '$t' choice should read against the page").that(textContrast(img)).isGreaterThan(0.4f)
+                }
+                if (id != "lumen") shot("12g-settings-user-agent-choices-$id")
+            }
+            setThemeWhileRunning("lumen")
+            press(Key.Back); Thread.sleep(300); compose.waitForIdle()
+            assertThat(focusedNode().label()).startsWith("User agent")
+        } finally {
+            com.magstrem.core.common.HttpIdentity.chosen = null
+        }
+    }
+
     @Test fun `title page sources - with no way to find the IMDb id, the add-on note says how to get links`() {
         seed()
         waitFor("Live now", 20_000)

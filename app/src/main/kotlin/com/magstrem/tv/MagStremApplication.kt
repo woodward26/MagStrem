@@ -86,8 +86,14 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
                 audioPolicy.downmixToStereo = it.stereoDownmix
             }
         }
-        // The resolver chosen in Settings, applied as soon as it is read and whenever it changes (no restart).
-        appScope.launch { settings.settings.collect { dnsSwitch.apply(it.dnsProvider) } }
+        // The resolver and user agent chosen in Settings, applied as soon as they are read and whenever they change
+        // (no restart): the next lookup and the next request use them.
+        appScope.launch {
+            settings.settings.collect {
+                dnsSwitch.apply(it.dnsProvider)
+                com.magstrem.core.common.HttpIdentity.chosen = it.userAgent.value
+            }
+        }
         // One line for field diagnostics; the voice buttons are hidden on such a TV.
         appScope.launch { if (!com.magstrem.core.designsystem.VoiceInput.isAvailable(this@MagStremApplication)) android.util.Log.i("MagVoice", "Voice search unavailable on this device") }
         // Positions saved while a media server was unreachable are pushed on the next launch.
