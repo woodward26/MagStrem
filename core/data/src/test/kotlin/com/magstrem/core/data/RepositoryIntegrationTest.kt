@@ -552,6 +552,36 @@ class RepositoryIntegrationTest {
         assertThat(archiveCalls.get()).isEqualTo(1)
     }
 
+    @Test fun `channel lists are built and grouped on the io dispatcher, not in the collector, and equal lists are not sent again`() = runBlocking<Unit> {
+        playlistBody = m3u(Triple("CNN.us", "CNN HD", "http://s/live/u/t/1.ts"), Triple("CNN.us", "CNN SD", "http://s/live/u/t/2.ts"), Triple("BBC.uk", "BBC One", "http://s/live/u/t/3.ts"))
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        // A dispatcher that counts the work handed to it: the screens collect on their main thread, so the models and the
+        // grouping must be done here.
+        val dispatched = java.util.concurrent.atomic.AtomicInteger()
+        val countingIo = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { dispatched.incrementAndGet(); Dispatchers.IO.dispatch(context, block) }
+        }
+        val repo = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, XtreamClient(OkHttpClient()), profiles, countingIo)
+        val grouped = repo.observeLogical(id, null, grouped = true).first()
+        assertThat(grouped.map { it.variants.size }.sorted()).containsExactly(1, 2).inOrder()
+        assertThat(dispatched.get()).isGreaterThan(0)
+        dispatched.set(0)
+        repo.observeAllChannels(id).first()
+        assertThat(dispatched.get()).isGreaterThan(0)
+        dispatched.set(0)
+        repo.logicalZapList(id)
+        assertThat(dispatched.get()).isGreaterThan(0)
+        // A write that leaves this list as it was (another playlist's channel table rows untouched) sends nothing new.
+        val seen = java.util.Collections.synchronizedList(mutableListOf<List<com.magstrem.core.model.LogicalChannel>>())
+        val job = launch(Dispatchers.IO) { repo.observeLogical(id, null, grouped = true).collect { seen += it } }
+        kotlinx.coroutines.withTimeout(5_000) { while (seen.isEmpty()) kotlinx.coroutines.delay(20) }
+        playlists.addM3u("Other", server.url("/list.m3u").toString(), null, null).also { playlists.refresh(it) }
+        kotlinx.coroutines.delay(500)
+        job.cancel()
+        assertThat(seen).hasSize(1)
+    }
+
     @Test fun `m3u catch-up follows the playlist's rule, also when it is set once for all channels`() = runBlocking {
         playlistBody = "#EXTM3U catchup=\"shift\" catchup-days=\"2\"\n" +
             "#EXTINF:-1 tvg-id=\"a\",Shifted\nhttp://s/live/a.m3u8?t=1\n" +

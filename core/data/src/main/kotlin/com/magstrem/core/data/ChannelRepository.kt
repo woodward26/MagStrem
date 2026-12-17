@@ -14,6 +14,8 @@ import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -42,15 +44,22 @@ class ChannelRepository @Inject constructor(
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
     private val profile = profiles.activeProfileId
 
+    /**
+     * Channel lists run to thousands of rows: building the models and grouping versions happen on the IO thread, not in
+     * the collector (a screen's main thread), and a list equal to the last one is not sent again. Favourite, health and
+     * watched writes touch the channel table and re-run these queries; on the main thread each re-run cost frames.
+     */
+    private fun <T> Flow<List<T>>.offMain(): Flow<List<T>> = distinctUntilChanged().flowOn(io)
+
     fun observeCategories(playlistId: Long): Flow<List<ChannelCategory>> = profile.flatMapLatest { pid ->
         channelDao.observeCategories(playlistId, pid).map { rows -> rows.map { ChannelCategory(it.id, it.playlistId, it.name, it.channelCount) } }
-    }
+    }.offMain()
 
     fun observeChannels(playlistId: Long, categoryId: Long?): Flow<List<Channel>> =
-        profile.flatMapLatest { pid -> channelDao.observeChannels(playlistId, categoryId, pid).map { rows -> rows.map { it.toModel() } } }
+        profile.flatMapLatest { pid -> channelDao.observeChannels(playlistId, categoryId, pid).map { rows -> rows.map { it.toModel() } } }.offMain()
 
     fun observeAllChannels(playlistId: Long): Flow<List<Channel>> =
-        profile.flatMapLatest { pid -> channelDao.observeChannelsOf(playlistId, pid).map { rows -> rows.map { it.toModel() } } }
+        profile.flatMapLatest { pid -> channelDao.observeChannelsOf(playlistId, pid).map { rows -> rows.map { it.toModel() } } }.offMain()
 
     /** Channels as logical entries; with [grouped] false every stream is its own entry. */
     /** [hideOffline]: leaves out streams the background check found dead (a channel stays while one version works). */
@@ -58,7 +67,7 @@ class ChannelRepository @Inject constructor(
         observeChannels(playlistId, categoryId).map { all ->
             val list = if (hideOffline) all.filterNot { it.health?.offline == true } else all
             if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) }
-        }
+        }.offMain()
 
     /**
      * The channels of [playlistId] that keep an archive, versions grouped, read and grouped off the main thread: what
@@ -72,16 +81,16 @@ class ChannelRepository @Inject constructor(
     suspend fun dueForCheck(before: Long, limit: Int): List<Long> = withContext(io) { channelDao.dueForCheck(before, limit) }
 
     fun observeFavorites(): Flow<List<Channel>> =
-        profile.flatMapLatest { pid -> channelDao.observeFavorites(pid).map { rows -> rows.map { it.toModel() } } }
+        profile.flatMapLatest { pid -> channelDao.observeFavorites(pid).map { rows -> rows.map { it.toModel() } } }.offMain()
 
     /** The player's recent-channels row: the last [RECENT_CHANNELS] channels watched, most recent first. */
     fun observeRecentChannels(): Flow<List<Channel>> = observeRecent(RECENT_CHANNELS)
 
     fun observeRecent(limit: Int = 20): Flow<List<Channel>> =
-        profile.flatMapLatest { pid -> channelDao.observeRecent(limit, pid).map { rows -> rows.map { it.toModel() } } }
+        profile.flatMapLatest { pid -> channelDao.observeRecent(limit, pid).map { rows -> rows.map { it.toModel() } } }.offMain()
 
     fun observeHidden(): Flow<List<Channel>> =
-        profile.flatMapLatest { pid -> channelDao.observeHidden(pid).map { rows -> rows.map { it.toModel() } } }
+        profile.flatMapLatest { pid -> channelDao.observeHidden(pid).map { rows -> rows.map { it.toModel() } } }.offMain()
 
     suspend fun channel(id: Long): Channel? = withContext(io) { channelDao.getRow(id, profiles.activeId())?.toModel() }
 
@@ -93,7 +102,7 @@ class ChannelRepository @Inject constructor(
         withContext(io) { channelDao.channelsOf(playlistId, profiles.activeId()).map { it.toModel() } }
 
     /** Zap list collapsed to logical channels (one entry per variant group). */
-    suspend fun logicalZapList(playlistId: Long): List<LogicalChannel> = LogicalChannels.group(zapList(playlistId))
+    suspend fun logicalZapList(playlistId: Long): List<LogicalChannel> = withContext(io) { LogicalChannels.group(zapList(playlistId)) }
 
     suspend fun variants(channel: Channel): List<Channel> = withContext(io) {
         channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }.sortedWith(LogicalChannels.variantOrder)
