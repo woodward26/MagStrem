@@ -11,6 +11,8 @@ import com.magstrem.data.addons.AddonStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,7 +82,11 @@ class SourceResolver @Inject constructor(
      * [links] (Settings → Add-ons) decides which kinds are looked for: the viewer's provider and servers, add-on
      * streams, or both; a kind not used is not asked at all.
      */
-    fun resolve(item: MediaItem, imdbOverride: String? = null, links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST): Flow<List<VodSource>> = channelFlow {
+    fun resolve(
+        item: MediaItem, imdbOverride: String? = null, links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
+        /** Told [NO_IMDB] when installed add-ons list streams but this title's IMDb id could not be found, so none was asked. */
+        onNote: (String?) -> Unit = {},
+    ): Flow<List<VodSource>> = channelFlow {
         val found = LinkedHashMap<String, VodSource>()
         val lock = Mutex()
         val order = order(links)
@@ -101,9 +107,15 @@ class SourceResolver @Inject constructor(
 
         // Add-on streams, by IMDb id.
         if (links.usesAddons) launch {
-            val (type, id) = stremioId(item, imdbOverride) ?: return@launch
+            val addons = runCatching { sources.addonClients() }.getOrDefault(emptyList())
+            val (type, id) = stremioId(item, imdbOverride, addons) ?: run {
+                // Add-ons are asked by IMDb id only: say so rather than show nothing from them.
+                val streamAddons = addons.any { a -> a.manifest.resources.any { it.name == "stream" } }
+                if (streamAddons && (item.type == MediaType.MOVIE || item.type == MediaType.EPISODE)) onNote(NO_IMDB)
+                return@launch
+            }
             val rankOf = runCatching { library.orderedAddons() }.getOrDefault(emptyList()).withIndex().associate { (i, src) -> src.id to i }
-            runCatching { sources.addonClients() }.getOrDefault(emptyList()).forEach { addon ->
+            addons.forEach { addon ->
                 launch {
                     val streams = withTimeoutOrNull(15_000) { withContext(io) { runCatching { addon.streams(type, id) }.getOrDefault(emptyList()) } }.orEmpty()
                     if (streams.isEmpty()) return@launch
@@ -153,15 +165,45 @@ class SourceResolver @Inject constructor(
         return PlaybackRequest(channelId = -1, url = url, headers = headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles)
     }
 
-    private suspend fun stremioId(item: MediaItem, imdbOverride: String?): Pair<String, String>? = when (item.type) {
-        MediaType.MOVIE -> (imdbOverride ?: item.imdbId)?.takeIf { it.startsWith("tt") }?.let { "movie" to it }
+    private suspend fun stremioId(item: MediaItem, imdbOverride: String?, addons: List<com.magstrem.data.addons.StremioAddonClient>): Pair<String, String>? = when (item.type) {
+        MediaType.MOVIE -> ((imdbOverride ?: item.imdbId)?.takeIf { it.startsWith("tt") } ?: imdbFromAddons(item, addons))?.let { "movie" to it }
         MediaType.EPISODE -> {
             val season = item.seasonNumber
             val episode = item.episodeNumber
-            val seriesImdb = imdbOverride ?: item.seriesKey?.let { k -> runCatching { library.item(k).imdbId }.getOrNull() }
-            if (season != null && episode != null && seriesImdb?.startsWith("tt") == true) "series" to "$seriesImdb:$season:$episode" else null
+            if (season == null || episode == null) null else {
+                val override = imdbOverride?.takeIf { it.startsWith("tt") }
+                val seriesItem = if (override != null) null else item.seriesKey?.let { k -> runCatching { library.item(k) }.getOrNull() }
+                val seriesImdb = override ?: seriesItem?.imdbId?.takeIf { it.startsWith("tt") }
+                    ?: (seriesItem ?: item.seriesTitle?.let { t -> MediaItem(item.key, MediaType.SERIES, t) })?.let { imdbFromAddons(it, addons) }
+                seriesImdb?.let { "series" to "$it:$season:$episode" }
+            }
         }
         else -> null
+    }
+
+    /** IMDb ids found through add-on searches this session, by "type|title|year" (found ones only). */
+    private val foundImdb = ConcurrentHashMap<String, String>()
+
+    /**
+     * The IMDb id of [title] (a film or a series) from the installed add-ons' own search catalogues: the entry with the
+     * same title (provider tags removed) and year. IPTV providers rarely give one, and without the viewer's TMDB key
+     * this is the only way add-ons can be asked. Null when no add-on can search or nothing matches convincingly.
+     */
+    suspend fun imdbFromAddons(title: MediaItem, addons: List<com.magstrem.data.addons.StremioAddonClient>? = null): String? {
+        val kind = if (title.type == MediaType.SERIES || title.type == MediaType.SEASON || title.type == MediaType.EPISODE) MediaType.SERIES else MediaType.MOVIE
+        val type = if (kind == MediaType.SERIES) "series" else "movie"
+        val text = WindowLinks.searchText(title.title)
+        val key = "$type|${text.lowercase()}|${title.year}"
+        foundImdb[key]?.let { return it }
+        val searchers = (addons ?: runCatching { sources.addonClients() }.getOrDefault(emptyList()))
+            .filter { a -> a.manifest.catalogs.any { it.supportsSearch && it.type == type } }
+        if (searchers.isEmpty()) return null
+        val hits = kotlinx.coroutines.coroutineScope {
+            searchers.map { c ->
+                async { withTimeoutOrNull(8_000) { kotlinx.coroutines.runInterruptible(io) { runCatching { c.search(text, type, 20) }.getOrDefault(emptyList()) } }.orEmpty() }
+            }.awaitAll().flatten()
+        }
+        return WindowLinks.matchImdb(title.title, title.year, kind, hits)?.also { foundImdb[key] = it }
     }
 
     private fun libraryCopy(item: MediaItem, provider: String): VodSource {
@@ -174,6 +216,9 @@ class SourceResolver @Inject constructor(
     }
 
     companion object {
+        /** Shown in Sources when add-ons could not be asked: they look titles up by IMDb id and this one has none. */
+        const val NO_IMDB = "Add-on links need this title's IMDb id, and none was found. Add your TMDB key (Settings → API keys) or install a catalogue add-on that can search, and add-ons will be asked."
+
         /**
          * Best picture first; on a tie a library copy, then direct before debrid or browser, then the add-on the viewer
          * put first (Settings → Media sources), then the larger file. (The list groups by source.)

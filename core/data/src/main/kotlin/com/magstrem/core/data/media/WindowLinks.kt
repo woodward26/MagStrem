@@ -10,11 +10,7 @@ import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.model.StreamPlayability
 import com.magstrem.core.model.VodLinks
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -156,14 +152,7 @@ class WindowLinkFinder @Inject constructor(
         val title = if (item.type == MediaType.EPISODE) item.seriesKey?.let { k -> runCatching { library.item(k) }.getOrNull() } ?: return null else item
         title.imdbId?.takeIf { it.startsWith("tt") }?.let { return it }
         runCatching { metadata.details(title).item.imdbId }.getOrNull()?.takeIf { it.startsWith("tt") }?.let { return it }
-        val kind = if (title.type == MediaType.SERIES) MediaType.SERIES else MediaType.MOVIE
-        val text = WindowLinks.searchText(title.title)
-        val hits = coroutineScope {
-            runCatching { sources.addonClients() }.getOrDefault(emptyList()).map { c ->
-                async { withTimeoutOrNull(8_000) { withContext(io) { runCatching { c.search(text, 20) }.getOrDefault(emptyList()) } }.orEmpty() }
-            }.awaitAll().flatten()
-        }
-        return WindowLinks.matchImdb(title.title, title.year, kind, hits)
+        return resolver.imdbFromAddons(title)
     }
 
     private companion object {
