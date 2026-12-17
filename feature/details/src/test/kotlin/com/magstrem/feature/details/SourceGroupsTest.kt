@@ -47,4 +47,13 @@ class SourceGroupsTest {
         val addonsOnly = SourceGroups.arrange(sources, true, com.magstrem.core.model.VodLinks.ADDONS_ONLY)
         assertThat(addonsOnly.map { it.first }).containsExactly("Torrentio", "Other").inOrder()
     }
+
+    @Test fun `torrent links count as playable once a debrid key is set, and the switch says what each hidden kind needs`() {
+        val withDebrid = SourceGroups.arrange(sources, onlyPlayable = true, debridSet = true)
+        assertThat(withDebrid.flatMap { g -> g.second.map { it.id } }).containsExactly("lib", "a1", "a2", "b2").inOrder()
+        assertThat(SourceGroups.hiddenCount(sources, debridSet = true)).isEqualTo(1)
+        assertThat(SourceGroups.hiddenLabel(sources, debridSet = false))
+            .isEqualTo("Only playable · 1 torrent link hidden (add a debrid key in Settings → API keys) · 1 needs a browser")
+        assertThat(SourceGroups.hiddenLabel(sources, debridSet = true)).isEqualTo("Only playable · 1 needs a browser")
+    }
 }

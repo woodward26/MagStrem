@@ -259,7 +259,7 @@ fun DetailsScreen(
                     if (item.type == MediaType.SERIES) EpisodesPane(s, viewModel, onPlay = { onPlay(it, false) }, onSources = viewModel::showSources)
                     else SourcesPane(
                         s.sources, sourcesFocus, onPick = { playSource(item, it) }, onlyPlayable = s.onlyPlayable, onTogglePlayable = viewModel::toggleOnlyPlayable, links = s.links,
-                        check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck,
+                        check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck, debridSet = s.debridSet, addonNote = s.addonNote,
                     )
                 }
             }
@@ -452,7 +452,7 @@ private fun Header(
             }
         }
         if (d?.metadataSource == null && item.tmdbId == null && item.imdbId == null) {
-            Text("Add a TMDB key in Sources & settings → Metadata for cast, ratings and similar titles.", style = MaterialTheme.typography.labelMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp))
+            Text("Add a TMDB key in Settings → API keys for cast, ratings and similar titles.", style = MaterialTheme.typography.labelMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -503,6 +503,8 @@ private fun SourcesPane(
     onTest: (VodSource) -> Unit = {},
     onCloseInfo: () -> Unit = {},
     links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
+    debridSet: Boolean = false,
+    addonNote: String? = null,
 ) {
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var inspect by remember { mutableStateOf<VodSource?>(null) }
@@ -512,12 +514,17 @@ private fun SourcesPane(
         TvButtonRow(Modifier.padding(bottom = 8.dp), atScreenEdge = false) {
             present.forEach { f -> com.magstrem.core.designsystem.MagChip(f.label, selected = f == filter, onClick = { filter = f }) }
         }
-        val hiddenByPlayable = SourceGroups.hiddenCount(sources.orEmpty())
+        val hiddenByPlayable = SourceGroups.hiddenCount(sources.orEmpty(), debridSet)
         if (hiddenByPlayable > 0) com.magstrem.core.designsystem.MagChip(
-            if (onlyPlayable) "Only playable · $hiddenByPlayable more need debrid or a browser" else "Showing every stream",
+            if (onlyPlayable) SourceGroups.hiddenLabel(sources.orEmpty(), debridSet) else "Showing every stream",
             selected = onlyPlayable, onClick = onTogglePlayable, modifier = Modifier.padding(bottom = 8.dp),
         )
-        val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable, links)
+        // Add-ons were not asked (no IMDb id for the title): say why and how to fix it, instead of showing nothing.
+        if (addonNote != null && links.usesAddons) Text(
+            addonNote, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable, links, debridSet)
         when {
             sources == null -> LoadingSpinner(Modifier.padding(top = 30.dp).align(Alignment.CenterHorizontally))
             groups.isEmpty() -> Text(
@@ -685,7 +692,7 @@ private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (Vod
         Column {
             Tag(ep.seriesTitle ?: "Episode")
             Text(ep.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck, links = s.links)
+            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck, links = s.links, debridSet = s.debridSet, addonNote = s.drawerNote)
         }
     }
 }

@@ -39,6 +39,11 @@ data class DetailsUiState(
     /** The episode whose sources the drawer shows, and those sources (null while loading). */
     val sourcesFor: MediaItem? = null,
     val drawerSources: List<com.magstrem.core.data.media.VodSource>? = null,
+    /** Why add-ons were not asked for the film's / the drawer episode's links (no IMDb id), or null. */
+    val addonNote: String? = null,
+    val drawerNote: String? = null,
+    /** The viewer set a debrid key, so torrent links play here too. */
+    val debridSet: Boolean = false,
     /** Sources list: only streams that play here (remembered between visits). */
     val onlyPlayable: Boolean = true,
     /** Which links play (Settings → Add-ons): provider, add-ons, or both and which first. */
@@ -129,7 +134,7 @@ class DetailsViewModel @Inject constructor(
         val k = key ?: run { _state.update { it.copy(error = "Unknown item") }; return }
         viewModelScope.launch {
             val item = runCatching { library.item(k) }.getOrElse { e -> _state.update { it.copy(error = e.message ?: "Unavailable") }; return@launch }
-            _state.update { it.copy(item = item, error = null) }
+            _state.update { it.copy(item = item, error = null, debridSet = resolver.debridService() != null) }
             launch {
                 metadata.refreshKeyState()
                 val details = metadata.details(item)
@@ -142,7 +147,8 @@ class DetailsViewModel @Inject constructor(
                 // Movies list their sources beside the details. Add-ons find streams by IMDb id, which the metadata
                 // provider may know when the source does not; resolving waits for it (or for its absence).
                 if (item.type == MediaType.MOVIE && sourcesJob == null) sourcesJob = launch {
-                    resolver.resolve(item, details.item.imdbId, currentLinks()).collect { list -> _state.update { it.copy(sources = list) } }
+                    resolver.resolve(item, details.item.imdbId, currentLinks(), onNote = { n -> _state.update { it.copy(addonNote = n) } })
+                        .collect { list -> _state.update { it.copy(sources = list) } }
                 }
             }
             if (_state.value.related.isEmpty() && (item.type == MediaType.MOVIE || item.type == MediaType.SERIES)) launch {
@@ -164,11 +170,12 @@ class DetailsViewModel @Inject constructor(
     /** Opens the sources drawer for [item] (an episode, or the movie itself). */
     fun showSources(item: MediaItem) {
         drawerJob?.cancel()
-        _state.update { it.copy(sourcesFor = item, drawerSources = if (item.key == it.item?.key) it.sources else null) }
+        _state.update { it.copy(sourcesFor = item, drawerSources = if (item.key == it.item?.key) it.sources else null, drawerNote = if (item.key == it.item?.key) it.addonNote else null) }
         if (item.key == _state.value.item?.key && _state.value.sources != null) return
         drawerJob = viewModelScope.launch {
             val seriesImdb = _state.value.details?.item?.imdbId.takeIf { item.type == MediaType.EPISODE }
-            resolver.resolve(item, seriesImdb, currentLinks()).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
+            val note = { n: String? -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerNote = n) else st } }
+            resolver.resolve(item, seriesImdb, currentLinks(), onNote = note).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
         }
     }
 
