@@ -115,9 +115,9 @@ class CatchupGuideViewModel @Inject constructor(
     init {
         val wanted = savedState.get<Long>("channelId")?.takeIf { it >= 0 }
         viewModelScope.launch {
+            // Only the channels with an archive are read (on a background thread): a playlist of thousands opens this at once.
             val list = runCatching {
-                playlists.observe().first().flatMap { pl -> channels.observeLogical(pl.id, null, grouped = true).first() }
-                    .filter { lc -> archiveDays(lc) > 0 }
+                playlists.observe().first().flatMap { pl -> channels.catchupLogical(pl.id) }.filter { lc -> archiveDays(lc) > 0 }
             }.getOrDefault(emptyList())
             val start = wanted?.let { id -> list.indexOfFirst { lc -> lc.primary.id == id || lc.variants.any { it.id == id } } }?.takeIf { it >= 0 } ?: 0
             val days = CatchupDay.days(System.currentTimeMillis(), zone)
@@ -153,8 +153,11 @@ class CatchupGuideViewModel @Inject constructor(
         _ui.update { it.copy(entriesLoading = true) }
         entriesJob = viewModelScope.launch {
             val now = System.currentTimeMillis()
+            // The stored guide, and for days it no longer lists, the provider's own archive listing for the version of
+            // the channel that keeps the archive.
+            val archived = (listOf(lc.primary) + lc.variants).filter { it.playlistId == lc.primary.playlistId }.maxByOrNull { it.catchupDays ?: 0 } ?: lc.primary
             val listing = runCatching {
-                epg.guide(lc.primary.playlistId, listOf(lc.primary.remoteId), dayStart, CatchupDay.lookupEnd(dayStart, now, zone))[lc.primary.remoteId].orEmpty()
+                epg.catchupListing(lc.primary.playlistId, lc.primary.remoteId, archived.remoteId, dayStart, CatchupDay.lookupEnd(dayStart, now, zone))
             }.getOrDefault(emptyList()).filterNot { it.synthetic }
             val entries = CatchupDay.entries(listing, dayStart, now, zone, archiveDays(lc))
             val landing = CatchupDay.landing(entries)
