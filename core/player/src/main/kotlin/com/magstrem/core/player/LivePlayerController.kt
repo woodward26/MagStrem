@@ -343,7 +343,7 @@ class LivePlayerController internal constructor(
                     _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = attempt, error = null, recoveryNote = "Connection lost: reconnecting (attempt $attempt of $MAX_RETRIES)") }
                     retryJob = scope.launch {
                         delay(com.magstrem.core.playback.RetryBackoff.delayMs(attempt)) // about 0.5 s, 1 s, 2 s, 4 s
-                        if (current?.channelId == request.channelId) prepare(request)
+                        if (current?.channelId == request.channelId) prepare(here(request), keepSubtitles = true)
                     }
                 }
                 else -> fail(error)
@@ -355,9 +355,9 @@ class LivePlayerController internal constructor(
     private var mutedByApp = false
 
     /**
-     * Network back (Wi-Fi or Ethernet reconnects, the TV wakes from standby onto a network): a live stream that is
+     * Network back (Wi-Fi or Ethernet reconnects, the TV wakes from standby onto a network): a stream that is
      * retrying, or that failed on the network, is opened again at once with a fresh retry budget, instead of waiting
-     * out the backoff or a press of Retry.
+     * out the backoff or a press of Retry. A film carries on where the viewer was.
      */
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
     private val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
@@ -368,7 +368,7 @@ class LivePlayerController internal constructor(
                 Log.i(TAG, "network available: reopening the stream")
                 retryJob?.cancel()
                 _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = 0, error = null, recoveryNote = "Network back: reconnecting") }
-                prepare(request)
+                prepare(here(request), keepSubtitles = true)
             }
         }
     }
@@ -460,7 +460,7 @@ class LivePlayerController internal constructor(
                         },
                     )
                 }
-                prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition))
+                prepare(here(c), keepSubtitles = true)
             }
         }
     }
@@ -487,7 +487,7 @@ class LivePlayerController internal constructor(
                 decoderNotice = "This TV could not decode the ${if (audio) "audio" else "video"}; using the FFmpeg software decoder",
             )
         }
-        prepare(if (request.isLive) request else request.copy(startPositionMs = player.currentPosition.coerceAtLeast(0)))
+        prepare(here(request), keepSubtitles = true)
         return true
     }
 
@@ -510,8 +510,16 @@ class LivePlayerController internal constructor(
     private fun reopenHere() {
         val c = current ?: return
         if (player.playbackState == Player.STATE_IDLE && player.playerError == null) return
-        prepare(if (c.isLive) c else c.copy(startPositionMs = player.currentPosition.coerceAtLeast(0)), keepSubtitles = true)
+        prepare(here(c), keepSubtitles = true)
     }
+
+    /**
+     * [request] to open again where the viewer is: live at the live edge; on-demand (films, episodes, catch-up) at
+     * the current position, not where it was first opened. Callers keep the subtitles loaded so far, including any
+     * the viewer added while watching.
+     */
+    private fun here(request: PlaybackRequest) =
+        if (request.isLive) request else request.copy(startPositionMs = player.currentPosition.coerceAtLeast(0))
 
     private fun DecoderChoice.toMode() = when (this) {
         DecoderChoice.AUTO -> DecoderMode.AUTO
