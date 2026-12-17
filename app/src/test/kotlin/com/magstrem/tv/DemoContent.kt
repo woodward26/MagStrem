@@ -20,7 +20,86 @@ object DemoContent {
     data class Ch(val id: String, val name: String, val group: String, val shows: List<Triple<String, Int, String>>)
 
     private const val SPORTS = "Sports"
-    val channels = listOf(
+
+    /**
+     * Promotional screenshots (ScreenshotTest's opt-in promo run): made-up channel names instead of real networks, so
+     * the pictures do not look like a channel list. The games keep their teams (the sports feed names them anyway).
+     */
+    @Volatile var promo = false
+
+    val channels: List<Ch> get() = if (promo) promoChannels else realChannels
+
+    /** Channels with a two-day catch-up archive (Kodi's "shift" rule), to exercise catch-up. */
+    private val CATCHUP = setOf("bbcone.uk", "metronews.demo")
+
+    private val promoChannels = listOf(
+        Ch("arena1.demo", "Arena Sports 1", SPORTS, listOf(
+            Triple("Basketball Tonight", 30, "Build-up to tonight's games."),
+            Triple("NBA Basketball: Los Angeles Lakers at Detroit Pistons", 150, "The Lakers visit the Pistons at Little Caesars Arena."),
+            Triple("The Sports Desk", 60, "The day's results, news and analysis."),
+            Triple("NBA Basketball: New Orleans Pelicans at LA Clippers", 150, "Western Conference action."),
+        )),
+        Ch("pitchside.demo", "Pitchside", SPORTS, listOf(
+            Triple("Premier League: Manchester United v Aston Villa", 120, "Matchweek 11 from Old Trafford."),
+            Triple("Monday Football Preview", 60, "Build-up and analysis."),
+            Triple("Goals Round-up", 30, "Every goal from the weekend."),
+            Triple("Football Review", 60, "Highlights and reaction."),
+        )),
+        Ch("gridiron.demo", "Gridiron Channel", SPORTS, listOf(
+            Triple("Football Today", 60, "Studio coverage and highlights."),
+            Triple("Primetime Football", 210, "The night's big game."),
+            Triple("Postgame Live", 30, "Reaction and interviews."),
+        )),
+        Ch("rinkside.demo", "Rinkside", SPORTS, listOf(
+            Triple("NHL Hockey: Tampa Bay Lightning at Winnipeg Jets", 180, "Live from Canada Life Centre."),
+            Triple("Hockey Postgame", 30, "Highlights and analysis."),
+            Triple("Around the League", 60, "Studio show."),
+        )),
+        Ch("arena2.demo", "Arena Sports 2", SPORTS, listOf(
+            Triple("College Basketball: California vs. Houston", 120, "Non-conference matchup."),
+            Triple("NBA Basketball: Boston Celtics at Milwaukee Bucks", 150, "Eastern Conference showdown."),
+            Triple("The Sports Desk", 60, "Highlights and news."),
+        )),
+        Ch("courtside.demo", "Courtside", SPORTS, listOf(
+            Triple("NBA Basketball: Utah Jazz at Minnesota Timberwolves", 150, "Live from Target Center."),
+            Triple("Courtside Live", 60, "Live look-ins and highlights."),
+            Triple("NBA Basketball: Brooklyn Nets at Dallas Mavericks", 150, "Replay."),
+        )),
+        Ch("pitchside2.demo", "Pitchside 2", SPORTS, listOf(
+            Triple("LaLiga: Atletico Madrid v Barcelona", 120, "Replay of tonight's match at the Metropolitano."),
+            Triple("European Football Show", 60, "Every goal of the matchday."),
+            Triple("Boxing Classics", 90, "Archive fights."),
+        )),
+        Ch("northlight.demo", "Northlight", "Entertainment", listOf(
+            Triple("Quiz Night", 60, "Four teams, one trophy."),
+            Triple("Kitchen Heroes", 60, "Home cooks take on the pros."),
+            Triple("The Late Show", 60, "Talk and music."),
+        )),
+        Ch("classiccinema.demo", "Classic Cinema", "Movies", listOf(
+            Triple("Metropolis (1927)", 150, "A futuristic city sharply divided between workers and planners."),
+            Triple("Nosferatu (1922)", 95, "The silent horror classic."),
+            Triple("The General (1926)", 80, "A train chase through the Civil War."),
+        )),
+        Ch("metronews.demo", "Metro News 24", "News", listOf(
+            Triple("Evening News", 40, "National and international news."),
+            Triple("Weather", 10, "Forecast."),
+            Triple("Business Hour", 60, "Markets and money."),
+            Triple("World Report", 60, "Current affairs."),
+        )),
+        Ch("worldreport.demo", "World Report", "News", listOf(
+            Triple("Newsroom", 60, "Breaking news."),
+            Triple("The Briefing", 60, "News and analysis."),
+            Triple("Night Desk", 60, "News."),
+        )),
+        Ch("openkids.demo", "Open Movie Kids", "Kids", listOf(
+            Triple("Big Buck Bunny", 10, "Open movie (Blender Foundation)."),
+            Triple("Sintel", 15, "Open movie (Blender Foundation)."),
+            Triple("Elephants Dream", 11, "Open movie (Blender Foundation)."),
+            Triple("Spring", 8, "Open movie (Blender Foundation)."),
+        )),
+    )
+
+    private val realChannels = listOf(
         Ch("espn.us", "ESPN", SPORTS, listOf(
             Triple("NBA Countdown", 30, "Pre-game show ahead of tonight's NBA slate."),
             Triple("NBA Basketball: Los Angeles Lakers at Detroit Pistons", 150, "Luka Doncic and the Lakers visit Cade Cunningham's Pistons at Little Caesars Arena."),
@@ -91,7 +170,7 @@ object DemoContent {
         appendLine("#EXTM3U url-tvg=\"${baseUrl}guide.xml\"")
         channels.forEachIndexed { i, c ->
             // BBC One has a two-day catch-up archive (Kodi's "shift" rule), to exercise catch-up.
-            val catchup = if (c.id == "bbcone.uk") " catchup=\"shift\" catchup-days=\"2\"" else ""
+            val catchup = if (c.id in CATCHUP) " catchup=\"shift\" catchup-days=\"2\"" else ""
             appendLine("#EXTINF:-1 tvg-id=\"${c.id}\" tvg-chno=\"${101 + i}\" group-title=\"${c.group}\"$catchup,${c.name}")
             appendLine("${baseUrl}live/${c.id}.ts")
         }
@@ -103,6 +182,8 @@ object DemoContent {
         "Dune: Part Two" to "backdrop-dune.jpg",
         "The Last of Us" to "backdrop-night.jpg",
         "Match of the Day 2" to "backdrop-dune.jpg",
+        "Metropolis (1927)" to "backdrop-night.jpg",
+        "Quiz Night" to "backdrop-dune.jpg",
     )
 
     fun xmltv(baseUrl: String, now: Instant = Instant.now()): String {
@@ -115,9 +196,10 @@ object DemoContent {
                 var t = start0.minus((ci % 3) * 15L, ChronoUnit.MINUTES)
                 val end = now.plus(10, ChronoUnit.HOURS)
                 // The catch-up channel also has the afternoon that already aired.
-                if (c.id == "bbcone.uk") {
+                if (c.id in CATCHUP) {
                     var h = t.minus(6, ChronoUnit.HOURS)
-                    val earlier = listOf("Homes Under the Hammer" to 60L, "Bargain Hunt" to 60L, "Escape to the Country" to 60L)
+                    val earlier = if (promo) listOf("Daytime Live" to 60L, "Market Watch" to 60L, "Country Walks" to 60L)
+                        else listOf("Homes Under the Hammer" to 60L, "Bargain Hunt" to 60L, "Escape to the Country" to 60L)
                     var k = 0
                     while (h.isBefore(t)) {
                         val (title, minutes) = earlier[k % earlier.size]

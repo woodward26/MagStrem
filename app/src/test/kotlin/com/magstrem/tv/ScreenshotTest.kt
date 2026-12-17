@@ -124,7 +124,7 @@ class ScreenshotTest {
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
-    @After fun stop() { DemoContent.serveLive = false; server.close() }
+    @After fun stop() { DemoContent.serveLive = false; DemoContent.promo = false; server.close() }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
     private fun guideToGroups() = repeat(3) { if (focused().startsWith("|@")) { press(Key.Back); Thread.sleep(300); compose.waitForIdle(); System.err.println("GROUPS-BACK focused=" + focused()) } }
@@ -3322,6 +3322,64 @@ class ScreenshotTest {
         Thread.sleep(500); compose.waitForIdle()
         check(!isRailItem(focusedNode())) { "Right should return to the screen, got ${focused()}" }
         waitFor("Live TV")
+    }
+
+    /**
+     * Pictures for sharing the app (a post, the README): the demo with made-up channel names (see [DemoContent.promo]).
+     * Skipped unless MAGSTREM_PROMO=1: it walks screens the other tests already check and only takes pictures.
+     */
+    @Test fun `promo pictures - home, guide, side menu, sports hub, match centre and films with made-up channel names`() {
+        org.junit.Assume.assumeTrue("promo pictures only on request", System.getenv("MAGSTREM_PROMO") == "1")
+        DemoContent.promo = true
+        try {
+            seed()
+            waitFor("Live now", 20_000)
+            Thread.sleep(1500); compose.waitForIdle()
+            shot("promo-01-home")
+
+            open("Live guide")
+            waitFor("Live TV", 20_000)
+            offMain { settings.setGuideLook(com.magstrem.core.model.GuideLook(typeColours = true)) }
+            Thread.sleep(1500); compose.waitForIdle()
+            shot("promo-02-guide")
+            // Further down: the other kinds of programme, each in its own colour.
+            press(Key.DirectionDown, 8)
+            Thread.sleep(1200); compose.waitForIdle()
+            shot("promo-02b-guide-mixed")
+            press(Key.DirectionUp, 8)
+            Thread.sleep(800); compose.waitForIdle()
+
+            var guard = 0
+            while (!isRailItem(focusedNode()) && guard++ < 8) { press(Key.DirectionLeft); Thread.sleep(200); compose.waitForIdle() }
+            Thread.sleep(400); compose.waitForIdle()
+            shot("promo-03-side-menu")
+            press(Key.DirectionRight)
+            Thread.sleep(400); compose.waitForIdle()
+
+            DemoContent.serveLive = true
+            open("Sports")
+            waitFor("Hub", 20_000)
+            fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+            compose.waitUntil(90_000) { shown("Playing above") }
+            Thread.sleep(1500); compose.waitForIdle()
+            shot("promo-04-sports-hub")
+            compose.onNodeWithContentDescription("Scoreboard").requestFocus()
+            press(Key.DirectionCenter)
+            waitFor("Team stats", 20_000)
+            Thread.sleep(800); compose.waitForIdle()
+            shot("promo-05-match-centre")
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            DemoContent.serveLive = false
+
+            open("Movies")
+            waitFor("Sintel", 20_000)
+            Thread.sleep(1500); compose.waitForIdle()
+            shot("promo-06-movies")
+        } finally {
+            DemoContent.promo = false
+            offMain { settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
+        }
     }
 
     /**
