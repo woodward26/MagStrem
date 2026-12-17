@@ -156,13 +156,26 @@ class CatchupGuideViewModel @Inject constructor(
             // The stored guide, and for days it no longer lists, the provider's own archive listing for the version of
             // the channel that keeps the archive.
             val archived = (listOf(lc.primary) + lc.variants).filter { it.playlistId == lc.primary.playlistId }.maxByOrNull { it.catchupDays ?: 0 } ?: lc.primary
-            val listing = runCatching {
-                epg.catchupListing(lc.primary.playlistId, lc.primary.remoteId, archived.remoteId, dayStart, CatchupDay.lookupEnd(dayStart, now, zone))
+            val end = CatchupDay.lookupEnd(dayStart, now, zone)
+            suspend fun listing(panel: Boolean) = runCatching {
+                epg.catchupListing(lc.primary.playlistId, lc.primary.remoteId, archived.remoteId, dayStart, end, panel)
             }.getOrDefault(emptyList()).filterNot { it.synthetic }
-            val entries = CatchupDay.entries(listing, dayStart, now, zone, archiveDays(lc))
-            val landing = CatchupDay.landing(entries)
-            _ui.update { it.copy(entries = entries, entriesLoading = false, landing = landing, focused = (entries.getOrNull(landing) as? CatchupEntry.Item)?.programme) }
+            // The stored guide shows at once; the panel is asked only when that leaves the start of the day unlisted, and
+            // its programmes are added when they arrive, the cursor staying on the programme it was on.
+            val stored = listing(panel = false)
+            val ask = epg.needsArchive(stored, dayStart, end, now)
+            // An empty day keeps the spinner while the panel is asked, rather than flashing "No programmes".
+            if (!ask || stored.isNotEmpty()) show(stored, dayStart, now, lc, keepFocus = false, loading = ask)
+            if (ask) show(listing(panel = true), dayStart, now, lc, keepFocus = stored.isNotEmpty(), loading = false)
         }
+    }
+
+    private fun show(listing: List<EpgProgramme>, dayStart: Long, now: Long, lc: LogicalChannel, keepFocus: Boolean, loading: Boolean) {
+        val entries = CatchupDay.entries(listing, dayStart, now, zone, archiveDays(lc))
+        val held = _ui.value.focused?.takeIf { keepFocus }
+        val landing = held?.let { f -> entries.indexOfFirst { it is CatchupEntry.Item && it.programme.startMillis == f.startMillis } }?.takeIf { it >= 0 }
+            ?: CatchupDay.landing(entries)
+        _ui.update { it.copy(entries = entries, entriesLoading = loading, landing = landing, focused = (entries.getOrNull(landing) as? CatchupEntry.Item)?.programme) }
     }
 
     /** What OK on [item] does: the archive key to play, the live channel, or why neither. */
