@@ -389,6 +389,8 @@ class PlayerViewModel @Inject constructor(
             }).let { r -> if (lowLatencyKey(channel) in lowLatencyChannels) r.copy(lowLatency = true) else r }
             lastRequestUrl = request.url
             liveRequest = request
+            // On the recent channels as soon as it opens (not after the lookups below): a channel left quickly still counts.
+            launch { channels.markWatched(channel) }
             releaseShared()
             // Being recorded right now: watch from the recording's connection rather than open a second one.
             val shared = shareRecording(channel, request)
@@ -411,7 +413,6 @@ class PlayerViewModel @Inject constructor(
             }.getOrDefault(emptyList())
             _ui.update { if (it.channel?.id == channel.id) it.copy(otherSources = others) else it }
             if (variants.size > 1) launch { runCatching { refreshVersionInfo(channel) } }
-            launch { channels.markWatched(channel) }
             launch { if (!settings.current().privateViewing) settings.setLastChannel(channel.id) }
             launch { prefetchNeighbours() }
             launch { followRecording(channel) }
