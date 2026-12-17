@@ -28,6 +28,8 @@ no sense.
 - Gate (local): `:data:addons:test` 7/7, `:feature:details:testDebugUnitTest` (SourceGroupsTest 5/5), the whole
   ScreenshotTest class 70 run, 1 skipped, 0 failures, then the title-page test again with the note's contrast checked
   in all six themes; lint for details and settings clean; SecurityGuardsTest 7/7.
+- Gate (GitHub workflow, run 50074005690): success. Release APK versionCode 104 / 0.88.2, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.88.1 (2026-12-17): fewer dropped frames while channel data changes
 
