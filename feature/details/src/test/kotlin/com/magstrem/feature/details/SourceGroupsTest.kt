@@ -53,7 +53,23 @@ class SourceGroupsTest {
         assertThat(withDebrid.flatMap { g -> g.second.map { it.id } }).containsExactly("lib", "a1", "a2", "b2").inOrder()
         assertThat(SourceGroups.hiddenCount(sources, debridSet = true)).isEqualTo(1)
         assertThat(SourceGroups.hiddenLabel(sources, debridSet = false))
-            .isEqualTo("Only playable · 1 torrent link hidden (add a debrid key in Settings → API keys) · 1 needs a browser")
+            .isEqualTo("Only playable · 1 plain torrent link hidden · 1 needs a browser")
         assertThat(SourceGroups.hiddenLabel(sources, debridSet = true)).isEqualTo("Only playable · 1 needs a browser")
+    }
+
+    @Test fun `an add-on set up with debrid needs no key here - its links show, and plain torrents point to the add-on's configure page`() {
+        // Debrid set up on the add-on's own page: it sends ready web links, which show with no debrid key in MagStrem.
+        val configured = listOf(src("rd1", SourceKind.ADDON, "Torrentio"), src("rd2", SourceKind.ADDON, "Torrentio"))
+        assertThat(SourceGroups.arrange(configured, onlyPlayable = true, debridSet = false).single().second.map { it.id }).containsExactly("rd1", "rd2").inOrder()
+        assertThat(SourceGroups.hiddenCount(configured, debridSet = false)).isEqualTo(0)
+        assertThat(SourceGroups.torrentNote(configured, debridSet = false)).isNull()
+        // Plain torrents: the note names the add-on and says where its debrid goes, with no key needed here.
+        val note = SourceGroups.torrentNote(sources, debridSet = false)!!
+        assertThat(note).startsWith("Torrentio sent plain torrent links, without debrid.")
+        assertThat(note).contains("the address its configure page gives you (Settings → Add-ons)")
+        assertThat(note).contains("no key needed in MagStrem")
+        assertThat(SourceGroups.torrentNote(sources, debridSet = true)).isNull()
+        val two = sources + src("c1", SourceKind.ADDON, "Comet", StreamPlayability.DEBRID_REQUIRED) + src("c2", SourceKind.ADDON, "Comet", StreamPlayability.DEBRID_REQUIRED)
+        assertThat(SourceGroups.torrentNote(two, debridSet = false)).startsWith("Torrentio and Comet sent plain torrent links")
     }
 }

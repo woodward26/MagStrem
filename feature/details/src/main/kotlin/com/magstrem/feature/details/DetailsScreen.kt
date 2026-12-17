@@ -294,10 +294,11 @@ fun DetailsScreen(
                                 com.magstrem.core.designsystem.MagButton("Cancel", { needsDebrid = null })
                             }
                         } else {
-                            Text("This stream needs a debrid service", style = MaterialTheme.typography.headlineSmall)
+                            Text("This is a plain torrent link", style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                "${src.provider} lists it as a torrent. Add your Real-Debrid, TorBox or Premiumize key in Settings → API keys to play it through " +
-                                    "your account, or set one up on ${src.provider}'s own page so it lists direct links. MagStrem does not play torrents itself.",
+                                "${src.provider} sent it without debrid, and MagStrem does not play torrents itself. If you set debrid up in ${src.provider}, " +
+                                    "install it here with the address its configure page gives you (Settings → Add-ons): its debrid links then play directly, " +
+                                    "with no key needed in MagStrem. A Real-Debrid, TorBox or Premiumize key in Settings → API keys also plays links like this one.",
                                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                             )
                             com.magstrem.core.designsystem.MagButton("OK", { needsDebrid = null }, modifier = Modifier.focusRequester(first))
@@ -522,6 +523,12 @@ private fun SourcesPane(
         // Add-ons were not asked (no IMDb id for the title): say why and how to fix it, instead of showing nothing.
         if (addonNote != null && links.usesAddons) Text(
             addonNote, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        // Plain torrents hidden: the add-on that sent them has no debrid in the address installed here.
+        val torrentNote = if (onlyPlayable && links.usesAddons) SourceGroups.torrentNote(sources.orEmpty(), debridSet) else null
+        if (torrentNote != null) Text(
+            torrentNote, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
             modifier = Modifier.padding(bottom = 8.dp),
         )
         val groups = SourceGroups.arrange(sources.orEmpty().filter(filter.keep), onlyPlayable, links, debridSet)
