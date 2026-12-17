@@ -68,6 +68,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val watchingOk = stringPreferencesKey("watching_ok")
         val watchingUpDown = stringPreferencesKey("watching_up_down")
         val dnsProvider = stringPreferencesKey("dns_provider")
+        val userAgent = stringPreferencesKey("user_agent_choice")
         val groupsLeft = stringPreferencesKey("groups_left")
         val subSize = stringPreferencesKey("subtitle_size")
         val subBackground = stringPreferencesKey("subtitle_background")
@@ -213,6 +214,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             tunneledPlayback = p[Keys.tunneling] ?: d.tunneledPlayback,
             softwareAudioDecoder = p[Keys.softwareAudio] ?: d.softwareAudioDecoder,
             dnsProvider = enumOr(p[Keys.dnsProvider], d.dnsProvider),
+            userAgent = enumOr(p[Keys.userAgent], d.userAgent),
             skipSegments = p[Keys.skipSegments] ?: d.skipSegments,
             adBreaks = enumOr(p[Keys.adBreaks], d.adBreaks),
             osdTimeoutSeconds = (p[Keys.osdTimeout] ?: d.osdTimeoutSeconds).let { if (it == 0) 0 else it.coerceIn(2, 10) },
@@ -302,6 +304,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setWatchingOk(mode: com.magstrem.core.model.WatchingOk) = store.edit { it[Keys.watchingOk] = mode.name }
     suspend fun setWatchingUpDown(mode: com.magstrem.core.model.WatchingUpDown) = store.edit { it[Keys.watchingUpDown] = mode.name }
     suspend fun setDnsProvider(provider: com.magstrem.core.model.DnsProvider) = store.edit { it[Keys.dnsProvider] = provider.name }
+    suspend fun setUserAgent(choice: com.magstrem.core.model.UserAgentChoice) = store.edit { it[Keys.userAgent] = choice.name }
     suspend fun setGroupsLeft(mode: com.magstrem.core.model.GroupsLeft) = store.edit { it[Keys.groupsLeft] = mode.name }
     suspend fun setSubtitleStyle(style: SubtitleStyle) = store.edit {
         it[Keys.subSize] = style.size.name
