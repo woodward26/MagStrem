@@ -67,7 +67,8 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
     /** Opens [request]: headers, user agent, resume position and side-loaded subtitles. */
     fun play(request: PlaybackRequest) {
         if (released) return
-        request.userAgent?.let { mpv.setPropertyString("user-agent", it) }
+        // Always set: a stream without its own user agent must not keep the previous stream's.
+        mpv.setPropertyString("user-agent", com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
         mpv.setPropertyString("http-header-fields", MpvConfig.headerFields(request.headers))
         startAtMs = request.startPositionMs
         mpv.setPropertyString("start", if (startAtMs > 0) "%.3f".format(java.util.Locale.ROOT, startAtMs / 1000.0) else "none")
