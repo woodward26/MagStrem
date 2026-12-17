@@ -1,6 +1,5 @@
 package com.magstrem.core.data
 
-import com.magstrem.core.data.di.DEFAULT_USER_AGENT
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import okhttp3.OkHttpClient
@@ -100,7 +99,7 @@ class HttpFetcher @Inject constructor(private val http: OkHttpClient, private va
      * request and no download.
      */
     suspend fun <T> fetchIfChanged(url: String, userAgent: String?, known: Validators?, block: suspend (InputStream) -> T): Conditional<T> {
-        val request = Request.Builder().url(url).header("User-Agent", userAgent ?: DEFAULT_USER_AGENT).apply {
+        val request = Request.Builder().url(url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(userAgent)).apply {
             known?.etag?.let { header("If-None-Match", it) }
             known?.lastModified?.let { header("If-Modified-Since", it) }
         }.build()
@@ -126,7 +125,7 @@ class HttpFetcher @Inject constructor(private val http: OkHttpClient, private va
     }
 
     suspend fun <T> fetch(url: String, userAgent: String?, block: suspend (InputStream) -> T): T {
-        val request = Request.Builder().url(url).header("User-Agent", userAgent ?: DEFAULT_USER_AGENT).build()
+        val request = Request.Builder().url(url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(userAgent)).build()
         val call = clientFor(url).newCall(request)
         val handle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
         var protocol: okhttp3.Protocol? = null

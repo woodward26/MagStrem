@@ -5,7 +5,6 @@ import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.common.Redaction
 import com.magstrem.core.data.ChannelRepository
-import com.magstrem.core.data.di.DEFAULT_USER_AGENT
 import com.magstrem.core.data.forStreaming
 import com.magstrem.core.database.RecordingDao
 import com.magstrem.core.database.RecordingEntity
@@ -225,7 +224,7 @@ class RecordingEngine @Inject constructor(
                                 lastError = UNSUPPORTED
                                 break
                             }
-                            val req = Request.Builder().url(request.url).header("User-Agent", request.userAgent ?: DEFAULT_USER_AGENT)
+                            val req = Request.Builder().url(request.url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
                                 .apply { request.headers.forEach { (k, v) -> header(k, v) } }.build()
                             val call = http.newCall(req)
                             handle.call = call

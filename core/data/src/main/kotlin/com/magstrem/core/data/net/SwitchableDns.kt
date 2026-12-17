@@ -1,24 +1,22 @@
 package com.magstrem.core.data.net
 
 import com.magstrem.core.model.DnsProvider
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.ByteString.Companion.toByteString
+import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
- * Name lookups over HTTPS from a public resolver's JSON API (Cloudflare's `dns-query`, Google's `resolve`), with the
- * okhttp client the app already has: no extra library. The resolver's own host is reached at its published fixed
- * addresses ([bootstrap]), so asking it needs no lookup of its own. Asks for IPv4 first, IPv6 when there is none.
+ * Name lookups over HTTPS in the standard DNS-over-HTTPS form (RFC 8484: a DNS message, base64url-encoded in the
+ * `dns` parameter of a GET), which every public resolver serves, with the okhttp client the app already has: no extra
+ * library. The resolver's own host is reached at its published fixed addresses ([bootstrap]), so asking it needs no
+ * lookup of its own; its certificate is checked against its name as for any HTTPS site. Asks for IPv4 first, IPv6
+ * when there is none.
  */
 class DohDns(
     private val endpoint: String,
@@ -29,21 +27,23 @@ class DohDns(
         .build(),
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
-        // An address written as such needs no lookup.
-        if (hostname.isNotEmpty() && (hostname[0].isDigit() || hostname.contains(':'))) runCatching { return listOf(InetAddress.getByName(hostname)) }
-        val v4 = ask(hostname, "A")
-        val found = v4.ifEmpty { ask(hostname, "AAAA") }
+        // An address written as such needs no lookup. Only a literal address: getByName on a name (one that merely
+        // starts with a digit, like 123tv.example) would ask the system's resolver, behind the chosen one's back.
+        if (hostname.matches(IPV4) || hostname.contains(':')) runCatching { return listOf(InetAddress.getByName(hostname)) }
+        val v4 = ask(hostname, A)
+        val found = v4.ifEmpty { ask(hostname, AAAA) }
         if (found.isEmpty()) throw UnknownHostException("$hostname: no address from the resolver")
         return found
     }
 
-    private fun ask(hostname: String, type: String): List<InetAddress> {
-        val url = endpoint.toHttpUrl().newBuilder().addQueryParameter("name", hostname).addQueryParameter("type", type).build()
-        val request = Request.Builder().url(url).header("Accept", "application/dns-json").build()
+    private fun ask(hostname: String, type: Int): List<InetAddress> {
+        val message = query(hostname, type).toByteString().base64Url().trimEnd('=')
+        val url = endpoint.toHttpUrl().newBuilder().addQueryParameter("dns", message).build()
+        val request = Request.Builder().url(url).header("Accept", MEDIA_TYPE).build()
         try {
             client.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) throw UnknownHostException("$hostname: resolver answered HTTP ${r.code}")
-                return parse(r.body.string())
+                return parse(r.body.bytes(), type)
             }
         } catch (e: UnknownHostException) {
             throw e
@@ -53,26 +53,92 @@ class DohDns(
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
-
-        /** The A (1) and AAAA (28) answers of a DNS-JSON reply; CNAMEs along the way are skipped. */
-        fun parse(body: String): List<InetAddress> {
-            val o = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return emptyList()
-            if ((o["Status"]?.jsonPrimitive?.intOrNull ?: 0) != 0) return emptyList()
-            val answers = o["Answer"] as? JsonArray ?: return emptyList()
-            return answers.mapNotNull { a ->
-                val obj = a as? JsonObject ?: return@mapNotNull null
-                val type = obj["type"]?.jsonPrimitive?.intOrNull
-                val data = obj["data"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                // Only literal addresses: getByName on one never goes to the network.
-                if ((type == 1 && data.matches(IPV4)) || (type == 28 && data.contains(':'))) runCatching { InetAddress.getByName(data) }.getOrNull() else null
-            }
-        }
-
+        const val MEDIA_TYPE = "application/dns-message"
+        const val A = 1
+        const val AAAA = 28
         private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
 
-        fun cloudflare() = DohDns("https://cloudflare-dns.com/dns-query", mapOf("cloudflare-dns.com" to listOf("1.1.1.1", "1.0.0.1")))
-        fun google() = DohDns("https://dns.google/resolve", mapOf("dns.google" to listOf("8.8.8.8", "8.8.4.4")))
+        /** A DNS query for [hostname]'s [type] records: id 0 (RFC 8484 4.1), recursion desired, one question. */
+        internal fun query(hostname: String, type: Int): ByteArray {
+            val out = ByteArrayOutputStream()
+            out.write(byteArrayOf(0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+            for (label in hostname.trimEnd('.').split('.')) {
+                // Host names reach okhttp's resolver already in ASCII (international names as punycode).
+                val b = label.toByteArray(Charsets.US_ASCII)
+                if (b.isEmpty() || b.size > 63) throw UnknownHostException("$hostname: not a valid host name")
+                out.write(b.size)
+                out.write(b)
+            }
+            out.write(0)
+            out.write(byteArrayOf((type shr 8).toByte(), type.toByte(), 0, 1))
+            return out.toByteArray()
+        }
+
+        /**
+         * The [type] addresses in a DNS reply (aliases along the way are skipped); empty for an error reply
+         * (no such name, server failure) or anything malformed. Addresses are built from their bytes: nothing here
+         * goes to the network.
+         */
+        internal fun parse(msg: ByteArray, type: Int): List<InetAddress> {
+            fun u16(i: Int) = ((msg[i].toInt() and 0xFF) shl 8) or (msg[i + 1].toInt() and 0xFF)
+            fun skipName(start: Int): Int {
+                var i = start
+                while (i < msg.size) {
+                    val len = msg[i].toInt() and 0xFF
+                    when {
+                        len == 0 -> return i + 1
+                        len and 0xC0 == 0xC0 -> return i + 2 // a pointer ends the name
+                        len and 0xC0 != 0 -> return -1
+                        else -> i += len + 1
+                    }
+                }
+                return -1
+            }
+            if (msg.size < 12) return emptyList()
+            val flags = u16(2)
+            if (flags and 0x8000 == 0 || flags and 0x000F != 0) return emptyList()
+            var i = 12
+            repeat(u16(4)) {
+                i = skipName(i)
+                if (i < 0 || i + 4 > msg.size) return emptyList()
+                i += 4
+            }
+            val out = ArrayList<InetAddress>()
+            repeat(u16(6)) {
+                i = skipName(i)
+                if (i < 0 || i + 10 > msg.size) return out
+                val rType = u16(i)
+                val rClass = u16(i + 2)
+                val length = u16(i + 8)
+                i += 10
+                if (i + length > msg.size) return out
+                val size = if (type == A) 4 else 16
+                if (rType == type && rClass == 1 && length == size) out += InetAddress.getByAddress(msg.copyOfRange(i, i + length))
+                i += length
+            }
+            return out
+        }
+
+        /** The public resolvers offered in Settings, at their published DNS-over-HTTPS addresses. */
+        fun of(provider: DnsProvider): DohDns? = when (provider) {
+            DnsProvider.SYSTEM -> null
+            DnsProvider.CLOUDFLARE -> DohDns(
+                "https://cloudflare-dns.com/dns-query",
+                mapOf("cloudflare-dns.com" to listOf("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001")),
+            )
+            DnsProvider.GOOGLE -> DohDns(
+                "https://dns.google/dns-query",
+                mapOf("dns.google" to listOf("8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844")),
+            )
+            DnsProvider.QUAD9 -> DohDns(
+                "https://dns10.quad9.net/dns-query",
+                mapOf("dns10.quad9.net" to listOf("9.9.9.10", "149.112.112.10", "2620:fe::10", "2620:fe::fe:10")),
+            )
+            DnsProvider.ADGUARD -> DohDns(
+                "https://unfiltered.adguard-dns.com/dns-query",
+                mapOf("unfiltered.adguard-dns.com" to listOf("94.140.14.140", "94.140.14.141", "2a10:50c0::1:ff", "2a10:50c0::2:ff")),
+            )
+        }
     }
 }
 
@@ -83,7 +149,7 @@ class DohDns(
  */
 class SwitchableDns(
     private val system: Dns = Dns.SYSTEM,
-    private val resolvers: (DnsProvider) -> Dns? = { p -> when (p) { DnsProvider.SYSTEM -> null; DnsProvider.CLOUDFLARE -> DohDns.cloudflare(); DnsProvider.GOOGLE -> DohDns.google() } },
+    private val resolvers: (DnsProvider) -> Dns? = DohDns::of,
 ) : Dns {
     @Volatile var provider: DnsProvider = DnsProvider.SYSTEM
         set(value) { field = value; current = resolvers(value) }

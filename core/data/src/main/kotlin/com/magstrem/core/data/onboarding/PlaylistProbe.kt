@@ -182,7 +182,7 @@ class PlaylistProbe @Inject constructor(
 
     /** The first [HEAD_BYTES] of [url] as text (gzip undone), or the HTTP status as an exception. */
     private fun head(url: String, userAgent: String?): String {
-        val request = Request.Builder().url(url).header("Range", "bytes=0-${HEAD_BYTES - 1}").apply { userAgent?.let { header("User-Agent", it) } }.build()
+        val request = Request.Builder().url(url).header("Range", "bytes=0-${HEAD_BYTES - 1}").header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(userAgent)).build()
         http.newCall(request).execute().use { r ->
             if (!r.isSuccessful) throw PlaylistDetector.HttpStatus(r.code)
             val raw = r.body.source().let { src ->

@@ -4,7 +4,6 @@ import android.util.Log
 import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.common.Redaction
-import com.magstrem.core.data.di.DEFAULT_USER_AGENT
 import com.magstrem.core.data.forStreaming
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.data.recording.HlsRing
@@ -70,7 +69,7 @@ class TimeshiftSession @Inject constructor(
         recorder = rec
         job = scope.launch(io) {
             try {
-                val req = Request.Builder().url(request.url).header("User-Agent", request.userAgent ?: DEFAULT_USER_AGENT)
+                val req = Request.Builder().url(request.url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
                     .apply { request.headers.forEach { (k, v) -> header(k, v) } }.build()
                 http.newCall(req).execute().use { response ->
                     if (!response.isSuccessful) { _state.value = TimeshiftState.Failed("HTTP ${response.code}"); return@launch }

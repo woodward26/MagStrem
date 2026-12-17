@@ -3,7 +3,6 @@ package com.magstrem.core.data.media
 import android.os.SystemClock
 import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
-import com.magstrem.core.data.di.DEFAULT_USER_AGENT
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.PlaybackRequest
 import com.magstrem.core.model.StreamPlayability
@@ -75,7 +74,7 @@ class StreamChecker @Inject constructor(
             "http", "https" -> Unit
             else -> return@withContext StreamCheck(null, "A network share: it is checked when it starts playing")
         }
-        val builder = Request.Builder().url(request.url).header("User-Agent", request.userAgent ?: DEFAULT_USER_AGENT).header("Range", "bytes=0-${MAX_BYTES - 1}")
+        val builder = Request.Builder().url(request.url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent)).header("Range", "bytes=0-${MAX_BYTES - 1}")
         request.headers.forEach { (k, v) -> builder.header(k, v) }
         val started = SystemClock.elapsedRealtime()
         try {

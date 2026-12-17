@@ -5,7 +5,6 @@ import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.common.PlaybackGate
 import com.magstrem.core.common.Redaction
-import com.magstrem.core.data.di.DEFAULT_USER_AGENT
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -89,7 +88,7 @@ class StreamProbe @Inject constructor(
     internal suspend fun probe(channelId: Long): ProbeResult {
         // Nothing is shown, so a parental lock does not stop the check (it would read as a dead stream).
         val request = channels.playbackRequest(channelId, enforceLocks = false)
-        val builder = Request.Builder().url(request.url).header("User-Agent", request.userAgent ?: DEFAULT_USER_AGENT)
+        val builder = Request.Builder().url(request.url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
         request.headers.forEach { (k, v) -> builder.header(k, v) }
         val started = SystemClock.elapsedRealtime()
         client.newCall(builder.build()).execute().use { response ->

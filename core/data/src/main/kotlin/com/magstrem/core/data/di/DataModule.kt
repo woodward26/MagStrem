@@ -19,8 +19,6 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
-const val DEFAULT_USER_AGENT = "MagStremAI/0.1 (Android TV)"
-
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
@@ -58,7 +56,7 @@ object DataModule {
         return PlaylistParser { Xml.newPullParser() }
     }
     @Provides fun xmltvParser(): XmltvParser = XmltvParser { Xml.newPullParser() }
-    @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http, DEFAULT_USER_AGENT)
+    @Provides fun xtream(http: OkHttpClient): XtreamClient = XtreamClient(http) // the chosen user agent (HttpIdentity), read per request
 }
 
 /** Base URLs of the online services, in their own module so tests can point them at local servers. */
