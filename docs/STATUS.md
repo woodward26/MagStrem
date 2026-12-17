@@ -7,6 +7,28 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.88.2 (2026-12-17): add-ons with debrid set up need no key in MagStrem
+
+From the owner: their scraper add-on already has debrid set up, so the 0.88.0 hint to add a debrid key in the app made
+no sense.
+
+- **How it already worked (unchanged):** an add-on set up with debrid on its own configure page keeps those settings in
+  the address that page gives, and answers with ready web links through the viewer's debrid account. Those links are
+  "Direct": they show and play with no key in MagStrem. Only an add-on that sends plain torrents (an info hash, no web
+  link) needs debrid somewhere, and that means its address installed here has none.
+- **Wording fixed:** the Sources switch now says "N plain torrent links hidden", and a note under it names the add-on
+  that sent them and says where debrid goes: install the add-on here with the address its configure page gives
+  (Settings → Add-ons), and its debrid links then play directly with no key in MagStrem. Picking a plain torrent with
+  the switch off says the same; a key in Settings → API keys is mentioned last, as another way. The add-ons pane says
+  the same when no add-on is installed, and the "Only links that play" switch says it hides plain torrent links.
+- Tests: an add-on whose address carries debrid settings (`…/sort=…|realdebrid=…/manifest.json`) keeps them on every
+  request and its links come back Direct; such links show with no key; the note names one or two add-ons; the title
+  page test reads the new switch text and note.
+- Not tested on a TV, and not tried against a real debrid account (none here).
+- Gate (local): `:data:addons:test` 7/7, `:feature:details:testDebugUnitTest` (SourceGroupsTest 5/5), the whole
+  ScreenshotTest class 70 run, 1 skipped, 0 failures, then the title-page test again with the note's contrast checked
+  in all six themes; lint for details and settings clean; SecurityGuardsTest 7/7.
+
 ## 0.88.1 (2026-12-17): fewer dropped frames while channel data changes
 
 From the owner's report: the app sometimes micro-lags. Asked whether writing the app in Rust would help.
