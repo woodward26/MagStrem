@@ -44,6 +44,8 @@ default, with a drop-down of free services, and a drop-down of user agents to us
   `:core:designsystem` 39/39, `:feature:settings` 7/7, `:core:datastore` 6/6, `:core:common:test` 34/34 (SecurityGuardsTest
   included); ScreenshotTest: the new drop-down test and the Settings d-pad walk pass; lint on data, player,
   designsystem, settings, mpv and datastore: no new issues.
+- Gate (GitHub workflow, run 50169774470): success. Release APK versionCode 106 / 0.89.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.88.3 (2026-12-17): a film that loses its connection carries on where it was
 
