@@ -168,11 +168,21 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
      * `xmltv.php` is broken, slow, or leaves channels out. Titles and descriptions arrive Base64-encoded; times
      * as Unix seconds (UTC), which are used in preference to the panel's local-time strings.
      */
-    fun shortEpg(c: XtreamCredentials, streamId: Long, limit: Int = 12): List<XtreamEpgEntry> {
-        val root = getJson(api(c, "get_short_epg") {
-            addQueryParameter("stream_id", streamId.toString())
-            addQueryParameter("limit", limit.toString())
-        }) as? JsonObject ?: return emptyList()
+    fun shortEpg(c: XtreamCredentials, streamId: Long, limit: Int = 12): List<XtreamEpgEntry> = listings(getJson(api(c, "get_short_epg") {
+        addQueryParameter("stream_id", streamId.toString())
+        addQueryParameter("limit", limit.toString())
+    }))
+
+    /**
+     * The panel's whole listing for one channel (`get_simple_data_table`), past programmes included: what its archive
+     * can replay. Used for catch-up days the downloaded guide no longer lists. Same encoding as [shortEpg].
+     */
+    fun archiveEpg(c: XtreamCredentials, streamId: Long): List<XtreamEpgEntry> = listings(getJson(api(c, "get_simple_data_table") {
+        addQueryParameter("stream_id", streamId.toString())
+    }))
+
+    private fun listings(answer: JsonElement): List<XtreamEpgEntry> {
+        val root = answer as? JsonObject ?: return emptyList()
         val listings = root["epg_listings"] as? kotlinx.serialization.json.JsonArray ?: return emptyList()
         return listings.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
