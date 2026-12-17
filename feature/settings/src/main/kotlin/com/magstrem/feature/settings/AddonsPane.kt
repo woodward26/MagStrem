@@ -48,7 +48,8 @@ internal fun LazyListScope.addonsPane(
     if (addons.isEmpty()) item(key = "addons-empty") {
         Text(
             "No add-ons yet. Install one with its address (https://…/manifest.json, or stremio://…): type it, paste it, or send it " +
-                "from your phone. Catalog add-ons add rows to Movies and TV Shows; others find links to play.",
+                "from your phone. Catalog add-ons add rows to Movies and TV Shows; others find links to play. For a link add-on set up with debrid, " +
+                "use the address its configure page gives you: its links then play directly, with no key needed here.",
             style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
         )
     }
@@ -94,7 +95,7 @@ internal fun LazyListScope.addonsPane(
     item(key = "playable") {
         SwitchRow(
             "Only links that play on this TV", m.onlyPlayable, { vm.toggleOnlyPlayable() },
-            subtitle = "Hides add-on links that need a debrid service or a web browser. Off: they are listed with what they need.",
+            subtitle = "Hides plain torrent links (sent without debrid) and links that need a web browser. Off: they are listed with what they need.",
         )
     }
 
