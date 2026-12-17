@@ -95,7 +95,7 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
     fun answersWithStream(url: String): Boolean {
         val target = url.toHttpUrlOrNull() ?: return false
         val quick = http.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
-        val request = Request.Builder().url(target).header("Range", "bytes=0-1023").apply { userAgent?.let { header("User-Agent", it) } }.build()
+        val request = Request.Builder().url(target).header("Range", "bytes=0-1023").header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(userAgent)).build()
         return runCatching {
             quick.newCall(request).execute().use { r ->
                 val type = r.header("Content-Type").orEmpty().lowercase()
@@ -271,7 +271,7 @@ class XtreamClient(private val http: OkHttpClient, private val userAgent: String
     }
 
     private fun execute(url: HttpUrl, read: (InputStream) -> Unit) {
-        val request = Request.Builder().url(url).apply { userAgent?.let { header("User-Agent", it) } }.build()
+        val request = Request.Builder().url(url).header("User-Agent", com.magstrem.core.common.HttpIdentity.forRequest(userAgent)).build()
         http.newCall(request).execute().use { response ->
             when {
                 response.code == 401 || response.code == 403 -> throw XtreamException.AuthFailed()
