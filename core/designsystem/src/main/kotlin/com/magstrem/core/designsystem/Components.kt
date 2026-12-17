@@ -728,7 +728,7 @@ fun TvTextField(
 val LocalLargeRows = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /** Row text styles: the settings size when [LocalLargeRows] is on, the compact size elsewhere (guide, sports panels). */
-private object RowText {
+internal object RowText {
     @Composable fun title(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge.copy(fontSize = 12.5.sp)
     @Composable fun subtitle(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall
     @Composable fun value(): androidx.compose.ui.text.TextStyle = if (LocalLargeRows.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp)
