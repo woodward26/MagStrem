@@ -7,6 +7,56 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.88.0 (2026-12-17): add-on links for IPTV films, one Subtitles button, catch-up earlier days, Catch-up in the menu
+
+From the owner's report: a torrent-scraper add-on installed but no links in Sources; four subtitle buttons in the
+player; the catch-up guide missing earlier days and slow to open from the hold-OK menu; a Catch-up entry wanted in the
+side menu.
+
+- **Add-on links for titles without an IMDb id.** Stremio stream add-ons are asked by IMDb id only. An IPTV
+  (Xtream/M3U) film or episode carries none, and without a TMDB key nothing looked it up, so a scraper add-on was
+  never asked. The title is now searched in the installed catalogue add-ons that can search (film or series
+  catalogues, 8 s limit) and the IMDb id of the matching result (title and year) is used; a found id is remembered.
+  Episodes use the series' id. When no id can be found, the Sources pane says why and how to fix it (a TMDB key, or a
+  catalogue add-on that can search). The same lookup now serves MultiView's add-on links.
+- **Torrent links and debrid.** With "Only playable" on, torrent links that need a debrid service were hidden even
+  with a Real-Debrid, TorBox or Premiumize key set. They now count as playable when a key is set; without one the
+  chip says how many torrent links are hidden and that a debrid key in Settings → API keys plays them.
+- **One Subtitles button** in the live player and the film player, in place of Subtitles, Find subtitles, Subtitle
+  timing and AI captions. It opens one panel: Off, the stream's tracks, then Find subtitles (film player), Subtitle
+  timing and AI captions. The button shows "Subtitles · on" or "Subtitles · AI on". Back from Find or Timing returns
+  to the panel. Turning AI captions on closes the panel so its notice can show.
+- **Catch-up guide: earlier days.** Two causes. (1) Each guide refresh replaced the stored programmes with the new
+  file's, and a provider's XMLTV file usually starts today, so earlier days were deleted at every refresh. Aired
+  programmes the new file does not cover are now kept (up to the longest catch-up archive, at most 7 days). (2) For
+  days stored before that, or never in the file, an Xtream panel's own archive listing
+  (`get_simple_data_table`) fills the part of the day the stored guide lacks; remembered for 30 minutes. M3U
+  playlists have no such listing; for them only what the guide file and the kept programmes hold is shown.
+- **Catch-up guide opens at once.** It grouped every channel of every playlist on the main thread before showing
+  anything; on a large playlist that was the wait after choosing Catch-up guide. It now reads only the channels with
+  an archive, off the main thread. A day's stored programmes show at once; the panel's listing, when needed, is added
+  when it arrives, the cursor staying on its programme.
+- **Catch-up in the side menu**, below Live guide; opens the catch-up guide on its first channel. Hidden with the
+  other live sections for a profile with Live TV off.
+- **Recent channels:** a channel goes on the recent list as soon as its stream opens. Before, the mark came after
+  lookups of the channel's other versions and playlists, so a channel left before those finished was missing from
+  the list. Found through the recent-channels UI test, which failed after the Subtitles change made one more control
+  focusable and moved its timing; the test also now waits for the record instead of a fixed pause.
+- Tests: title page (add-on links for an IPTV film with no IMDb id; the note when none can be found), Sources
+  arrangement with and without a debrid key, the live player's Subtitles panel in all six themes, guide retention
+  through a refresh whose file starts later (fails without the change), the panel archive fill and the stored-only
+  read, the menu's Catch-up item (opens the guide, Left back to the menu, label contrast in all six themes). The film
+  player's Subtitles panel has no UI test: the demo film does not play under Robolectric; it is covered by the build
+  only.
+- Not tested on a TV. Not tested against a real torrent-scraper add-on, a real debrid account or a real Xtream panel's
+  archive listing (the panel answer format is taken from the documented API; tests use a mock server).
+- Gate (local): every module's unit tests pass (`./gradlew test`). The app's first full run stopped at its 30-minute
+  limit with 21 failures, all screens using Settings: KSP had written no Hilt output for feature:settings after a
+  clean of that module (the stale build the CI workflow already checks for). Regenerated; those 21 pass. A second full
+  app run: 106 tests, 104 pass, 1 skipped (the opt-in promo pictures), 1 failed (recent channels, above), fixed and
+  passing 4 runs out of 4; the player, hand-off, timeshift and recent-channel UI tests and feature:livetv (44) pass
+  after the fix. Lint passes.
+
 ## 0.87.1 (2026-12-17): OK from the guide's window goes full screen without restarting the stream
 
 - **Fix: full screen from a preview no longer restarts the channel.** Seen on the owner's TV (a phone video): OK on
