@@ -166,6 +166,10 @@ interface ChannelDao {
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE ORDER BY c.number, c.sortOrder")
     suspend fun channelsOf(playlistId: Long, profileId: Long): List<ChannelRow>
 
+    /** The visible channels that keep an archive (catch-up days > 0), in channel order. */
+    @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE AND c.catchupDays > 0 ORDER BY c.number, c.sortOrder")
+    suspend fun catchupChannelsOf(playlistId: Long, profileId: Long): List<ChannelRow>
+
     @Query("$CHANNEL_ROW WHERE c.playlistId = :playlistId AND $ACTIVE_CHANNEL AND $VISIBLE ORDER BY c.number, c.sortOrder")
     fun observeChannelsOf(playlistId: Long, profileId: Long): Flow<List<ChannelRow>>
 
@@ -310,12 +314,37 @@ interface EpgDao {
     @Insert
     suspend fun insertProgrammes(programmes: List<ProgrammeEntity>)
 
+    /**
+     * Makes a fully written guide download the active one and drops the older rows. Programmes of the previous download
+     * that had ended by [now] and that the new file no longer covers (they end before its first programme for the same
+     * channel) are kept, moved into the new download: most guides list only from today on, and without this every
+     * refresh would empty the catch-up days. The age prune ([pruneEndedBefore]) removes them in time.
+     */
     @Transaction
-    suspend fun activateGeneration(sourceId: Long, generation: Long, refreshedAt: Long) {
+    suspend fun activateGeneration(sourceId: Long, generation: Long, refreshedAt: Long, now: Long = refreshedAt) {
+        val previous = activeGenerationOf(sourceId)
+        if (previous != null && previous != generation) {
+            val firstStart = firstStarts(sourceId, generation).associate { it.channelId to it.firstStart }
+            channelsWithEnded(sourceId, previous, now).forEach { ch ->
+                keepEnded(sourceId, previous, generation, ch, minOf(now, firstStart[ch] ?: now))
+            }
+        }
         setActiveGeneration(sourceId, generation, refreshedAt)
         deleteProgrammesExcept(sourceId, generation)
         deleteChannelsExcept(sourceId, generation)
     }
+
+    @Query("SELECT activeGeneration FROM epg_source WHERE id = :sourceId")
+    suspend fun activeGenerationOf(sourceId: Long): Long?
+
+    @Query("SELECT channelId, MIN(startMillis) AS firstStart FROM programme WHERE sourceId = :sourceId AND generation = :generation GROUP BY channelId")
+    suspend fun firstStarts(sourceId: Long, generation: Long): List<ChannelFirstStart>
+
+    @Query("SELECT DISTINCT channelId FROM programme WHERE sourceId = :sourceId AND generation = :generation AND stopMillis <= :now")
+    suspend fun channelsWithEnded(sourceId: Long, generation: Long, now: Long): List<String>
+
+    @Query("UPDATE programme SET generation = :to WHERE sourceId = :sourceId AND generation = :from AND channelId = :channelId AND stopMillis <= :cut")
+    suspend fun keepEnded(sourceId: Long, from: Long, to: Long, channelId: String, cut: Long): Int
 
     @Transaction
     suspend fun discardGeneration(sourceId: Long, generation: Long) {
@@ -606,3 +635,6 @@ interface WeTrakrDao {
 
 /** One playlist's counts for Provider Health. */
 data class PlaylistHealthRow(val channels: Int, val withGuide: Int, val catchup: Int, val dead: Int, val catchupSample: String?)
+
+/** The first programme start of each channel in one guide download. */
+data class ChannelFirstStart(val channelId: String, val firstStart: Long)
