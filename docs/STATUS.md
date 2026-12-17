@@ -32,6 +32,8 @@ From the owner's report: the app sometimes micro-lags. Asked whether writing the
 - Gate (local): app 106 tests (105 pass, 1 skipped: the opt-in promo pictures), feature:epg and feature:livetv pass,
   core:data 199 pass (AppearancePersistenceTest failed once and passed on the rerun; it fails now and then on this
   host, before this change too), lint passes.
+- Gate (GitHub workflow, run 49981682153): success. The release APK (versionCode 103) matches SHA256SUMS, reports
+  0.88.1 and is signed with v2 and v3 (CN=Mag Stream).
 
 ## 0.88.0 (2026-12-17): add-on links for IPTV films, one Subtitles button, catch-up earlier days, Catch-up in the menu
 
