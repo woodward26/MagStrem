@@ -193,7 +193,7 @@ class ScreenshotTest {
         System.err.println("SEED coil: " + probe.map { r -> (r as? coil3.request.ErrorResult)?.throwable?.stackTraceToString()?.take(1500) ?: "ok ${r.image?.width}x${r.image?.height}" })
     }
 
-    private val rail = listOf("Home", "Live guide", "Sports", "Movies", "TV Shows", "Recordings", "Search", "Sources & settings")
+    private val rail = listOf("Home", "Live guide", "Catch-up", "Sports", "Movies", "TV Shows", "Recordings", "Search", "Sources & settings")
 
     /** Opens a section the way a viewer does: Back to Home, Left into the rail, down to the item, OK. */
     private fun open(section: String) {
@@ -1398,6 +1398,35 @@ class ScreenshotTest {
         assertThat(shown("Live TV")).isFalse() // still in the player, not the guide
         // Sky Sports is now the recent one, ESPN is playing.
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Sky Sports Premier League", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun `catch-up in the side menu - opens the catch-up guide, Left goes back to the menu, the label reads in every theme`() {
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        open("Catch-up")
+        waitFor("Catch-up channels", 15_000)
+        Thread.sleep(1500); compose.waitForIdle()
+        // The cursor goes into the guide, on the first catch-up channel (the demo's BBC One).
+        check(focused().contains("BBC One")) { "Catch-up from the menu should land on BBC One, got ${focused()}" }
+        assertThat(compose.onAllNodesWithText("BBC One · Today").fetchSemanticsNodes()).isNotEmpty()
+        // Left from the channels goes back to the menu, on Catch-up.
+        press(Key.DirectionLeft)
+        Thread.sleep(400); compose.waitForIdle()
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription("Catch-up")).fetchSemanticsNodes()).isNotEmpty()
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            // The menu row with the cursor: the Catch-up icon and its name on the open panel.
+            val label = compose.onNode(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription("Catch-up")).captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the menu's Catch-up label should read against the panel").that(textContrast(label)).isGreaterThan(0.4f)
+            shot(if (id == "lumen") "16e-rail-catchup" else "16e-rail-catchup-$id")
+        }
+        setThemeWhileRunning("lumen")
+        // Right goes back into the guide.
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        check(focused().contains("BBC One")) { "Right from the menu should return to the guide, got ${focused()}" }
     }
 
     @Test fun `catch-up guide - three panes, Right and Left between them, the date rail keeps the cursor, OK plays from the archive`() {
@@ -3450,7 +3479,7 @@ class ScreenshotTest {
         shot("57-side-menu-open")
         press(Key.DirectionDown)
         Thread.sleep(300); compose.waitForIdle()
-        assertThat(focusedNode().label()).isEqualTo("Sports")
+        assertThat(focusedNode().label()).isEqualTo("Catch-up")
         press(Key.DirectionUp)
         press(Key.DirectionRight)
         Thread.sleep(500); compose.waitForIdle()

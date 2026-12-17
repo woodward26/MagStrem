@@ -319,6 +319,7 @@ private const val TICKER_CORNER_WIDTH = 0.42f
 private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
     RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
+    RailItem("Catch-up", MagIcons.History, com.magstrem.feature.epg.CatchupGuideRoute()) { it?.hasRoute<com.magstrem.feature.epg.CatchupGuideRoute>() == true },
     RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
     RailItem("Movies", MagIcons.Film, MoviesRoute) { it?.hasRoute<MoviesRoute>() == true },
     RailItem("TV Shows", MagIcons.TvShows, TvShowsRoute) { it?.hasRoute<TvShowsRoute>() == true },
@@ -423,7 +424,8 @@ private fun MagStremApp(
     val askSettingsPin = inSettings && settingsLocked && settingsUnlockedFor != activeProfile?.id
     val liveRoute = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true ||
         destination?.hasRoute<PlayerRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.MultiViewRoute>() == true ||
-        destination?.hasRoute<SportsRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true
+        destination?.hasRoute<SportsRoute>() == true || destination?.hasRoute<com.magstrem.feature.livetv.CatchupRoute>() == true ||
+        destination?.hasRoute<com.magstrem.feature.epg.CatchupGuideRoute>() == true
     var notice by remember { mutableStateOf<String?>(null) }
     // A locked profile (for example the one in use when the app last closed) opens only through the picker.
     val unlocked by profiles.unlockedThisSession.collectAsState()
@@ -439,7 +441,7 @@ private fun MagStremApp(
         }
     }
     LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(4_000); notice = null } }
-    val visibleRail = if (liveTvOff) railItems.filter { it.route != GuideRoute() && it.route != LiveTvRoute() && it.route != SportsRoute } else railItems
+    val visibleRail = if (liveTvOff) railItems.filter { it.route != GuideRoute() && it.route != LiveTvRoute() && it.route != SportsRoute && it.route != com.magstrem.feature.epg.CatchupGuideRoute() } else railItems
 
     fun openLink(link: ChannelLink) = scope.launch {
         val channel = channels.channelByRemoteId(link.playlistId, link.remoteId) ?: return@launch
@@ -842,7 +844,9 @@ private fun MagStremApp(
                 screen = contentRequester,
             )
             // The guide and Live TV fill the top of the screen with what is on; the pills would sit on top of it.
-            val fullBleed = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true
+            // The catch-up guide's day list runs up to the top right corner.
+            val fullBleed = destination?.hasRoute<GuideRoute>() == true || destination?.hasRoute<LiveTvRoute>() == true ||
+                destination?.hasRoute<com.magstrem.feature.epg.CatchupGuideRoute>() == true
             if (topLevelScreen && !fullBleed) StatusPills(playlists, Modifier.align(Alignment.TopEnd).padding(top = 15.dp, end = 22.dp))
         }
         // Back on Home moves to the rail first; Back in the rail on Home leaves the app (default handling).

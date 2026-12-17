@@ -201,7 +201,7 @@ class RemoteNavigationTest {
         press(Key.DirectionLeft) // into the navigation rail (the focused item shows its name beside it)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Home").assertIsFocused() // entering the rail lands on the current section
-        // Walk down the rail to the last item (Home, Live guide, Sports, Movies, TV Shows, Recordings, Search, Sources & settings).
+        // Walk down the rail to the last item (Home, Live guide, Catch-up, Sports, Movies, TV Shows, Recordings, Search, Sources & settings).
         repeat(10) { press(Key.DirectionDown) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
@@ -228,7 +228,7 @@ class RemoteNavigationTest {
         compose.waitForIdle()
         repeat(10) { press(Key.DirectionUp) } // top of the rail: Home
         compose.onNodeWithContentDescription("Home").assertIsFocused()
-        repeat(5) { press(Key.DirectionDown) } // Home, Live guide, Sports, Movies, TV Shows, Recordings
+        repeat(6) { press(Key.DirectionDown) } // Home, Live guide, Catch-up, Sports, Movies, TV Shows, Recordings
         compose.onNodeWithContentDescription("Recordings").assertIsFocused()
         press(Key.DirectionCenter)
         waitFor("Save recordings to") // first rows of the screen (the empty-state line is below the fold of a lazy list)
