@@ -145,6 +145,39 @@ class AddonsTest {
         assertThat(films.streams("tv", "ex1")).isEmpty() // not a type it serves
     }
 
+    @Test fun `an add-on set up with debrid on its configure page keeps its settings in the address, and its links play directly`() {
+        // Scrapers keep their settings (debrid service and key, sorting) in the address their configure page gives.
+        val settings = "sort=qualitysize|realdebrid=KEY123"
+        val seen = mutableListOf<String>()
+        val scraper = MockWebServer()
+        scraper.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = java.net.URLDecoder.decode(request.url.encodedPath, "UTF-8")
+                seen += p
+                fun ok(b: String) = MockResponse.Builder().body(b).build()
+                return when (p) {
+                    "/$settings/manifest.json" -> ok("""{"id":"org.example.scraper","version":"1.0.0","name":"Scraper","resources":["stream"],"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[]}""")
+                    "/$settings/stream/movie/tt0013442.json" -> ok("""{"streams":[
+                        {"name":"[RD+] Scraper\n1080p","title":"Nosferatu.1080p.mkv 3.2 GB","url":"https://scraper.example/resolve/realdebrid/KEY123/abc/0"},
+                        {"name":"[RD download] Scraper\n720p","url":"https://scraper.example/resolve/realdebrid/KEY123/def/0"}]}""")
+                    else -> MockResponse.Builder().code(404).build()
+                }
+            }
+        }
+        scraper.start()
+        try {
+            val (url, m) = StremioAddonClient.fetchManifest(http, scraper.url("/").toString() + "$settings/manifest.json")
+            val client = StremioAddonClient(http, 9, url, m)
+            val streams = client.streams("movie", "tt0013442")
+            // Ready web links, through the viewer's debrid account at the add-on: nothing needed in MagStrem.
+            assertThat(streams.map { it.playability }).containsExactly(com.magstrem.core.model.StreamPlayability.DIRECT, com.magstrem.core.model.StreamPlayability.DIRECT)
+            assertThat(streams.map { it.infoHash }).containsExactly(null, null)
+            assertThat(streams[0].url).isEqualTo("https://scraper.example/resolve/realdebrid/KEY123/abc/0")
+            // The settings went with every request.
+            assertThat(seen).containsExactly("/$settings/manifest.json", "/$settings/stream/movie/tt0013442.json").inOrder()
+        } finally { scraper.close() }
+    }
+
     @Test fun `oversized add-on responses are refused while reading`() {
         val big = MockWebServer().apply { start() }
         big.enqueue(MockResponse.Builder().chunkedBody(okio.Buffer().write(ByteArray(9 * 1024 * 1024) { ' '.code.toByte() }), 64 * 1024).build())
