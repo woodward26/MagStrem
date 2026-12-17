@@ -7,6 +7,29 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.87.1 (2026-12-17): OK from the guide's window goes full screen without restarting the stream
+
+- **Fix: full screen from a preview no longer restarts the channel.** Seen on the owner's TV (a phone video): OK on
+  the channel playing in the guide's window went to a black screen with the loading spinner for about a second
+  (0.93 s measured from the video) before the picture came back. The full-screen player did take the guide's player
+  over (0.77.0), but the screen's first ON_START, which arrives as soon as the screen is shown because the app is
+  already running, called "resume after a stop" on it: the stream was opened again from the start. The player now
+  resumes only after a real stop (the app sent to the background, another screen on top). Home's live card, the Live
+  TV channel list's preview and the sports hub window hand over to the same player screen, so the same restart
+  happened there and the same change applies; only the guide path has a test. Background and return still resume as
+  before.
+- Not the cause, checked and ruled out: the display's frame-rate switch (the app's spinner stays drawn throughout, so
+  the screen was not blanked by a mode change), the decoder's surface move (Media3 keeps the decoder on a stand-in
+  surface on current TVs), timeshift (off by default) and the stream address (built the same way both times).
+- Tests: new UI test "guide hand-off - OK on the channel in the window goes full screen on the same connection, without
+  a spinner". It counts requests for the stream: two before the fix, one after. (The test player under Robolectric
+  draws no video and showed no spinner either way, so the request count is what proves it.)
+- The film and catch-up players resume the same way on their first start; there the stream is normally not resolved
+  yet, so nothing restarts. Left as is; to be checked separately.
+- Not re-checked on the TV yet.
+- Gate (local): app 102 tests pass (1 skipped: the opt-in promo pictures), feature:livetv 44 pass, lint on
+  feature:livetv passes. The new hand-off test failed before the change (two stream requests) and passes after.
+
 ## 0.87.0 (2026-12-16): smoother live motion, stereo sound, HLS addresses that carry MPEG-TS, Up/Down choice
 
 The owner pointed at the Nuviofy 2.1.5 release notes and asked what would make the player look and feel better or
