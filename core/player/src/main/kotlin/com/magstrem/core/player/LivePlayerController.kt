@@ -669,7 +669,7 @@ class LivePlayerController internal constructor(
         frameSinceOpen = false
         noPicture.onReopen()
         val http = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent(request.userAgent ?: DEFAULT_UA)
+            .setUserAgent(com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
             .setDefaultRequestProperties(request.headers)
         val cache = vodCache?.cache?.takeIf { !request.isLive && !request.archive && isProgressiveHttp(request.url) }
         // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
@@ -979,7 +979,6 @@ class LivePlayerController internal constructor(
         private const val LIVE_MAX_SPEED = 1.03f
         private val MEDIA_AUDIO = androidx.media3.common.AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
-        private const val DEFAULT_UA = "MagStremAI/0.1 (Android TV)"
         private const val MAX_RETRIES = 4
         private val sessionIds = AtomicInteger()
         /** HTTP answers that mean an archive is not available: no point retrying them. */
