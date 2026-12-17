@@ -263,7 +263,10 @@ class StremioAddonClient(
         return trailersOf(meta, manifest.name)
     }
 
-    override fun search(query: String, limit: Int): List<MediaItem> = manifest.catalogs.filter { it.supportsSearch }.flatMap { c ->
+    override fun search(query: String, limit: Int): List<MediaItem> = search(query, null, limit)
+
+    /** What this add-on's search catalogues of [type] (`movie`, `series`; null for every type) list for [query]. */
+    fun search(query: String, type: String?, limit: Int): List<MediaItem> = manifest.catalogs.filter { it.supportsSearch && (type == null || it.type == type) }.flatMap { c ->
         runCatching { get(resourcePath("catalog", c.type, c.id, mapOf("search" to query))).arr("metas").mapNotNull { (it as? JsonObject)?.let(::toItem) } }.getOrDefault(emptyList())
     }.take(limit)
 
