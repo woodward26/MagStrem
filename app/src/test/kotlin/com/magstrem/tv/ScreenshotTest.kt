@@ -2376,6 +2376,57 @@ class ScreenshotTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift · on").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun `player subtitles - one Subtitles pill holds the tracks and AI captions, no separate pills`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        okFullScreen()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1500); compose.waitForIdle()
+        press(Key.DirectionRight)
+        Thread.sleep(600); compose.waitForIdle()
+        press(Key.DirectionDown)
+        Thread.sleep(400); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty()
+        // The row has one Subtitles pill; CC, CC sync and AI captions are no longer pills of their own.
+        assertThat(shown("AI captions")).isFalse()
+        assertThat(shown("CC")).isFalse()
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            // From the picture: the controls, then their row of pills.
+            if (compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().isNotEmpty()) { press(Key.Back); Thread.sleep(500); compose.waitForIdle() }
+            press(Key.DirectionRight); Thread.sleep(600); compose.waitForIdle()
+            press(Key.DirectionDown); Thread.sleep(400); compose.waitForIdle()
+            var guard = 0
+            while (!focused().startsWith("Subtitles") && guard++ < 14) { press(Key.DirectionRight); Thread.sleep(150); compose.waitForIdle() }
+            check(focused().startsWith("Subtitles")) { "$id: the Subtitles pill should be in the row, got ${focused()}" }
+            press(Key.DirectionCenter)
+            waitFor("AI captions", 5_000)
+            assertThat(shown("Off")).isTrue()
+            Thread.sleep(400); compose.waitForIdle()
+            val hint = compose.onAllNodesWithText("Captions made from the sound", substring = true).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the AI captions hint should read against the panel").that(textContrast(hint)).isGreaterThan(0.4f)
+            shot(if (id == "lumen") "63c-player-subtitles-panel" else "63c-player-subtitles-panel-$id")
+            press(Key.Back); Thread.sleep(400); compose.waitForIdle()
+            check(!shown("AI captions")) { "$id: the panel should close on Back" }
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(500); compose.waitForIdle()
+        if (compose.onAllNodesWithText("Recent channels", substring = true).fetchSemanticsNodes().isNotEmpty()) { press(Key.Back); Thread.sleep(500); compose.waitForIdle() }
+        press(Key.DirectionRight); Thread.sleep(600); compose.waitForIdle()
+        press(Key.DirectionDown); Thread.sleep(400); compose.waitForIdle()
+        var guard = 0
+        while (!focused().startsWith("Subtitles") && guard++ < 14) { press(Key.DirectionRight); Thread.sleep(150); compose.waitForIdle() }
+        press(Key.DirectionCenter)
+        waitFor("AI captions", 5_000)
+        // AI captions answer from the same panel: with no caption source set up, it says where to choose one.
+        compose.onAllNodesWithText("AI captions").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Choose a caption source in Settings → AI live captions", 5_000)
+    }
+
     @Test fun `mpv chosen as player - a TV where it cannot run offers the standard player, which then plays`() {
         seed()
         runBlocking { settings.setVodEngine(com.magstrem.core.model.VodEngine.MPV) }
