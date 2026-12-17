@@ -7,6 +7,25 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.88.3 (2026-12-17): a film that loses its connection carries on where it was
+
+From the owner: anything to use or fix from another IPTV player's public changelog. Each item was checked against
+MagStrem; one real bug came out of it.
+
+- **Fixed:** when a film, episode or catch-up programme lost its connection, the automatic reconnect (and the
+  reconnect when the network comes back) reopened it where it had first been opened, usually the beginning, and
+  dropped any subtitle the viewer had added while watching. It now carries on at the point it failed, with the
+  subtitles loaded so far. The stall, FFmpeg and decoder-switch reopens keep added subtitles too. Live is unchanged
+  (back to the live edge).
+- **Checked, already fine (no change):** the screensaver stays off during playback; a slow or missing subtitle file
+  does not hold or stop the film (new test); odd guide files (blank first line, CRLF, BOM, stray `&`, `&nbsp;`, no
+  XML declaration) parse; a 401/403 on a channel change is retried with backoff; add-ons are asked in parallel.
+- Tests: a film served from memory loses its connection part-way; the reconnect must resume at the failure point
+  with the added subtitle. Before the fix it restarted at 25 ms after failing at 6000 ms; with only the position
+  fixed, the subtitle check fails. A 404 subtitle and an 8-second subtitle server do not delay the picture.
+- Not tested on a TV.
+- Gate (local): `:core:player:testDebugUnitTest` 64/64, `:core:player:lintDebug` clean, SecurityGuardsTest 7/7.
+
 ## 0.88.2 (2026-12-17): add-ons with debrid set up need no key in MagStrem
 
 From the owner: their scraper add-on already has debrid set up, so the 0.88.0 hint to add a debrid key in the app made
