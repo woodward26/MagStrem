@@ -249,6 +249,10 @@ object DemoContent {
         "resources":["catalog","stream"],"types":["movie"],"idPrefixes":["tt"],
         "catalogs":[{"type":"movie","id":"links","name":"Link finder","extra":[{"name":"search","isRequired":true}],"extraSupported":["search"]}]}"""
 
+    /** A scraper-style add-on (made up): streams by IMDb id only, no catalogue to search. */
+    private const val scraperManifest = """{"id":"org.magstrem.demoscraper","version":"1.0.0","name":"Demo Scraper","description":"Torrent links by IMDb id",
+        "resources":["stream"],"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[]}"""
+
     private fun linksStreams(base: String) = """{"streams":[
         {"name":"Demo Links","title":"Night Train 2160p HDR","url":"${base}film/links-4k.mp4"},
         {"name":"Demo Links","title":"Night Train 1080p WEB-DL","url":"${base}film/links-1080.mp4"},
@@ -409,6 +413,7 @@ object DemoContent {
                     .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/player_api.php" -> xtream(request.url.queryParameter("action"), request.url)?.let { ok(it) } ?: MockResponse.Builder().code(404).build()
                 path == "/links/manifest.json" -> ok(linksManifest)
+                path == "/scraper/manifest.json" -> ok(scraperManifest)
                 path.startsWith("/links/catalog/movie/links") ->
                     ok("""{"metas":[{"id":"tt7000002","type":"movie","name":"Night Train","releaseInfo":"1959"},{"id":"tt7000001","type":"movie","name":"Night Train","releaseInfo":"2021"}]}""")
                 path == "/links/stream/movie/tt7000001.json" -> ok(linksStreams(baseUrl()))

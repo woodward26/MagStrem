@@ -2703,6 +2703,55 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
     }
 
+    @Test fun `title page sources - an IPTV film with no IMDb id gets add-on links found by title and year, torrents say they need a debrid key`() {
+        seed()
+        waitFor("Live now", 20_000)
+        // The provider's film has no IMDb id and there is no TMDB key; the add-on's own search catalogue knows the title.
+        offMain {
+            playlists.addXtream("Demo provider", server.url("/").toString(), "demo", "demo")
+            mediaSources.ensureXtreamSources()
+            mediaSources.addAddon(server.url("/links/manifest.json").toString())
+        }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val film = androidx.compose.ui.test.hasContentDescription("Night Train", substring = true) and androidx.compose.ui.test.hasClickAction()
+        open("Movies")
+        compose.waitUntil(30_000) {
+            val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())
+            lists.fetchSemanticsNodes().indices.any { i -> runCatching { lists[i].performScrollToNode(film) }.isSuccess } ||
+                compose.onAllNodes(film).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(film).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Sources", 20_000)
+        // Both web links from the add-on, beside the provider's own copy; the torrent is hidden and the switch says why.
+        compose.waitUntil(30_000) { shown("Night Train 2160p HDR") }
+        assertThat(shown("Night Train 1080p WEB-DL")).isTrue()
+        assertThat(shown("1 torrent link hidden (add a debrid key in Settings → API keys)")).isTrue()
+        assertThat(shown("Add-on links need this title's IMDb id")).isFalse()
+        assertThat(DemoContent.requested.any { it.startsWith("/links/stream/movie/tt7000001") }).isTrue()
+        shot("10g-title-addon-links")
+    }
+
+    @Test fun `title page sources - with no way to find the IMDb id, the add-on note says how to get links`() {
+        seed()
+        waitFor("Live now", 20_000)
+        // A link add-on that cannot search, and no TMDB key: add-ons cannot be asked, and the page says so.
+        offMain {
+            playlists.addXtream("Demo provider", server.url("/").toString(), "demo", "demo")
+            mediaSources.ensureXtreamSources()
+            mediaSources.addAddon(server.url("/scraper/manifest.json").toString())
+        }
+        val film = androidx.compose.ui.test.hasContentDescription("Night Train", substring = true) and androidx.compose.ui.test.hasClickAction()
+        open("Movies")
+        compose.waitUntil(30_000) {
+            val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())
+            lists.fetchSemanticsNodes().indices.any { i -> runCatching { lists[i].performScrollToNode(film) }.isSuccess } ||
+                compose.onAllNodes(film).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(film).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Sources", 20_000)
+        waitFor("Add-on links need this title's IMDb id", 30_000)
+    }
+
     @Test fun `title page extras - TMDB invitation, trailer sound and ducking, YouTube hand-off, stream test, row editor`() {
         seed()
         waitFor("Live now", 20_000)
