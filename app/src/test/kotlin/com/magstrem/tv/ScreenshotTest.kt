@@ -921,6 +921,40 @@ class ScreenshotTest {
         compose.waitUntil(15_000) { !shown("Live TV") }
     }
 
+    /**
+     * OK on the channel already playing in the guide's window: full screen takes that player over. No second request
+     * for the stream (a re-tune would show black and a spinner while it starts again; many accounts allow one
+     * connection), and no loading spinner on the way.
+     */
+    @Test fun `guide hand-off - OK on the channel in the window goes full screen on the same connection, without a spinner`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
+        // Let the window's stream get going (the demo server sends it a little at a time).
+        repeat(40) { Thread.sleep(100); compose.waitForIdle() }
+        val before = live()
+        check(before.isNotEmpty()) { "the window should have opened the stream" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Live TV") }
+        var spinner = 0
+        repeat(30) {
+            if (compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Loading")).fetchSemanticsNodes().isNotEmpty()) spinner++
+            Thread.sleep(100); compose.waitForIdle()
+        }
+        val after = live()
+        System.err.println("HANDOFF before=$before after=$after spinnerSamples=$spinner")
+        assertWithMessage("stream requests after OK (before: $before)").that(after).isEqualTo(before)
+        assertWithMessage("samples with the loading spinner in full screen").that(spinner).isEqualTo(0)
+    }
+
     @Test fun `guide - Back from full screen keeps the picture in the window, holding Back stops it`() {
         DemoContent.serveLive = true
         seed()
