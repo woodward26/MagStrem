@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.88.1 (2026-12-17): fewer dropped frames while channel data changes
+
+From the owner's report: the app sometimes micro-lags. Asked whether writing the app in Rust would help.
+
+- **Rust:** the parts where it pays already use it (M3U and XMLTV reading, `rust_core`, 2.2× faster on guides). The
+  screens are Compose and the players Media3/mpv; a Rust interface would mean replacing both with nothing
+  comparable on Android TV, and dropped frames come from work done on the main thread, not from the language. Not
+  planned.
+- **Cause found and fixed:** every channel list a screen watches (the guide, the channel list, the player's side
+  panel, favourites, recent, hidden) turned thousands of database rows into channels and grouped their versions on
+  the screen's main thread. The background stream check, favourites and the recent-channel mark all write the
+  channel table, which re-runs those queries, so the work was repeated while the viewer was scrolling or watching.
+  It now runs on a background thread, and a list equal to the last one is not sent again (the guide no longer
+  reloads for a health check that changed nothing it shows). The player's zap list (every channel of the playlist,
+  grouped) is also built on a background thread when the player opens.
+- Already in place and checked: release builds are shrunk and optimised (R8), a baseline profile ships in the APK
+  with the profile installer (so the code is compiled ahead of time on install), Compose stability settings.
+- Test: "channel lists are built and grouped on the io dispatcher, not in the collector, and equal lists are not sent
+  again" counts the work handed to the background dispatcher; it fails without the change (no work handed over) and
+  passes with it.
+- Not measured on a TV: how many frames this saves depends on the playlist size and the box. Settings → About →
+  Performance check and the "Show interface frame counter" switch in Settings show it on the TV.
+- Gate (local): app 106 tests (105 pass, 1 skipped: the opt-in promo pictures), feature:epg and feature:livetv pass,
+  core:data 199 pass (AppearancePersistenceTest failed once and passed on the rerun; it fails now and then on this
+  host, before this change too), lint passes.
+
 ## 0.88.0 (2026-12-17): add-on links for IPTV films, one Subtitles button, catch-up earlier days, Catch-up in the menu
 
 From the owner's report: a torrent-scraper add-on installed but no links in Sources; four subtitle buttons in the
