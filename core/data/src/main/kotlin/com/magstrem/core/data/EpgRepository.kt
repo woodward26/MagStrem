@@ -370,16 +370,24 @@ class EpgRepository @Inject constructor(
      * Xtream panel's own archive listing for [archiveRemoteId] (the version of the channel that keeps the archive) has
      * before the stored programmes begin. Other playlists have no such listing: the stored guide only.
      */
-    suspend fun catchupListing(playlistId: Long, remoteId: String, archiveRemoteId: String, from: Long, to: Long): List<EpgProgramme> = withContext(io) {
+    suspend fun catchupListing(playlistId: Long, remoteId: String, archiveRemoteId: String, from: Long, to: Long, panel: Boolean = true): List<EpgProgramme> = withContext(io) {
         val stored = guide(playlistId, listOf(remoteId), from, to)[remoteId].orEmpty().filterNot { it.synthetic }
-        val now = System.currentTimeMillis()
         val firstStored = stored.minOfOrNull { it.startMillis } ?: Long.MAX_VALUE
-        // Nothing aired in the window, or the stored guide already starts at its beginning.
-        if (from >= minOf(to, now) || firstStored <= from + ARCHIVE_GAP_MS) return@withContext stored
+        if (!panel || !needsArchive(stored, from, to)) return@withContext stored
         val off = fixes().offsetMillis(playlistId, archiveRemoteId)
         val archive = panelArchive(playlistId, archiveRemoteId).map { it.shifted(off) }
             .filter { it.stopMillis > from && it.startMillis < to && it.stopMillis <= firstStored }
         (archive + stored).sortedBy { it.startMillis }
+    }
+
+    /**
+     * Whether [stored] (the stored guide for a window from [from] to [to]) leaves part of the window's aired time
+     * unlisted, so the panel's archive listing is worth asking for: something in the window has aired and the stored
+     * guide starts more than [ARCHIVE_GAP_MS] after the window.
+     */
+    fun needsArchive(stored: List<EpgProgramme>, from: Long, to: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val firstStored = stored.minOfOrNull { it.startMillis } ?: Long.MAX_VALUE
+        return from < minOf(to, now) && firstStored > from + ARCHIVE_GAP_MS
     }
 
     /** An Xtream panel's archive listing for one channel, remembered for half an hour; empty for other playlists or on failure. */

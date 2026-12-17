@@ -524,6 +524,11 @@ class RepositoryIntegrationTest {
         epg.refreshAll()
         val now = System.currentTimeMillis()
         archiveCalls.set(0)
+        // The stored-only read (what the catch-up guide shows at once) never asks the panel, and says the panel is needed.
+        val storedOnly = epg.catchupListing(id, "11", "11", now - 26 * 3_600_000, now - 20 * 3_600_000, panel = false)
+        assertThat(storedOnly).isEmpty()
+        assertThat(epg.needsArchive(storedOnly, now - 26 * 3_600_000, now - 20 * 3_600_000, now)).isTrue()
+        assertThat(archiveCalls.get()).isEqualTo(0)
         // Yesterday: nothing stored, so the panel's archive listing answers.
         val yesterday = epg.catchupListing(id, "11", "11", now - 26 * 3_600_000, now - 20 * 3_600_000)
         assertThat(yesterday.map { it.title }).containsExactly("Yesterday 11")
@@ -533,6 +538,11 @@ class RepositoryIntegrationTest {
         // Today, which the stored guide covers: its own programmes, the panel's overlapping entry left out.
         val today = epg.catchupListing(id, "11", "11", now - 3_600_000, now + 3_600_000)
         assertThat(today.map { it.title }).containsAtLeast("Newsroom", "Later")
+        // A window the stored guide covers from its start needs no panel.
+        val firstStored = today.filter { it.title == "Newsroom" }.minOf { it.startMillis }
+        assertThat(epg.needsArchive(today, firstStored, now + 3_600_000, now)).isFalse()
+        // Tomorrow has not aired: nothing to ask the panel for.
+        assertThat(epg.needsArchive(emptyList(), now + 20 * 3_600_000, now + 26 * 3_600_000, now)).isFalse()
         // An M3U playlist has no panel to ask: the stored guide only.
         playlistBody = m3u(Triple("CNN.us", "CNN HD", "http://s/live/u/t/1.ts"))
         val m3u = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
