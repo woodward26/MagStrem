@@ -358,9 +358,42 @@ class EpgRepository @Inject constructor(
 
     /** Side-panel guide answers by channel; bounded (a long session visits many channels) and dropped on trim. */
     private val panelCache = com.magstrem.core.common.BoundedMap<String, Pair<Long, List<EpgProgramme>>>(300)
+    /** Panels' archive listings by channel, for the catch-up guide; bounded and dropped on trim. */
+    private val archiveCache = com.magstrem.core.common.BoundedMap<String, Pair<Long, List<EpgProgramme>>>(40)
 
     override val trimName = "Guide side-panel answers"
-    override fun trim(level: com.magstrem.core.common.TrimLevel) = panelCache.clear()
+    override fun trim(level: com.magstrem.core.common.TrimLevel) { panelCache.clear(); archiveCache.clear() }
+
+    /**
+     * The catch-up guide's programmes for channel [remoteId] in [from, to): the stored guide, and, when it does not
+     * reach back to [from] (most guides list only from today on, or the app was not running on that day), what an
+     * Xtream panel's own archive listing for [archiveRemoteId] (the version of the channel that keeps the archive) has
+     * before the stored programmes begin. Other playlists have no such listing: the stored guide only.
+     */
+    suspend fun catchupListing(playlistId: Long, remoteId: String, archiveRemoteId: String, from: Long, to: Long): List<EpgProgramme> = withContext(io) {
+        val stored = guide(playlistId, listOf(remoteId), from, to)[remoteId].orEmpty().filterNot { it.synthetic }
+        val now = System.currentTimeMillis()
+        val firstStored = stored.minOfOrNull { it.startMillis } ?: Long.MAX_VALUE
+        // Nothing aired in the window, or the stored guide already starts at its beginning.
+        if (from >= minOf(to, now) || firstStored <= from + ARCHIVE_GAP_MS) return@withContext stored
+        val off = fixes().offsetMillis(playlistId, archiveRemoteId)
+        val archive = panelArchive(playlistId, archiveRemoteId).map { it.shifted(off) }
+            .filter { it.stopMillis > from && it.startMillis < to && it.stopMillis <= firstStored }
+        (archive + stored).sortedBy { it.startMillis }
+    }
+
+    /** An Xtream panel's archive listing for one channel, remembered for half an hour; empty for other playlists or on failure. */
+    private suspend fun panelArchive(playlistId: Long, remoteId: String): List<EpgProgramme> {
+        val key = "$playlistId:$remoteId"
+        val now = System.currentTimeMillis()
+        archiveCache[key]?.let { (at, list) -> if (now - at < PANEL_TTL_MS) return list }
+        val streamId = remoteId.toLongOrNull() ?: return emptyList()
+        val creds = runCatching { secrets.xtreamCredentials(playlistId) }.getOrNull() ?: return emptyList()
+        val list = runCatching { xtream.archiveEpg(creds, streamId) }.getOrNull() ?: return emptyList()
+        val programmes = list.map { e -> EpgProgramme(channelId = remoteId, startMillis = e.startMillis, stopMillis = e.stopMillis, title = e.title, description = e.description) }
+        archiveCache[key] = now to programmes
+        return programmes
+    }
 
     /**
      * Now and next from an Xtream panel's `get_short_epg`, for channels without downloaded guide data. Only for
@@ -465,6 +498,8 @@ class EpgRepository @Inject constructor(
         const val TAG = "MagEpg"
         const val DAY_MS = 86_400_000L
         const val KEEP_PAST_MS = 6 * 3_600_000L
+        /** The catch-up guide asks a panel's archive listing when the stored guide starts this long after the day does. */
+        const val ARCHIVE_GAP_MS = 30 * 60_000L
         const val PANEL_TTL_MS = 30 * 60_000L
         const val MAX_PANEL_CHANNELS = 60
         val KEEP = setOf(EpgMappingStatus.CONFIRMED.name, EpgMappingStatus.MANUAL.name)

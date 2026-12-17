@@ -69,6 +69,21 @@ class RepositoryIntegrationTest {
         ).build()
     }
 
+    private val archiveCalls = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The panel's full listing for a channel (`get_simple_data_table`): two days ago, yesterday and now, archive flags set. */
+    private fun archiveEpg(streamId: String?): MockResponse {
+        archiveCalls.incrementAndGet()
+        val now = System.currentTimeMillis() / 1000
+        fun b64(t: String) = java.util.Base64.getEncoder().encodeToString(t.toByteArray())
+        fun entry(title: String, start: Long, stop: Long) =
+            """{"title":"${b64(title)}","description":"${b64("From the archive")}","start_timestamp":"$start","stop_timestamp":"$stop","has_archive":1}"""
+        return MockResponse.Builder().body(
+            """{"epg_listings":[${entry("Two Days Ago $streamId", now - 2 * 86_400, now - 2 * 86_400 + 3_600)},""" +
+                """${entry("Yesterday $streamId", now - 86_400, now - 86_400 + 3_600)},${entry("Now $streamId", now - 600, now + 3_000)}]}""",
+        ).build()
+    }
+
     private val taggedFull = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var taggedDown = false
 
@@ -88,8 +103,11 @@ class RepositoryIntegrationTest {
                     request.headers["If-None-Match"] == "\"v1\"" -> MockResponse.Builder().code(304).build()
                     else -> { taggedFull.incrementAndGet(); MockResponse.Builder().body(xmltvBody).addHeader("ETag", "\"v1\"").build() }
                 }
-                "/player_api.php" -> if (request.url.queryParameter("action") == "get_short_epg") shortEpg(request.url.queryParameter("stream_id"))
-                    else MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
+                "/player_api.php" -> when (request.url.queryParameter("action")) {
+                    "get_short_epg" -> shortEpg(request.url.queryParameter("stream_id"))
+                    "get_simple_data_table" -> archiveEpg(request.url.queryParameter("stream_id"))
+                    else -> MockResponse.Builder().body(xtreamResponse(request.url.queryParameter("action"))).build()
+                }
                 "/xmltv.php" -> MockResponse.Builder().body(xmltvBody).build()
                 "/ok.ts" -> MockResponse.Builder().body("G-ts-bytes").build()
                 "/gone.ts" -> MockResponse.Builder().code(404).build()
@@ -477,6 +495,51 @@ class RepositoryIntegrationTest {
         assertThat(epg.panelGuide(id, listOf("12"), from, to)["12"].orEmpty().map { it.title }).containsExactly("Match Night 12")
         // The combined call still gives both.
         assertThat(epg.guide(id, listOf("11", "12"), from, to).keys).containsExactly("11", "12")
+    }
+
+    @Test fun `past programmes stay through a guide refresh whose file starts later, without duplicates`() = runBlocking<Unit> {
+        // CNN keeps a three-day archive. The first download still lists this morning; the next ones start at now.
+        xmltvBody = guide(past = true)
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        playlists.refresh(id)
+        assertThat(epg.refreshAll().single().error).isNull()
+        val now = System.currentTimeMillis()
+        fun titles() = runBlocking { epg.storedGuide(id, listOf("11"), now - 6 * 3_600_000, now + 3_600_000) }["11"].orEmpty().map { it.title }
+        assertThat(titles()).containsExactly("Early Brief", "Morning Brief", "Newsroom", "Later").inOrder()
+
+        xmltvBody = guide()
+        assertThat(epg.refreshAll().single().error).isNull()
+        assertThat(titles()).containsExactly("Early Brief", "Morning Brief", "Newsroom", "Later").inOrder()
+
+        // A file that lists the morning again replaces the kept copies rather than doubling them.
+        xmltvBody = guide(past = true)
+        assertThat(epg.refreshAll().single().error).isNull()
+        assertThat(titles()).containsExactly("Early Brief", "Morning Brief", "Newsroom", "Later").inOrder()
+    }
+
+    @Test fun `catch-up days the stored guide lacks come from the panel's archive listing`() = runBlocking<Unit> {
+        xmltvBody = guide() // nothing before now
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        playlists.refresh(id)
+        epg.refreshAll()
+        val now = System.currentTimeMillis()
+        archiveCalls.set(0)
+        // Yesterday: nothing stored, so the panel's archive listing answers.
+        val yesterday = epg.catchupListing(id, "11", "11", now - 26 * 3_600_000, now - 20 * 3_600_000)
+        assertThat(yesterday.map { it.title }).containsExactly("Yesterday 11")
+        // Asked again: remembered, no second request.
+        epg.catchupListing(id, "11", "11", now - 50 * 3_600_000, now - 44 * 3_600_000).let { assertThat(it.map { p -> p.title }).containsExactly("Two Days Ago 11") }
+        assertThat(archiveCalls.get()).isEqualTo(1)
+        // Today, which the stored guide covers: its own programmes, the panel's overlapping entry left out.
+        val today = epg.catchupListing(id, "11", "11", now - 3_600_000, now + 3_600_000)
+        assertThat(today.map { it.title }).containsAtLeast("Newsroom", "Later")
+        // An M3U playlist has no panel to ask: the stored guide only.
+        playlistBody = m3u(Triple("CNN.us", "CNN HD", "http://s/live/u/t/1.ts"))
+        val m3u = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(m3u)
+        val cnn = channels.zapList(m3u).single()
+        assertThat(epg.catchupListing(m3u, cnn.remoteId, cnn.remoteId, now - 26 * 3_600_000, now - 20 * 3_600_000)).isEmpty()
+        assertThat(archiveCalls.get()).isEqualTo(1)
     }
 
     @Test fun `m3u catch-up follows the playlist's rule, also when it is set once for all channels`() = runBlocking {

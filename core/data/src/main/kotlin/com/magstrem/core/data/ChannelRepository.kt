@@ -60,6 +60,14 @@ class ChannelRepository @Inject constructor(
             if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) }
         }
 
+    /**
+     * The channels of [playlistId] that keep an archive, versions grouped, read and grouped off the main thread: what
+     * the catch-up guide lists. Only archive channels are read, so a large playlist opens it at once.
+     */
+    suspend fun catchupLogical(playlistId: Long): List<LogicalChannel> = withContext(io) {
+        LogicalChannels.group(channelDao.catchupChannelsOf(playlistId, profiles.activeId()).map { it.toModel() })
+    }
+
     /** Channels the background check should look at next. */
     suspend fun dueForCheck(before: Long, limit: Int): List<Long> = withContext(io) { channelDao.dueForCheck(before, limit) }
 
