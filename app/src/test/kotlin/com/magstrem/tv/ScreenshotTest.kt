@@ -1363,6 +1363,12 @@ class ScreenshotTest {
         okFullScreen()
         compose.waitUntil(15_000) { !shown("Live TV") }
         Thread.sleep(1500); compose.waitForIdle()
+        // Watched long enough to count: wait until it is on the recent channels. Under Robolectric the main thread only
+        // runs while the test lets it (waitForIdle), so the wait pumps it rather than pausing.
+        fun espnRecent() = runBlocking { channelRepo.observeRecent(5).first().any { it.name == "ESPN" } }
+        var waited = 0
+        while (!espnRecent() && waited++ < 50) { Thread.sleep(200); compose.waitForIdle() }
+        check(espnRecent()) { "ESPN should be on the recent channels after watching it" }
         repeat(3) {
             if (!shown("Live TV")) { compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; Thread.sleep(600); compose.waitForIdle() }
         }
