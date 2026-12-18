@@ -17,8 +17,11 @@ object TitleCleaner {
     private val episodeTag = Regex("""\b[Ss](\d{1,2})\s?[Ee](\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b""")
     private val yearParen = Regex("""[(\[]\s*((?:19|20)\d{2})\s*[)\]]""")
     private val yearBare = Regex("""(?<![\d])((?:19|20)\d{2})(?![\d])""")
+    // Subtitle tags providers add to a name: "AR-SUBS", "EN SUB", "Arabic Subs". A bare "sub" stays ("Sub Zero").
+    private const val subTag = "(?:ar|en|fr|es|de|it|tr|nl|pt|ru|pl|fa|ku|he|hi|ur|sv|no|da|fi|el|ro|hu|cs|" +
+        "arabic|english|french|spanish|german|turkish|persian|kurdish)[- ]?subs?"
     private val releaseNoise = Regex(
-        """\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|fhd|hdr10\+?|hdr|dv|dolby ?vision|web[- ]?dl|webrip|web|bluray|blu-ray|brrip|bdrip|dvdrip|hdtv|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|eac3|dts(-hd)?|truehd|atmos|10bit|proper|repack|extended|unrated|multi|vostfr|subbed|dubbed)\b.*$""",
+        """\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|fhd|hdr10\+?|hdr|dv|dolby ?vision|web[- ]?dl|webrip|web|bluray|blu-ray|brrip|bdrip|dvdrip|hdtv|remux|x264|x265|h\.?264|h\.?265|hevc|av1|aac|ac3|eac3|dts(-hd)?|truehd|atmos|10bit|proper|repack|extended|unrated|multi|vostfr|subbed|dubbed|subtitled|subtitles|subs|$subTag)\b.*$""",
         RegexOption.IGNORE_CASE,
     )
 

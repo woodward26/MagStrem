@@ -24,4 +24,16 @@ class TitleCleanerTest {
         assertThat(TitleCleaner.clean("1917")).isEqualTo(CleanTitle("1917", null))
         assertThat(TitleCleaner.clean("2001: A Space Odyssey (1968)")).isEqualTo(CleanTitle("2001: A Space Odyssey", 1968))
     }
+
+    @Test fun `subtitle tags are not part of the title`() {
+        assertThat(TitleCleaner.clean("The Kitchen (2024) AR-SUBS")).isEqualTo(CleanTitle("The Kitchen", 2024))
+        assertThat(TitleCleaner.clean("EN - Oppenheimer AR SUBS")).isEqualTo(CleanTitle("Oppenheimer", null))
+        assertThat(TitleCleaner.clean("Dune Part Two 2024 EN-SUB")).isEqualTo(CleanTitle("Dune Part Two", 2024))
+        assertThat(TitleCleaner.clean("Wonka (2023) - Arabic Subs")).isEqualTo(CleanTitle("Wonka", 2023))
+        assertThat(TitleCleaner.clean("Past Lives Subtitled")).isEqualTo(CleanTitle("Past Lives", null))
+        assertThat(TitleCleaner.clean("Barbie (2023) MULTI-SUBS")).isEqualTo(CleanTitle("Barbie", 2023))
+        // A title that merely contains "sub" keeps it.
+        assertThat(TitleCleaner.clean("Sub Zero (2005)")).isEqualTo(CleanTitle("Sub Zero", 2005))
+        assertThat(TitleCleaner.clean("Suburbicon (2017)")).isEqualTo(CleanTitle("Suburbicon", 2017))
+    }
 }
