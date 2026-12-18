@@ -1536,7 +1536,7 @@ private fun PreviewStatus(controller: com.magstrem.core.player.LivePlayerControl
             value = true
         }
     }
-    val note = PreviewNote.of(state.phase, state.error, state.recoveryNote, state.retryAttempt, waitedLong) ?: return
+    val note = PreviewNote.of(state.phase, state.error, state.recoveryNote, state.retryAttempt, waitedLong, state.reconnectInSec) ?: return
     Box(Modifier.fillMaxSize()) {
         Text(
             note, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
@@ -1551,8 +1551,15 @@ private fun PreviewStatus(controller: com.magstrem.core.player.LivePlayerControl
 internal object PreviewNote {
     const val LONG_WAIT_MS = 2_500L
 
-    fun of(phase: com.magstrem.core.player.PlaybackPhase, error: String?, recovery: String?, attempt: Int, waitedLong: Boolean): String? = when (phase) {
-        com.magstrem.core.player.PlaybackPhase.ERROR -> error?.takeIf { it.isNotBlank() } ?: "This channel did not play"
+    fun of(
+        phase: com.magstrem.core.player.PlaybackPhase, error: String?, recovery: String?, attempt: Int, waitedLong: Boolean,
+        reconnectInSec: Int? = null,
+    ): String? = when (phase) {
+        com.magstrem.core.player.PlaybackPhase.ERROR -> {
+            val why = error?.takeIf { it.isNotBlank() } ?: "This channel did not play"
+            // The countdown first: the pill has two lines, and a long reason is the part that may be cut.
+            if (reconnectInSec != null) "Trying again in $reconnectInSec s · $why" else why
+        }
         com.magstrem.core.player.PlaybackPhase.RECOVERING -> recovery ?: "Reconnecting (attempt $attempt)…"
         com.magstrem.core.player.PlaybackPhase.BUFFERING, com.magstrem.core.player.PlaybackPhase.LOADING ->
             if (waitedLong) recovery ?: "Still loading…" else null
