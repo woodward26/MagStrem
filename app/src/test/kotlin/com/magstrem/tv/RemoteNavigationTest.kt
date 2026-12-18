@@ -101,6 +101,16 @@ class RemoteNavigationTest {
 
     private fun pressAll(keys: List<Key>) = keys.forEach { press(it); compose.waitForIdle() }
 
+    /** Down the side menu until [label] has the cursor, pressing no further (Exit is the row below the last section). */
+    private fun railDownTo(label: String) {
+        val target = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription(label)
+        repeat(12) {
+            if (compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty()) return
+            press(Key.DirectionDown)
+            compose.waitForIdle()
+        }
+    }
+
     @Test fun `profile pin - wrong presses refused, right ones switch, settings locked to the main profile, live tv off`() {
         waitFor("Welcome to MagStrem AI")
         hilt.inject()
@@ -141,7 +151,7 @@ class RemoteNavigationTest {
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Live TV")).fetchSemanticsNodes()).isEmpty()
         // Settings belong to the locked main profile.
         compose.onNodeWithContentDescription("Home").requestFocus()
-        repeat(10) { press(Key.DirectionDown) }
+        railDownTo("Sources & settings")
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
         pressAll(listOf(Key.DirectionCenter))
@@ -159,7 +169,7 @@ class RemoteNavigationTest {
         compose.onNodeWithText("Add playlist").requestFocus()
         press(Key.DirectionLeft)
         compose.waitForIdle()
-        repeat(10) { press(Key.DirectionDown) }
+        railDownTo("Sources & settings")
         compose.waitForIdle()
         press(Key.DirectionCenter) // Sources & settings
         // Remote buttons live in the "UI & on-screen display" area of the settings rail.
@@ -201,8 +211,9 @@ class RemoteNavigationTest {
         press(Key.DirectionLeft) // into the navigation rail (the focused item shows its name beside it)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Home").assertIsFocused() // entering the rail lands on the current section
-        // Walk down the rail to the last item (Home, Live guide, Catch-up, Sports, Movies, TV Shows, Recordings, Search, Sources & settings).
-        repeat(10) { press(Key.DirectionDown) }
+        // Walk down the rail to the last section (Home, Live guide, Catch-up, Sports, Movies, TV Shows, Recordings, Search,
+        // Sources & settings); Exit is the row below it.
+        railDownTo("Sources & settings")
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources & settings").assertIsFocused()
         press(Key.DirectionCenter)
