@@ -291,7 +291,10 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                     val item = ui.item
                     if (onMultiView != null && item != null && item.isPlayable) MagButton("MultiView", { onMultiView(item.key.encode(), controller?.positionMs ?: ui.positionMs) }, icon = com.magstrem.core.designsystem.MagIcons.MultiView)
                 }
-                com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput)
+                com.magstrem.core.designsystem.StreamBadges(
+                    player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput,
+                    audio = com.magstrem.core.player.AudioBadges.of(player.audioTracks),
+                )
             }
         }
 

@@ -462,6 +462,10 @@ fun PlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Can't play this channel", style = MaterialTheme.typography.headlineSmall)
                     Text(error, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
+                    // A live channel is opened again by itself every few seconds (core/player AutoReconnect).
+                    player.reconnectInSec?.takeIf { ui.message == null }?.let { s ->
+                        Text("Trying again in $s s…", Modifier.testTag("player-reconnect-countdown"), style = MaterialTheme.typography.bodyLarge, color = MagColors.Text)
+                    }
                     Text("Right shows the controls (Retry). Up/Down changes channel, OK opens the channel list.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 }
             }
@@ -879,7 +883,10 @@ private fun ChannelHeader(ui: LiveUiState, player: PlayerState, game: com.magstr
             now?.description?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 900.dp))
             }
-            if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true)
+            if (ui.showStreamInfo) com.magstrem.core.designsystem.StreamBadges(
+                player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput, Modifier.padding(top = 8.dp), large = true,
+                audio = com.magstrem.core.player.AudioBadges.of(player.audioTracks),
+            )
         }
         // Chips on the right: the picture's class, favourite, tune time and the quick info the viewer chose.
         androidx.compose.foundation.layout.FlowRow(
@@ -1518,6 +1525,7 @@ private fun StreamInfoLine(player: PlayerState) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
         player.video?.summary?.takeIf { it.isNotEmpty() }?.let { Badge(it) }
         player.audioSummary?.takeIf { it.isNotEmpty() }?.let { Badge(it) }
+        com.magstrem.core.player.AudioBadges.of(player.audioTracks).forEach { Badge(it) }
         // Measured tune time for this channel; shown so performance claims are visible, not assumed.
         player.lastStartupMs?.let { Badge("Start ${it}ms") }
         if (player.phase == PlaybackPhase.PAUSED) Badge("Paused", color = MagColors.Warning, textColor = Color.Black)
