@@ -41,6 +41,8 @@ channel that fails reconnecting by itself after 5 seconds.
   `:core:common` (SecurityGuardsTest included) pass, `:feature:vod` test sources compile. App suite: 107 of 108 ran
   green after the test fix above (1 skipped: promo pictures, on request only); `RemoteNavigationTest` 6/6 rerun. Lint on
   player, epg, designsystem, livetv, vod, app: no new issues (only the existing warnings).
+- Gate (GitHub workflow, run 50395114301): success. Release APK versionCode 108 / 0.90.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.89.1 (2026-12-18): silent HLS channels, per-category numbering, guide paging
 
