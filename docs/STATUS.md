@@ -7,6 +7,41 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.90.0 (2026-12-18): failed channels reconnect by themselves, audio badges, Exit in the menu
+
+From the owner: an Exit item in the side menu, badges for the audio language and number of audio tracks, and a
+channel that fails reconnecting by itself after 5 seconds.
+
+- **New: a live channel that fails is opened again every 5 seconds** while it stays on screen. The error says "Trying
+  again in 5 s…" and counts down; the guide's picture says the same. This comes after the player's own quick retries
+  and any backup source, as before. Changing channel, a backup source, Retry, leaving the player or the network coming
+  back all cancel the wait. It is not used for films, episodes or catch-up (they have their own handling), nor for
+  failures another try cannot fix: a format this TV cannot decode, DRM, or a plain-HTTP block. After 10 minutes of
+  failing in a row it stops, so a dead channel left on overnight does not keep asking the provider; Retry still works.
+- **New: audio badges.** Beside the picture and sound badges, the player shows the language being heard ("English",
+  in the TV's language) and, when there is more than one, how many audio tracks there are ("3 audio"). A track with no
+  language gives no language badge; tracks this TV cannot play are not counted. Live and on-demand players.
+- **New: Exit** is the side menu's last row, under a line, with a power icon. OK closes MagStrem; players stop and
+  hand back their streams as the screen goes.
+- Tests:
+  - the real player against a server answering 503: a live channel fails, counts down 5, 4, 3, 2, 1, asks the server
+    again, fails again and counts down again; once the server answers it plays with no error or countdown left.
+  - changing channel during the countdown: the old channel is never opened again.
+  - a film that keeps failing still ends in one error with no further requests.
+  - the rules: which failures are tried again, the 10-minute limit, the countdown's rounding; the guide picture's
+    words.
+  - audio badges: language then count, unknown language, unplayable tracks, the TV's language.
+  - the side menu: Down from the last section reaches Exit, which is below it and fully on screen; Down stops there; its
+    label reads in all six themes; OK closes the app.
+- Not tested on a TV. The countdown and the audio badges were checked by tests, not seen on screen (the demo's stream
+  has one audio track without a language, so it shows no audio badge).
+- Three remote-navigation tests pressed Down ten times to reach "Sources & settings" and relied on the menu stopping
+  there; one then pressed OK, which now closes the app. They now press Down until that row has the cursor.
+- Gate (local): `:core:player` 77/77, `:feature:epg` 22/22, `:core:designsystem` 39/39, `:feature:livetv` 44/44,
+  `:core:common` (SecurityGuardsTest included) pass, `:feature:vod` test sources compile. App suite: 107 of 108 ran
+  green after the test fix above (1 skipped: promo pictures, on request only); `RemoteNavigationTest` 6/6 rerun. Lint on
+  player, epg, designsystem, livetv, vod, app: no new issues (only the existing warnings).
+
 ## 0.89.1 (2026-12-18): silent HLS channels, per-category numbering, guide paging
 
 From the owner: anything to use or improve from another IPTV player's public changelog. Each item was checked
@@ -58,6 +93,8 @@ against MagStrem. Several were real bugs here too.
   (SecurityGuardsTest included), `:feature:settings` 7/7, `cargo test` 17/17. App suite: 104 of 107 passed in the full
   run. The other 3 (guide groups, stream statistics, whole width) timed out under the full run's load and passed when
   rerun on their own. Lint on player, epg, database: no issues; app: only the existing warnings.
+- Gate (GitHub workflow, run 50386501475): success. Release APK versionCode 107 / 0.89.1, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.89.0 (2026-12-17): private DNS and user-agent drop-downs in Settings
 
