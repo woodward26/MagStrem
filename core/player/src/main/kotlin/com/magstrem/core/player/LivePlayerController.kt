@@ -731,7 +731,8 @@ class LivePlayerController internal constructor(
      *  - a larger timestamp search lets recorded/catch-up `.ts` files report a duration and seek;
      *  - constant-bitrate seeking covers audio streams without a seek table;
      *  - HLS gets the same keyframe tolerance, exposes CEA-608 captions that the playlist does not declare
-     *    (most US channels), and prepares without downloading a first chunk when the playlist says enough.
+     *    (most US channels), and prepares without downloading a first chunk when the playlist says enough (but not
+ *    when it lists only a video codec: see [HlsCodecsRepair]).
      */
     private fun mediaSource(
         dataSource: androidx.media3.datasource.DataSource.Factory,
@@ -745,6 +746,8 @@ class LivePlayerController internal constructor(
             return androidx.media3.exoplayer.hls.HlsMediaSource.Factory(dataSource)
                 .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, /* exposeCea608WhenMissingDeclarations = */ true))
                 .setAllowChunklessPreparation(true)
+                // A playlist that lists only the video codec would otherwise play its channel without sound.
+                .setPlaylistParserFactory(HlsCodecsRepair())
                 .apply { drm?.let(::setDrmSessionManagerProvider) }
                 .createMediaSource(item)
         }
