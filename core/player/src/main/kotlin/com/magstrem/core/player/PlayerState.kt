@@ -101,6 +101,8 @@ data class PlayerState(
     val recoveryNote: String? = null,
     /** The stream stalled repeatedly and was dropped to its lowest quality to keep it playing (until the next channel). */
     val qualityLowered: Boolean = false,
+    /** A live channel that failed is opened again in this many seconds ([AutoReconnect]); null when no new try is due. */
+    val reconnectInSec: Int? = null,
 )
 
 /** Where a stream comes from and what kind it is, for the statistics panel. Never includes the path or query. */
@@ -111,4 +113,27 @@ object Reconnect {
     /** The network came back: reopen what is retrying, or what failed because of the network; leave the rest alone. */
     fun onNetworkBack(state: PlayerState): Boolean =
         state.phase == PlaybackPhase.RECOVERING || (state.phase == PlaybackPhase.ERROR && state.errorKind == PlaybackErrorKind.NETWORK)
+}
+
+/**
+ * A live channel that fails (after the player's own quick retries and any backup source) is opened again every
+ * [DELAY_MS] while it stays on screen, so a provider hiccup or a dropped connection comes back by itself. Not for
+ * films, episodes or catch-up, and not for failures another try cannot fix: a format this TV cannot decode, or
+ * DRM. After [GIVE_UP_MS] of failing in a row it stops, so a dead channel left on overnight does not keep asking
+ * the provider (Retry, another channel, or the network coming back still open it again).
+ */
+object AutoReconnect {
+    const val DELAY_MS = 5_000L
+    const val GIVE_UP_MS = 10 * 60_000L
+
+    fun shouldTry(live: Boolean, archive: Boolean, errorCode: Int, failingForMs: Long): Boolean =
+        live && !archive && failingForMs < GIVE_UP_MS &&
+            LivePlayerController.errorKind(errorCode) != PlaybackErrorKind.UNSUPPORTED_FORMAT &&
+            errorCode !in DRM_CODES && errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED
+
+    /** Media3's DRM error codes (6000-6999): a licence refused now is refused again in five seconds. */
+    private val DRM_CODES = 6000..6999
+
+    /** Whole seconds left before the next try, for the countdown ("Trying again in 3 s"). */
+    fun secondsLeft(msLeft: Long): Int = ((msLeft + 999) / 1000).toInt().coerceAtLeast(0)
 }

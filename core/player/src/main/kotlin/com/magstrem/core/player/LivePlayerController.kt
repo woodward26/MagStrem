@@ -231,6 +231,10 @@ class LivePlayerController internal constructor(
 
     private var tuneStartedAt = 0L
     private var retryJob: Job? = null
+    /** When the current run of failures began ([AutoReconnect]); 0 once the channel plays or another is tuned. */
+    private var failingSinceMs = 0L
+    /** Automatic re-opens of a failed live channel in the current run of failures. */
+    private var autoReconnects = 0
     /** The stream was forced to its lowest quality after repeated stalls (see [watchStalls]). */
     private var qualityCapped = false
     private val startupSamples = ArrayDeque<Long>()
@@ -283,6 +287,8 @@ class LivePlayerController internal constructor(
             val ms = SystemClock.elapsedRealtime() - tuneStartedAt
             tuneStartedAt = 0L
             hadFirstFrame = true
+            failingSinceMs = 0L
+            autoReconnects = 0
             startupSamples.addLast(ms)
             while (startupSamples.size > 25) startupSamples.removeFirst()
             val median = startupSamples.sorted()[startupSamples.size / 2]
@@ -367,7 +373,7 @@ class LivePlayerController internal constructor(
                 if (!Reconnect.onNetworkBack(_state.value)) return@launch
                 Log.i(TAG, "network available: reopening the stream")
                 retryJob?.cancel()
-                _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = 0, error = null, recoveryNote = "Network back: reconnecting") }
+                _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = 0, error = null, reconnectInSec = null, recoveryNote = "Network back: reconnecting") }
                 prepare(here(request), keepSubtitles = true)
             }
         }
@@ -639,6 +645,8 @@ class LivePlayerController internal constructor(
 
     fun play(request: PlaybackRequest) {
         retryJob?.cancel()
+        failingSinceMs = 0L
+        autoReconnects = 0
         // A recording belongs to the channel it started on: another channel ends it (its file is finished first).
         if (synchronized(tapLock) { tapSink != null && tapChannelId != request.channelId }) endTapIfAny()
         ffmpegRetried = false
@@ -784,6 +792,7 @@ class LivePlayerController internal constructor(
     /** Lifecycle ON_STOP: release network and decoders (TV apps must not play in the background). */
     fun suspendPlayback() {
         retryJob?.cancel()
+        _state.update { it.copy(reconnectInSec = null) }
         stoppedAtMs = player.currentPosition.takeIf { current?.isLive == false }
         player.stop()
     }
@@ -919,7 +928,40 @@ class LivePlayerController internal constructor(
 
     private fun fail(error: PlaybackException) {
         Log.w(TAG, "playback failed: ${error.errorCodeName}")
-        _state.update { it.copy(phase = PlaybackPhase.ERROR, error = userMessage(error), errorKind = errorKind(error.errorCode)) }
+        _state.update { it.copy(phase = PlaybackPhase.ERROR, error = userMessage(error), errorKind = errorKind(error.errorCode), reconnectInSec = null) }
+        scheduleReconnect(error.errorCode)
+    }
+
+    /**
+     * [AutoReconnect]: a live channel that failed is opened again in five seconds, counting down on screen. Another
+     * channel, a backup source, Retry, leaving the screen or the network coming back all cancel the wait (they cancel
+     * [retryJob]). The quick retries are not repeated on every round: their budget is spent until the channel plays.
+     */
+    private fun scheduleReconnect(errorCode: Int) {
+        val request = current ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (failingSinceMs == 0L) failingSinceMs = now
+        if (!AutoReconnect.shouldTry(request.isLive, request.archive, errorCode, now - failingSinceMs)) return
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            var left = AutoReconnect.DELAY_MS
+            while (left > 0) {
+                _state.update { it.copy(reconnectInSec = AutoReconnect.secondsLeft(left)) }
+                val step = minOf(1_000L, left)
+                delay(step)
+                left -= step
+            }
+            if (current?.channelId != request.channelId) return@launch
+            autoReconnects++
+            Log.i(TAG, "reopening the failed channel (automatic try $autoReconnects)")
+            _state.update {
+                it.copy(
+                    phase = PlaybackPhase.RECOVERING, error = null, reconnectInSec = null,
+                    recoveryNote = "Trying the channel again (automatic try $autoReconnects)",
+                )
+            }
+            prepare(here(request), keepSubtitles = true)
+        }
     }
 
     private fun refreshPhase() {

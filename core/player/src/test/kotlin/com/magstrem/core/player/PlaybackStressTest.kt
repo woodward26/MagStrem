@@ -44,6 +44,7 @@ class PlaybackStressTest {
     private lateinit var scope: CoroutineScope
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val requests = AtomicInteger()
+    private val paths = java.util.concurrent.ConcurrentLinkedQueue<String>()
     @Volatile private var failuresLeft = 0
 
     @Before fun setUp() {
@@ -51,6 +52,7 @@ class PlaybackStressTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests.incrementAndGet()
+                paths.add(request.url.encodedPath)
                 // An archive the server no longer has.
                 if (request.url.encodedPath.startsWith("/gone")) return MockResponse.Builder().code(if (request.url.encodedPath.contains("410")) 410 else 404).build()
                 if (failuresLeft > 0) { failuresLeft--; return MockResponse.Builder().code(503).build() }
@@ -245,15 +247,55 @@ class PlaybackStressTest {
         live.release()
     }
 
-    @Test fun `persistent failure ends in a readable error, not a crash or a retry loop`() {
+    @Test fun `a film that keeps failing ends in a readable error, not a crash or a retry loop`() {
         failuresLeft = Int.MAX_VALUE
         val c = controller()
-        c.play(request(9))
+        c.play(request(9).copy(isLive = false))
         until(60_000) { c.state.value.phase == PlaybackPhase.ERROR }
         assertThat(c.state.value.error).isNotEmpty()
+        assertThat(c.state.value.reconnectInSec).isNull()
         val count = requests.get()
         repeat(300) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(2) }
         assertThat(requests.get()).isEqualTo(count) // gave up: no hidden retry loop
+        c.release()
+    }
+
+    @Test fun `a live channel that fails is opened again every five seconds, counting down, and plays once the provider is back`() {
+        failuresLeft = Int.MAX_VALUE
+        val c = controller()
+        c.play(request(10))
+        until(60_000) { c.state.value.phase == PlaybackPhase.ERROR && c.state.value.reconnectInSec != null }
+        assertThat(c.state.value.error).isNotEmpty()
+        val atError = requests.get()
+        val shown = linkedSetOf<Int>()
+        until(20_000) { c.state.value.reconnectInSec?.let(shown::add); c.state.value.phase != PlaybackPhase.ERROR }
+        assertThat(shown).containsExactly(5, 4, 3, 2, 1).inOrder()
+        assertThat(c.state.value.recoveryNote).isEqualTo("Trying the channel again (automatic try 1)")
+        until(20_000) { requests.get() > atError } // really asked the server again
+        // Still failing: the quick retries were spent, so it fails again and counts down again.
+        until(60_000) { c.state.value.phase == PlaybackPhase.ERROR && c.state.value.reconnectInSec != null }
+        failuresLeft = 0 // the provider is back
+        until(60_000) { c.state.value.phase == PlaybackPhase.PLAYING }
+        assertThat(c.state.value.error).isNull()
+        assertThat(c.state.value.reconnectInSec).isNull()
+        assertThat(c.state.value.recoveryNote).isNull()
+        c.release()
+    }
+
+    @Test fun `changing channel during the countdown cancels the automatic try`() {
+        failuresLeft = Int.MAX_VALUE
+        val c = controller()
+        c.play(request(11))
+        until(60_000) { c.state.value.phase == PlaybackPhase.ERROR && c.state.value.reconnectInSec != null }
+        failuresLeft = 0
+        c.play(request(12))
+        paths.clear()
+        until(20_000) { c.state.value.phase == PlaybackPhase.PLAYING }
+        assertThat(c.state.value.reconnectInSec).isNull()
+        repeat(80) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(2) }
+        assertThat(c.state.value.channelId).isEqualTo(12L)
+        assertThat(paths).doesNotContain("/ch11.ts") // the old channel was not opened again
+        assertThat(c.state.value.recoveryNote.orEmpty()).doesNotContain("Trying the channel again")
         c.release()
     }
 
