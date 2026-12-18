@@ -47,6 +47,35 @@ class ChannelDaoTest {
         assertThat(db.playlistDao().observeAll().first().single().channelCount).isEqualTo(1)
     }
 
+    @Test fun `a provider that numbers each category from 1 keeps All channels grouped by category`() = runBlocking {
+        val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
+        val news = dao.insertCategory(CategoryEntity(playlistId = pl, generation = 1, remoteId = "n", name = "News", sortOrder = 0))
+        val sport = dao.insertCategory(CategoryEntity(playlistId = pl, generation = 1, remoteId = "s", name = "Sport", sortOrder = 1))
+        // Listed interleaved, as some panels do; each category counts from 1.
+        dao.insertChannels(listOf(
+            channel(pl, 1, "sport1", 1, sport), channel(pl, 1, "news1", 1, news),
+            channel(pl, 1, "sport2", 2, sport), channel(pl, 1, "news2", 2, news),
+            channel(pl, 1, "news3", 3, news),
+        ))
+        dao.activateGeneration(pl, 1, 100)
+        val all = dao.channelsOf(pl, P)
+        assertThat(all.map { it.remoteId }).containsExactly("news1", "news2", "news3", "sport1", "sport2").inOrder()
+        assertThat(all.map { it.number }).containsExactly(1, 2, 3, 4, 5).inOrder()
+    }
+
+    @Test fun `numbers that are already unique are kept`() = runBlocking {
+        val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
+        val news = dao.insertCategory(CategoryEntity(playlistId = pl, generation = 1, remoteId = "n", name = "News", sortOrder = 0))
+        val sport = dao.insertCategory(CategoryEntity(playlistId = pl, generation = 1, remoteId = "s", name = "Sport", sortOrder = 1))
+        dao.insertChannels(listOf(
+            channel(pl, 1, "sport", 101, sport), channel(pl, 1, "news", 7, news), channel(pl, 1, "news2", 8, news),
+            channel(pl, 1, "sport2", 102, sport), channel(pl, 1, "film", 300, sport),
+        ))
+        dao.activateGeneration(pl, 1, 100)
+        assertThat(dao.channelsOf(pl, P).map { it.remoteId to it.number })
+            .containsExactly("news" to 7, "news2" to 8, "sport" to 101, "sport2" to 102, "film" to 300).inOrder()
+    }
+
     @Test fun `favorites and hidden flags are keyed by stable id`() = runBlocking {
         val pl = db.playlistDao().insert(PlaylistEntity(name = "P", type = "M3U_URL", epgUrlHint = null, userAgent = null, autoRefreshHours = 24, lastRefreshedAt = null, lastError = null, createdAt = 0))
         dao.insertChannels(listOf(channel(pl, 1, "a", 1), channel(pl, 1, "b", 2)))

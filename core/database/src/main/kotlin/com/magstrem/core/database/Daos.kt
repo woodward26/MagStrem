@@ -107,10 +107,36 @@ interface ChannelDao {
     /** Atomically activates a fully written generation and drops everything older. */
     @Transaction
     suspend fun activateGeneration(playlistId: Long, generation: Long, refreshedAt: Long) {
+        renumberIfPerCategory(playlistId, generation)
         setActiveGeneration(playlistId, generation, refreshedAt)
         deleteChannelsExcept(playlistId, generation)
         deleteCategoriesExcept(playlistId, generation)
     }
+
+    /**
+     * Some providers number each category from 1. Channel lists are ordered by number, so All channels would then
+     * interleave the categories (every channel 1, then every channel 2, ...) and a typed number would be ambiguous.
+     * When at least a fifth of a generation's channels repeat another's number, the channels are numbered 1, 2, 3...
+     * in the provider's category order instead (and, within a category, in its own order).
+     */
+    suspend fun renumberIfPerCategory(playlistId: Long, generation: Long) {
+        val (count, distinct) = numberCounts(playlistId, generation).let { it.total to it.distinctNumbers }
+        if (count < 2 || (count - distinct) * 5 < count) return
+        idsInCategoryOrder(playlistId, generation).forEachIndexed { i, id -> setNumber(id, i + 1) }
+    }
+
+    @Query("SELECT COUNT(*) AS total, COUNT(DISTINCT number) AS distinctNumbers FROM channel WHERE playlistId = :playlistId AND generation = :generation")
+    suspend fun numberCounts(playlistId: Long, generation: Long): NumberCounts
+
+    @Query(
+        """SELECT c.id FROM channel c LEFT JOIN category cat ON cat.id = c.categoryId
+           WHERE c.playlistId = :playlistId AND c.generation = :generation
+           ORDER BY CASE WHEN cat.sortOrder IS NULL THEN 1 ELSE 0 END, cat.sortOrder, c.number, c.sortOrder""",
+    )
+    suspend fun idsInCategoryOrder(playlistId: Long, generation: Long): List<Long>
+
+    @Query("UPDATE channel SET number = :number WHERE id = :id")
+    suspend fun setNumber(id: Long, number: Int)
 
     /** Removes rows from an abandoned (failed/cancelled) refresh. */
     @Transaction
@@ -638,3 +664,6 @@ data class PlaylistHealthRow(val channels: Int, val withGuide: Int, val catchup:
 
 /** The first programme start of each channel in one guide download. */
 data class ChannelFirstStart(val channelId: String, val firstStart: Long)
+
+/** How many channels a generation has, and how many different numbers they use. */
+data class NumberCounts(val total: Int, val distinctNumbers: Int)
