@@ -58,4 +58,14 @@ class StartUpPlanTest {
         assertThat(StartUpPlan.decide(StartUp.HOME, true, LeftPlace.Live(5, paused = true), 5, cold = true)).isEqualTo(StartAction.Stay)
         assertThat(StartUpPlan.decide(StartUp.HOME, true, LeftPlace.Live(5, paused = false), 5, cold = false, awayMs = away)).isEqualTo(StartAction.Home)
     }
+
+    @Test fun `the live guide choice opens the guide, and leaves it alone when it is already showing`() {
+        val guide = StartAction.Section(StartUpPlan.GUIDE_SECTION)
+        assertThat(StartUpPlan.decide(StartUp.GUIDE, false, null, null, cold = true)).isEqualTo(guide)
+        assertThat(StartUpPlan.decide(StartUp.GUIDE, false, LeftPlace.Live(3), 3, cold = false, awayMs = StartUpPlan.AWAY_MS)).isEqualTo(guide)
+        assertThat(StartUpPlan.decide(StartUp.GUIDE, false, LeftPlace.Section(StartUpPlan.GUIDE_SECTION), null, cold = false, awayMs = StartUpPlan.AWAY_MS)).isEqualTo(StartAction.Stay)
+        assertThat(StartUpPlan.decide(StartUp.GUIDE, false, LeftPlace.Live(3), 3, cold = false, awayMs = 1_000)).isEqualTo(StartAction.Stay)
+        // An unfinished film still carries on first.
+        assertThat(StartUpPlan.decide(StartUp.GUIDE, true, LeftPlace.Title("t"), null, cold = true)).isEqualTo(StartAction.Title("t"))
+    }
 }

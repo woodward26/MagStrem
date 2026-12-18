@@ -5,6 +5,7 @@ enum class StartUp(val label: String) {
     HOME("Home"),
     LAST_CHANNEL("The last channel"),
     AS_LEFT("Where you left off"),
+    GUIDE("The live guide"),
 }
 
 /** Where the viewer was when the app went to the background: kept so the app can open there again. */
@@ -55,6 +56,9 @@ sealed interface StartAction {
 object StartUpPlan {
     const val AWAY_MS = 5 * 60_000L
 
+    /** The side menu's name for the live guide (what [StartUp.GUIDE] opens). */
+    const val GUIDE_SECTION = "Live guide"
+
     /**
      * [cold]: the app was started (nothing on screen yet but Home); otherwise it came back after [awayMs] in the
      * background with [left] still on screen.
@@ -85,6 +89,7 @@ object StartUpPlan {
                 !cold && left is LeftPlace.Live && left.channelId == lastChannelId -> StartAction.Stay
                 else -> StartAction.Live(lastChannelId)
             }
+            StartUp.GUIDE -> if (!cold && left is LeftPlace.Section && left.name == GUIDE_SECTION) StartAction.Stay else StartAction.Section(GUIDE_SECTION)
             StartUp.AS_LEFT -> if (!cold) StartAction.Stay else when (left) {
                 is LeftPlace.Live -> StartAction.Live(left.channelId)
                 is LeftPlace.Title -> StartAction.Title(left.key)
