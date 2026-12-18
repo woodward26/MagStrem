@@ -7,6 +7,58 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.89.1 (2026-12-18): silent HLS channels, per-category numbering, guide paging
+
+From the owner: anything to use or improve from another IPTV player's public changelog. Each item was checked
+against MagStrem. Several were real bugs here too.
+
+- **Fixed: a silent HLS channel.** Some providers' playlists list only the video codec, even though the stream
+  carries sound too. The player believed the list and never looked for sound. Such playlists now have their codec list
+  set aside, so the player reads the first segment to see what is really there. Playlists that name their sound, or
+  have separate audio, are untouched and still start as fast as before.
+- **Fixed: All channels mixed the categories** when a provider numbers each category from 1 (every channel 1, then
+  every channel 2...), and a typed number could mean several channels. When at least a fifth of a playlist's channels
+  share a number, its channels are now numbered 1, 2, 3... in the provider's category order. Numbers shown for those
+  channels change; playlists with unique numbers keep theirs.
+- **Fixed: Channel Up/Down in the guide** moved 8 rows, whatever was on screen, and did nothing with fewer than 8 left.
+  It now turns a page of the rows on screen and stops on the first or last channel.
+- **Fixed: a damaged guide entry.** One element (a title, a description) running to megabytes was stored whole.
+  Android cannot read back a database row much over 2 MB, so the guide could fail. Text is now capped at 16 KB per
+  element and 16 categories per programme, and the rest of the file parses. A crash was not reproduced here; the cap
+  keeps such a row far below the limit.
+- **Better film and series matching:** subtitle tags in a provider's name ("AR-SUBS", "EN SUB", "Arabic Subs",
+  "Subtitled") are dropped before the metadata search, as "MULTI" and "VOSTFR" already were. "Sub Zero" keeps its
+  name.
+- **New:** the guide's picture says when its channel fails, is reconnecting, or is taking long to load. Before, it was
+  a black box until opened full screen.
+- **New:** "When the app opens" can be the live guide.
+- **Checked, already fine:** playback carries on while the TV's own settings panel is open (it stops only when the
+  app is no longer visible). Channel Up/Down works over the player's error screen. The info badges already show
+  resolution (576 lines reads "SD"), HDR, frame rate and codec.
+- **Not done, could be next:**
+  - download a catch-up programme to watch later;
+  - keep the old channel on screen until the new one is ready;
+  - hide a playlist's new categories automatically;
+  - an Exit item in the side menu;
+  - audio language and track-count badges.
+  Recording to a cloud drive needs an account link and a new library, so it was not started.
+- Tests:
+  - an HLS master naming only `avc1` over segments with sound: before the fix the tracks were video and metadata only;
+    now audio is there. A playlist naming both codecs still plays both.
+  - a provider numbering News and Sport each from 1, listed interleaved: All channels is News 1-3 then Sport 1-2,
+    numbered 1-5. Unique numbers are kept.
+  - in the guide, Channel Down reaches the last channel and Channel Up the first. With the old fixed 8 rows the test
+    fails ("expected to contain: Disney Channel").
+  - a 3 MB title and description with 500 categories is cut down, and the next programme still parses (it failed
+    before the cap).
+  - subtitle tags in names; the guide picture's words; start-up opening the guide.
+- Not tested on a TV. The guide picture's status words were checked by unit test, not seen on screen.
+- Gate (local): `:core:player` 69/69, `:core:database` 22/22, `:feature:epg` 21/21, `:core:model` 51/51, `:data:metadata`
+  16/16, `:data:xmltv` 9/9, `:data:playlists` 17/17, `:core:data` 206/206 (1 skipped), `:core:common` 34/34
+  (SecurityGuardsTest included), `:feature:settings` 7/7, `cargo test` 17/17. App suite: 104 of 107 passed in the full
+  run. The other 3 (guide groups, stream statistics, whole width) timed out under the full run's load and passed when
+  rerun on their own. Lint on player, epg, database: no issues; app: only the existing warnings.
+
 ## 0.89.0 (2026-12-17): private DNS and user-agent drop-downs in Settings
 
 From the owner: some internet providers block IPTV servers through their DNS. Add a built-in DNS option, off by
