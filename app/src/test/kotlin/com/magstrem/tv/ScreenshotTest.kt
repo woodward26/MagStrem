@@ -3569,6 +3569,41 @@ class ScreenshotTest {
         waitFor("Live TV")
     }
 
+    /** Exit is the menu's last row, under the sections and a line, fully on screen; it reads in every theme; OK closes the app. */
+    @Test fun `side menu - Exit is the last row, reads in every theme, and OK closes the app`() {
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        var guard = 0
+        while (!isRailItem(focusedNode()) && guard++ < 8) { press(Key.DirectionLeft); Thread.sleep(200); compose.waitForIdle() }
+        check(isRailItem(focusedNode())) { "Left should reach the side menu, got ${focused()}" }
+        val exitFocused = androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasContentDescription("Exit")
+        repeat(rail.size + 2) {
+            if (compose.onAllNodes(exitFocused).fetchSemanticsNodes().isEmpty()) { press(Key.DirectionDown); Thread.sleep(150); compose.waitForIdle() }
+        }
+        val exit = compose.onAllNodes(exitFocused).fetchSemanticsNodes().singleOrNull()
+        checkNotNull(exit) { "Down from the last section should reach Exit, got ${focused()}" }
+        val settingsRow = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sources & settings")).fetchSemanticsNodes().first()
+        assertWithMessage("Exit under the last section").that(exit.boundsInRoot.top).isGreaterThan(settingsRow.boundsInRoot.bottom)
+        assertWithMessage("Exit fully on screen: ${exit.boundsInRoot}").that(exit.boundsInRoot.bottom).isAtMost(1080f)
+        // Down stops on Exit (nothing below it).
+        press(Key.DirectionDown)
+        Thread.sleep(200); compose.waitForIdle()
+        assertThat(compose.onAllNodes(exitFocused).fetchSemanticsNodes()).isNotEmpty()
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            val label = compose.onNode(exitFocused).captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the menu's Exit label should read against the panel").that(textContrast(label)).isGreaterThan(0.4f)
+            shot(if (id == "lumen") "57b-side-menu-exit" else "57b-side-menu-exit-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        assertThat(compose.activity.isFinishing).isFalse()
+        press(Key.DirectionCenter)
+        assertWithMessage("OK on Exit closes the app").that(compose.activity.isFinishing).isTrue()
+    }
+
     /**
      * Pictures for sharing the app (a post, the README): the demo with made-up channel names (see [DemoContent.promo]).
      * Skipped unless MAGSTREM_PROMO=1: it walks screens the other tests already check and only takes pictures.

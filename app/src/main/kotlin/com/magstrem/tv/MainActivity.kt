@@ -842,6 +842,8 @@ private fun MagStremApp(
                 // Shown only while it has the remote: choosing a section hands the whole width to that screen.
                 shown = railFocused,
                 screen = contentRequester,
+                // Closes MagStrem: players stop and release their streams as the screen goes.
+                onExit = { (context as? android.app.Activity)?.finish() },
             )
             // The guide and Live TV fill the top of the screen with what is on; the pills would sit on top of it.
             // The catch-up guide's day list runs up to the top right corner.

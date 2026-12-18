@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -99,6 +100,8 @@ internal fun SideRail(
      * whole width starts at the TV's left edge, under the rail, where a search to the right would never find it.
      */
     screen: FocusRequester? = null,
+    /** Closes the app; shown as the last row when set. */
+    onExit: (() -> Unit)? = null,
 ) {
     val current = items.indexOfFirst { it.matches(destination) }
     val requesters = remember(items.size) { List(items.size) { FocusRequester() } }
@@ -146,33 +149,45 @@ internal fun SideRail(
             )
             Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
                 items.forEachIndexed { i, item ->
-                    val source = remember { MutableInteractionSource() }
-                    val focused by source.collectIsFocusedAsState()
-                    MagFocusSurface(
-                        onClick = { onSelect(item) },
-                        shape = RailItemShape,
-                        border = null,
-                        focusedScale = 1.03f,
-                        container = if (i == current) MagColors.overlay(0.08f) else Color.Transparent,
-                        interactionSource = source,
-                        modifier = Modifier.fillMaxWidth().height(RailItemHeight).focusRequester(requesters[i])
-                            .focusProperties { if (screen != null) right = screen },
-                    ) {
-                        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            val tint = when { focused -> MagColors.FocusText; i == current -> MagColors.Text; else -> MagColors.TextSecondary }
-                            // The section's name is said once, from the icon; the written name repeats it for the eye only.
-                            Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = tint)
-                            Text(
-                                item.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
-                                color = tint, modifier = Modifier.clearAndSetSemantics { },
-                            )
-                        }
-                    }
+                    RailRow(item.label, item.icon, current = i == current, onClick = { onSelect(item) },
+                        modifier = Modifier.focusRequester(requesters[i]).focusProperties { if (screen != null) right = screen })
                 }
             }
         }
+        // Closes the app, below the sections and set apart from them by a line.
+        if (onExit != null) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(MagColors.Line))
+            RailRow("Exit", com.magstrem.core.designsystem.MagIcons.Power, current = false, onClick = onExit,
+                modifier = Modifier.testTag("rail-exit").focusProperties { if (screen != null) right = screen })
+        }
     }
+    }
+}
+
+/** One row of the side menu: icon and name, filled under the remote, lighter when it is the section on screen. */
+@Composable
+private fun RailRow(label: String, icon: ImageVector, current: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    MagFocusSurface(
+        onClick = onClick,
+        shape = RailItemShape,
+        border = null,
+        focusedScale = 1.03f,
+        container = if (current) MagColors.overlay(0.08f) else Color.Transparent,
+        interactionSource = source,
+        modifier = modifier.fillMaxWidth().height(RailItemHeight),
+    ) {
+        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            val tint = when { focused -> MagColors.FocusText; current -> MagColors.Text; else -> MagColors.TextSecondary }
+            // The section's name is said once, from the icon; the written name repeats it for the eye only.
+            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = tint)
+            Text(
+                label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+                color = tint, modifier = Modifier.clearAndSetSemantics { },
+            )
+        }
     }
 }
 
