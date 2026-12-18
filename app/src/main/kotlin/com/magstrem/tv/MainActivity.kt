@@ -318,7 +318,7 @@ private const val TICKER_CORNER_WIDTH = 0.42f
 
 private val railItems = listOf(
     RailItem("Home", MagIcons.Home, HomeRoute) { it?.hasRoute<HomeRoute>() == true },
-    RailItem("Live guide", MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
+    RailItem(com.magstrem.core.model.StartUpPlan.GUIDE_SECTION, MagIcons.Guide, GuideRoute()) { it?.hasRoute<GuideRoute>() == true },
     RailItem("Catch-up", MagIcons.History, com.magstrem.feature.epg.CatchupGuideRoute()) { it?.hasRoute<com.magstrem.feature.epg.CatchupGuideRoute>() == true },
     RailItem("Sports", MagIcons.Sports, SportsRoute) { it?.hasRoute<SportsRoute>() == true },
     RailItem("Movies", MagIcons.Film, MoviesRoute) { it?.hasRoute<MoviesRoute>() == true },

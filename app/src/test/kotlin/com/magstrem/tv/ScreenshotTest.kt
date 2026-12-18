@@ -3750,6 +3750,23 @@ class ScreenshotTest {
         // The channel menu of the old Live TV screen lives in the guide's details panel (Menu, or OK on a later show).
         press(Key.DirectionRight)
         Thread.sleep(500); compose.waitForIdle()
+        // Channel Down turns a page of channels and stops on the last one, however few are left; Channel Up comes
+        // back to the first.
+        // The guide's cursor is the selected cell (the grid itself holds focus); the category stays selected too.
+        fun texts(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+            n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } + n.children.flatMap(::texts)
+        fun cursor() = compose.onAllNodes(androidx.compose.ui.test.isSelected(), useUnmergedTree = true).fetchSemanticsNodes()
+            .joinToString(" | ") { texts(it).joinToString(", ") }
+        val firstRow = cursor()
+        repeat(4) { press(Key.ChannelDown); Thread.sleep(200); compose.waitForIdle() }
+        val lastRow = cursor()
+        assertWithMessage("Channel Down should move down the guide").that(lastRow).isNotEqualTo(firstRow)
+        // ...to the last channel of All channels, even with less than a page left.
+        assertWithMessage("Channel Down should reach the last channel").that(lastRow).contains(DemoContent.channels.last().name)
+        press(Key.ChannelDown); Thread.sleep(200); compose.waitForIdle()
+        assertWithMessage("Channel Down on the last page should stop on the last channel").that(cursor()).isEqualTo(lastRow)
+        repeat(4) { press(Key.ChannelUp); Thread.sleep(200); compose.waitForIdle() }
+        assertWithMessage("Channel Up should come back to the first channel").that(cursor()).isEqualTo(firstRow)
         press(Key.Menu)
         compose.waitUntil(5_000) { shown("Hide channel") }
         assertThat(shown("Assign guide data")).isTrue()
