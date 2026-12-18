@@ -366,11 +366,16 @@ fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = Mag
  * then the sound format, then how the sound leaves the box (decoded here, or sent on as a bitstream).
  */
 @Composable
-fun StreamBadges(picture: List<String>, sound: String?, output: String?, modifier: Modifier = Modifier, large: Boolean = false) {
-    if (picture.isEmpty() && sound.isNullOrEmpty() && output.isNullOrEmpty()) return
+fun StreamBadges(
+    picture: List<String>, sound: String?, output: String?, modifier: Modifier = Modifier, large: Boolean = false,
+    /** The audio track's language and how many there are ("English", "3 audio"). */
+    audio: List<String> = emptyList(),
+) {
+    if (picture.isEmpty() && sound.isNullOrEmpty() && output.isNullOrEmpty() && audio.isEmpty()) return
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (large) 8.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
         picture.forEach { OutlineBadge(it, color = MagColors.Sky, large = large) }
         sound?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, large = large) }
+        audio.forEach { OutlineBadge(it, large = large) }
         output?.takeIf { it.isNotEmpty() }?.let { OutlineBadge(it, color = if ("bitstream" in it) MagColors.Ok else MagColors.TextOnArt, large = large) }
     }
 }
