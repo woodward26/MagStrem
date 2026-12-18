@@ -885,6 +885,16 @@ class GuideViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * Channel Up/Down: a page of [rows] channels, stopping at the first or last channel rather than doing nothing
+     * when fewer than a page are left.
+     */
+    fun page(rows: Int) {
+        val s = _state.value
+        val target = GuidePaging.target(s.focusRow, rows, s.rows.size)
+        if (target != s.focusRow) moveVertical(target - s.focusRow)
+    }
+
     /** Returns false at the left edge of the window so focus can reach the navigation drawer. */
     fun moveHorizontal(delta: Int): Boolean {
         val s = _state.value
@@ -1023,3 +1033,15 @@ data class GuideSourceUi(
     val urlResult: String? = null,
     val busy: Boolean = false,
 )
+
+/** Where a page of channels up or down lands. */
+internal object GuidePaging {
+    /** [current] moved by [delta] rows, kept within [count] rows; [current] itself when there are none. */
+    fun target(current: Int, delta: Int, count: Int): Int =
+        if (count <= 0) current else (current + delta).coerceIn(0, count - 1)
+
+    /** Rows wholly on screen (at least one): a page. */
+    fun visibleRows(info: androidx.compose.foundation.lazy.LazyListLayoutInfo): Int =
+        info.visibleItemsInfo.count { it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset }
+            .coerceAtLeast(1)
+}

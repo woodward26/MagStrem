@@ -420,7 +420,12 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 // under the cursor beside it.
                 if (full) GuideTop(
                     row, headerProgramme, previewing = handedOff != null || preview != null && s.previewChannelId == row?.primary?.id,
-                    video = { (preview ?: handedOff)?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                    video = {
+                        (preview ?: handedOff)?.let { c ->
+                            PlayerVideoSurface(c.player, Modifier.fillMaxSize())
+                            PreviewStatus(c)
+                        }
+                    },
                     okHint = look.okPreviewFirst, fmt = timeFmt, look = look, sports = sportsHeader,
                 )
                 GuideDayBar(
@@ -482,8 +487,9 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                                             when (e.key.nativeKeyCode) {
                                                 KeyEvent.KEYCODE_DPAD_UP -> viewModel.moveVertical(-1)
                                                 KeyEvent.KEYCODE_DPAD_DOWN -> viewModel.moveVertical(+1)
-                                                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.moveVertical(-8); true }
-                                                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.moveVertical(+8); true }
+                                                // Channel Up/Down turns a whole screen of channels.
+                                                KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { viewModel.page(-GuidePaging.visibleRows(listState.layoutInfo)); true }
+                                                KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.page(GuidePaging.visibleRows(listState.layoutInfo)); true }
                                                 // Left from the programme on now (never back through a catch-up archive) goes to the
                                                 // categories, on the one shown; Left again reaches the menu.
                                                 // A held Left stops on now; the groups take a fresh press.
@@ -1512,6 +1518,45 @@ private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: 
             fmt.format(Date(now)), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = MagColors.Text,
             modifier = Modifier.clip(CircleShape).background(GuideGlass).border(1.dp, MagColors.Line, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp),
         )
+    }
+}
+
+/**
+ * What the channel in the guide's picture is doing when it is not simply playing: a failure, a reconnect, or a wait
+ * that lasts. Without it a channel that will not play looks like a black box until it is opened full screen.
+ */
+@Composable
+private fun PreviewStatus(controller: com.magstrem.core.player.LivePlayerController) {
+    val state by controller.state.collectAsStateWithLifecycle()
+    // A short wait is normal on every channel change: only one that lasts is worth a word.
+    val waitedLong by produceState(false, state.phase, state.channelId) {
+        value = false
+        if (state.phase == com.magstrem.core.player.PlaybackPhase.BUFFERING || state.phase == com.magstrem.core.player.PlaybackPhase.LOADING) {
+            kotlinx.coroutines.delay(PreviewNote.LONG_WAIT_MS)
+            value = true
+        }
+    }
+    val note = PreviewNote.of(state.phase, state.error, state.recoveryNote, state.retryAttempt, waitedLong) ?: return
+    Box(Modifier.fillMaxSize()) {
+        Text(
+            note, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(10.dp))
+                .background(MagColors.scrim(0.75f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("guide-preview-status"),
+        )
+    }
+}
+
+/** The words for [PreviewStatus] (pure, unit-tested). */
+internal object PreviewNote {
+    const val LONG_WAIT_MS = 2_500L
+
+    fun of(phase: com.magstrem.core.player.PlaybackPhase, error: String?, recovery: String?, attempt: Int, waitedLong: Boolean): String? = when (phase) {
+        com.magstrem.core.player.PlaybackPhase.ERROR -> error?.takeIf { it.isNotBlank() } ?: "This channel did not play"
+        com.magstrem.core.player.PlaybackPhase.RECOVERING -> recovery ?: "Reconnecting (attempt $attempt)…"
+        com.magstrem.core.player.PlaybackPhase.BUFFERING, com.magstrem.core.player.PlaybackPhase.LOADING ->
+            if (waitedLong) recovery ?: "Still loading…" else null
+        else -> null
     }
 }
 
