@@ -19,6 +19,12 @@ pub const TAG_CHANNEL: u8 = 10;
 pub const TAG_PROGRAMME: u8 = 11;
 pub const TAG_REPORT: u8 = 12;
 
+/// The most text kept from one element (a title, a description...). A damaged guide can run one entry to megabytes;
+/// stored whole, a single programme row outgrows what Android can read back from the database and the guide fails.
+pub const MAX_TEXT_BYTES: usize = 16 * 1024;
+/// The most categories kept for one programme.
+pub const MAX_CATEGORIES: usize = 16;
+
 #[derive(Clone, Copy)]
 pub struct Window {
     pub from: i64,
@@ -275,7 +281,10 @@ impl<R: BufRead> Xmltv<R> {
                 }
                 b"sub-title" => { let t = text(self)?; if b.sub_title.is_none() && !t.is_empty() { b.sub_title = Some(t); } }
                 b"desc" => { let t = text(self)?; if b.description.is_none() && !t.is_empty() { b.description = Some(t); } }
-                b"category" => { let t = text(self)?; if !t.is_empty() && !b.categories.contains(&t) { b.categories.push(t); } }
+                b"category" => {
+                    let t = text(self)?;
+                    if !t.is_empty() && b.categories.len() < MAX_CATEGORIES && !b.categories.contains(&t) { b.categories.push(t); }
+                }
                 b"episode-num" => {
                     let system = attr(&c, b"system");
                     let t = text(self)?;
@@ -308,10 +317,10 @@ impl<R: BufRead> Xmltv<R> {
             tbuf.clear();
             match self.reader.read_event_into(&mut tbuf).map_err(fail)? {
                 Event::Text(t) => match t.unescape() {
-                    Ok(u) => s.push_str(&u),
-                    Err(_) => s.push_str(&String::from_utf8_lossy(t.as_ref())),
+                    Ok(u) => push_capped(&mut s, &u),
+                    Err(_) => push_capped(&mut s, &String::from_utf8_lossy(t.as_ref())),
                 },
-                Event::CData(c) => s.push_str(&String::from_utf8_lossy(c.as_ref())),
+                Event::CData(c) => push_capped(&mut s, &String::from_utf8_lossy(c.as_ref())),
                 Event::Start(_) => level += 1,
                 Event::End(_) => {
                     level -= 1;
@@ -358,6 +367,18 @@ struct Body {
     icon: Option<String>,
     live: bool,
     new: bool,
+}
+
+/// Appends [t] to [s] up to [MAX_TEXT_BYTES] in all, cut on a character boundary; the rest is dropped.
+fn push_capped(s: &mut String, t: &str) {
+    let room = MAX_TEXT_BYTES.saturating_sub(s.len());
+    if t.len() <= room {
+        s.push_str(t);
+        return;
+    }
+    let mut end = room;
+    while !t.is_char_boundary(end) { end -= 1; }
+    s.push_str(&t[..end]);
 }
 
 fn attr(e: &BytesStart, name: &[u8]) -> Option<String> {
@@ -492,6 +513,25 @@ mod tests {
 
     fn programmes(r: &[Rec]) -> Vec<&Programme> {
         r.iter().filter_map(|x| if let Rec::Programme(p) = x { Some(p) } else { None }).collect()
+    }
+
+    #[test]
+    fn an_oversized_entry_is_cut_down_and_the_rest_still_parses() {
+        // A damaged guide: a programme whose text runs to megabytes, and a flood of categories.
+        let huge = "x".repeat(3 * 1024 * 1024);
+        let cats: String = (0..500).map(|i| format!("<category>c{i}</category>")).collect();
+        let xml = format!(
+            "<tv><programme start=\"20261106210000 +0000\" stop=\"20261106220000 +0000\" channel=\"a\"><title>T{huge}</title><desc>\u{e9}{huge}</desc>{cats}</programme>\
+             <programme start=\"20261106220000 +0000\" stop=\"20261106230000 +0000\" channel=\"a\"><title>Next</title></programme></tv>"
+        );
+        let r = parse(&xml);
+        let p = programmes(&r);
+        assert_eq!(p.len(), 2);
+        assert!(p[0].title.len() <= MAX_TEXT_BYTES && p[0].title.starts_with("Txx"));
+        let d = p[0].description.as_deref().unwrap();
+        assert!(d.len() <= MAX_TEXT_BYTES && d.starts_with('\u{e9}'));
+        assert!(p[0].categories.len() <= MAX_CATEGORIES);
+        assert_eq!(p[1].title, "Next");
     }
 
     #[test]
