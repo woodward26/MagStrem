@@ -4,6 +4,7 @@ import androidx.compose.ui.layout.layout
 
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -338,19 +339,29 @@ internal fun logoLetters(name: String): String {
     else words.take(3).joinToString("") { it.first().uppercase() }
 }
 
-/** Team crest: the provider's logo when present, otherwise the abbreviation on a coloured disc. */
+/**
+ * Team crest: the provider's logo on its own, filling the whole [size] (no disc or pill behind it, so the logo is as
+ * big as the space allows), otherwise the abbreviation on a coloured disc. Always square: where the parent has less
+ * height than [size] (a short card), the crest shrinks evenly instead of being squashed into a pill.
+ */
 @Composable
 fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, neutral: Boolean = false, teamColor: String? = null) {
     var failed by remember(logoUrl) { mutableStateOf(false) }
+    val logo = !logoUrl.isNullOrBlank() && !failed
+    val square = modifier.heightIn(max = size).widthIn(max = size).aspectRatio(1f, matchHeightConstraintsFirst = true)
+    if (logo) {
+        AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = square, onError = { failed = true })
+        return
+    }
     // No logo (or it failed): the team's monogram in its own colour when the data has one ("#rrggbb").
     val own = remember(teamColor) { teamColorOrNull(teamColor) }
     // A neutral monogram is a faint light disc; on a focused card that fills light it turns dark, so the white
     // letters stay readable.
     val fallback = own ?: if (neutral) (if (LocalMagFocused.current) MagColors.panel(0.85f) else MagColors.overlay(0.15f)) else MagColors.artColor(abbreviation)
     val onFallback = if (own != null && Contrast.ratio(Color.Black, own) > Contrast.ratio(Color.White, own)) Color.Black else Color.White
-    Box(modifier.size(size).clip(CircleShape).background(if (logoUrl.isNullOrBlank() || failed) fallback else MagColors.overlay(0.13f)), contentAlignment = Alignment.Center) {
-        if (logoUrl.isNullOrBlank() || failed) Text(abbreviation.take(3).uppercase(), fontSize = (size.value * 0.32f).sp, fontWeight = FontWeight.Bold, color = onFallback, maxLines = 1)
-        else AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size * 0.12f), onError = { failed = true })
+    androidx.compose.foundation.layout.BoxWithConstraints(square.clip(CircleShape).background(fallback), contentAlignment = Alignment.Center) {
+        // Lettering sized to the disc as laid out, which can be smaller than asked on a short card.
+        Text(abbreviation.take(3).uppercase(), fontSize = (minOf(maxWidth, maxHeight).value * 0.32f).sp, fontWeight = FontWeight.Bold, color = onFallback, maxLines = 1)
     }
 }
 
@@ -549,8 +560,26 @@ fun WideCard(
                     .clip(RoundedCornerShape(2.dp)).background(MagColors.panel(0.7f)).padding(3.dp),
             ) { AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onError = { logoFailed = true }) }
         }
-        if (art == null) {
-            // No artwork: badges on top, the crests / logo / initials in whatever room is left, then the text. A column,
+        if (art == null && crests != null) {
+            // A game: the two logos are the card. They take all the height above the text (up to 64 dp), square, with
+            // nothing behind them; LIVE and the channel move down beside the details so the badge row's height goes
+            // to the logos instead.
+            Column(Modifier.fillMaxSize().padding(9.dp)) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 64.dp, neutral = true)
+                    Text("v", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                    TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 64.dp, neutral = true)
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium, color = if (LocalMagFocused.current) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(source, subtitle).joinToString(" · ").ifEmpty { null }
+                if (live || details != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (live) LiveBadge()
+                    if (details != null) Text(details, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (progress != null) ProgressLine(progress, Modifier.padding(top = 5.dp), color = MagColors.Sky, height = 2.dp)
+            }
+        } else if (art == null) {
+            // No artwork: badges on top, the logo / initials in whatever room is left, then the text. A column,
             // so the logo can never run under a two-line title on a short card (it shrinks, or goes, instead).
             Column(Modifier.fillMaxSize().padding(9.dp)) {
                 Row(Modifier.fillMaxWidth()) {
@@ -560,11 +589,6 @@ fun WideCard(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
                     when {
-                        crests != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TeamCrest(crests.first.abbreviation, crests.first.logoUrl, size = 36.dp, neutral = true)
-                            Text("v", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-                            TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 36.dp, neutral = true)
-                        }
                         !logoUrl.isNullOrBlank() && !logoFailed ->
                             AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
                                 modifier = Modifier.fillMaxHeight().widthIn(max = 120.dp).heightIn(max = 46.dp), onError = { logoFailed = true })
