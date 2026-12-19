@@ -7,6 +7,26 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.94.0 (2026-12-19): match centre in three columns, the game in the middle
+
+From the owner, with a screenshot of the match centre: recent plays at the top right, as wide as the column below
+it; the video in the middle; the other sources right under it.
+
+- **Three columns of one width:** left, the score and buttons over the team statistics; middle, under the same
+  header, the game playing in the window (the full column wide, 16:9), "Your broadcasts" and "Other channels" right
+  under it, and the match facts (the betting line, form, venue) in the room left below; right, from the top of the
+  screen, recent plays (key events for other sports), then win probability, then leaders.
+- **Recent plays fill their column:** up to 18 plays, newest first during the game, as many as fit whole (a play
+  that would be cut in half is left out). For American football the down and distance now sits above the plays.
+- **Spoiler-free:** the note on the left, the window and channels in the middle, past meetings and the venue on the
+  right. The note now says the channels are listed beside it (it said "on the right").
+- Not checked on a TV. The window was 302 dp wide in the corner; in the screenshot test (1920 wide) it is now about
+  600, twice as wide.
+- Gate (local): match centre screenshot test 1/1, now checking the three columns (window between team stats and
+  recent plays, broadcasts right under the window, recent plays above win probability and aligned with it, columns of
+  one width); full app suite 120/120 (1 skipped). Lint sports: 0 errors (one older warning). Screenshots looked at:
+  the match centre in lumen and classic teal.
+
 ## 0.93.0 (2026-12-19): design pass with the Hallmark rules
 
 From the owner: use github.com/nutlope/hallmark to improve the design. Hallmark (MIT, by Together AI) is a design skill
