@@ -249,6 +249,10 @@ object DemoContent {
         "resources":["catalog","stream"],"types":["movie"],"idPrefixes":["tt"],
         "catalogs":[{"type":"movie","id":"links","name":"Link finder","extra":[{"name":"search","isRequired":true}],"extraSupported":["search"]}]}"""
 
+    /** A link add-on (made up) with one 4K Dolby Vision stream for Sintel, for the title page's quality badges. */
+    private const val openLinksManifest = """{"id":"org.magstrem.openlinks","version":"1.0.0","name":"Open Links","description":"Links for screenshots",
+        "resources":["stream"],"types":["movie"],"idPrefixes":["tt"],"catalogs":[]}"""
+
     /** A scraper-style add-on (made up): streams by IMDb id only, no catalogue to search. */
     private const val scraperManifest = """{"id":"org.magstrem.demoscraper","version":"1.0.0","name":"Demo Scraper","description":"Torrent links by IMDb id",
         "resources":["stream"],"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[]}"""
@@ -331,9 +335,14 @@ object DemoContent {
                 val i = (path.removePrefix("movie/").toLongOrNull() ?: return null).minus(9000).toInt().takeIf { it in films.indices } ?: return null
                 val f = films[i]
                 val genres = if (i == 0) """[{"id":16,"name":"Animation"},{"id":14,"name":"Fantasy"}]""" else """[{"id":18,"name":"Drama"}]"""
+                // Sintel has a title logo and streams on a made-up service, for the title page's hero.
+                val extras = if (i != 0) "" else (if (sintelImdb) """
+                    "external_ids":{"imdb_id":"tt9000000"},""" else "") + """
+                    "images":{"logos":[{"file_path":"/sintel-logo.png","iso_639_1":"en","vote_average":5.3}]},
+                    "watch/providers":{"results":{"US":{"flatrate":[{"provider_name":"Lumen Plus","logo_path":"/lumen-plus.png","display_priority":1}]}}},"""
                 """{"id":${tmdbId(i)},"title":"${f.title}","release_date":"${f.year}-03-01","overview":"${f.plot}","runtime":${f.minutes},"genres":$genres,
                     "poster_path":"/poster-$i.jpg","backdrop_path":"/back-$i.jpg","vote_average":${f.rating},"vote_count":900,
-                    "production_companies":[{"id":41077,"name":"Lumen Open Pictures","logo_path":null}],
+                    "production_companies":[{"id":41077,"name":"Lumen Open Pictures","logo_path":null}],$extras
                     "credits":{"cast":[{"id":6193,"name":"Mara Quill","character":"Sintel","profile_path":"/poster-4.jpg"}],"crew":[]}}"""
             }
             path == "person/6193" -> """{"id":6193,"name":"Mara Quill","known_for_department":"Acting","birthday":"1984-05-02","place_of_birth":"Utrecht, Netherlands",
@@ -382,6 +391,9 @@ object DemoContent {
      * chunked with no length, sent at about broadcast pace), for tests that need a channel actually playing.
      */
     @Volatile var serveLive = false
+
+    /** When set, TMDB gives Sintel an IMDb id, so link add-ons are asked for it (the title page hero test). */
+    @Volatile var sintelImdb = false
     private val liveStream: ByteArray by lazy {
         val clip = DemoContent::class.java.getResource("/ts/gop1s.ts")!!.readBytes()
         ByteArray(clip.size * 30).also { b -> repeat(30) { i -> clip.copyInto(b, i * clip.size) } }
@@ -426,6 +438,9 @@ object DemoContent {
                     .body(Buffer().write(ByteArray(4096))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 path == "/player_api.php" -> xtream(request.url.queryParameter("action"), request.url)?.let { ok(it) } ?: MockResponse.Builder().code(404).build()
                 path == "/links/manifest.json" -> ok(linksManifest)
+                path == "/openlinks/manifest.json" -> ok(openLinksManifest)
+                path == "/openlinks/stream/movie/tt9000000.json" -> ok("""{"streams":[{"name":"Open Links\n4K","title":"Sintel 2160p DV Atmos DDP5.1 WEB-DL\n💾 1.2 GB","url":"${baseUrl()}film/night.mp4"}]}""")
+                path.startsWith("/openlinks/stream/") -> ok("""{"streams":[]}""")
                 path == "/scraper/manifest.json" -> ok(scraperManifest)
                 // Debrid-style links by IMDb id: what a scraper set up with a debrid service sends.
                 path == "/scraper/stream/movie/tt7000001.json" -> ok("""{"streams":[

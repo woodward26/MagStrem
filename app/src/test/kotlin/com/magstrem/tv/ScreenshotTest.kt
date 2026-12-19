@@ -124,7 +124,7 @@ class ScreenshotTest {
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
-    @After fun stop() { DemoContent.serveLive = false; DemoContent.promo = false; server.close() }
+    @After fun stop() { DemoContent.serveLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close() }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
     private fun guideToGroups() = repeat(3) { if (focused().startsWith("|@")) { press(Key.Back); Thread.sleep(300); compose.waitForIdle(); System.err.println("GROUPS-BACK focused=" + focused()) } }
@@ -2376,6 +2376,56 @@ class ScreenshotTest {
         shot("37b-new-channel")
         press(Key.Back)
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Or a word in the title").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun `title page hero - the title's logo, where it streams, resume progress and quality badges, in every theme`() {
+        seed()
+        DemoContent.sintelImdb = true
+        runBlocking {
+            vault.setTmdb("3f1e2d4c5b6a7980a8f9", null)
+            settings.setVodLinks(com.magstrem.core.model.VodLinks.ADDONS_FIRST)
+            mediaSources.addAddon(server.url("/openlinks/manifest.json").toString())
+        }
+        waitFor("Live now", 20_000)
+        fun shown(t: String, sub: Boolean = false) = compose.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sintel") and androidx.compose.ui.test.hasClickAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Mark watched", 20_000)
+        // Sintel (14 min) watched to 9 min: Resume with 5 min left. Recorded on its page (from Movies, a film in
+        // progress would play straight from Continue watching), and read again as the page comes back to the front.
+        runBlocking {
+            val films = mediaSources.all().first { it.name == "Demo Films" }
+            val sintel = libraryRepo.item(com.magstrem.core.model.MediaKey(films.id, "movie|demo0"))
+            progressRepo.save(sintel, 9 * 60_000L, 14 * 60_000L, com.magstrem.data.mediaservers.PlaybackState.PROGRESS)
+        }
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        // TMDB's logo for the title stands in for its name, and reads as the name.
+        waitFor("On Lumen Plus", 20_000)
+        val logo = compose.onAllNodes(androidx.compose.ui.test.hasText("Sintel") and androidx.compose.ui.test.hasClickAction().not()).fetchSemanticsNodes()
+            .maxByOrNull { it.boundsInRoot.height }
+        assertWithMessage("the title's logo, about 104 dp tall").that(logo?.boundsInRoot?.height ?: 0f).isGreaterThan(90f)
+        assertThat(shown("Streaming info from JustWatch")).isTrue() // TMDB's streaming data is JustWatch's, credited
+        // The cursor lands on Resume, with what is left and how far in.
+        compose.waitUntil(10_000) { focused().startsWith("Resume") }
+        assertThat(focused()).contains("5 min left")
+        // The add-on link Play picks names a 4K Dolby Vision file with Atmos: badges, and where they come from.
+        waitFor("Dolby Vision", 20_000)
+        assertThat(shown("4K")).isTrue()
+        assertThat(shown("Dolby Atmos")).isTrue()
+        assertThat(shown("5.1")).isTrue()
+        assertThat(shown("Play uses a link from Open Links", sub = true)).isTrue()
+        Thread.sleep(800); compose.waitForIdle()
+        shot("10e-title-hero")
+        for (id in listOf("midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            shot("10e-title-hero-$id")
+        }
+        setThemeWhileRunning("lumen")
     }
 
     @Test fun `profiles - an actor from the cast, filmography with library badges and filters, a title and back, the studio and a genre`() {
