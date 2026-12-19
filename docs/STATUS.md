@@ -80,6 +80,8 @@ logo itself bigger.
 - Gate (local): `TeamCrestCardTest` 2/2; main screens, appearance (six per row), sports hub ×2 screenshot tests 4/4;
   `SpoilerFreeTest` 1/1; `FanViewTest` 6/6; `:core:designsystem` 39/39; `:core:common:test --rerun` 34/34; lint
   designsystem 0 errors, nothing in the changed file. The full app suite was not re-run.
+- Gate (GitHub workflow, run 50439320705, re-run after a Maven Central 429): success. Release APK versionCode 112 /
+  0.91.3, checksum OK, signed v2 + v3 (CN=Mag Stream).
 
 ## 0.91.2 (2026-12-19): adding a TMDB key no longer opens the side menu
 
