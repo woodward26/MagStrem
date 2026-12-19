@@ -214,7 +214,18 @@ data class MediaDetails(
     val genreIds: List<Pair<Long, String>> = emptyList(),
     /** Trailers the metadata provider knows (YouTube); the sources' own are added on the title page. */
     val trailers: List<Trailer> = emptyList(),
+    /** The title's name as artwork (a logo with a clear background), shown in place of the text title. */
+    val logoUrl: String? = null,
+    /** Where it airs or streams: the series' network, else the first subscription service in the viewer's country. */
+    val watchOn: WatchOn? = null,
 )
+
+/**
+ * The network or streaming service a title is on. [wordmark]: the logo is a wordmark on a clear background (a
+ * network's), drawn in the text colour; otherwise it is a square app icon. [fromJustWatch]: the data is JustWatch's
+ * (through TMDB) and has to be credited where it is shown.
+ */
+data class WatchOn(val name: String, val logoUrl: String?, val wordmark: Boolean, val fromJustWatch: Boolean)
 
 /** A title known from the metadata provider (may or may not exist in the user's libraries). */
 data class MetadataTitle(val tmdbId: Long, val isTv: Boolean, val title: String, val year: Int?, val posterUrl: String?)

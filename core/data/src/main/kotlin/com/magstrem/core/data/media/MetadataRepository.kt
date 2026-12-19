@@ -117,7 +117,7 @@ class MetadataRepository @Inject constructor(
         try {
             val isTv = item.type == MediaType.SERIES || item.type == MediaType.SEASON || item.type == MediaType.EPISODE
             val tmdbId = resolveTmdbId(tmdb, item, isTv) ?: return@withContext base
-            val d = cached("tmdb2:${if (isTv) "tv" else "movie"}:$tmdbId:${language()}", DETAILS_TTL, TmdbDetails.serializer().nullable) {
+            val d = cached("tmdb3:${if (isTv) "tv" else "movie"}:$tmdbId:${language()}", DETAILS_TTL, TmdbDetails.serializer().nullable) {
                 tmdb.details(tmdbId, isTv)
             } ?: return@withContext base
             val imdb = item.imdbId ?: d.imdbId
@@ -153,6 +153,10 @@ class MetadataRepository @Inject constructor(
                 studioId = d.studioId,
                 genreIds = if (d.isTv) emptyList() else d.genreList.map { it.id to it.name },
                 trailers = d.videos.map { com.magstrem.core.model.Trailer(it.name, "TMDB", youtubeId = it.key) },
+                logoUrl = d.logoUrl,
+                // A series' own network first (its wordmark), else where it streams in the viewer's country.
+                watchOn = d.network?.let { com.magstrem.core.model.WatchOn(it.name, it.logoUrl, wordmark = true, fromJustWatch = false) }
+                    ?: d.streaming?.let { com.magstrem.core.model.WatchOn(it.name, it.logoUrl, wordmark = false, fromJustWatch = true) },
             )
         } catch (e: MetadataException) {
             Log.w(TAG, "metadata unavailable: ${e.kind}")
