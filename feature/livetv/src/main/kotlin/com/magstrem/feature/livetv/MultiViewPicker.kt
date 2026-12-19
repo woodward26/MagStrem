@@ -190,7 +190,7 @@ internal fun MultiViewPicker(
     Box(
         modifier.fillMaxHeight().fillMaxWidth(0.46f)
             .background(Brush.horizontalGradient(listOf(MagColors.scrim(0.35f), MagColors.Glass)))
-            .border(1.dp, MagColors.Line, RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+            .border(1.dp, MagColors.Line, RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp))
             .padding(top = 24.dp, bottom = 24.dp, start = 16.dp, end = 32.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -362,7 +362,7 @@ private fun PickerTitle(line: String, subline: String, fraction: Float?, opens: 
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     MagFocusSurface(
-        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(8.dp), border = androidx.compose.ui.graphics.Color.Transparent, focusedScale = 1.02f,
+        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(3.dp), border = androidx.compose.ui.graphics.Color.Transparent, focusedScale = 1.02f,
         container = if (focused) MagColors.S2.copy(alpha = 0.8f) else MagColors.S2.copy(alpha = 0.4f),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -382,7 +382,7 @@ private fun PickerGroup(name: String, selected: Boolean, onClick: () -> Unit, mo
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     MagFocusSurface(
-        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.05f,
+        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(4.dp), border = null, focusedScale = 1.05f,
         container = when { focused -> MagColors.S2; selected -> MagColors.Sky.copy(alpha = 0.12f); else -> androidx.compose.ui.graphics.Color.Transparent },
         modifier = modifier.fillMaxWidth().height(40.dp).semantics { this.selected = selected },
     ) {
@@ -398,23 +398,23 @@ private fun PickerChannel(ch: Channel, modifier: Modifier, onClick: () -> Unit) 
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     MagFocusSurface(
-        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(8.dp), border = androidx.compose.ui.graphics.Color.Transparent, focusedScale = 1.02f,
+        onClick = onClick, interactionSource = source, shape = RoundedCornerShape(3.dp), border = androidx.compose.ui.graphics.Color.Transparent, focusedScale = 1.02f,
         container = if (focused) MagColors.S2.copy(alpha = 0.8f) else MagColors.S2.copy(alpha = 0.4f),
         modifier = modifier.fillMaxWidth().height(52.dp),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 ch.number.toString(),
-                Modifier.widthIn(min = 38.dp).background(MagColors.panel(0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
+                Modifier.widthIn(min = 38.dp).background(MagColors.panel(0.7f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
                 textAlign = TextAlign.Center, maxLines = 1, color = MagColors.Text,
                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
             )
-            Box(Modifier.size(28.dp).background(MagColors.panel(0.6f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { ChannelLogo(ch.logoUrl, ch.name, size = 24.dp) }
+            Box(Modifier.size(28.dp).background(MagColors.panel(0.6f), RoundedCornerShape(3.dp)), contentAlignment = Alignment.Center) { ChannelLogo(ch.logoUrl, ch.name, size = 24.dp) }
             Text(ch.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = if (focused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             MultiViewPicking.badges(ch.name).forEach { b ->
                 Text(
                     b, style = MaterialTheme.typography.labelSmall, color = MagColors.OnSky,
-                    modifier = Modifier.background(MagColors.Sky, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    modifier = Modifier.background(MagColors.Sky, RoundedCornerShape(2.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }

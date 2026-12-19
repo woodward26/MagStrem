@@ -778,7 +778,7 @@ private fun androidx.compose.foundation.layout.BoxScope.NoticeLane(
 private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifier) {
     val f = d.fixture
     Column(modifier) {
-        Row(Modifier.testTag("score-bug").clip(RoundedCornerShape(7.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(7.dp)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.testTag("score-bug").clip(RoundedCornerShape(3.dp)).background(MagColors.panel(0.93f)).border(1.dp, MagColors.overlay(0.13f), RoundedCornerShape(3.dp)), verticalAlignment = Alignment.CenterVertically) {
             // Crests either side of "HOME 17 – 14 AWAY": the logo when there is one, else the team's monogram in its colour.
             com.magstrem.core.designsystem.TeamCrest(f.home.abbr(), f.home.badgeUrl, Modifier.padding(start = 8.dp), size = 26.dp, teamColor = f.home.color)
             Text(f.scoreBug(), style = MagType.Score.copy(fontSize = 18.sp), color = MagColors.Text, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
@@ -789,7 +789,7 @@ private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifie
         }
         val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).joinToString("  ·  ")
         if (situation.isNotEmpty()) Text(situation, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text,
-            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.8f)).padding(horizontal = 9.dp, vertical = 3.dp))
+            modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.panel(0.8f)).padding(horizontal = 9.dp, vertical = 3.dp))
     }
 }
 
@@ -831,14 +831,14 @@ private fun TopBar(
     shade: Float = 0.87f, quickInfo: List<String> = emptyList(),
 ) {
     if (ui.channel == null) return
-    // The channel details on a glass card at the top of the picture (Channel details: Top). With Bottom they sit in
-    // the glass sheet with the controls instead (see [ChannelHeader]).
+    // The channel details on a shade falling from the top of the picture (Channel details: Top). With Bottom they sit
+    // with the controls instead (see [ChannelHeader]).
     Box(
         modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(MagColors.scrim(shade * 0.55f), Color.Transparent)))
+            .background(Brush.verticalGradient(0f to MagColors.scrim(minOf(1f, shade * 1.05f)), 0.7f to MagColors.scrim(shade * 0.5f), 1f to Color.Transparent))
             .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 24.dp),
     ) {
-        Box(Modifier.fillMaxWidth().clip(GlassShape).background(MagColors.Glass).border(1.dp, MagColors.Line, GlassShape).padding(horizontal = 22.dp, vertical = 16.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp)) {
             ChannelHeader(ui, player, game, quickInfo)
         }
     }
@@ -846,9 +846,6 @@ private fun TopBar(
 
 /** Height the live stats card needs to sit above the controls' sheet. */
 private val STATS_CARD_ROOM = 230.dp
-
-/** The glass panels' corners. */
-private val GlassShape = RoundedCornerShape(26.dp)
 
 /**
  * The channel and what is on: logo tile, the programme title, LIVE with the channel and its times, the description,
@@ -861,7 +858,7 @@ private fun ChannelHeader(ui: LiveUiState, player: PlayerState, game: com.magstr
     val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
             ChannelLogo(channel.logoUrl, channel.name, size = 42.dp)
         }
         Column(Modifier.weight(1f)) {
@@ -928,7 +925,7 @@ private fun RecIndicator(rec: LiveTapRecorder.Active, modifier: Modifier = Modif
     val elapsed = ((now - rec.startedAt) / 1_000).coerceAtLeast(0)
     val clock = if (elapsed >= 3_600) "%d:%02d:%02d".format(elapsed / 3_600, elapsed / 60 % 60, elapsed % 60) else "%d:%02d".format(elapsed / 60, elapsed % 60)
     Row(
-        modifier.clip(RoundedCornerShape(8.dp)).background(MagColors.scrim(0.78f)).padding(horizontal = 12.dp, vertical = 6.dp)
+        modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.scrim(0.78f)).padding(horizontal = 12.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Recording ${rec.title}, $clock" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -942,7 +939,7 @@ private fun RecIndicator(rec: LiveTapRecorder.Active, modifier: Modifier = Modif
 @Composable
 private fun PlayerLiveBadge() {
     Row(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.Live).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
@@ -1040,7 +1037,7 @@ private fun ChannelList(rows: List<Pair<Triple<Long, String, String>, String?>>,
             val (id, name, detail) = r
             item(key = "c$id") {
                 MagFocusSurface(
-                    onClick = { onWatch(id) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
+                    onClick = { onWatch(id) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().then(if (i == 0 && focus != null) Modifier.focusRequester(focus) else Modifier),
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1078,7 +1075,7 @@ private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: Focus
                             val playing = ch != null && ch.channelId == playingId
                             MagFocusSurface(
                                 onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
-                                shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                                shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
                                 container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
                                 modifier = Modifier.fillMaxWidth().then(if (i == first && focus != null) Modifier.focusRequester(focus) else Modifier),
                             ) {
@@ -1297,14 +1294,14 @@ private fun Hud(
     val channel = ui.channel ?: return
     val now = System.currentTimeMillis()
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    // One glass sheet over the bottom of the picture: the channel details, the timeline and the controls. A light
-    // shade under it keeps the edges readable on bright pictures.
+    // No box over the picture: the channel details, the timeline and the controls stand on a deep shade that rises
+    // from the bottom edge, as the credits of a film would. The picture stays full-bleed above it.
     Box(
         Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, 1f to MagColors.scrim(shade * 0.6f)))
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.28f to MagColors.scrim(shade * 0.62f), 1f to MagColors.scrim(minOf(1f, shade * 1.08f))))
             .padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 26.dp),
     ) {
-        Column(Modifier.fillMaxWidth().clip(GlassShape).background(MagColors.Glass).border(1.dp, MagColors.Line, GlassShape).padding(horizontal = 24.dp, vertical = 18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
             header?.let { it(); Spacer(Modifier.height(14.dp)) }
             if (timeshiftActive && timeshift is com.magstrem.core.data.recording.TimeshiftState.Buffering) {
                 var behind by remember { mutableLongStateOf(behindLiveMs()) }
@@ -1430,7 +1427,7 @@ private fun RecentChannelsRow(
                             // The channel number in a small pill, tabular figures.
                             Text(
                                 c.number.toString(), style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = MagColors.TextPrimary, maxLines = 1,
-                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(MagColors.overlay(0.14f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                                modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.overlay(0.14f)).padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
                         Text(c.name, style = MaterialTheme.typography.titleMedium, color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1455,7 +1452,7 @@ private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, onLon
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.size(width = 180.dp, height = 84.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(4.dp),
         container = MagColors.Glass,
         border = MagColors.Line,
         content = content,

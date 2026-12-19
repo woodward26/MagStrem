@@ -102,7 +102,7 @@ internal fun MarkList(title: String, rows: State<List<String>>, focused: Mutable
             // above the view. By position, the newest is always the top row.
             itemsIndexed(newestFirst) { _, r ->
                 MagFocusSurface(
-                    onClick = {}, shape = RoundedCornerShape(8.dp), border = null, container = MagColors.overlay(0.05f), focusedScale = 1.02f,
+                    onClick = {}, shape = RoundedCornerShape(3.dp), border = null, container = MagColors.overlay(0.05f), focusedScale = 1.02f,
                     modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) focused.value = r.index else if (focused.value == r.index) focused.value = -1 },
                 ) {
                     Text(r.value, Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) // the surface's colour: dark when focused
@@ -128,7 +128,7 @@ internal fun FootballField(game: State<LiveGameState?>, filter: State<TeamFilter
     val measurer = rememberTextMeasurer()
     val description by remember { derivedStateOf { game.value?.football?.let { "Field. ${it.downDistanceText ?: ""} ${it.drive?.description ?: ""}".trim() } ?: "Field" } }
     Box(
-        modifier.clip(RoundedCornerShape(10.dp)).semantics { contentDescription = description }.drawWithCache {
+        modifier.clip(RoundedCornerShape(4.dp)).semantics { contentDescription = description }.drawWithCache {
             val yd = size.width / 120f
             fun x(on: Float) = (10f + on) * yd
             val numbers = listOf(10, 20, 30, 40, 50, 40, 30, 20, 10).map { measurer.measure(it.toString(), TextStyle(color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Bold)) }
@@ -213,7 +213,7 @@ internal fun footballRows(s: FootballSituation?): List<String> = s?.drive?.plays
 internal fun BasketballCourt(game: State<LiveGameState?>, filter: State<TeamFilter>, highlight: State<FieldHighlight>, focused: State<Int>, modifier: Modifier) {
     val description by remember { derivedStateOf { game.value?.basketball?.let { "Shot chart. ${it.shots.size} shots" } ?: "Shot chart" } }
     Box(
-        modifier.clip(RoundedCornerShape(10.dp)).semantics { contentDescription = description }.drawWithCache {
+        modifier.clip(RoundedCornerShape(4.dp)).semantics { contentDescription = description }.drawWithCache {
             val ft = minOf(size.width / 94f, size.height / 50f)
             val left = (size.width - 94f * ft) / 2f; val top = (size.height - 50f * ft) / 2f
             fun p(l: Float, w: Float) = Offset(left + l * ft, top + w * ft)
@@ -369,7 +369,7 @@ internal fun SituationSummary(game: State<LiveGameState?>) {
     val lines by remember { derivedStateOf { game.value?.let { summaryLines(it) }.orEmpty() } }
     if (lines.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         lines.forEachIndexed { i, t ->

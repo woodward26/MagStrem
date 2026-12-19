@@ -243,7 +243,7 @@ fun FanViewContent(
 /** Shown in place of the panels while live stats cannot be shown; focusable so the remote can reach it and come back. */
 @Composable
 private fun UnavailableNotice(modifier: Modifier) {
-    MagFocusSurface(onClick = {}, shape = RoundedCornerShape(12.dp), border = MagColors.overlay(0.12f), container = MagColors.overlay(0.06f), focusedScale = 1f, modifier = modifier) {
+    MagFocusSurface(onClick = {}, shape = RoundedCornerShape(4.dp), border = MagColors.overlay(0.12f), container = MagColors.overlay(0.06f), focusedScale = 1f, modifier = modifier) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Live stats temporarily unavailable", style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
             Text("The picture keeps playing. Fan View tries again every few seconds.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = androidx.tv.material3.LocalContentColor.current.copy(alpha = 0.75f))
@@ -306,7 +306,7 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
     val f = g.fixture
     val paints = teamPaints(g)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).border(1.dp, MagColors.overlay(0.12f), RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).border(1.dp, MagColors.overlay(0.12f), RoundedCornerShape(4.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -360,7 +360,7 @@ internal fun teamAbbr(team: Team): String =
 private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>, highlight: State<FieldHighlight>, modifier: Modifier) {
     val description by remember { derivedStateOf { game.value?.baseball?.let { "Field. ${it.runnersLabel}. ${it.battedBalls.size} balls in play" } ?: "Field" } }
     Box(
-        modifier.clip(RoundedCornerShape(12.dp)).semantics { contentDescription = description }
+        modifier.clip(RoundedCornerShape(4.dp)).semantics { contentDescription = description }
             .drawWithCache {
                 val home = Offset(size.width / 2f, size.height * 0.93f)
                 // Units of the spray chart to pixels: 440 ft of depth fills the height.
@@ -439,7 +439,7 @@ private fun BaseballField(game: State<LiveGameState?>, filter: State<TeamFilter>
             listOf("B", "S", "O").forEach { Text(it, Modifier.height(14.dp), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, lineHeight = 14.sp), color = Color.White) }
         }
         // Legend (static text, drawn once).
-        Column(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 3.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 3.dp)) {
             LegendRow(Color.White, "Hit"); LegendRow(SportsPalette.Out, "Out"); LegendRow(MagColors.Amber, "Home run")
         }
     }
@@ -481,7 +481,7 @@ private fun FieldChips(game: State<LiveGameState?>, highlight: MutableState<Fiel
 private fun MatchupCard(game: State<LiveGameState?>) {
     val s = game.value?.baseball ?: return
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).border(1.dp, MagColors.overlay(0.12f), RoundedCornerShape(12.dp)).padding(8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).border(1.dp, MagColors.overlay(0.12f), RoundedCornerShape(4.dp)).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         StrikeZone(game, Modifier.width(78.dp).height(86.dp))
@@ -505,7 +505,7 @@ private fun MatchupLine(role: String, name: String, line: String, roleColor: Col
 @Composable
 private fun StrikeZone(game: State<LiveGameState?>, modifier: Modifier) {
     Box(
-        modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.35f)).drawBehind {
+        modifier.clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = 0.35f)).drawBehind {
             val z = FieldGeometry.STRIKE_ZONE
             // Show the zone with a margin of one zone width either side and half a height above and below.
             val zw = z[2] - z[0]; val zh = z[3] - z[1]
@@ -547,7 +547,7 @@ private fun GameCard(game: State<LiveGameState?>, modifier: Modifier) {
         Text("Game", style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp), color = MagColors.Mute)
         val s = game.value?.baseball
         if (s != null) Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text("B ${s.balls} · S ${s.strikes} · O ${s.outs}   ${s.inningLabel}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
@@ -577,7 +577,7 @@ private fun WinProbability(game: State<LiveGameState?>) {
     val logos by remember { derivedStateOf { game.value?.awayLogoUrl to game.value?.homeLogoUrl } }
     val awayColor = paints.away.fill; val homeColor = paints.home.fill
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -589,7 +589,7 @@ private fun WinProbability(game: State<LiveGameState?>) {
         }
         Box(
             // A faint outline keeps a dark team's share of the bar visible on the panel.
-            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).border(1.dp, MagColors.overlay(0.18f), RoundedCornerShape(4.dp)).drawBehind {
+            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(2.dp)).border(1.dp, MagColors.overlay(0.18f), RoundedCornerShape(2.dp)).drawBehind {
                 val awayShare = 1f - home.value
                 drawRect(awayColor, size = Size(size.width * awayShare, size.height))
                 drawRect(homeColor, topLeft = Offset(size.width * awayShare, 0f), size = Size(size.width * (1f - awayShare), size.height))
@@ -613,7 +613,7 @@ private fun PlayersList(game: State<LiveGameState?>, players: State<List<PlayerS
         if (shown.isEmpty()) Text("No player lines published yet", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(shown, key = { "${it.side}|${it.pitcher}|${it.name}" }) { p ->
-                MagFocusSurface(onClick = {}, shape = RoundedCornerShape(10.dp), border = null, container = MagColors.overlay(0.05f), focusedScale = 1.02f, modifier = Modifier.fillMaxWidth()) {
+                MagFocusSurface(onClick = {}, shape = RoundedCornerShape(4.dp), border = null, container = MagColors.overlay(0.05f), focusedScale = 1.02f, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val paint = paints.of(p.side)
                         Box(

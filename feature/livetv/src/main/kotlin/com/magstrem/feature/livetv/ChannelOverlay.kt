@@ -335,7 +335,7 @@ internal fun ChannelOverlay(
                         if (showMultiView) item(key = "multiview", contentType = "action") {
                             val n = minOf(multiViewSlots, page.entries.size)
                             MagFocusSurface(
-                                onClick = { onMultiView(page.entries.take(n).map { it.primary.id }) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                                onClick = { onMultiView(page.entries.take(n).map { it.primary.id }) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
                                 container = MagColors.Sky.copy(alpha = 0.10f), modifier = Modifier.fillMaxWidth().height(44.dp),
                             ) {
                                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -439,7 +439,7 @@ private fun VersionsFlyout(entry: LogicalChannel, playingId: Long?, onPick: (Cha
             Tag("Versions of ${entry.primary.name}")
             entry.variants.forEachIndexed { i, v ->
                 MagFocusSurface(
-                    onClick = { onPick(v) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                    onClick = { onPick(v) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
                     container = if (v.id == playingId) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().height(40.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Down) cancelFocusChange() } },
@@ -466,7 +466,7 @@ private fun GroupLine(g: ChannelGroupRow, shown: Boolean, playing: Boolean, modi
     // Focused: glass fill, 12 dp corners, 1.05 lift (graphics layer, in MagFocusSurface) and an accent bar on the left
     // edge; idle: no fill and secondary text, except the group shown, which keeps a faint accent wash.
     MagFocusSurface(
-        onClick = onClick, shape = RoundedCornerShape(12.dp), border = null, focusedScale = 1.05f, interactionSource = source,
+        onClick = onClick, shape = RoundedCornerShape(4.dp), border = null, focusedScale = 1.05f, interactionSource = source,
         container = when { isFocused -> MagColors.Glass; shown -> MagColors.Sky.copy(alpha = 0.12f); else -> Color.Transparent },
         modifier = modifier.fillMaxWidth().height(48.dp).semantics { selected = shown },
     ) {
@@ -522,7 +522,7 @@ private fun ChannelLine(
     // Every row sits on a faint elevated card (40 %), 80 % when focused, with the theme's focus ring and a 1.02 lift
     // (graphics layer). The channel playing keeps an accent bar on the left and a dot.
     MagFocusSurface(
-        onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(8.dp), border = Color.Transparent, focusedScale = 1.02f, interactionSource = source,
+        onClick = onClick, onLongClick = onLongClick, shape = RoundedCornerShape(3.dp), border = Color.Transparent, focusedScale = 1.02f, interactionSource = source,
         container = when {
             isFocused -> MagColors.S2.copy(alpha = 0.8f)
             playing -> MagColors.Sky.copy(alpha = 0.14f)
@@ -539,12 +539,12 @@ private fun ChannelLine(
             // The number in a small dark pill, monospaced so numbers line up down the list.
             Text(
                 ch.number.toString(),
-                Modifier.widthIn(min = 44.dp).background(MagColors.panel(0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier.widthIn(min = 44.dp).background(MagColors.panel(0.7f), RoundedCornerShape(3.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 textAlign = TextAlign.Center, maxLines = 1, color = MagColors.Text,
                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
             )
             if (density != com.magstrem.core.model.ChannelRowDensity.COMPACT) {
-                Box(Modifier.size(28.dp).background(MagColors.panel(0.6f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(28.dp).background(MagColors.panel(0.6f), RoundedCornerShape(3.dp)), contentAlignment = Alignment.Center) {
                     ChannelLogo(ch.logoUrl, ch.name, size = 24.dp)
                 }
             }
@@ -584,7 +584,7 @@ private fun ChannelLine(
 @Composable
 private fun NoGuideData(placeholder: EpgProgramme?, fmt: DateFormat) {
     Row(
-        Modifier.fillMaxWidth().background(MagColors.overlay(0.06f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(MagColors.overlay(0.06f), RoundedCornerShape(3.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(MagIcons.Guide, contentDescription = null, modifier = Modifier.size(18.dp), tint = MagColors.Mute)
@@ -615,7 +615,7 @@ private val SAFE_SIDE = 48.dp
 private fun MicroBadge(text: String) {
     Text(
         text, style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = if (com.magstrem.core.designsystem.LocalMagFocused.current) MagColors.FocusMute else MagColors.TextSecondary,
-        modifier = Modifier.background(MagColors.overlay(0.12f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
+        modifier = Modifier.background(MagColors.overlay(0.12f), RoundedCornerShape(2.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
     )
 }
 
@@ -631,7 +631,7 @@ private fun QuickActions(ch: Channel, onPick: (QuickAction) -> Unit, onDismiss: 
             Text(ch.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
             actions.forEachIndexed { i, a ->
                 MagFocusSurface(
-                    onClick = { onPick(a) }, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
+                    onClick = { onPick(a) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
                     modifier = Modifier.fillMaxWidth().height(40.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .focusProperties { onExit = { if (requestedFocusDirection != FocusDirection.Up && requestedFocusDirection != FocusDirection.Down) cancelFocusChange() } },
                 ) {

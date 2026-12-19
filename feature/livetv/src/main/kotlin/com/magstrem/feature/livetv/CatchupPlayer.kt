@@ -528,12 +528,12 @@ private fun ArchiveHud(
                     // Amber: not live. The delay badge says how far behind the channel as it airs.
                     Text(
                         "CATCH-UP", style = MagType.Badge.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = Color.Black,
-                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(MagColors.Amber).padding(horizontal = 8.dp, vertical = 3.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Amber).padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                     behind?.let {
                         Text(
                             it, style = MagType.Badge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = MagColors.Amber,
-                            modifier = Modifier.border(1.dp, MagColors.Amber.copy(alpha = 0.7f), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.border(1.dp, MagColors.Amber.copy(alpha = 0.7f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
                     Text(ui.versionLabel ?: ui.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1)
@@ -622,7 +622,7 @@ private fun ArchiveBar(t: ArchiveTimeline, clock: StateFlow<Long>, scrubTargetMs
                     val p = m.measure(c.copy(minWidth = 0))
                     val cx = (width.toPx() * f).toInt()
                     layout(p.width, p.height) { p.place((cx - p.width / 2).coerceIn(0, (width.toPx().toInt() - p.width).coerceAtLeast(0)), 0) }
-                }.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 2.dp),
+                }.clip(RoundedCornerShape(3.dp)).background(Color.White).padding(horizontal = 8.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = Color.Black, maxLines = 1,
             )
         }

@@ -591,8 +591,8 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                                     else -> false
                                 }
                             }
-                            .border(if (i == s.audioWindow && w.content != null) 2.dp else 0.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
-                        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+                            .border(if (i == s.audioWindow && w.content != null) 2.dp else 0.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(3.dp)),
+                        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(3.dp)),
                         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
                             containerColor = if (w.content == null) MagColors.Surface else Color.Transparent,
                             focusedContainerColor = if (w.content == null) MagColors.SurfaceRaised else Color.Transparent,
@@ -606,11 +606,11 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                             if (w.content == null) Text("+ Add a channel or film", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
                             else if (w.opening != 0L) Text(
                                 "Finding a link for ${w.content.name}…", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                             else if (focused == i) {
                                 Row(
-                                    Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     if (i == s.audioWindow) androidx.tv.material3.Icon(MagIcons.Speaker, contentDescription = "Sound on", tint = MagColors.Text, modifier = Modifier.size(16.dp))
