@@ -7,6 +7,32 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.91.3 (2026-12-19): team logos big, with nothing behind them
+
+From the owner (photo of Home's Live now cards): the team logos are still too small; no pill behind them, make the
+logo itself bigger.
+
+- **Cause of the pill:** the crest was a circle drawn in whatever box the card had left. On a short card that box was
+  wider than tall, so the circle became a grey pill with a small logo inside it.
+- **Logos alone:** a team logo is now drawn on its own, with no disc or pill behind it, and always square: it shrinks
+  evenly in a small space instead of being squashed. Teams without a logo keep their abbreviation on a coloured disc.
+  This applies everywhere crests appear (Home cards, score cards, the scoreboard beside the game, the match centre,
+  the player's score pill).
+- **Game cards on Home** (Live now, Your teams): the logos take all the height above the title, up to 64 dp. LIVE and
+  the channel name moved down beside the details line, so the badge row's height goes to the logos: on the default
+  four-per-row card they are about 56–62 dp (were at most 36 dp, and about 22 dp on short cards). Six per row: about
+  34 dp, still square.
+- Dark logos have no light disc behind them any more, so a mostly black logo can be hard to see on the dark card; the
+  owner asked for no background. Not tested on a TV.
+- 0.91.2's build was replaced by this one before it finished (pushing to main cancels the running build), so 0.91.3
+  carries both fixes.
+- Tests: new `TeamCrestCardTest`, with logo images drawn by the test (the recorded sports feeds point at logo hosts
+  tests cannot reach): a logo crest is square, the size asked, and its corners show what is behind it (no disc); the
+  logo on a four-per-row card is at least 52 dp tall; game cards focused and not, in all six themes, read.
+- Gate (local): `TeamCrestCardTest` 2/2; main screens, appearance (six per row), sports hub ×2 screenshot tests 4/4;
+  `SpoilerFreeTest` 1/1; `FanViewTest` 6/6; `:core:designsystem` 39/39; `:core:common:test --rerun` 34/34; lint
+  designsystem 0 errors, nothing in the changed file. The full app suite was not re-run.
+
 ## 0.91.2 (2026-12-19): adding a TMDB key no longer opens the side menu
 
 From the owner: in Settings → API keys & scrobbling, OK on "Add the TMDB key from your phone" opened the side menu
