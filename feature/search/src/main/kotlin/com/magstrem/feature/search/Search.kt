@@ -231,7 +231,7 @@ fun SearchScreen(
                             val p = hit.programme
                             val now = System.currentTimeMillis()
                             com.magstrem.core.designsystem.WideCard(
-                                title = p.title, subtitle = "${hit.channelName} · until ${fmt.format(Date(p.stopMillis))}",
+                                title = p.title, subtitle = "${hit.channelName}\u2003until ${fmt.format(Date(p.stopMillis))}",
                                 onClick = { onPlay(hit.channelId) }, live = true, source = hit.channelNumber.takeIf { it > 0 }?.toString(),
                                 logoUrl = hit.logoUrl,
                                 progress = ((now - p.startMillis).toFloat() / (p.stopMillis - p.startMillis).coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -300,7 +300,7 @@ private fun ProgrammeRow(hit: ProgrammeHit, time: String, onClick: () -> Unit, b
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(hit.programme.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${hit.channelName} · $time",
+                "${hit.channelName}\u2003$time",
                 style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

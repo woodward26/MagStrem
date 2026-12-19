@@ -10,7 +10,7 @@ class MediaFilterTest {
     private val results = listOf(
         MediaItem(MediaKey(1, "m1"), MediaType.MOVIE, "Heat"),
         MediaItem(MediaKey(1, "s1"), MediaType.SERIES, "Heat Wave"),
-        MediaItem(MediaKey(2, "e1"), MediaType.EPISODE, "Heat Wave · Pilot"),
+        MediaItem(MediaKey(2, "e1"), MediaType.EPISODE, "Heat Wave\u2003Pilot"),
         MediaItem(MediaKey(2, "v1"), MediaType.VIDEO, "heat.mkv"),
     )
 
