@@ -46,6 +46,8 @@ object MagIcons {
     val History = outline("history", "M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v4h4M12 7.5V12l3 2")
     val Star = outline("star", "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.9z")
     val Info = outline("info", circle(12f, 12f, 9f), "M12 11v6M12 7.5h.01")
+    val Plus = outline("plus", "M12 5v14M5 12h14")
+    val Check = outline("check", "M5 12.5l4.5 4.5L19 7")
     /** A power symbol: Exit in the side menu. */
     val Power = outline("power", "M12 3v8", "M7.05 6.05a7 7 0 1 0 9.9 0")
     val Pause = outline("pause", filled = listOf("M6 5h4v14H6zM14 5h4v14h-4z"))
