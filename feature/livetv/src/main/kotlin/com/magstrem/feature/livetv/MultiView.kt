@@ -1,6 +1,7 @@
 package com.magstrem.feature.livetv
 
 import com.magstrem.core.designsystem.tvRowGroup
+import com.magstrem.core.designsystem.requestWhenReady
 import androidx.activity.compose.BackHandler
 import com.magstrem.core.designsystem.onBackKey
 import androidx.compose.foundation.background
@@ -555,17 +556,31 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
     // Focus goes back to the window last on (after the picker or a window's menu closes).
     fun focusWindow() { runCatching { cellFocus.getOrNull(focused.coerceAtMost(cellFocus.lastIndex))?.requestFocus() } }
     fun closePicker() { picking = null; viewModel.closeBrowse() }
+    // The buttons (Layout, Refresh live, Exit) sit in a bar over the top of the windows. Floating inside a window's area,
+    // the remote could never reach them (nothing lies "above" the top windows), so the bar opens on demand: Up from a
+    // window in the top row, or the remote's Menu key, opens it with the cursor on Layout; Down or Back closes it and
+    // the cursor returns to the window. It also shows for a few seconds on opening MultiView, so it is found.
+    var barOpen by remember { mutableStateOf(false) }
+    var barPeek by remember { mutableStateOf(true) }
+    var barHadFocus by remember { mutableStateOf(false) }
+    val barFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(BAR_PEEK_MS); barPeek = false }
+    LaunchedEffect(barOpen) { if (barOpen) barFocus.requestWhenReady() }
+    fun closeBar() { barOpen = false; barPeek = false; focusWindow() }
     // Back closes one layer at a time, on the key path ahead of navigation (see BackKey.kt): an opened series first.
     fun onBack(): Boolean {
         when {
             picking != null -> if (!viewModel.browseUp()) closePicker()
             actionsFor != null -> actionsFor = null
+            barOpen -> closeBar()
             else -> onExit()
         }
         return true
     }
     BackHandler { onBack() }
-    LaunchedEffect(s.windows.size) { focusWindow() }
+    // A new layout can add or remove windows: the cursor goes to a window, unless it is on the bar (Layout pressed again
+    // and again, watching the windows change under it).
+    LaunchedEffect(s.windows.size) { if (!barOpen) focusWindow() }
     // Closing the picker (pick, Left, Back) or a window's menu gives focus back to that window.
     LaunchedEffect(picking, actionsFor) { if (picking == null && actionsFor == null) focusWindow() }
     Box(Modifier.fillMaxSize().background(Color.Black).onBackKey(::onBack)) {
@@ -573,6 +588,8 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
             val cells = s.layout.cells()
             s.windows.forEachIndexed { i, w ->
                 val cell = cells.getOrNull(i) ?: return@forEachIndexed
+                // The highest windows (side by side sit mid-screen, so not only those at the very top).
+                val topRow = cell.y <= cells.take(s.windows.size).minOf { it.y } + 0.01f
                 Box(Modifier.offset(maxWidth * cell.x, maxHeight * cell.y).size(maxWidth * cell.w, maxHeight * cell.h).padding(2.dp)) {
                     w.controller?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize(), overlay = s.layout == MultiViewLayout.PIP_2 && i == 1) }
                     val accent = LocalMagAccent.current.color
@@ -583,7 +600,8 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                             .onFocusChanged { if (it.isFocused) focused = i }
                             // A film or episode answers the remote's play keys while its window has focus.
                             .onPreviewKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown || w.item == null) false
+                                if (e.type == KeyEventType.KeyDown && ((e.key == Key.DirectionUp && topRow) || e.key == Key.Menu)) { barOpen = true; true }
+                                else if (e.type != KeyEventType.KeyDown || w.item == null) false
                                 else when (e.key) {
                                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { viewModel.togglePause(i); true }
                                     Key.MediaFastForward -> { viewModel.seekBy(i, MultiViewTitles.SEEK_STEP_MS); true }
@@ -603,12 +621,19 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
                     ) {
                         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = if (w.content == null) Arrangement.Center else Arrangement.Bottom, horizontalAlignment = if (w.content == null) Alignment.CenterHorizontally else Alignment.Start) {
-                            if (w.content == null) Text("+ Add a channel or film", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                            if (w.content == null) {
+                                Text("+ Add a channel or film", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+                                if (focused == i && topRow && !barOpen) Text(BAR_HINT, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 6.dp))
+                            }
                             else if (w.opening != 0L) Text(
                                 "Finding a link for ${w.content.name}…", style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                             else if (focused == i) {
+                                if (topRow && !barOpen) Text(
+                                    BAR_HINT, style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(bottom = 6.dp).background(MagColors.scrim(0.67f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
                                 Row(
                                     Modifier.background(MagColors.scrim(0.67f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -630,12 +655,21 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                 }
             }
         }
-        // The window buttons give way to the picker (it covers that corner).
-        if (picking == null) Row(Modifier.tvRowGroup().align(Alignment.TopEnd).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MagButton("Layout: ${s.layout.label}", viewModel::cycleLayout)
+        // The bar of buttons, top centre on a dark band so it reads over any picture. It gives way to the picker and a
+        // window's menu.
+        if (picking == null && actionsFor == null && (barOpen || barPeek)) Row(
+            Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+                .background(MagColors.scrim(0.8f), RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)
+                .onFocusChanged { f -> if (f.hasFocus) barHadFocus = true else if (barHadFocus) { barHadFocus = false; barOpen = false; barPeek = false } }
+                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) { closeBar(); true } else false }
+                .tvRowGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MagButton("Layout: ${s.layout.label}", viewModel::cycleLayout, Modifier.focusRequester(barFocus))
             // Live windows reconnect; films and episodes are not touched.
             if (s.windows.any { it.content is WindowContent.Live }) MagButton("Refresh live", { viewModel.refreshLive() })
             MagButton("Exit", onExit)
+            if (!barOpen) Text(BAR_HINT, style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
         }
         picking?.let { index ->
             MultiViewPicker(
@@ -688,6 +722,12 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
         }
     }
 }
+
+/** How the bar of buttons is reached, shown on a focused top-row window (and on the bar while it shows by itself). */
+private const val BAR_HINT = "Up: layout, refresh, exit"
+
+/** How long the bar shows by itself when MultiView opens, so the viewer sees it exists. */
+private const val BAR_PEEK_MS = 6_000L
 
 /** A film or episode in the window menu: how far through it is, then −10 s, Pause / Play and +10 s. */
 @Composable
