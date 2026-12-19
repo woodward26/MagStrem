@@ -99,7 +99,7 @@ class FanViewTest {
     @Test fun `the panels show the game, and ten pitches redraw them without recomposing the picture`() {
         content()
         compose.waitForIdle()
-        listOf("WIN PROBABILITY", "PITCHING", "AT BAT", "M. Fried", "Players", "Jahmai Jones", "Bot 6th", "Hit", "Home run").forEach { assertThat(shown(it)).isTrue() }
+        listOf("Win probability", "Pitching", "At bat", "M. Fried", "Players", "Jahmai Jones", "Bot 6th", "Hit", "Home run").forEach { assertThat(shown(it)).isTrue() }
         val before = videoCompositions
         for (step in 1..10) {
             state.value = mock.state(step)
@@ -109,7 +109,7 @@ class FanViewTest {
         assertThat(videoCompositions).isEqualTo(before) // the picture was never recomposed by the stats
         // The panels did follow: the count after ten pitches (two at-bats).
         val s = mock.state(10).baseball!!
-        assertThat(shown("${s.balls}-${s.strikes} · ${s.outs} out")).isTrue()
+        assertThat(shown("${s.balls}-${s.strikes}\u2003${s.outs} out")).isTrue()
         File("build/screenshots").mkdirs()
         compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/40-fan-view-split.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
@@ -178,10 +178,10 @@ class FanViewTest {
 
     @Test fun `American football - the drive on the field, its chips and its snaps reachable by remote, video untouched`() {
         state.value = football(5)
-        players.value = listOf(PlayerStat("Patrick Mahomes", TeamSide.HOME, "QB", "C/ATT 12/18 · 140 YDS · 1 TD"))
+        players.value = listOf(PlayerStat("Patrick Mahomes", TeamSide.HOME, "QB", "C/ATT 12/18\u2003140 YDS\u20031 TD"))
         content()
         compose.waitForIdle()
-        listOf("Q3 8:12", "2nd & 4 at KC 35", "To gain: KC 39", "KC drive: 5 plays, 10 yards", "Last snap", "THIS DRIVE", "Snap 5 for -2 yards", "Earlier: NYJ Field Goal, KC Touchdown", "Patrick Mahomes")
+        listOf("Q3 8:12", "2nd & 4 at KC 35", "To gain: KC 39", "KC drive: 5 plays, 10 yards", "Last snap", "This drive", "Snap 5 for -2 yards", "Earlier: NYJ Field Goal, KC Touchdown", "Patrick Mahomes")
             .forEach { assertThat(shown(it)).isTrue() }
         val before = videoCompositions
         for (n in 6..15) { state.value = football(n); compose.waitForIdle() }
@@ -208,11 +208,11 @@ class FanViewTest {
             Shot(25f + (r * kotlin.math.sin(a)).toFloat(), (r * kotlin.math.cos(a)).toFloat(), i % 4 != 1, if (three) 3 else 2, side, "Player $i", "Player $i ${if (i % 4 != 1) "makes" else "misses"} a shot")
         }
         state.value = LiveGameState(fixture(Sport.BASKETBALL, "NBA", det, lal, 98, 101), basketball = BasketballSituation(4, "4:48", shots))
-        players.value = listOf(PlayerStat("Austin Reaves", TeamSide.AWAY, "G", "PTS 34 · REB 5 · AST 3 · FG 13-25"))
+        players.value = listOf(PlayerStat("Austin Reaves", TeamSide.AWAY, "G", "PTS 34\u2003REB 5\u2003AST 3\u2003FG 13-25"))
         content()
         compose.waitForIdle()
         val made = { side: TeamSide -> shots.filter { it.side == side }.let { "${it.count { s -> s.made }}/${it.size}" } }
-        listOf("Q4 4:48", "LAL FG ${made(TeamSide.AWAY)} · DET FG ${made(TeamSide.HOME)}", "3PT", "Last: Player 39", "SHOTS", "Player 39 makes a shot", "FG LAL", "Austin Reaves")
+        listOf("Q4 4:48", "LAL FG ${made(TeamSide.AWAY)}\u2003DET FG ${made(TeamSide.HOME)}", "3PT", "Last: Player 39", "Shots", "Player 39 makes a shot", "FG LAL", "Austin Reaves")
             .forEach { assertThat(shown(it)).isTrue() }
         compose.runOnIdle { sideFocus.requestFocus() }
         compose.waitForIdle()
@@ -234,7 +234,7 @@ class FanViewTest {
         players.value = emptyList()
         content()
         compose.waitForIdle()
-        listOf("P3 9:11", "Shots TB ${h.onGoal(TeamSide.AWAY)} · WPG ${h.onGoal(TeamSide.HOME)}", "Goals (6)", "Power Play", "Last: Skater 29", "Skater 29 goal", "Shots on goal")
+        listOf("P3 9:11", "Shots TB ${h.onGoal(TeamSide.AWAY)}\u2003WPG ${h.onGoal(TeamSide.HOME)}", "Goals (6)", "Power Play", "Last: Skater 29", "Skater 29 goal", "Shots on goal")
             .forEach { assertThat(shown(it)).isTrue() }
         File("build/screenshots").mkdirs()
         compose.onRoot().captureToImage().asAndroidBitmap().let { b -> File("build/screenshots/46-fan-view-hockey.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
@@ -251,7 +251,7 @@ class FanViewTest {
             }
         }
         compose.waitForIdle()
-        assertThat(shown("PITCHING")).isTrue()
+        assertThat(shown("Pitching")).isTrue()
         val before = videoCompositions
         // The source stops answering (or answers in a shape the app cannot read): no half-filled widgets.
         unavailable.value = true
@@ -259,7 +259,7 @@ class FanViewTest {
         players.value = emptyList()
         compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Live stats temporarily unavailable").fetchSemanticsNodes()).hasSize(2)
-        listOf("PITCHING", "Players", "WIN PROBABILITY", "Loading").forEach { assertThat(shown(it)).isFalse() }
+        listOf("Pitching", "Players", "Win probability", "Loading").forEach { assertThat(shown(it)).isFalse() }
         // The remote can still go into the panel and back.
         compose.runOnIdle { sideFocus.requestFocus() }
         compose.waitForIdle()
@@ -271,7 +271,7 @@ class FanViewTest {
         // A good answer again: the panels return.
         state.value = mock.state(3); players.value = mock.players(3); unavailable.value = false
         compose.waitForIdle()
-        assertThat(shown("PITCHING")).isTrue()
+        assertThat(shown("Pitching")).isTrue()
         assertThat(videoCompositions).isEqualTo(before)
     }
 

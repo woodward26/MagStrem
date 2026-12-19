@@ -182,7 +182,7 @@ private fun RailRow(label: String, icon: ImageVector, current: Boolean, onClick:
             Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = tint)
             Text(
                 label.uppercase(), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                style = MagType.Section.copy(fontSize = 20.sp, lineHeight = 22.sp, letterSpacing = 0.06.em, fontWeight = if (focused || current) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold),
+                style = MagType.Section.copy(fontSize = 20.sp, lineHeight = 22.sp, letterSpacing = 0.03.em, fontWeight = if (focused || current) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold),
                 color = tint, modifier = Modifier.clearAndSetSemantics { },
             )
         }

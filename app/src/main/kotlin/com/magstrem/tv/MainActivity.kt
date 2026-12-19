@@ -922,7 +922,7 @@ private fun MagStremApp(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Your team", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
                     Text(sa.message, style = MaterialTheme.typography.titleLarge)
-                    Text("Press OK for the match · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    Text("Press OK for the match. Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                 }
             }
         }
@@ -934,7 +934,7 @@ private fun MagStremApp(
                     Text("MagStrem closed unexpectedly", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
                     Text("Resume last playback?", style = MaterialTheme.typography.titleLarge)
                     if (offer.second.isNotBlank()) Text(offer.second, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                    Text("Press OK to watch · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    Text("Press OK to watch. Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                 }
             }
         }
@@ -949,7 +949,7 @@ private fun MagStremApp(
                     Text("Starting soon", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
                     Text(a.title, style = MaterialTheme.typography.titleLarge)
                     Text(a.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                    Text("Press OK to watch · Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    Text("Press OK to watch. Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                 }
             }
         }

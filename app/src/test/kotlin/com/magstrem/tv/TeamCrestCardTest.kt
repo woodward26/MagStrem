@@ -84,11 +84,11 @@ class TeamCrestCardTest {
                     for (density in listOf(HomeRowDensity.FOUR_UP, HomeRowDensity.SIX_UP)) {
                         CompositionLocalProvider(LocalShelfWidth provides shelf, LocalHomeRowDensity provides density) {
                             Row(horizontalArrangement = Arrangement.spacedBy(ShelfSizing.Gap)) {
-                                WideCard("Chiefs v Broncos", "NFL · Q3 10:42 · 14 – 7", {}, live = true, source = "ESPN",
+                                WideCard("Chiefs v Broncos", "NFL\u2003Q3 10:42\u200314 – 7", {}, live = true, source = "ESPN",
                                     crests = CardCrest("KC", red) to CardCrest("DEN", blue), modifier = Modifier.testTag("card-$density"))
-                                WideCard("Arsenal v Chelsea", "Premier League · 63'", {}, live = true, source = "Sky Sports Main Event",
+                                WideCard("Arsenal v Chelsea", "Premier League\u200363'", {}, live = true, source = "Sky Sports Main Event",
                                     crests = CardCrest("ARS", null) to CardCrest("CHE", null))
-                                WideCard("Lakers v Celtics", "NBA · 7:30 PM", {}, crests = CardCrest("LAL", red) to CardCrest("BOS", null))
+                                WideCard("Lakers v Celtics", "NBA\u20037:30 PM", {}, crests = CardCrest("LAL", red) to CardCrest("BOS", null))
                             }
                         }
                     }
@@ -136,9 +136,9 @@ class TeamCrestCardTest {
             MagStremTheme {
                 CompositionLocalProvider(LocalShelfWidth provides 936.dp, LocalHomeRowDensity provides HomeRowDensity.FOUR_UP) {
                     Row(Modifier.background(com.magstrem.core.designsystem.MagColors.Background).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(ShelfSizing.Gap)) {
-                        WideCard("Chiefs v Broncos", "NFL · Q3 10:42 · 14 – 7", {}, live = true, source = "ESPN",
+                        WideCard("Chiefs v Broncos", "NFL\u2003Q3 10:42\u200314 – 7", {}, live = true, source = "ESPN",
                             crests = CardCrest("KC", red) to CardCrest("DEN", null), modifier = Modifier.focusRequester(focus))
-                        WideCard("Arsenal v Chelsea", "Premier League · 63'", {}, live = true, source = "Sky Sports",
+                        WideCard("Arsenal v Chelsea", "Premier League\u200363'", {}, live = true, source = "Sky Sports",
                             crests = CardCrest("ARS", red) to CardCrest("CHE", null))
                     }
                 }

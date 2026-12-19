@@ -504,7 +504,7 @@ class ScreenshotTest {
         System.err.println("FOCUSED after seed: " + focused())
         shot("01-home")
         // Billboard: Right past the last button of each live-game slide reaches the artwork slide.
-        repeat(12) { if (compose.onAllNodesWithText("On now ·", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty()) press(Key.DirectionRight) }
+        repeat(12) { if (compose.onAllNodesWithText("On now").fetchSemanticsNodes().isEmpty()) press(Key.DirectionRight) }
         Thread.sleep(1500); compose.waitForIdle()
         System.err.println("FOCUSED on artwork slide: " + focused())
         shot("01b-home-artwork")
@@ -537,7 +537,7 @@ class ScreenshotTest {
         fun groupsWidth() = compose.onAllNodesWithText("All channels").fetchSemanticsNodes().maxOfOrNull { it.boundsInRoot.width } ?: 0f
         Thread.sleep(600); compose.waitForIdle()
         check(groupsWidth() < 1f) { "the groups column should fold away in the grid, width ${groupsWidth()}" }
-        assertThat(compose.onAllNodesWithText("  ·  ", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("\u2003", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03c-guide-groups-folded")
         // ESPN has a catch-up archive, so Left walks back in time there; Back (to now, then the groups) brings them back.
         repeat(4) { if (groupsWidth() < 100f) { press(Key.Back); Thread.sleep(300); compose.waitForIdle() } }
@@ -578,7 +578,7 @@ class ScreenshotTest {
         shot("03e-guide-search")
         // (A real remote's Down leaves the field for the first result; the test harness's keys are not a D-pad
         // device to the text field, so the result takes focus directly.)
-        compose.onAllNodesWithText("HBO · ", substring = true).onFirst().requestFocus()
+        compose.onAllNodesWithText("HBO\u2003", substring = true).onFirst().requestFocus()
         compose.waitForIdle()
         check(focused().contains("Dune")) { "the first result should be the film, got ${focused()}" }
         press(Key.DirectionCenter)
@@ -649,7 +649,7 @@ class ScreenshotTest {
         // Left while just watching: the channel list over the picture, the cursor on the channel playing.
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Guide").fetchSemanticsNodes().isEmpty() }
         press(Key.DirectionLeft)
-        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() && focused().contains("Playing") } }.onFailure {
+        runCatching { compose.waitUntil(10_000) { compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty() && focused().contains("Playing") } }.onFailure {
             throw AssertionError("Left in the player should open the channel list on the channel playing. Focused: ${focused()}", it)
         }
         Thread.sleep(600); compose.waitForIdle()
@@ -704,7 +704,7 @@ class ScreenshotTest {
         // Back closes the list and leaves the picture alone.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         Thread.sleep(800); compose.waitForIdle()
-        assertThat(compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Groups").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("Live TV").fetchSemanticsNodes()).isEmpty() // still in the player
         press(Key.DirectionRight) // controls
         Thread.sleep(800); compose.waitForIdle()
@@ -1089,6 +1089,11 @@ class ScreenshotTest {
         press(Key.DirectionCenter)
         settle(1000)
         check(!shown("Sport & games")) { "a hidden group should leave the list" }
+        // The group shown was hidden, so the list is back on All channels, with focus on it (not lost in the grid).
+        runCatching { compose.waitUntil(5_000) { focused().startsWith("All channels") } }
+        check(focused().startsWith("All channels")) { "hiding a group should put focus back on the groups, got ${focused()}" }
+        // The hidden list is saved, then read back: wait for its row before walking down to it.
+        runCatching { compose.waitUntil(8_000) { shown("Hidden groups (1)") } }
         // At the end of the groups list (after More): Down until it.
         repeat(24) { if (!focused().startsWith("Hidden groups")) { press(Key.DirectionDown); Thread.sleep(120) } }
         compose.waitForIdle()
@@ -1218,7 +1223,7 @@ class ScreenshotTest {
         waitFor("Amber Warmth")
         compose.onAllNodesWithText("Amber Warmth").onFirst().requestFocus()
         Thread.sleep(400); compose.waitForIdle()
-        waitFor("Preview · OK to use it")
+        waitFor("Preview. OK to use it")
         assertWithMessage("previewing leaves the app's theme alone").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo("classic_teal")
         shot("32-settings-appearance-preview")
         runBlocking { settings.setAppearance(com.magstrem.core.model.AppearanceSettings.Default); settings.setGuideLook(com.magstrem.core.model.GuideLook()) }
@@ -1447,7 +1452,7 @@ class ScreenshotTest {
         repeat(10) { if (!focused().startsWith("Sports")) { press(Key.DirectionDown); Thread.sleep(150) } }
         check(focused().startsWith("Sports")) { "the groups should include Sports, got ${focused()}" }
         press(Key.DirectionCenter)
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isNotEmpty() }
         Thread.sleep(1500); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("LAL", substring = true).fetchSemanticsNodes()).isNotEmpty()
         shot("03k-guide-sports-header")
@@ -1456,7 +1461,7 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         repeat(10) { if (!focused().startsWith("All channels")) { press(Key.DirectionUp); Thread.sleep(150) } }
         press(Key.DirectionCenter)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("LIVE NOW").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `guide polish - ESPN focused with the header folded, ended programmes dimmed, the NOW line and its ruler pill`() {
@@ -1542,7 +1547,7 @@ class ScreenshotTest {
         Thread.sleep(1500); compose.waitForIdle()
         // The cursor goes into the guide, on the first catch-up channel (the demo's BBC One).
         check(focused().contains("BBC One")) { "Catch-up from the menu should land on BBC One, got ${focused()}" }
-        assertThat(compose.onAllNodesWithText("BBC One · Today").fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("BBC One\u2003Today").fetchSemanticsNodes()).isNotEmpty()
         // Left from the channels goes back to the menu, on Catch-up.
         press(Key.DirectionLeft)
         Thread.sleep(400); compose.waitForIdle()
@@ -1595,7 +1600,7 @@ class ScreenshotTest {
         press(Key.DirectionDown)
         Thread.sleep(1200); compose.waitForIdle()
         check(focused().startsWith("Yesterday")) { "Down on the rail should move to Yesterday, got ${focused()}" }
-        assertThat(shown("BBC One · Yesterday")).isTrue()
+        assertThat(shown("BBC One\u2003Yesterday")).isTrue()
         shot("16b-catchup-guide-rail")
         // Back up to Today and Left into the list again: today's list runs on under "Tomorrow" when the guide has it.
         press(Key.DirectionUp)
@@ -1611,7 +1616,7 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
         press(Key.DirectionRight)
         Thread.sleep(600); compose.waitForIdle()
-        check(focused().contains("LIVE")) { "entering the list should land on the programme on now, got ${focused()}" }
+        check(focused().contains("Live")) { "entering the list should land on the programme on now, got ${focused()}" }
         press(Key.DirectionUp)
         Thread.sleep(400); compose.waitForIdle()
         // Just after midnight the programme on now is today's first (it began yesterday), so nothing aired sits above it
@@ -1719,7 +1724,7 @@ class ScreenshotTest {
         compose.onNodeWithContentDescription("Game window").requestFocus()
         compose.waitForIdle()
         press(Key.DirectionCenter)
-        compose.waitUntil(15_000) { !shown("Hub") }
+        compose.waitUntil(15_000) { !shown("Sports Hub") }
         Thread.sleep(1500); compose.waitForIdle()
         // Back: the hub again, the same channel still playing in the window, the games below.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -1885,7 +1890,7 @@ class ScreenshotTest {
             // An ended programme: the amber badge, how far behind live, Jump to live on the right and the description.
             // The controls fill in as the archive stream reports its position: wait for them, not a fixed time.
             compose.waitUntil(10_000) {
-                listOf("CATCH-UP", "Jump to live").all { t -> compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } &&
+                listOf("Catch-up", "Jump to live").all { t -> compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } &&
                     compose.onAllNodesWithText("from live", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             // The position line ("12:04 / 58:00") follows once the archive stream reports its length.
@@ -2064,12 +2069,12 @@ class ScreenshotTest {
         var onChannel = false
         repeat(3) { attempt ->
             if (onChannel) return@repeat
-            if (attempt > 0 && compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty()) {
+            if (attempt > 0 && compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty()) {
                 System.err.println("enterMultiView: channel list without a focused channel (focus on ${focused()}); opening it again")
                 press(Key.Back); Thread.sleep(1500); compose.waitForIdle()
             }
             press(Key.DirectionLeft)
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Groups").fetchSemanticsNodes().isNotEmpty() }
             onChannel = runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
         }
         check(onChannel) { "the channel list should open on the channel playing; focus is on: ${focused()}" }
@@ -2107,7 +2112,7 @@ class ScreenshotTest {
         }
         // A live window's menu: no seeking, a refresh, and the picker.
         windowMenu()
-        waitFor("Live · seeking is off", 5_000)
+        waitFor("Live, seeking is off", 5_000)
         assertThat(compose.onAllNodesWithText("Refresh window").fetchSemanticsNodes()).isNotEmpty()
         compose.onAllNodesWithText("Change channel").onFirst().requestFocus()
         press(Key.DirectionCenter)
@@ -2133,14 +2138,14 @@ class ScreenshotTest {
         compose.onAllNodesWithText("Night Train (2021)").onFirst().requestFocus()
         press(Key.DirectionCenter)
         compose.waitUntil(15_000) { !pickerOpen() }
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Night Train (2021). OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
         // Its menu: how far through, −10 s, Pause / Play, +10 s; a refresh keeps the place.
         windowMenu()
         waitFor("Change title", 5_000)
         waitFor("42:18", 5_000)
         for (b in listOf("−10 s", "+10 s", "Refresh (keeps your place)")) assertThat(compose.onAllNodesWithText(b).fetchSemanticsNodes()).isNotEmpty()
         compose.waitUntil(5_000) { focused().startsWith("Pause") || focused().startsWith("Play") }
-        assertThat(compose.onAllNodesWithText("Live · seeking is off").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("Live, seeking is off").fetchSemanticsNodes()).isEmpty()
         shot("61-multiview-film-menu")
         compose.onAllNodesWithText("+10 s").onFirst().requestFocus()
         press(Key.DirectionCenter)
@@ -2206,7 +2211,7 @@ class ScreenshotTest {
             waitFor("Resumes at 20:00", 10_000)
             compose.onAllNodesWithText("EN - Night Train", substring = true).onFirst().requestFocus()
             press(Key.DirectionCenter)
-            compose.waitUntil(30_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("EN - Night Train (2021). OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
             // The 1080p add-on link plays, at the saved place; the 4K one is kept to fall back on, the torrent is not
             // used (its debrid service needs a go-ahead on the title page), and the provider's copy was not opened.
             assertThat(DemoContent.requested).contains("/links/stream/movie/tt7000001.json")
@@ -2214,7 +2219,7 @@ class ScreenshotTest {
             assertThat(DemoContent.requested).doesNotContain("/film/links-4k.mp4")
             assertThat(DemoContent.requested).doesNotContain("/movie/demo/demo/501.mkv")
             windowMenu()
-            waitFor("Playing an add-on link: Demo Links · 1080p. Your IPTV streams stay free.", 5_000)
+            waitFor("Playing an add-on link: Demo Links\u20031080p. Your IPTV streams stay free.", 5_000)
             waitFor("20:00", 5_000)
             waitFor("Try another link (2 more)", 5_000)
             compose.waitUntil(5_000) { focused().startsWith("Pause") || focused().startsWith("Play") }
@@ -2222,14 +2227,14 @@ class ScreenshotTest {
             // Another link: the 4K one, at the same place; then the provider's own copy, which uses the account's stream.
             menuButton("Try another link")
             compose.waitUntil(15_000) { "/film/links-4k.mp4" in DemoContent.requested }
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021). OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
             windowMenu()
-            waitFor("Playing an add-on link: Demo Links · 4K. Your IPTV streams stay free.", 5_000)
+            waitFor("Playing an add-on link: Demo Links\u20034K. Your IPTV streams stay free.", 5_000)
             waitFor("Try another link (1 more)", 5_000)
             menuButton("Try another link")
             // (The test machine's player may not fetch a third file while the two stalled links still hold their
             // connections; the window's menu shows the provider's copy was opened in their place.)
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021) · OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("EN - Night Train (2021). OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
             windowMenu()
             waitFor("Playing from your IPTV provider (uses one of its streams)", 5_000)
             waitFor("20:00", 5_000)
@@ -2389,7 +2394,7 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         shot("60-actor-overview")
         scrollToText("In your library", 10_000)
-        assertThat(shown("IN LIBRARY")).isTrue()
+        assertThat(shown("In library")).isTrue()
         Thread.sleep(400); compose.waitForIdle()
         shot("60a-actor-known-for")
         scrollToText("Read more") // the biography is above: back up to it
@@ -2470,7 +2475,7 @@ class ScreenshotTest {
         Thread.sleep(4500); compose.waitForIdle()
         fun openSources(): String {
             press(Key.DirectionRight) // controls, on play/pause
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Sources ·", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Sources: ", substring = true).fetchSemanticsNodes().isNotEmpty() }
             Thread.sleep(800); compose.waitForIdle()
             press(Key.DirectionDown) // the pills
             Thread.sleep(300); compose.waitForIdle()
@@ -2478,12 +2483,12 @@ class ScreenshotTest {
             while (!focused().startsWith("Sources") && n < 12) { press(Key.DirectionRight); n++ }
             check(focused().startsWith("Sources")) { "should reach the Sources pill, got ${focused()}" }
             press(Key.DirectionCenter)
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("IPTV · ", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            return if (compose.onAllNodesWithText("Backup IPTV · ", substring = true).fetchSemanticsNodes().isNotEmpty()) "Backup IPTV" else "Demo IPTV"
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("IPTV\u2003", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            return if (compose.onAllNodesWithText("Backup IPTV\u2003", substring = true).fetchSemanticsNodes().isNotEmpty()) "Backup IPTV" else "Demo IPTV"
         }
         val other = openSources()
         shot("33-player-sources")
-        compose.onAllNodesWithText("$other · ", substring = true).onFirst().requestFocus()
+        compose.onAllNodesWithText("$other\u2003", substring = true).onFirst().requestFocus()
         press(Key.DirectionCenter)
         Thread.sleep(1500); compose.waitForIdle()
         // Still the player (no guide, no new screen) and the panel closed.
@@ -2520,7 +2525,7 @@ class ScreenshotTest {
         waitFor("Search channels and programmes", 10_000)
         compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(onAir)
         compose.waitUntil(20_000) { compose.onAllNodesWithText("On now (", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel · until", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel\u2003until", substring = true).fetchSemanticsNodes().isNotEmpty() }
         assertThat(compose.onAllNodesWithText("Channels showing it right now").fetchSemanticsNodes()).isNotEmpty()
         // On now comes before everything else found.
         val nowTop = compose.onAllNodesWithText("On now (", substring = true).onFirst().fetchSemanticsNode().boundsInRoot.top
@@ -2528,7 +2533,7 @@ class ScreenshotTest {
             compose.onAllNodesWithText(other, substring = true).fetchSemanticsNodes().firstOrNull()?.let { assertThat(it.boundsInRoot.top).isGreaterThan(nowTop) }
         }
         // OK on the card tunes to the channel.
-        compose.onAllNodesWithText("Disney Channel · until", substring = true).onFirst().requestFocus()
+        compose.onAllNodesWithText("Disney Channel\u2003until", substring = true).onFirst().requestFocus()
         Thread.sleep(300); compose.waitForIdle()
         shot("13e-search-on-now")
         for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
@@ -2633,7 +2638,7 @@ class ScreenshotTest {
             waitFor("Live now", 10_000)
             appUpdater.showForTest(com.magstrem.core.data.UpdateInstall.Ready("9.9.0"))
             waitFor("MagStrem 9.9.0 is ready to install", 10_000)
-            assertThat(shown("Press OK to install · Back for later")).isTrue()
+            assertThat(shown("Press OK to install. Back for later")).isTrue()
             for (id in themes) {
                 theme(id)
                 val card = compose.onNodeWithTag("update-prompt").captureToImage().asAndroidBitmap()
@@ -2708,13 +2713,13 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
         var guard = 0
         while (!focused().startsWith("Timeshift") && guard++ < 14) { press(Key.DirectionRight); Thread.sleep(150); compose.waitForIdle() }
-        check(focused().startsWith("Timeshift · on")) { "the Timeshift pill should be in the row, on, got ${focused()}" }
+        check(focused().startsWith("Timeshift: on")) { "the Timeshift pill should be in the row, on, got ${focused()}" }
         shot("63b-player-timeshift-pill")
         press(Key.DirectionCenter)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift · off").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift: off").fetchSemanticsNodes().isNotEmpty() }
         waitFor("Timeshift off: live only", 5_000)
         press(Key.DirectionCenter)
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift · on").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Timeshift: on").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `player subtitles - one Subtitles pill holds the tracks and AI captions, no separate pills`() {
@@ -3289,7 +3294,7 @@ class ScreenshotTest {
         // Expanded: ducked focus taken, sound on, everything else lowered to 15% (not paused).
         assertThat(shown("Mute")).isTrue()
         assertThat(com.magstrem.core.common.PlaybackDuck.scale.value).isEqualTo(0.15f)
-        assertThat(compose.onAllNodesWithText("Trailer · Demo Films").fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("Trailer\u2003Demo Films").fetchSemanticsNodes()).isNotEmpty()
         shot("10d-trailer-expanded")
         // Mute by hand, then Back: collapsed behind the title, silent, the rest back to full volume.
         tap("Mute")
@@ -3393,10 +3398,10 @@ class ScreenshotTest {
         okFullScreen()
         compose.waitUntil(60_000) { shown("Live stats for Lakeside Owls at Riverside Comets") }
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
-        compose.waitUntil(60_000) { shown("PITCHING") && shown("RIV") }
+        compose.waitUntil(60_000) { shown("Pitching") && shown("RIV") }
         // The data moves: the count chip changes within a couple of 5-second ticks.
         fun count() = compose.onAllNodesWithText(" out", substring = true).fetchSemanticsNodes()
-            .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.firstOrNull { Regex("""\d-\d · \d out""").containsMatchIn(it) }
+            .flatMap { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } }.firstOrNull { Regex("""\d-\d\u2003\d out""").containsMatchIn(it) }
         val first = count()
         assertThat(first).isNotNull()
         compose.waitUntil(15_000) { count().let { it != null && it != first } }
@@ -3423,7 +3428,7 @@ class ScreenshotTest {
         compose.onRoot().performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_PROG_GREEN)) }
         compose.waitUntil(60_000) { shown("Players") && shown("Game") }
         // The real NBA play-by-play draws the shot chart: its list and chips name the teams by abbreviation.
-        compose.waitUntil(60_000) { shown("SHOTS") && shown("LAL FG") }
+        compose.waitUntil(60_000) { shown("Shots") && shown("LAL FG") }
         Thread.sleep(1500); compose.waitForIdle()
         shot("43-fan-view-nba")
         // Right goes from the picture into the column beside it.
@@ -3779,7 +3784,7 @@ class ScreenshotTest {
         seed()
         try {
             waitFor("Live now", 20_000)
-            fun label() = compose.onAllNodesWithText("LATEST SCORES").fetchSemanticsNodes()
+            fun label() = compose.onAllNodesWithText("Latest scores").fetchSemanticsNodes()
             compose.waitUntil(20_000) { label().isNotEmpty() } // on Home, as before
             runBlocking { settings.setTickerLook(com.magstrem.core.model.TickerLook(opacity = com.magstrem.core.model.TickerOpacity.LOW, position = com.magstrem.core.model.TickerPosition.TOP)) }
             open("Live guide")

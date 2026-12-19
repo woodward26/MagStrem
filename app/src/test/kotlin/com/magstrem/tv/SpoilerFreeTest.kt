@@ -63,6 +63,6 @@ class SpoilerFreeTest {
         compose.onNodeWithText("line=none").assertExists()
         assertThat(compose.onAllNodesWithText("Chiefs").fetchSemanticsNodes()).isNotEmpty()
         assertThat(compose.onAllNodesWithText("KC").fetchSemanticsNodes()).isNotEmpty()
-        assertThat(compose.onAllNodesWithText("FINAL").fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("Final").fetchSemanticsNodes()).isNotEmpty()
     }
 }
