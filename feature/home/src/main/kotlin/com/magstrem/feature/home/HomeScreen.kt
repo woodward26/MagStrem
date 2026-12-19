@@ -60,11 +60,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
@@ -92,6 +89,7 @@ import com.magstrem.core.designsystem.kickoffText
 import com.magstrem.core.designsystem.shortTitle
 import com.magstrem.core.designsystem.statusText
 import com.magstrem.core.model.posterRef
+import com.magstrem.core.model.metaLine
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.HomeRow
 import com.magstrem.core.model.MediaItem
@@ -194,7 +192,7 @@ private fun HomeContent(
                 val f = s.fixture
                 WideCard(
                     title = f.shortTitle(), live = true, source = s.channel?.channelName,
-                    subtitle = listOfNotNull(f.league.name, f.statusText(), f.visibleScoreLine()).joinToString(" · "),
+                    subtitle = listOfNotNull(f.league.name, f.statusText(), f.visibleScoreLine()).metaLine(),
                     imageUrl = s.art, logoUrl = s.channel?.logoUrl, crests = f.crests(),
                     onClick = { s.channel?.let { onPlay(it.channelId) } ?: onOpenFixture(f.id) },
                     onLongClick = { onOpenFixture(f.id) },
@@ -206,7 +204,7 @@ private fun HomeContent(
                 val f = s.fixture
                 WideCard(
                     title = f.shortTitle(), live = f.isLiveNow,
-                    subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.visibleScoreLine()).joinToString(" · "),
+                    subtitle = listOfNotNull(s.channel?.channelName, if (f.isLiveNow) f.statusText() else f.kickoffText(), f.visibleScoreLine()).metaLine(),
                     logoUrl = s.channel?.logoUrl, crests = f.crests(),
                     onClick = { if (f.isLiveNow && s.channel != null) onPlay(s.channel.channelId) else onOpenFixture(f.id) },
                 )
@@ -216,10 +214,10 @@ private fun HomeContent(
             when (row) {
                 HomeRow.RESUME_MEDIA -> if (state.resume.isNotEmpty()) shelf(row.name, row.title) {
                     items(state.resume, key = { it.key.encode() }) { e ->
-                        val ep = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} · E${e.episodeNumber}" else null
+                        val ep = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber}" else null
                         WideCard(
                             title = e.seriesTitle ?: e.title, imageUrl = e.backdropUrl ?: e.posterUrl, progress = e.progress.fraction,
-                            subtitle = listOfNotNull(ep, "${(e.progress.fraction * 100).toInt()}% watched").joinToString(" · "),
+                            subtitle = listOfNotNull(ep, "${(e.progress.fraction * 100).toInt()}% watched").metaLine(),
                             onClick = { onResume(e) },
                         )
                     }
@@ -238,7 +236,7 @@ private fun HomeContent(
                     items(state.onNow, key = { "n" + it.channel.id }) { n ->
                         val left = ((n.programme.stopMillis - now) / 60_000).coerceAtLeast(0)
                         WideCard(
-                            title = n.programme.title, subtitle = "${n.channel.name} · $left min left",
+                            title = n.programme.title, subtitle = "${n.channel.name}\u2003$left min left",
                             progress = n.programme.progressAt(now), source = n.channel.number.toString(),
                             imageUrl = n.programme.iconUrl, logoUrl = n.channel.logoUrl,
                             onClick = { onPlay(n.channel.id) },
@@ -271,7 +269,7 @@ private fun HomeContent(
                 HomeRow.REMINDERS -> if (state.reminders.isNotEmpty()) shelf(row.name, row.title) {
                     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                     items(state.reminders, key = { "r" + it.id }) { r ->
-                        WideCard(title = r.title, subtitle = "${r.channelName} · ${fmt.format(Date(r.startMillis))}", onClick = { onPlayReminder(r) })
+                        WideCard(title = r.title, subtitle = "${r.channelName}\u2003${fmt.format(Date(r.startMillis))}", onClick = { onPlayReminder(r) })
                     }
                 }
                 HomeRow.CATEGORIES -> if (state.categories.isNotEmpty()) item(key = row.name) {
@@ -394,12 +392,11 @@ private fun Billboard(
             when (slide) {
                 is HomeHero.Match -> {
                     val f = slide.item.fixture
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (f.isLiveNow) LiveBadge()
-                        Tag(listOfNotNull(f.league.name, f.round, f.statusText()).joinToString(" · "), color = MagColors.Sky)
-                    }
+                    // The live badge is the only thing above the title: it is the game's state, not a name for it.
+                    // Where and when it is (the clock, the league, the channel) follows the title as facts.
+                    if (f.isLiveNow) LiveBadge()
                     HeroTitle(f.home.shortName ?: f.home.name, f.away.shortName ?: f.away.name)
-                    Meta(listOfNotNull(f.visibleScoreLine(), slide.item.channel?.channelName, f.venue), boldFirst = f.visibleScoreLine() != null)
+                    Meta(listOfNotNull(f.visibleScoreLine(), f.statusText(), f.league.name, slide.item.channel?.channelName, f.venue), boldFirst = f.visibleScoreLine() != null)
                     slide.programme?.description?.let { HeroText(it) }
                     TvButtonRow(buttons) {
                         val ch = slide.item.channel
@@ -411,9 +408,9 @@ private fun Billboard(
                 is HomeHero.OnNow -> {
                     val p = slide.item.programme
                     val now = System.currentTimeMillis()
-                    Tag("On now · ${slide.item.channel.name}", color = MagColors.Sky)
+                    LiveBadge(text = "On now")
                     BigTitle(p.title)
-                    Meta(listOf("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", "Channel ${slide.item.channel.number}") + p.categories.take(2))
+                    Meta(listOf(slide.item.channel.name, "${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", "Channel ${slide.item.channel.number}") + p.categories.take(2))
                     p.description?.let { HeroText(it) }
                     TvButtonRow(buttons) {
                         MagButton("Watch live", onClick = { onPlay(slide.item.channel.id) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus))
@@ -422,21 +419,21 @@ private fun Billboard(
                 }
                 is HomeHero.Resume -> {
                     val e = slide.entry
-                    Tag("Continue watching", color = MagColors.Sky)
                     BigTitle(e.seriesTitle ?: e.title)
-                    Meta(listOfNotNull(if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} · E${e.episodeNumber}" else null, e.title.takeIf { e.seriesTitle != null }, "${(e.progress.fraction * 100).toInt()}% watched"))
+                    Meta(listOfNotNull("${(e.progress.fraction * 100).toInt()}% watched", if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber}" else null, e.title.takeIf { e.seriesTitle != null }))
                     TvButtonRow(buttons) {
                         MagButton("Resume", onClick = { onResume(e) }, icon = MagIcons.Play, modifier = Modifier.focusRequester(focus).then(last))
                     }
                 }
                 is HomeHero.Title -> {
                     val m = slide.item
-                    Tag(slide.kicker, color = MagColors.Sky)
                     BigTitle(m.title)
                     Row(Modifier.padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Why it is here comes after the title, with the other facts, not over it.
+                        Text(slide.kicker, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.Text, maxLines = 1)
                         m.contentRating?.let { OutlineBadge(it) }
                         m.serverRating?.takeIf { it > 0 }?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Amber) }
-                        Text(listOfNotNull(m.year?.toString(), m.genres.take(2).joinToString(", ").ifBlank { null }, m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${"%02d".format(it % 60)}m" else "$it min" } }).joinToString("  ·  "),
+                        Text(listOfNotNull(m.year?.toString(), m.genres.take(2).joinToString(", ").ifBlank { null }, m.runtimeMs?.let { ms -> (ms / 60_000).let { if (it >= 60) "${it / 60}h ${"%02d".format(it % 60)}m" else "$it min" } }).metaLine(),
                             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1)
                     }
                     m.overview?.let { HeroText(it) }
@@ -498,11 +495,8 @@ private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
 @Composable
 private fun HeroTitle(home: String, away: String) {
     Text(
-        buildAnnotatedString {
-            append(home.uppercase()); append(" ")
-            withStyle(SpanStyle(color = MagColors.Sky)) { append("V") }
-            append(" "); append(away.uppercase())
-        },
+        // One colour, one weight: the teams carry the line, not a coloured "v" between them.
+        "${home.uppercase()} V ${away.uppercase()}",
         style = MagType.Hero.copy(fontSize = if (home.length + away.length > 24) 42.sp else 58.sp, lineHeight = 60.sp),
         color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).readsAs("$home v $away"),
