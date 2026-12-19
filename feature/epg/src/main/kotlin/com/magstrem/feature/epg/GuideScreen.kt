@@ -679,7 +679,7 @@ private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
     // A slim translucent pill at the right above the grid, out of the way of the listings: OK on it opens the guide source panel.
     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 18.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.End) {
         MagFocusSurface(
-            onClick = onSource, shape = RoundedCornerShape(50), border = null, focusedScale = 1.03f,
+            onClick = onSource, shape = RoundedCornerShape(2.dp), border = null, focusedScale = 1.03f,
             container = MagColors.Warning.copy(alpha = 0.14f), modifier = Modifier.height(32.dp),
         ) {
             Row(Modifier.fillMaxHeight().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -789,7 +789,7 @@ private fun GuideSourcePanel(
                 Text("This playlist has no guide address. Enter one below (the provider usually gives an XMLTV address).", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
             }
             items(ui.sources, key = { it.id }) { src ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MagColors.S1).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.S1).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(src.name + if (src.enabled) "" else " (off)", style = MaterialTheme.typography.titleMedium)
                     Text(src.url, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val status = when {
@@ -902,8 +902,8 @@ private fun HeaderInfo(
                     day + fmt.format(Date(programme.startMillis)) + " — " + fmt.format(Date(programme.stopMillis)),
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontFeatureSettings = "tnum"), color = MagColors.TextSecondary, maxLines = 1,
                 )
-                if (airing) Box(Modifier.width(150.dp).height(4.dp).clip(CircleShape).background(MagColors.overlay(0.18f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(programme.progressAt(now)).clip(CircleShape).background(MagColors.Sky))
+                if (airing) Box(Modifier.width(150.dp).height(3.dp).background(MagColors.overlay(0.18f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(programme.progressAt(now)).background(MagColors.Sky))
                 }
                 val minutes = ((programme.stopMillis - programme.startMillis) / 60_000).coerceAtLeast(1)
                 val left = ((programme.stopMillis - now) / 60_000).coerceAtLeast(1)
@@ -1068,7 +1068,7 @@ private fun CategoryItem(
 ) {
     val chosen = selected && !toggle
     MagFocusSurface(
-        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp),
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(3.dp),
         border = null, focusedScale = 1.02f, container = Color.Transparent,
     ) {
         val focused = LocalMagFocused.current
@@ -1136,7 +1136,7 @@ private fun TimeHeader(viewStart: Long, span: Long, fmt: DateFormat, geometry: G
             if (nowPill && nowX != null) Text(
                 fmt.format(Date(now)),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = Color.White, maxLines = 1,
-                modifier = Modifier.align(Alignment.CenterStart).offset(x = nowX - 30.dp).width(60.dp).clip(CircleShape).background(MagColors.Live)
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = nowX - 30.dp).width(60.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.Live)
                     .padding(vertical = 3.dp).wrapContentWidth(Alignment.CenterHorizontally),
             )
         }
@@ -1246,9 +1246,13 @@ private fun GuideRow(
                 val ended = p != null && p.stopMillis <= now
                 // Aired, but in the channel's archive: can still be watched, so it is not greyed out.
                 val replayable = ended && com.magstrem.core.playback.Catchup.available(c.catchupDays, p.startMillis, now)
-                // Flat cells with a hairline gap; the cursor's programme is tinted and outlined in the accent colour.
-                // The fill fades from cell to cell and is read while drawing, so a move repaints without recomposing.
-                val fill = animateColorAsState(if (focused) MagColors.Sky.copy(alpha = 0.2f) else MagColors.overlay(0.06f), MagMotion.quick(), label = "cell")
+                // A hairline grid of open cells; the cursor's programme is a solid block in the focus fill with dark text
+                // (fill themes), or outlined by the ring over a light wash (ring themes). The fill fades from cell to cell and
+                // is read while drawing, so a move repaints without recomposing.
+                val solid = com.magstrem.core.designsystem.ActiveTheme.tokens.focusStyle == com.magstrem.core.designsystem.FocusStyle.FILL
+                val fill = animateColorAsState(
+                    when { !focused -> Color.Transparent; solid -> MagColors.FocusFill; else -> MagColors.overlay(0.10f) }, MagMotion.quick(), label = "cell",
+                )
                 // Optional soft colour for the kind of programme (from its guide categories, else the channel's group):
                 // a faint tint behind the text and a thin stronger edge. The cursor's cell keeps the focus fill and the
                 // edge. Placeholders and empty slots are never coloured.
@@ -1257,7 +1261,7 @@ private fun GuideRow(
                 val coloured = hue != null && !focused
                 // In a coloured cell the theme's grey secondary text is too faint on the lighter colours; the title colour at
                 // reduced alpha replaces it, and badges get a dark backing (both held to their contrast in ThemeRulesTest).
-                val quiet = androidx.compose.ui.graphics.ColorProducer { if (focused) MagColors.Text.copy(alpha = 0.8f) else if (hue != null) MagColors.Text.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.SECONDARY_TEXT_ALPHA) else MagColors.Mute }
+                val quiet = androidx.compose.ui.graphics.ColorProducer { if (focused) MagColors.FocusMute else if (hue != null) MagColors.Text.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.SECONDARY_TEXT_ALPHA) else MagColors.Mute }
                 val badgeBacking = if (coloured) MagColors.scrim(com.magstrem.core.designsystem.ProgrammeTypePalette.BADGE_BACKING) else null
                 // Ended programmes (not in the archive) fade by the theme's dim alpha, not by recolouring the text.
                 val dimmed = !focused && p != null && ended && look.dimEnded && !replayable
@@ -1273,7 +1277,9 @@ private fun GuideRow(
                         .drawBehind {
                             val gx = 1.dp.toPx(); val gy = 1.5.dp.toPx()
                             val tile = Size((size.width - 2 * gx).coerceAtLeast(0f), (size.height - 2 * gy).coerceAtLeast(0f))
-                            val corner = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+                            val corner = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())
+                            // The grid: a fine line at the start of every programme, as thin as the line under each row.
+                            drawRect(MagColors.Line, topLeft = Offset(0f, 0f), size = Size(1.dp.toPx(), size.height))
                             drawRoundRect(fill.value, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner)
                             if (hue != null) {
                                 if (!focused) drawRoundRect(hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.TINT), topLeft = Offset(gx, gy), size = tile, cornerRadius = corner)
@@ -1283,9 +1289,9 @@ private fun GuideRow(
                                     size = Size(edge, (tile.height - 6.dp.toPx()).coerceAtLeast(0f)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(edge / 2),
                                 )
                             }
-                            if (focused) drawRoundRect(
-                                MagColors.Sky, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                            if (focused && !solid) drawRoundRect(
+                                MagColors.Ring, topLeft = Offset(gx, gy), size = tile, cornerRadius = corner,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(com.magstrem.core.designsystem.ActiveTheme.tokens.focusRingWidth.toPx()),
                             )
                         }
                         .padding(horizontal = 10.dp),
@@ -1298,11 +1304,11 @@ private fun GuideRow(
                             // The score of the game this channel shows, on the programme airing now.
                             // Wide enough cells also show both teams' crests.
                             if (airing && game != null && w > 110.dp) com.magstrem.core.designsystem.LiveScorePill(game, logos = w > 230.dp)
-                            if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused || coloured) MagColors.Text else MagColors.Sky, modifier = Modifier.size(12.dp))
+                            if (replayable && w > 40.dp) Icon(MagIcons.History, contentDescription = "Catch-up", tint = if (focused) MagColors.FocusText else if (coloured) MagColors.Text else MagColors.Sky, modifier = Modifier.size(12.dp))
                             // Colours are produced at draw time (ColorProducer): a theme change repaints the cell, it does not recompose it.
                             if (look.startTimes && !timesLine && p != null && w > 70.dp) androidx.compose.foundation.text.BasicText(
                                 timeFmt.format(Date(p.startMillis)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = MagType.atLeast(12.sp * scale)),
-                                color = { if (hue != null && !focused) quiet() else MagColors.Mute }, maxLines = 1, softWrap = false,
+                                color = { if (focused) MagColors.FocusMute else if (hue != null) quiet() else MagColors.Mute }, maxLines = 1, softWrap = false,
                             )
                             // Placeholder blocks (no guide data for the channel) read as such: italic and quiet.
                             androidx.compose.foundation.text.BasicText(
@@ -1312,14 +1318,14 @@ private fun GuideRow(
                                     fontStyle = if (p?.synthetic == true) androidx.compose.ui.text.font.FontStyle.Italic else null,
                                 ),
                                 maxLines = titleLines, overflow = TextOverflow.Ellipsis, softWrap = titleLines > 1,
-                                color = { when { focused -> MagColors.Text; p == null -> MagColors.Dim; p.synthetic -> MagColors.Mute; else -> MagColors.Text } },
+                                color = { when { focused -> MagColors.FocusText; p == null -> MagColors.Dim; p.synthetic -> MagColors.Mute; else -> MagColors.Text } },
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             if (p != null && w > 140.dp) {
                                 // What the guide says about the programme: live broadcast, new episode, and a 4K channel.
                                 if (p.isLive && airing && game == null) CellBadge("LIVE", MagColors.Live, badgeBacking)
-                                if (p.isNew) CellBadge("NEW", if (focused) MagColors.Text else MagColors.Sky, badgeBacking)
-                                if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", if (focused || coloured) MagColors.Text else MagColors.TextSecondary, badgeBacking)
+                                if (p.isNew) CellBadge("NEW", if (focused) MagColors.FocusText else MagColors.Sky, badgeBacking)
+                                if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", if (focused) MagColors.FocusText else if (coloured) MagColors.Text else MagColors.TextSecondary, badgeBacking)
                             }
                         }
                         // Its times, quieter, under the title.
@@ -1333,10 +1339,10 @@ private fun GuideRow(
                     if (p != null && w > 60.dp && (p.startMillis in reminderStarts || p.startMillis in recordStarts)) Row(
                         Modifier.align(Alignment.TopEnd).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (p.startMillis in reminderStarts) Icon(MagIcons.Bell, contentDescription = "Reminder set", tint = MagColors.Text, modifier = Modifier.size(13.dp))
+                        if (p.startMillis in reminderStarts) Icon(MagIcons.Bell, contentDescription = "Reminder set", tint = if (focused) MagColors.FocusText else MagColors.Text, modifier = Modifier.size(13.dp))
                         if (p.startMillis in recordStarts) Text(
                             "● REC", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live,
-                            modifier = if (badgeBacking != null) Modifier.background(badgeBacking, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp) else Modifier,
+                            modifier = if (badgeBacking != null) Modifier.background(badgeBacking, RoundedCornerShape(2.dp)).padding(horizontal = 3.dp) else Modifier,
                         )
                     }
                 }
@@ -1470,13 +1476,13 @@ private fun CellBadge(text: String, color: Color, backing: Color? = null) {
     Text(
         text, maxLines = 1, softWrap = false,
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = color,
-        modifier = (if (backing != null) Modifier.background(backing, RoundedCornerShape(3.dp)) else Modifier)
-            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+        modifier = (if (backing != null) Modifier.background(backing, RoundedCornerShape(2.dp)) else Modifier)
+            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(2.dp)).padding(horizontal = 3.dp),
     )
 }
 
 /** The guide's glass panels (the player's glass), a little lighter so the screen behind reads through. */
-private val GuideGlassShape = RoundedCornerShape(22.dp)
+private val GuideGlassShape = RoundedCornerShape(6.dp)
 private val GuideGlass get() = MagColors.Glass.copy(alpha = 0.78f)
 
 /** The top of the full guide (picture and programme), and its height with a sports group's scores. */
@@ -1501,7 +1507,7 @@ private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: 
             days.forEach { d ->
                 val on = d == selected
                 MagFocusSurface(
-                    onClick = { onDay(d) }, shape = CircleShape, border = null, focusedScale = 1.06f,
+                    onClick = { onDay(d) }, shape = RoundedCornerShape(2.dp), border = null, focusedScale = 1.06f,
                     container = if (on) MagColors.Sky.copy(alpha = 0.2f) else Color.Transparent,
                 ) {
                     val focused = LocalMagFocused.current
@@ -1516,7 +1522,7 @@ private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: 
         }
         if (clock) Text(
             fmt.format(Date(now)), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = MagColors.Text,
-            modifier = Modifier.clip(CircleShape).background(GuideGlass).border(1.dp, MagColors.Line, CircleShape).padding(horizontal = 14.dp, vertical = 5.dp),
+            modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(GuideGlass).border(1.dp, MagColors.Line, RoundedCornerShape(2.dp)).padding(horizontal = 14.dp, vertical = 5.dp),
         )
     }
 }
@@ -1541,7 +1547,7 @@ private fun PreviewStatus(controller: com.magstrem.core.player.LivePlayerControl
         Text(
             note, style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
             color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(10.dp))
+            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(4.dp))
                 .background(MagColors.scrim(0.75f)).padding(horizontal = 10.dp, vertical = 4.dp).testTag("guide-preview-status"),
         )
     }
@@ -1577,7 +1583,7 @@ private fun GuideTop(
     row: LogicalChannel?, programme: EpgProgramme?, previewing: Boolean, video: @Composable () -> Unit, okHint: Boolean,
     fmt: DateFormat, look: com.magstrem.core.model.GuideLook, sports: SportsHeader?,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(5.dp)
     Row(Modifier.fillMaxWidth().height(if (sports != null) TOP_SPORTS else TOP_HEIGHT).padding(bottom = 8.dp)) {
         Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(shape).background(MagColors.Night).border(1.dp, MagColors.Line, shape).testTag("guide-picture")) {
             Crossfade(programme?.iconUrl, animationSpec = MagMotion.standard(), label = "picture") { key ->
@@ -1590,7 +1596,7 @@ private fun GuideTop(
             if (!previewing && row != null) Text(
                 if (okHint) "OK to watch here" else "OK to watch",
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(CircleShape).background(MagColors.scrim(0.7f)).padding(horizontal = 10.dp, vertical = 3.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.scrim(0.7f)).padding(horizontal = 10.dp, vertical = 3.dp),
             )
         }
         Spacer(Modifier.width(12.dp))

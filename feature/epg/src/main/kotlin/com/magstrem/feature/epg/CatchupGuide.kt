@@ -334,7 +334,7 @@ fun CatchupGuideScreen(onPlay: (Long) -> Unit, onPlayCatchup: (String) -> Unit, 
         s.message?.let {
             Text(
                 it, style = MaterialTheme.typography.bodyLarge, color = MagColors.Text,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp).clip(RoundedCornerShape(10.dp)).background(MagColors.S2).padding(horizontal = 18.dp, vertical = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp).clip(RoundedCornerShape(4.dp)).background(MagColors.S2).padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
     }
@@ -363,7 +363,7 @@ private fun ProgrammeLine(e: CatchupEntry.Item, time: DateFormat, modifier: Modi
 private fun InfoCard(p: EpgProgramme?, time: DateFormat) {
     if (p == null) return
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MagColors.Glass).border(1.dp, MagColors.Line, RoundedCornerShape(14.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(MagColors.Glass).border(1.dp, MagColors.Line, RoundedCornerShape(5.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(p.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -381,7 +381,7 @@ private fun PaneTitle(text: String) {
 
 /** A pane's glass: side panes nearly opaque, the middle a little lighter. */
 private fun Modifier.pane(alpha: Float): Modifier =
-    clip(RoundedCornerShape(16.dp)).background(MagColors.Glass.copy(alpha = alpha)).border(1.dp, MagColors.Line, RoundedCornerShape(16.dp))
+    clip(RoundedCornerShape(5.dp)).background(MagColors.Glass.copy(alpha = alpha)).border(1.dp, MagColors.Line, RoundedCornerShape(5.dp))
 
 /** "Today", "Yesterday", else the weekday ("Monday"). */
 private fun dayLabel(start: Long?, today: Long?): String {

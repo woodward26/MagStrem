@@ -138,7 +138,7 @@ fun CustomTvScreen(onPlay: (Long) -> Unit, onBack: () -> Unit, viewModel: Custom
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(ui.rows, key = { it.channel.id }) { row ->
                     MagFocusSurface(
-                        onClick = { onPlay(row.channel.id) }, shape = RoundedCornerShape(10.dp), focusedScale = 1.02f,
+                        onClick = { onPlay(row.channel.id) }, shape = RoundedCornerShape(4.dp), focusedScale = 1.02f,
                         modifier = Modifier.fillMaxWidth()
                             .then(if (row == ui.rows.first()) Modifier.focusRequester(firstFocus) else Modifier)
                             .onFocusChanged { if (it.isFocused) selected = row.channel.id },
