@@ -7,6 +7,46 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.95.0 (2026-12-19): title page with the title's logo, where it streams, and quality badges
+
+From the owner, with a screenshot of a streaming service's title page: make the film page look more like it, with
+real badges for 4K, Dolby Vision and so on, and the logo of the streaming service the title is on when known. The
+layout stays our own (the two panes, the sources list on the right); the hero on the left is redone.
+
+- **The title's logo:** TMDB's logo artwork for the title (a PNG in the viewer's language, else English, else one
+  without words, the best voted) stands in for the name, up to 104 dp tall. It reads as the title's name to the
+  screen reader and the tests. With no logo, or one that does not load, the name in large type as before.
+- **Where it is on:** for a series, its network's wordmark (TMDB's networks), drawn in the text colour because many
+  of TMDB's wordmarks are black or dark and would vanish on the page. Otherwise, for films too, the first
+  subscription service TMDB lists for the viewer's country, with its app icon and name. TMDB's streaming data comes
+  from JustWatch, so the page says "Streaming info from JustWatch" whenever it shows that. Nothing is shown when TMDB
+  lists no service for the country. A series' network is no longer repeated as "Studio".
+- **Meta line and ratings:** service, year, genres, length and the age rating on one line; the published ratings on
+  the next as value then source ("8.7/10 IMDb", "83% Tomatometer"), in place of the boxes. The tagline is in the
+  secondary text colour (it was in the accent).
+- **Resume with progress:** the main button reads "Resume" (with the episode for a series), what is left beside it
+  ("5 min left", or "from 12 min" when the length is not known) and a bar of how far in under both. "Start over",
+  "Sources", "Mark watched" and the trailer follow, then the synopsis (now up to four lines).
+- **Quality badges, our own design:** 4K (solid), else HD; Dolby Vision (the name in two weights), HDR10+, HDR10 or
+  HLG; Dolby Atmos; the sound layout (5.1, 7.1, 7.1.4). They describe what Play plays: the add-on link it picks when
+  add-on links come first (as the add-on names the file, and a line under the badges says so), else the library's
+  analysis of its copy (with the "Ready" line under them, as before). No trademark artwork is used.
+- **Backdrop:** sharp instead of blurred, dark under the title on the left and opening up to the right.
+- Content advisories (the small icons for violence, language and so on) are not shown: TMDB has no field for them
+  that is filled in often enough, and none is made up.
+- New TMDB requests: the details call also asks for `images` and `watch/providers` (same request, no extra calls).
+  Cached details from earlier versions are fetched again once (the cache key changed).
+- Not checked on a TV. The logos depend on what TMDB has for each title.
+- Gate (local): new TMDB parsing tests (logo by language and vote, PNG only; network; provider by country and
+  priority; none for a country TMDB lists nothing for) and the metadata suite 18/18; title page quality tests 4/4
+  (details 14/14); new screenshot test for the hero 1/1 (logo about 104 dp tall and reading as the name, service and
+  its JustWatch line, Resume with "5 min left", badges and their line); full app suite 121/121 (1 skipped); design
+  and security guards 15/15; core data 211 (1 skipped), core model 51. Lint details: 0 errors (three older warnings).
+  Screenshots looked at: the hero in all six themes, and the page without a TMDB key. A first full run locally had
+  20+ failures because the settings, profiles and player modules' generated Hilt code had gone missing from the
+  local build (not the code); regenerated, then one test of mine left "add-on links first" on for the tests after it
+  (settings outlive each test), which is fixed.
+
 ## 0.94.0 (2026-12-19): match centre in three columns, the game in the middle
 
 From the owner, with a screenshot of the match centre: recent plays at the top right, as wide as the column below
