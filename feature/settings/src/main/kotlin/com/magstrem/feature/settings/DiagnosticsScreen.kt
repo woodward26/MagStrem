@@ -42,7 +42,13 @@ class DiagnosticsViewModel @Inject constructor(
     private val mediaSources: com.magstrem.core.data.media.MediaSourceRepository,
     private val memoryDiagnostics: com.magstrem.core.data.MemoryDiagnostics,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val exitHistory: com.magstrem.core.data.ExitHistory,
 ) : ViewModel() {
+    /** How the app ended the last times (time to reason), newest first; null before Android 11, which does not record it. */
+    val exits: StateFlow<List<Pair<String, String>>?> = MutableStateFlow<List<Pair<String, String>>?>(emptyList()).also { flow ->
+        viewModelScope.launch(Dispatchers.Default) { flow.value = if (exitHistory.supported) exitHistory.recent().map { it.line() } else null }
+    }
+
     private val _memory = MutableStateFlow<com.magstrem.core.data.MemorySnapshot?>(null)
     /** The memory panel's last reading (measured when the screen opens and on Refresh). */
     val memory: StateFlow<com.magstrem.core.data.MemorySnapshot?> = _memory
@@ -107,6 +113,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val report by viewModel.report.collectAsStateWithLifecycle()
     val sorting by viewModel.vodSorting.collectAsStateWithLifecycle()
     val memory by viewModel.memory.collectAsStateWithLifecycle()
+    val exits by viewModel.exits.collectAsStateWithLifecycle()
     AmbientBackground {
         when (val s = state) {
             DiagnosticsState.Loading -> LoadingSpinner(Modifier.align(Alignment.Center))
@@ -132,6 +139,13 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                         "Free memory now", null, { viewModel.freeMemory() },
                         subtitle = "Drops what can be rebuilt (image and catalogue caches), as Android asks when the app is in the background. Playback and your data stay.",
                     )
+                }
+                // How the app ended the last times, as Android recorded it: helps tell a memory squeeze from a crash.
+                item { SectionTitle("How the app closed the last times") }
+                when {
+                    exits == null -> item { SettingRow("Not recorded on this TV", null, onClick = {}, subtitle = "Android 11 or later keeps this record.") }
+                    exits!!.isEmpty() -> item { SettingRow("Nothing recorded yet", null, onClick = {}) }
+                    else -> exits!!.forEachIndexed { i, (time, why) -> item(key = "exit-$i") { SettingRow(time, why, onClick = {}) } }
                 }
                 item { SectionTitle("Video decoders") }
                 items(s.caps.video) { d ->
