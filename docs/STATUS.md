@@ -62,6 +62,8 @@ grid with the selected programme as a solid ivory block.
   fix, all passed but one: the player-controls test hung for 300 s inside a settings write (`runBlocking` on the
   DataStore) and was stopped; it passed in the first run and again on its own. `:feature:epg` 22/22. Lint:
   designsystem, home, epg, livetv, settings, app no new issues (existing warnings only).
+- Gate (GitHub workflow, run 50417136349): success. Release APK versionCode 109 / 0.91.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.90.0 (2026-12-18): failed channels reconnect by themselves, audio badges, Exit in the menu
 
