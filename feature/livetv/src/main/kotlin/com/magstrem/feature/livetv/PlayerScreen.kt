@@ -114,6 +114,7 @@ import com.magstrem.core.player.PlayerVideoSurface
 import com.magstrem.core.player.TrackOption
 import java.text.DateFormat
 import java.util.Date
+import com.magstrem.core.model.metaLine
 
 private enum class Panel { NONE, AUDIO, SUBTITLES, VERSIONS, SOURCES, STATS, GAMES, SYNC, SUBSYNC, CHANNELS }
 
@@ -682,12 +683,12 @@ fun PlayerScreen(
                         if (player.textTracks.isNotEmpty()) item {
                             ListItem(
                                 selected = false, onClick = { panel = Panel.SUBSYNC }, headlineContent = { Text("Subtitle timing") },
-                                supportingContent = { Text(if (player.subtitleOffsetMs == 0L) "In time · move them earlier or later" else "Moved ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s") },
+                                supportingContent = { Text(if (player.subtitleOffsetMs == 0L) "In time. Move them earlier or later" else "Moved ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s") },
                             )
                         }
                         item {
                             ListItem(
-                                selected = captionsOn, onClick = { viewModel.toggleCaptions(); panel = Panel.NONE }, headlineContent = { Text(if (captionsOn) "AI captions · on" else "AI captions") },
+                                selected = captionsOn, onClick = { viewModel.toggleCaptions(); panel = Panel.NONE }, headlineContent = { Text(if (captionsOn) "AI captions on" else "AI captions") },
                                 supportingContent = { Text(if (captionsOn) "OK turns them off" else "Captions made from the sound (Settings → Subtitles)") },
                             )
                         }
@@ -787,7 +788,7 @@ private fun ScoreBug(d: com.magstrem.core.model.FixtureDetail, modifier: Modifie
                 Text(f.statusText(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.OnSky)
             }
         }
-        val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).joinToString("  ·  ")
+        val situation = listOfNotNull(d.ballPossession?.let { "● $it" }, d.downAndDistance).metaLine()
         if (situation.isNotEmpty()) Text(situation, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text,
             modifier = Modifier.padding(top = 5.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.panel(0.8f)).padding(horizontal = 9.dp, vertical = 3.dp))
     }
@@ -855,7 +856,7 @@ private val STATS_CARD_ROOM = 230.dp
 private fun ChannelHeader(ui: LiveUiState, player: PlayerState, game: com.magstrem.core.model.Fixture?, quickInfo: List<String>) {
     val channel = ui.channel ?: return
     val now = ui.nowNext.now
-    val show = now?.title ?: game?.let { "${it.league.name} · ${it.shortTitle()}" }
+    val show = now?.title ?: game?.let { "${it.league.name}\u2003${it.shortTitle()}" }
     val fmt = remember { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.size(52.dp).clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.6f)), contentAlignment = Alignment.Center) {
@@ -875,7 +876,7 @@ private fun ChannelHeader(ui: LiveUiState, player: PlayerState, game: com.magstr
                     now?.let { p -> ((p.stopMillis - System.currentTimeMillis()) / 60_000).takeIf { it > 0 }?.let { "$it min left" } },
                     now?.subTitle ?: now?.episodeNumber,
                 )
-                if (detail.isNotEmpty()) Text(detail.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detail.isNotEmpty()) Text(detail.metaLine(), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             now?.description?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 900.dp))
@@ -943,7 +944,7 @@ private fun PlayerLiveBadge() {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
-        Text("LIVE", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White)
+        Text("Live", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White)
     }
 }
 
@@ -1007,13 +1008,13 @@ private fun SidePanel(
             }
         }
         Text(
-            "OK switches channel · Right closes",
+            "OK switches channel. Right closes",
             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp),
         )
         when (shown) {
             SideTab.LIVE -> LiveGamesList(games, playingId, focus.takeIf { listFocusable }, hideScores, takeFocus, onWatch)
             SideTab.RECENT -> ChannelList(
-                recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> " · $c" } ?: "")) to it.logoUrl },
+                recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> "\u2003$c" } ?: "")) to it.logoUrl },
                 empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
             )
             SideTab.GAME -> {
@@ -1083,7 +1084,7 @@ private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: Focus
                                     Column(Modifier.weight(1f)) {
                                         Text(g.fixture.shortTitle(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            listOfNotNull("Playing".takeIf { playing }, ch?.channelName ?: g.fixture.league.name, g.fixture.statusText()).joinToString(" · "),
+                                            listOfNotNull("Playing".takeIf { playing }, ch?.channelName ?: g.fixture.league.name, g.fixture.statusText()).metaLine(),
                                             style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         )
                                     }
@@ -1124,7 +1125,7 @@ private fun VersionsPanel(ui: LiveUiState, focus: FocusRequester, onPin: (com.ma
                                     // What it played at here ("1080p50", in the health label) replaces what its name claims.
                                     v.quality.label.ifEmpty { null }?.takeIf { v.measuredQuality == null }, v.health?.label,
                                     "may exceed your connection".takeIf { tooFast },
-                                ).joinToString(" · "),
+                                ).metaLine(),
                             )
                         },
                     )
@@ -1150,14 +1151,14 @@ private fun SourcesPanel(ui: LiveUiState, focus: FocusRequester, onSelect: (com.
                     ListItem(
                         selected = true, onClick = {}, modifier = Modifier.focusRequester(focus),
                         headlineContent = { Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(listOfNotNull("Playing", "Ch ${current.number}", current.quality.label.ifEmpty { null }).joinToString(" · ")) },
+                        supportingContent = { Text(listOfNotNull("Playing", "Ch ${current.number}", current.quality.label.ifEmpty { null }).metaLine()) },
                     )
                 }
                 items(ui.otherSources, key = { it.first.id }) { (ch, playlist) ->
                     ListItem(
                         selected = false, onClick = { onSelect(ch) },
-                        headlineContent = { Text("$playlist · ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(listOfNotNull("Ch ${ch.number}", ch.quality.label.ifEmpty { null }, ch.health?.label).joinToString(" · ")) },
+                        headlineContent = { Text("$playlist\u2003${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(listOfNotNull("Ch ${ch.number}", ch.quality.label.ifEmpty { null }, ch.health?.label).metaLine()) },
                     )
                 }
             }
@@ -1206,11 +1207,11 @@ private fun StatsPanel(
                 })
             }
             externalNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Warning) }
-            StatRow("Stream", listOfNotNull(stream.kind, stream.host).joinToString(" · ").ifEmpty { "—" })
-            StatRow("Video", player.video?.summary?.ifEmpty { null } ?: "—")
-            StatRow("Audio", player.audioSummary ?: "—")
+            StatRow("Stream", listOfNotNull(stream.kind, stream.host).metaLine().ifEmpty { "Not reported" })
+            StatRow("Video", player.video?.summary?.ifEmpty { null } ?: "Not reported")
+            StatRow("Audio", player.audioSummary ?: "Not reported")
             StatRow("Bitrate (declared)", player.video?.bitrate?.let { "${it / 1000} kbps" } ?: "not signalled")
-            StatRow("Bandwidth estimate", player.bandwidthKbps?.let { "$it kbps" } ?: "—")
+            StatRow("Bandwidth estimate", player.bandwidthKbps?.let { "$it kbps" } ?: "Not reported")
             StatRow("Buffered ahead", "%.1f s".format(buffered / 1000f))
             StatRow("Behind the broadcast", behindLive?.let { "%.1f s".format(it / 1000f) } ?: "not signalled by this kind of stream")
             if (player.qualityLowered) StatRow("Quality", "lowest, after repeated stalls (until the next channel)")
@@ -1221,8 +1222,8 @@ private fun StatsPanel(
             com.magstrem.core.playback.MotionLine.note(v?.frameRate, refreshHz)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Warning) }
             StatRow("Dropped frames", player.droppedFrames.toString())
             StatRow("Rebuffers", player.rebufferCount.toString())
-            StatRow("First frame", player.lastStartupMs?.let { "$it ms" } ?: "—")
-            StatRow("Median first frame", player.medianStartupMs?.let { "$it ms" } ?: "—")
+            StatRow("First frame", player.lastStartupMs?.let { "$it ms" } ?: "Not reported")
+            StatRow("Median first frame", player.medianStartupMs?.let { "$it ms" } ?: "Not reported")
             if (player.retryAttempt > 0) StatRow("Reconnects", player.retryAttempt.toString())
         }
     }
@@ -1363,20 +1364,20 @@ private fun Hud(
                     }
                     if (onGames != null) item { MagButton("Live games", onGames, icon = MagIcons.Sports, compact = true) }
                     if (onFanView != null) item { MagButton(if (fanViewOpen) "Close Fan View" else "Fan View", onFanView, icon = MagIcons.Sports, compact = true) }
-                    item { MagButton("Audio · ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
+                    item { MagButton("Audio: ${player.audioTracks.size}", onAudio, enabled = player.audioTracks.size > 1, compact = true) }
                     // Tracks, timing and AI captions all live behind one button.
-                    item { MagButton(if (captionsOn) "Subtitles · AI on" else if (player.subtitlesEnabled) "Subtitles · on" else "Subtitles", onSubtitles, compact = true) }
-                    if (ui.variants.size > 1) item { MagButton("Versions · ${ui.variants.size}", onVersions, compact = true) }
+                    item { MagButton(if (captionsOn) "Subtitles: AI on" else if (player.subtitlesEnabled) "Subtitles: on" else "Subtitles", onSubtitles, compact = true) }
+                    if (ui.variants.size > 1) item { MagButton("Versions: ${ui.variants.size}", onVersions, compact = true) }
                     // The same channel from the viewer's other playlists: switch provider without leaving the player.
-                    if (ui.otherSources.isNotEmpty()) item { MagButton("Sources · ${ui.otherSources.size + 1}", onSources, compact = true) }
+                    if (ui.otherSources.isNotEmpty()) item { MagButton("Sources: ${ui.otherSources.size + 1}", onSources, compact = true) }
                     item { MagButton("MultiView", onMultiView, icon = MagIcons.MultiView, compact = true) }
                     if (onStartOver != null) item { MagButton("Start over", onStartOver, icon = MagIcons.History, compact = true) }
                     // Only when timeshift is set up (Settings) or turned on here: "Timeshift · on" keeps the buffer.
-                    if (onTimeshift != null) item { MagButton(if (timeshiftOn) "Timeshift · on" else "Timeshift · off", onTimeshift, compact = true) }
+                    if (onTimeshift != null) item { MagButton(if (timeshiftOn) "Timeshift: on" else "Timeshift: off", onTimeshift, compact = true) }
                     item { MagButton(if (recordingNow) "Stop recording" else "Record", onRecord, icon = MagIcons.Record, compact = true) }
                     if (onScores != null) item { MagButton(if (scoresVisible) "Unpin score" else "Keep score on screen", onScores, compact = true) }
                     item { MagButton(if (player.volumeBoostDb == 0) "Boost" else "Boost +${player.volumeBoostDb} dB", onBoost, compact = true) }
-                    item { MagButton("Picture · ${ui.pictureMode.label}", onPicture, compact = true) }
+                    item { MagButton("Picture: ${ui.pictureMode.label}", onPicture, compact = true) }
                     item { MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", onSync, compact = true) }
                     item { MagButton(if (channel.isFavorite) "★ Favourite" else "☆ Favourite", onFavorite, compact = true) }
                     if (timeshiftActive) item { MagButton("Guide", onGuide, icon = MagIcons.Guide, compact = true) }
@@ -1403,7 +1404,7 @@ private fun RecentChannelsRow(
     onForget: (com.magstrem.core.model.Channel) -> Unit = {},
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Recent channels  ·  hold OK to remove one", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
+        Text("Recent channels. Hold OK to remove one", style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextOnArt)
         com.magstrem.core.designsystem.TvLazyRow(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1526,7 +1527,7 @@ private fun StreamInfoLine(player: PlayerState) {
         // Measured tune time for this channel; shown so performance claims are visible, not assumed.
         player.lastStartupMs?.let { Badge("Start ${it}ms") }
         if (player.phase == PlaybackPhase.PAUSED) Badge("Paused", color = MagColors.Warning, textColor = Color.Black)
-        if (player.phase == PlaybackPhase.PLAYING) Badge("LIVE", color = MagColors.Live)
+        if (player.phase == PlaybackPhase.PLAYING) Badge("Live", color = MagColors.Live)
     }
 }
 
@@ -1539,7 +1540,7 @@ private fun ProgrammeLine(label: String, programme: EpgProgramme?, now: Long, sh
         Text("${fmt.format(Date(programme.startMillis))} – ${fmt.format(Date(programme.stopMillis))}", modifier = Modifier.width(170.dp), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
         Column(Modifier.weight(1f)) {
             Text(
-                listOfNotNull(programme.title, programme.episodeNumber).joinToString("  ·  "),
+                listOfNotNull(programme.title, programme.episodeNumber).metaLine(),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (showProgress) ProgressLine(programme.progressAt(now), Modifier.padding(top = 6.dp).width(420.dp))

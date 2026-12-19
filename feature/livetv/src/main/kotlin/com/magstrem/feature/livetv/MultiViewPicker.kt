@@ -62,6 +62,7 @@ import com.magstrem.core.model.Channel
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.MediaType
 import com.magstrem.core.model.ResumeEntry
+import com.magstrem.core.model.metaLine
 
 /** The picker's tabs, as chips above its lists: three of channels, then films and series, then one search for both. */
 enum class PickerFilter(val label: String, val channels: Boolean) {
@@ -116,16 +117,16 @@ object MultiViewPicking {
     /** Series and seasons open to their seasons and episodes instead of playing. */
     fun opens(item: MediaItem): Boolean = item.type == MediaType.SERIES || item.type == MediaType.SEASON
 
-    /** A title as one line: "Show · S2 E5 · Episode", "Film (2019)", "Season 2". */
+    /** A title as one line: "Show  S2 E5  Episode", "Film (2019)", "Season 2". */
     fun titleLine(item: MediaItem): String = when (item.type) {
-        MediaType.EPISODE -> listOfNotNull(item.seriesTitle?.takeIf { it.isNotBlank() }, item.displayTitle).joinToString(" · ")
+        MediaType.EPISODE -> listOfNotNull(item.seriesTitle?.takeIf { it.isNotBlank() }, item.displayTitle).metaLine()
         MediaType.SEASON, MediaType.SERIES -> item.title
         else -> item.title + (item.year?.let { " ($it)" } ?: "")
     }
 
     fun titleLine(e: ResumeEntry): String {
-        val episode = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber} · " else ""
-        return e.seriesTitle?.takeIf { it.isNotBlank() }?.let { "$it · $episode${e.title}" } ?: e.title
+        val episode = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber}\u2003" else ""
+        return e.seriesTitle?.takeIf { it.isNotBlank() }?.let { "$it\u2003$episode${e.title}" } ?: e.title
     }
 
     fun kind(item: MediaItem): String = when (item.type) {
@@ -264,7 +265,7 @@ internal fun MultiViewPicker(
                         if (titles.searching) com.magstrem.core.designsystem.LoadingSpinner(size = 24.dp)
                     }
                     if (browsing) Text(
-                        titles.path.joinToString(" › ") { it.title } + "  ·  Left: back",
+                        titles.path.joinToString(" › ") { it.title } + ". Left: back",
                         style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     TitleList(filter, titles, listFocus, stay, onPick, onPickTitle, onResume, onOpen, onUp)
@@ -347,15 +348,15 @@ private fun TitleList(
 private fun titleSubline(item: MediaItem): String {
     val p = item.progress?.takeIf { !it.completed && it.positionMs > 0 }
     return MultiViewPicking.kind(item) + when {
-        p != null -> " · Resumes at ${MultiViewTitles.clock(p.positionMs)}"
-        MultiViewPicking.opens(item) -> " · OK: open"
+        p != null -> "\u2003Resumes at ${MultiViewTitles.clock(p.positionMs)}"
+        MultiViewPicking.opens(item) -> ". OK: open"
         else -> ""
     }
 }
 
 @Composable
 private fun PickerHeading(text: String) =
-    Text(text.uppercase(), style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
 
 @Composable
 private fun PickerTitle(line: String, subline: String, fraction: Float?, opens: Boolean, modifier: Modifier, onClick: () -> Unit) {

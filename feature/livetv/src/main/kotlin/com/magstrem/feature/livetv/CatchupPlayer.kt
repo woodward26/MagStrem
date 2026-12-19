@@ -527,7 +527,7 @@ private fun ArchiveHud(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     // Amber: not live. The delay badge says how far behind the channel as it airs.
                     Text(
-                        "CATCH-UP", style = MagType.Badge.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = Color.Black,
+                        "Catch-up", style = MagType.Badge.copy(fontWeight = FontWeight.Bold), color = Color.Black,
                         modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Amber).padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                     behind?.let {

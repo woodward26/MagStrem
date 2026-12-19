@@ -654,7 +654,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                                 ) {
                                     if (i == s.audioWindow) androidx.tv.material3.Icon(MagIcons.Speaker, contentDescription = "Sound on", tint = MagColors.Text, modifier = Modifier.size(16.dp))
                                     Text(
-                                        w.content.name + " · OK: sound · long-press: options",
+                                        w.content.name + ". OK: sound, hold OK: options",
                                         style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -712,7 +712,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                             // Which copy plays: an add-on link leaves the IPTV account's streams to the live windows.
                             Text(w.link?.label ?: "Finding a link…", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                         }
-                        is WindowContent.Live -> Text("Live · seeking is off", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                        is WindowContent.Live -> Text("Live, seeking is off", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                         null -> Unit
                     }
                     val title = w?.content is WindowContent.Title

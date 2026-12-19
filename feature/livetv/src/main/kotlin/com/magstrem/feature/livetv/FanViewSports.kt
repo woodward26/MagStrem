@@ -55,6 +55,7 @@ import com.magstrem.core.model.Team
 import com.magstrem.core.model.TeamSide
 import kotlin.math.asin
 import kotlin.math.cos
+import com.magstrem.core.model.metaLine
 
 /*
  * Fan View for American football, basketball and ice hockey. Same rules as the baseball field: each picture is one
@@ -196,7 +197,7 @@ internal fun FootballChips(game: State<LiveGameState?>, highlight: MutableState<
         val ball = s.ballOn?.let { yardLine(it, o, dTeam) }
         HighlightChip(s.downDistanceText ?: ball?.let { "Ball on $it" } ?: "Ball", FieldHighlight.BALL, highlight)
         if (s.down != null) s.lineToGain?.let { HighlightChip("To gain: " + if (it >= 100) "goal" else yardLine(it, o, dTeam), FieldHighlight.LINE_TO_GAIN, highlight) }
-        s.drive?.let { d -> HighlightChip("${teamAbbr(o)} drive" + (d.description.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") + (d.result?.let { " · $it" } ?: ""), FieldHighlight.DRIVE, highlight) }
+        s.drive?.let { d -> HighlightChip("${teamAbbr(o)} drive" + (d.description.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") + (d.result?.let { "\u2003$it" } ?: ""), FieldHighlight.DRIVE, highlight) }
         if (s.drive?.plays?.isNotEmpty() == true) HighlightChip("Last snap", FieldHighlight.LAST_PLAY, highlight)
     }
 }
@@ -268,7 +269,7 @@ internal fun BasketballChips(game: State<LiveGameState?>, highlight: MutableStat
     val s = g.basketball ?: return
     FlowRow(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         fun fg(side: TeamSide) = s.shots.filter { it.side == side }.let { "${teamAbbr(side(g.fixture, side))} FG ${it.count { s -> s.made }}/${it.size}" }
-        HighlightChip(fg(TeamSide.AWAY) + " · " + fg(TeamSide.HOME), FieldHighlight.NONE, highlight)
+        HighlightChip(fg(TeamSide.AWAY) + "\u2003" + fg(TeamSide.HOME), FieldHighlight.NONE, highlight)
         val threes = s.shots.filter { it.points == 3 }
         HighlightChip("3PT ${threes.count { it.made }}/${threes.size}", FieldHighlight.THREES, highlight)
         s.shots.lastOrNull()?.let { HighlightChip("Last: " + (it.shooter ?: "shot") + if (it.made) " ✓" else " ✗", FieldHighlight.LAST_SHOT, highlight) }
@@ -349,7 +350,7 @@ internal fun HockeyChips(game: State<LiveGameState?>, highlight: MutableState<Fi
     val g = game.value ?: return
     val s = g.hockey ?: return
     FlowRow(Modifier.tvRowGroup(atScreenEdge = false), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        HighlightChip("Shots ${teamAbbr(g.fixture.away)} ${s.onGoal(TeamSide.AWAY)} · ${teamAbbr(g.fixture.home)} ${s.onGoal(TeamSide.HOME)}", FieldHighlight.ON_GOAL, highlight)
+        HighlightChip("Shots ${teamAbbr(g.fixture.away)} ${s.onGoal(TeamSide.AWAY)}\u2003${teamAbbr(g.fixture.home)} ${s.onGoal(TeamSide.HOME)}", FieldHighlight.ON_GOAL, highlight)
         val goals = s.shots.count { it.kind == HockeyShotKind.GOAL }
         if (goals > 0) HighlightChip("Goals ($goals)", FieldHighlight.GOALS, highlight)
         s.strength?.let { HighlightChip(it, FieldHighlight.NONE, highlight) }
@@ -386,8 +387,8 @@ internal fun summaryLines(g: LiveGameState): List<String> {
     g.football?.let { s ->
         val offense = s.drive?.side ?: s.possession
         val o = offense?.let { side(f, it) }; val d = offense?.let { side(f, other(it)) }
-        val head = listOfNotNull(periodLabel(g), s.downDistanceText ?: s.ballOn?.takeIf { o != null }?.let { "Ball on " + yardLine(it, o!!, d!!) }).joinToString(" · ")
-        val drive = s.drive?.let { dr -> "${teamAbbr(side(f, dr.side))} drive: " + dr.description.ifBlank { "${dr.plays.size} plays" } + (dr.result?.let { " · $it" } ?: "") }
+        val head = listOfNotNull(periodLabel(g), s.downDistanceText ?: s.ballOn?.takeIf { o != null }?.let { "Ball on " + yardLine(it, o!!, d!!) }).metaLine()
+        val drive = s.drive?.let { dr -> "${teamAbbr(side(f, dr.side))} drive: " + dr.description.ifBlank { "${dr.plays.size} plays" } + (dr.result?.let { "\u2003$it" } ?: "") }
         val earlier = s.drives.takeLast(4).takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Earlier: ") { "${teamAbbr(side(f, it.side))} ${it.result}" }
         return listOfNotNull(head.ifBlank { null }, drive, earlier)
     }
@@ -398,13 +399,13 @@ internal fun summaryLines(g: LiveGameState): List<String> {
             return "${teamAbbr(side(f, side))} $m/${t.size}" + if (t.isNotEmpty()) " ${m * 100 / t.size}%" else ""
         }
         fun threes(side: TeamSide) = s.shots.filter { it.side == side && it.points == 3 }.let { "${teamAbbr(side(f, side))} ${it.count { x -> x.made }}/${it.size}" }
-        return listOfNotNull(periodLabel(g), "FG ${pct(TeamSide.AWAY)} · ${pct(TeamSide.HOME)}", "3PT ${threes(TeamSide.AWAY)} · ${threes(TeamSide.HOME)}")
+        return listOfNotNull(periodLabel(g), "FG ${pct(TeamSide.AWAY)}\u2003${pct(TeamSide.HOME)}", "3PT ${threes(TeamSide.AWAY)}\u2003${threes(TeamSide.HOME)}")
     }
     g.hockey?.let { s ->
         val goals = s.shots.filter { it.kind == HockeyShotKind.GOAL }.takeLast(3).joinToString(", ") { "${teamAbbr(side(f, it.side))} ${it.shooter ?: "goal"}" }
         return listOfNotNull(
-            listOfNotNull(periodLabel(g), s.strength).joinToString(" · ").ifBlank { null },
-            "Shots on goal ${teamAbbr(f.away)} ${s.onGoal(TeamSide.AWAY)} · ${teamAbbr(f.home)} ${s.onGoal(TeamSide.HOME)}",
+            listOfNotNull(periodLabel(g), s.strength).metaLine().ifBlank { null },
+            "Shots on goal ${teamAbbr(f.away)} ${s.onGoal(TeamSide.AWAY)}\u2003${teamAbbr(f.home)} ${s.onGoal(TeamSide.HOME)}",
             goals.takeIf { it.isNotBlank() }?.let { "Goals: $it" },
         )
     }

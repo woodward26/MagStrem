@@ -80,6 +80,7 @@ import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.StreamQuality
 import kotlinx.coroutines.launch
 import java.text.DateFormat
+import com.magstrem.core.model.metaLine
 
 /** One line of the group list: a shortcut (Favourites, Recent, All channels) or a playlist group. */
 @Immutable
@@ -396,10 +397,10 @@ internal fun ChannelOverlay(
                     )
                     Text(
                         listOfNotNull(
-                            if (playingThis) "Playing · OK closes the list" else "OK switches",
+                            if (playingThis) "Playing. OK closes the list" else "OK switches",
                             "Right: ${shownEntry.variants.size} versions".takeIf { shownEntry.variants.size > 1 },
                             "hold OK for more",
-                        ).joinToString(" · "),
+                        ).metaLine(),
                         style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
                     )
                 }
@@ -591,7 +592,7 @@ private fun NoGuideData(placeholder: EpgProgramme?, fmt: DateFormat) {
         Column {
             Text("No guide data", style = MaterialTheme.typography.titleSmall, color = MagColors.Text)
             Text(
-                placeholder?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))} · placeholder" }
+                placeholder?.let { "${fmt.format(java.util.Date(it.startMillis))} – ${fmt.format(java.util.Date(it.stopMillis))}\u2003placeholder" }
                     ?: "Check the guide source in Settings",
                 style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
             )

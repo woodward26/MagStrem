@@ -63,14 +63,14 @@ class MultiViewPickingTest {
         val show = item(MediaType.SERIES, "Lost")
         val folder = item(MediaType.FOLDER, "Downloads")
         assertThat(MultiViewPicking.titleLine(film)).isEqualTo("Heat (1995)")
-        assertThat(MultiViewPicking.titleLine(episode)).isEqualTo("Lost · S1 E1 · Pilot")
+        assertThat(MultiViewPicking.titleLine(episode)).isEqualTo("Lost\u2003S1 E1\u2003Pilot")
         assertThat(MultiViewPicking.titleLine(show)).isEqualTo("Lost")
         assertThat(MultiViewPicking.offered(film) && MultiViewPicking.offered(episode) && MultiViewPicking.offered(show)).isTrue()
         assertThat(MultiViewPicking.offered(folder)).isFalse()
         assertThat(MultiViewPicking.opens(show)).isTrue()
         assertThat(MultiViewPicking.opens(episode)).isFalse()
         val resume = ResumeEntry(MediaKey(1, "x"), MediaType.EPISODE, "Pilot", "Lost", 1, 1, null, null, WatchProgress(MediaKey(1, "x"), 60_000, 120_000, 0, false))
-        assertThat(MultiViewPicking.titleLine(resume)).isEqualTo("Lost · S1 E1 · Pilot")
+        assertThat(MultiViewPicking.titleLine(resume)).isEqualTo("Lost\u2003S1 E1\u2003Pilot")
     }
 
     @Test fun `seasons and episodes in number order, unnumbered ones as listed`() {

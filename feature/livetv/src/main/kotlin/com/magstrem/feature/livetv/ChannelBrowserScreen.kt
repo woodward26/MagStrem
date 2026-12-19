@@ -72,6 +72,7 @@ import com.magstrem.core.model.Channel
 import com.magstrem.core.model.EpgProgramme
 import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.StreamQuality
+import com.magstrem.core.model.metaLine
 
 @Composable
 fun ChannelBrowserScreen(
@@ -179,13 +180,13 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
                     is CategoryFilter.Category -> state.categories.firstOrNull { it.id == f.id }?.name ?: "Group"
                 }
                 val playlist = state.playlists.takeIf { it.size > 1 }?.firstOrNull { it.id == state.playlistId }?.name
-                Text("‹  " + listOfNotNull(playlist, group).joinToString(" · "), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute, maxLines = 1)
+                Text("‹  " + listOfNotNull(playlist, group).metaLine(), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp), color = MagColors.Mute, maxLines = 1)
                 Text("${state.channels.size} channels", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute)
                 Spacer(Modifier.weight(1f))
                 com.magstrem.core.designsystem.TvButtonRow {
                     val pr = state.probe
                     if (pr == null) MagChip("Check streams", selected = false, onClick = vm::checkStreams)
-                    else MagChip(if (pr.done < pr.total) "Checking ${pr.done}/${pr.total} · stop" else "${pr.reachable} of ${pr.total} online", selected = true, onClick = vm::cancelProbe)
+                    else MagChip(if (pr.done < pr.total) "Checking ${pr.done} of ${pr.total}. OK: stop" else "${pr.reachable} of ${pr.total} online", selected = true, onClick = vm::cancelProbe)
                 }
             }
             // Channels.
@@ -294,7 +295,7 @@ private fun ChannelMenu(
             if (channel.hasAlternatives) {
                 item { Text("Versions", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 12.dp)) }
                 items(channel.variants, key = { it.id }) { v ->
-                    MenuItem(v.name, { onPlayVariant(v) }, supporting = listOfNotNull("Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label).joinToString(" · "))
+                    MenuItem(v.name, { onPlayVariant(v) }, supporting = listOfNotNull("Ch ${v.number}", v.quality.label.ifEmpty { null }, v.health?.label).metaLine())
                 }
             }
         }

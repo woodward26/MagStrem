@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.cos
 import kotlin.math.sin
+import com.magstrem.core.model.metaLine
 
 /**
  * Live data for Fan View, apart from the player's own state: a pitch arriving here recomposes the panel's readers and
@@ -276,21 +277,21 @@ private fun SideColumn(game: State<LiveGameState?>, filter: MutableState<TeamFil
                 Legend(FootballLegend)
                 FootballChips(game, highlight)
                 val rows = remember { derivedStateOf { footballRows(game.value?.football) } }
-                MarkList("THIS DRIVE", rows, focusedMark, Modifier.weight(1f))
+                MarkList("This drive", rows, focusedMark, Modifier.weight(1f))
             }
             FanSport.BASKETBALL -> {
                 BasketballCourt(game, filter, highlight, focusedMark, Modifier.fillMaxWidth().aspectRatio(94f / 50f))
                 Legend(ShotLegend)
                 BasketballChips(game, highlight)
                 val rows = remember { derivedStateOf { basketballRows(game.value) } }
-                MarkList("SHOTS", rows, focusedMark, Modifier.weight(1f))
+                MarkList("Shots", rows, focusedMark, Modifier.weight(1f))
             }
             FanSport.HOCKEY -> {
                 HockeyRink(game, filter, highlight, focusedMark, Modifier.fillMaxWidth().aspectRatio(200f / 85f))
                 Legend(RinkLegend)
                 HockeyChips(game, highlight)
                 val rows = remember { derivedStateOf { hockeyRows(game.value) } }
-                MarkList("SHOTS", rows, focusedMark, Modifier.weight(1f))
+                MarkList("Shots", rows, focusedMark, Modifier.weight(1f))
             }
             FanSport.OTHER -> LastPlay(game)
         }
@@ -315,7 +316,7 @@ private fun ScoreHeader(game: State<LiveGameState?>) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${f.awayScore ?: "–"}  –  ${f.homeScore ?: "–"}", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = Color.White)
             Text(
-                listOfNotNull(f.league.name, g.baseball?.inningLabel ?: periodLabel(g) ?: f.clock).joinToString(" · "),
+                listOfNotNull(f.league.name, g.baseball?.inningLabel ?: periodLabel(g) ?: f.clock).metaLine(),
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = if (f.status.isLive) MagColors.Live else MagColors.Mute, maxLines = 1,
             )
         }
@@ -470,7 +471,7 @@ private fun FieldChips(game: State<LiveGameState?>, highlight: MutableState<Fiel
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         chip(s.runnersLabel, FieldHighlight.RUNNERS)
-        chip("${s.balls}-${s.strikes} · ${s.outs} out${if (s.outs == 1) "" else "s"}", FieldHighlight.COUNT)
+        chip("${s.balls}-${s.strikes}\u2003${s.outs} out${if (s.outs == 1) "" else "s"}", FieldHighlight.COUNT)
         s.lastPitch?.let { chip("Pitch: ${it.label}", FieldHighlight.LAST_PITCH) }
         s.battedBalls.lastOrNull()?.let { b -> chip("In play: " + (b.batter ?: when (b.result) { BattedResult.HOME_RUN -> "home run"; BattedResult.HIT -> "hit"; BattedResult.OUT -> "out"; BattedResult.OTHER -> "in play" }), FieldHighlight.LAST_BALL) }
     }
@@ -486,8 +487,8 @@ private fun MatchupCard(game: State<LiveGameState?>) {
     ) {
         StrikeZone(game, Modifier.width(78.dp).height(86.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            s.pitcher?.let { MatchupLine("PITCHING", it.name, it.line, MagColors.Live) }
-            s.batter?.let { MatchupLine("AT BAT", it.name, it.line, Color.White) }
+            s.pitcher?.let { MatchupLine("Pitching", it.name, it.line, MagColors.Live) }
+            s.batter?.let { MatchupLine("At bat", it.name, it.line, Color.White) }
         }
     }
 }
@@ -550,9 +551,9 @@ private fun GameCard(game: State<LiveGameState?>, modifier: Modifier) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(MagColors.overlay(0.06f)).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text("B ${s.balls} · S ${s.strikes} · O ${s.outs}   ${s.inningLabel}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
-            s.pitcher?.let { Text("Pitching ${it.name} · ${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            s.batter?.let { Text("At bat ${it.name} · ${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Sky, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text("B ${s.balls}\u2003S ${s.strikes}\u2003O ${s.outs}   ${s.inningLabel}", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = Color.White)
+            s.pitcher?.let { Text("Pitching ${it.name}\u2003${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            s.batter?.let { Text("At bat ${it.name}\u2003${it.line}", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Sky, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         SituationSummary(game)
         WinProbability(game)
@@ -583,7 +584,7 @@ private fun WinProbability(game: State<LiveGameState?>) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TeamBadge(f.away, paints.away, 22, logos.first)
             Text("${100 - pct}%", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
-            Text("WIN PROBABILITY", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+            Text("Win probability", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Mute, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
             Text("$pct%", Modifier.padding(end = 6.dp), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Color.White)
             TeamBadge(f.home, paints.home, 22, logos.second)
         }
