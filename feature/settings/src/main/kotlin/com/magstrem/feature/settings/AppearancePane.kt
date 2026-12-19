@@ -151,7 +151,7 @@ internal fun LazyListScope.appearancePane(state: SettingsUiState, viewModel: Set
 internal fun AppearancePreview(preview: ThemePreviewSession, modifier: Modifier = Modifier) {
     val shown = preview.previewing ?: ActiveTheme.tokens
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (preview.previewing != null) "Preview · OK to use it" else "In use", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
+        Text(if (preview.previewing != null) "Preview. OK to use it" else "In use", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
         ThemePreviewCard(shown, Modifier.fillMaxWidth())
     }
 }

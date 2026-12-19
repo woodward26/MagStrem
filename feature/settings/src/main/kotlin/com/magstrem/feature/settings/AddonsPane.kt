@@ -22,6 +22,7 @@ import com.magstrem.core.designsystem.SettingRow
 import com.magstrem.core.designsystem.SwitchRow
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.model.VodContentType
+import com.magstrem.core.model.metaLine
 
 /**
  * Settings → Add-ons: everything about add-ons in one place, in the order a viewer needs it. Installed add-ons first
@@ -131,7 +132,7 @@ internal fun LazyListScope.addonsPane(
     }
 }
 
-/** "2 Movies rows · 1 TV Shows row · Finds links", with the last error when it failed. */
+/** "2 Movies rows  1 TV Shows row  Finds links", with the last error when it failed. */
 internal fun addonLine(movieRows: Int, showRows: Int, abilities: com.magstrem.core.data.media.AddonAbilities?, lastError: String?): String {
     val parts = listOfNotNull(
         movieRows.takeIf { it > 0 }?.let { "$it Movies row" + if (it == 1) "" else "s" },
@@ -139,7 +140,7 @@ internal fun addonLine(movieRows: Int, showRows: Int, abilities: com.magstrem.co
         "Finds links".takeIf { abilities?.links == true },
         "Subtitles".takeIf { abilities?.subtitles == true },
     ).ifEmpty { listOf(if (abilities == null) "Reading what it offers…" else "Titles and details only") }
-    return (parts + listOfNotNull(lastError?.let { "last error: $it" })).joinToString(" · ")
+    return (parts + listOfNotNull(lastError?.let { "last error: $it" })).metaLine()
 }
 
 internal fun linksExplained(links: com.magstrem.core.model.VodLinks): String = when (links) {

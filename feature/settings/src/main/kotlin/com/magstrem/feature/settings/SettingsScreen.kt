@@ -63,6 +63,7 @@ import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.model.BufferProfile
 import java.text.DateFormat
 import java.util.Date
+import com.magstrem.core.model.metaLine
 
 /** The settings rail: one entry per area, each with its own panel on the right. */
 enum class SettingsSection(val title: String, val blurb: String) {
@@ -305,7 +306,7 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
                 title = p.name,
                 value = "${p.channelCount} ch",
                 subtitle = com.magstrem.core.model.Freshness.of(p.lastRefreshedAt, p.autoRefreshHours, System.currentTimeMillis()).let { f ->
-                    listOfNotNull(p.type.label(), f.label, "Stale".takeIf { f.stale }, p.lastError?.let { "last refresh failed: $it" }).joinToString(" · ")
+                    listOfNotNull(p.type.label(), f.label, "Stale".takeIf { f.stale }, p.lastError?.let { "last refresh failed: $it" }).metaLine()
                 },
                 onClick = { viewModel.refreshPlaylist(p.id) },
             )
@@ -828,7 +829,7 @@ internal fun guideSourceLine(s: com.magstrem.core.model.EpgSource, fmt: java.tex
     s.lastRefreshedAt?.let { parts += "updated ${fmt.format(Date(it))}" } ?: if (s.lastError == null) parts += "not downloaded yet" else Unit
     s.programmes?.let { parts += "%,d programmes".format(it) }
     if (s.matchedChannels != null && s.playlistChannels != null && s.playlistChannels!! > 0) parts += "%,d of %,d channels matched".format(s.matchedChannels, s.playlistChannels)
-    return (listOf(s.url) + parts).joinToString(" · ")
+    return (listOf(s.url) + parts).metaLine()
 }
 
 /**

@@ -148,14 +148,14 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                 item { SectionTitle("Audio passthrough (current output)") }
                 item {
                     SettingRow(
-                        "Bitstream formats", s.caps.passthrough.joinToString().ifEmpty { "None — audio is decoded to PCM" }, {},
+                        "Bitstream formats", s.caps.passthrough.joinToString().ifEmpty { "None: the sound is decoded to PCM here" }, {},
                         subtitle = "Reported by the connected audio device. Changes when you connect a different receiver or soundbar.",
                     )
                 }
                 item { SectionTitle("Software decoders (FFmpeg)") }
                 item {
                     SettingRow(
-                        "FFmpeg", s.caps.ffmpegVersion?.let { "Loaded · $it" } ?: "Not available on this device", {},
+                        "FFmpeg", s.caps.ffmpegVersion?.let { "Loaded, $it" } ?: "Not available on this device", {},
                         subtitle = "Used automatically for formats the TV cannot decode, or after a hardware decoder error. Software decoding of 4K or high-bitrate video is usually too slow for TV processors.",
                     )
                 }
@@ -175,5 +175,5 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
 internal fun vodSortingLines(stats: Map<String, com.magstrem.core.model.VodContentClassifier.Counts>, names: Map<String, String>): List<Pair<String, String>> =
     stats.entries.sortedBy { names[it.key] ?: it.key }.map { (key, c) ->
         val d = c.defaulted.get()
-        (names[key] ?: "Source $key") to "${c.movies.get()} movies · ${c.series.get()} shows" + if (d > 0) " · $d sorted as movies by default" else ""
+        (names[key] ?: "Source $key") to "${c.movies.get()} movies\u2003${c.series.get()} shows" + if (d > 0) "\u2003$d sorted as movies by default" else ""
     }

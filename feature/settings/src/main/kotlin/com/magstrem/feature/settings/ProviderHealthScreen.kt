@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 @Serializable data object ProviderHealthRoute
 
@@ -121,7 +122,7 @@ fun ProviderHealthScreen(onEdit: () -> Unit, viewModel: ProviderHealthViewModel 
                 if (s.playlists.isEmpty()) item { Text("No playlists yet.", color = MagColors.TextSecondary) }
                 items(s.playlists, key = { it.id }) { p ->
                     val f = Freshness.of(p.lastRefreshedAt, p.autoRefreshHours, System.currentTimeMillis())
-                    SettingRow(p.name, if (p.id == s.selected) "Shown" else null, { viewModel.select(p.id) }, subtitle = f.label + if (f.stale) " · Stale" else "")
+                    SettingRow(p.name, if (p.id == s.selected) "Shown" else null, { viewModel.select(p.id) }, subtitle = f.label + if (f.stale) "\u2003Stale" else "")
                 }
             }
             val p = s.playlists.firstOrNull { it.id == s.selected }
@@ -130,13 +131,13 @@ fun ProviderHealthScreen(onEdit: () -> Unit, viewModel: ProviderHealthViewModel 
                     val f = Freshness.of(p.lastRefreshedAt, p.autoRefreshHours, System.currentTimeMillis())
                     Column {
                         Text(p.name, style = MaterialTheme.typography.headlineSmall)
-                        Text(listOfNotNull(p.type.name.replace('_', ' '), f.label, "Stale".takeIf { f.stale }, "auto-refresh ${Freshness.intervalLabel(p.autoRefreshHours).lowercase()}").joinToString(" · "),
+                        Text(listOfNotNull(p.type.name.replace('_', ' '), f.label, "Stale".takeIf { f.stale }, "auto-refresh ${Freshness.intervalLabel(p.autoRefreshHours).lowercase()}").metaLine(),
                             color = if (f.stale) MagColors.Amber else MagColors.TextSecondary)
                         p.lastError?.let { Text("Last refresh failed: $it", color = MagColors.Live) }
                     }
                 }
                 s.health?.let { h ->
-                    item { SettingRow("Channels", "${h.channels}", {}, subtitle = "${h.withGuide} with guide data · ${h.missingGuide} without") }
+                    item { SettingRow("Channels", "${h.channels}", {}, subtitle = "${h.withGuide} with guide data\u2003${h.missingGuide} without") }
                     item { SettingRow("Catch-up", "${h.catchup}", {}, subtitle = "Channels with an archive") }
                     item { SettingRow("Flagged dead", "${h.dead}", {}, subtitle = "From the last channel check (not tested now)") }
                     item { SettingRow("Movies and TV Shows", null, {}, subtitle = "Counted as you browse: Settings → Diagnostics lists this session's sorting per source.") }

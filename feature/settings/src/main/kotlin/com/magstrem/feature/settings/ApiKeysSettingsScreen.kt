@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 /** What the viewer is typing, and the answers of the last checks. Keys typed are never echoed back from storage. */
 data class ApiKeysForm(
@@ -320,7 +321,7 @@ private fun KeyCard(title: String, purpose: String, status: KeyStatus, saved: Li
                 StatusBadge(status)
                 Text(purpose, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = Modifier.weight(1f))
             }
-            if (saved.isNotEmpty()) Text(saved.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            if (saved.isNotEmpty()) Text(saved.metaLine(), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
             statusMessage?.takeIf { status == KeyStatus.INVALID }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Warning) }
             content()
             result?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }

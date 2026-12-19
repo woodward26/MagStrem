@@ -76,7 +76,7 @@ class SettingsViewModel @Inject constructor(
         _dnsTest.value = "Testing…"
         val r = dns.test(DNS_TEST_HOST)
         val by = when (val p = r.answeredBy) { null -> "?"; com.magstrem.core.model.DnsProvider.SYSTEM -> "this TV's DNS"; else -> p.label }
-        _dnsTest.value = r.error ?: "Resolved ${r.host} in ${r.millis} ms · $by" +
+        _dnsTest.value = r.error ?: "Resolved ${r.host} in ${r.millis} ms by $by" +
             (if (r.answeredBy != null && r.answeredBy != dns.provider) " (fallback)" else "")
     }
 

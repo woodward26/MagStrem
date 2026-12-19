@@ -15,7 +15,7 @@ class VodSortingLinesTest {
         VodContentClassifier.classify(VodRaw(VodSourceKind.SMB, "home video", sourceKey = "9002"))
         val stats = VodContentClassifier.stats.filterKeys { it !in before }
         val lines = vodSortingLines(stats, mapOf("9001" to "Provider", "9002" to "NAS"))
-        assertThat(lines).containsExactly("NAS" to "1 movies · 0 shows · 1 sorted as movies by default", "Provider" to "1 movies · 1 shows").inOrder()
+        assertThat(lines).containsExactly("NAS" to "1 movies\u20030 shows\u20031 sorted as movies by default", "Provider" to "1 movies\u20031 shows").inOrder()
         assertThat(vodSortingLines(stats, emptyMap()).map { it.first }).containsExactly("Source 9001", "Source 9002")
     }
 }

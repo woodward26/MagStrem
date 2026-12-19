@@ -377,7 +377,7 @@ fun OnboardingScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 48.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (s.step != OnboardingStep.WELCOME && s.step != OnboardingStep.DONE) Tag("Step ${s.step.number} of 5 · ${s.step.title}")
+            if (s.step != OnboardingStep.WELCOME && s.step != OnboardingStep.DONE) Tag("Step ${s.step.number} of 5: ${s.step.title}")
             when (s.step) {
                 OnboardingStep.WELCOME -> {
                     Text("Welcome to MagStrem AI", style = MaterialTheme.typography.displaySmall)

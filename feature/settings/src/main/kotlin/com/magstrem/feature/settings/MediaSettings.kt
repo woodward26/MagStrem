@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 enum class MediaServerKind { JELLYFIN, SMB, ADDON }
 
@@ -222,7 +223,7 @@ fun MediaSourcesScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(src.name, style = MaterialTheme.typography.titleMedium)
-                            Text(listOfNotNull(src.type.label, src.address).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                            Text(listOfNotNull(src.type.label, src.address).metaLine(), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                             src.lastError?.let { Text("Last error: $it", style = MaterialTheme.typography.labelMedium, color = MagColors.Live) }
                         }
                         // Which tabs this source's titles appear in.

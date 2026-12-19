@@ -68,7 +68,7 @@ fun EpgReviewScreen(viewModel: EpgReviewViewModel = hiltViewModel()) {
                                 "→ ${row.epgDisplayName ?: row.epgChannelId}  (${row.epgChannelId})",
                                 style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                             )
-                            Text("Confidence ${(row.confidence * 100).toInt()}% · ${row.reason}", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                            Text("Confidence ${(row.confidence * 100).toInt()}%\u2003${row.reason}", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MagButton("Confirm", { viewModel.confirm(row) })

@@ -116,7 +116,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reportItems(r: Perfor
             ).forEach { Text(it, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) }
         }
     }
-    item { Text((r.device + r.inputs).joinToString("  ·  ") { (k, v) -> "$k: $v" }, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }
+    item { Text((r.device + r.inputs).joinToString(com.magstrem.core.model.MetaLine.GAP) { (k, v) -> "$k: $v" }, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }
     item { StageRow(listOf("Stage", "Items", "Time", "Per second", "Peak heap", "GCs", "Frames (slow, worst)"), header = true) }
     items(listOf(r.idle) + r.stages, key = { it.name }) { st ->
         StageRow(
