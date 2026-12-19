@@ -281,7 +281,7 @@ fun CatchupGuideScreen(onPlay: (Long) -> Unit, onPlayCatchup: (String) -> Unit, 
                 // ---- The day's programmes (45 %) ----
                 Column(Modifier.weight(0.45f).fillMaxHeight().pane(0.8f).then(paneKeys(channelFocus, railFocus))) {
                     val lc = s.channels.getOrNull(s.channel)
-                    PaneTitle((lc?.primary?.name ?: "") + " · " + dayLabel(s.days.getOrNull(s.day), s.days.lastOrNull()))
+                    PaneTitle((lc?.primary?.name ?: "") + "\u2003" + dayLabel(s.days.getOrNull(s.day), s.days.lastOrNull()))
                     if (s.entriesLoading && s.entries.isEmpty()) LoadingSpinner(Modifier.align(Alignment.CenterHorizontally).padding(top = 40.dp))
                     else if (s.entries.isEmpty()) Text("No programmes listed for this day.", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(16.dp))
                     LazyColumn(state = listState, contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -352,7 +352,7 @@ private fun ProgrammeLine(e: CatchupEntry.Item, time: DateFormat, modifier: Modi
                 color = if (dim) MagColors.TextSecondary else MagColors.TextPrimary, modifier = Modifier.weight(1f))
             when (e.state) {
                 CatchupEntry.State.REPLAY -> Icon(MagIcons.History, contentDescription = "Replay", tint = MagColors.Sky, modifier = Modifier.size(18.dp))
-                CatchupEntry.State.LIVE -> Badge("LIVE", color = MagColors.Live, textColor = androidx.compose.ui.graphics.Color.White)
+                CatchupEntry.State.LIVE -> Badge("Live", color = MagColors.Live, textColor = androidx.compose.ui.graphics.Color.White)
                 else -> Unit
             }
         }
@@ -368,7 +368,7 @@ private fun InfoCard(p: EpgProgramme?, time: DateFormat) {
     ) {
         Text(p.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val minutes = ((p.stopMillis - p.startMillis) / 60_000).coerceAtLeast(1)
-        Text("${time.format(Date(p.startMillis))} – ${time.format(Date(p.stopMillis))} · $minutes min", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = MagColors.TextSecondary)
+        Text("${time.format(Date(p.startMillis))} – ${time.format(Date(p.stopMillis))}\u2003$minutes min", style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), color = MagColors.TextSecondary)
         p.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (p.categories.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { p.categories.take(3).forEach { Badge(it) } }
     }

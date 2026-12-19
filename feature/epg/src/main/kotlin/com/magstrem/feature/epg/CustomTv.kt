@@ -182,7 +182,7 @@ private fun ChannelDetail(row: CustomChannelRow, fmt: DateFormat, onPlay: () -> 
                     Box(Modifier.fillMaxWidth(progress).height(4.dp).background(MagColors.Sky))
                 }
                 Text(
-                    "${fmt.format(Date(now.slot.startMs))} – ${fmt.format(Date(now.slot.stopMs))}" + if (now.slot.entry.estimated) " · approximate" else "",
+                    "${fmt.format(Date(now.slot.startMs))} – ${fmt.format(Date(now.slot.stopMs))}" + if (now.slot.entry.estimated) "\u2003approximate" else "",
                     style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
                 )
             }

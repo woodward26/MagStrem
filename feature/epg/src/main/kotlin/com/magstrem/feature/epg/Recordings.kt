@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 data class RecordingsUiState(
     val recordings: List<Recording> = emptyList(),
@@ -154,7 +155,7 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
                 val st = s.storage
                 SettingRow(
                     "Save recordings to",
-                    st?.let { "${it.label} · ${Formatter.formatShortFileSize(context, it.freeBytes)} free" } ?: "…",
+                    st?.let { "${it.label}\u2003${Formatter.formatShortFileSize(context, it.freeBytes)} free" } ?: "…",
                     { if (s.storageCount > 1) viewModel.cycleStorage() },
                     subtitle = if (s.storageCount > 1) "Press OK to switch between ${s.storageCount} locations" else "Connect a USB drive to record to it",
                 )
@@ -178,7 +179,7 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
                             Column(Modifier.weight(1f)) {
                                 Text(rule.title, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    (if (rule.channelRemoteId == null) "Any channel" else "Same channel") + if (rule.newOnly) " · new episodes only" else " · every airing",
+                                    (if (rule.channelRemoteId == null) "Any channel" else "Same channel") + if (rule.newOnly) ", new episodes only" else ", every airing",
                                     style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
                                 )
                             }
@@ -208,7 +209,7 @@ private fun RecordingRow(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(listOfNotNull(r.title, r.episode).joinToString(" · "), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(r.title, r.episode).metaLine(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     when (r.state) {
                         RecordingState.RECORDING -> Badge("● REC", color = MagColors.Live)
                         RecordingState.FAILED -> Badge(if (r.bytes > 0) "Partial" else "Failed", color = MagColors.Warning)
@@ -217,9 +218,9 @@ private fun RecordingRow(
                     if (r.seriesRuleId != null) Badge("Series")
                     if (conflict) Badge("Overlaps", color = MagColors.Warning)
                 }
-                val size = if (r.bytes > 0) " · ${Formatter.formatShortFileSize(context, r.bytes)}" else ""
-                val length = if (r.recordedMs > 0) " · ${r.recordedMs / 60_000} min" else ""
-                Text("${r.channelName} · ${fmt.format(Date(r.startMillis))}$length$size", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                val size = if (r.bytes > 0) "\u2003${Formatter.formatShortFileSize(context, r.bytes)}" else ""
+                val length = if (r.recordedMs > 0) "\u2003${r.recordedMs / 60_000} min" else ""
+                Text("${r.channelName}\u2003${fmt.format(Date(r.startMillis))}$length$size", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 com.magstrem.core.model.RecordingFailure.explain(r.error)?.let {
                     Text(it, Modifier.testTag("recording-error"), style = MaterialTheme.typography.labelMedium, color = MagColors.Warning, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

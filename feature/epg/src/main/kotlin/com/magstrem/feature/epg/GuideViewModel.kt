@@ -114,7 +114,7 @@ data class GuideUiState(
     val synthetic: Set<String> = emptySet(),
     /** Why the playlist's guide is missing, when it is (no address, failed, not downloaded yet); null when it is fine. */
     val guideProblem: String? = null,
-    /** "Guide may be out of date · updated 18 h ago" when no source of this playlist has refreshed for a while. */
+    /** "Guide may be out of date  updated 18 h ago" when no source of this playlist has refreshed for a while. */
     val staleNote: String? = null,
     /** Digits typed on the remote to jump to a channel number ("12_"), shown until the jump. */
     val numberEntry: String? = null,
@@ -733,7 +733,7 @@ class GuideViewModel @Inject constructor(
     /** Stale when even the freshest source is older than [com.magstrem.core.model.EPG_STALE_AFTER_MS]. */
     internal fun staleNote(sources: List<com.magstrem.core.model.EpgSource>, now: Long): String? {
         val newest = sources.mapNotNull { it.lastRefreshedAt }.maxOrNull() ?: return null
-        return if (now - newest > com.magstrem.core.model.EPG_STALE_AFTER_MS) "Guide may be out of date · updated " + com.magstrem.core.model.Freshness.ago(now - newest) else null
+        return if (now - newest > com.magstrem.core.model.EPG_STALE_AFTER_MS) "Guide may be out of date: updated " + com.magstrem.core.model.Freshness.ago(now - newest) else null
     }
 
 

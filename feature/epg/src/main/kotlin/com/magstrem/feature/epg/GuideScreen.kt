@@ -127,6 +127,7 @@ import com.magstrem.core.model.StreamQuality
 import com.magstrem.core.player.PlayerVideoSurface
 import java.text.DateFormat
 import java.util.Date
+import com.magstrem.core.model.metaLine
 
 private val CATEGORY_COLUMN = 224.dp
 
@@ -616,7 +617,8 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 onRename = { c, name -> viewModel.renameGroup(c, name) },
                 onCycleSort = { viewModel.cycleGroupSort(target.category) },
                 onShiftGuide = viewModel::shiftPlaylistGuide,
-                onHidden = viewModel::setGroupHidden,
+                // Hiding closes the panel too: put focus back on the groups, as Back does, instead of wherever it falls.
+                onHidden = { c, hidden -> viewModel.setGroupHidden(c, hidden); if (hidden) focusCategories() },
                 onClose = { viewModel.closeGroupOptions(); focusCategories() },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
@@ -663,7 +665,7 @@ private fun GuideSearchPanel(ui: GuideSearchUi, onQuery: (String) -> Unit, onPic
             items(ui.hits, key = { "${it.channelId}-${it.programme.startMillis}" }) { hit ->
                 com.magstrem.core.designsystem.SettingRow(
                     hit.programme.title, null, { onPick(hit) },
-                    subtitle = "${hit.channelName} · ${fmt.format(java.util.Date(hit.programme.startMillis))}",
+                    subtitle = "${hit.channelName}\u2003${fmt.format(java.util.Date(hit.programme.startMillis))}",
                 )
             }
         }
@@ -686,7 +688,7 @@ private fun FallbackStrip(problem: String?, onSource: () -> Unit) {
                 val focused = LocalMagFocused.current
                 Text("⚠", style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Warning)
                 Text(
-                    (problem ?: "Placeholder guide") + " · Check guide source",
+                    (problem ?: "Placeholder guide") + ". Check guide source",
                     style = MaterialTheme.typography.labelLarge, color = if (focused) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -795,8 +797,8 @@ private fun GuideSourcePanel(
                     val status = when {
                         src.lastError != null -> "Failed: ${src.lastError}"
                         src.lastRefreshedAt == null -> "Not downloaded yet"
-                        else -> "Updated ${fmt.format(Date(src.lastRefreshedAt!!))} · ${"%,d".format(src.programmes ?: 0)} programmes" +
-                            (src.playlistChannels?.let { total -> " · ${src.matchedChannels ?: 0} of $total channels matched" } ?: "")
+                        else -> "Updated ${fmt.format(Date(src.lastRefreshedAt!!))}\u2003${"%,d".format(src.programmes ?: 0)} programmes" +
+                            (src.playlistChannels?.let { total -> "\u2003${src.matchedChannels ?: 0} of $total channels matched" } ?: "")
                     }
                     Text(status, style = MaterialTheme.typography.bodyMedium, color = if (src.lastError != null) MagColors.Warning else MagColors.TextSecondary)
                     ui.results[src.id]?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky) }
@@ -837,7 +839,7 @@ private data class SportsHeader(val live: List<Pair<com.magstrem.core.model.Fixt
 private fun SportsPanel(s: SportsHeader, fmt: DateFormat, modifier: Modifier) {
     Column(modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val liveRows = if (s.upcoming.isEmpty()) 3 else 2
-        Text("LIVE NOW", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
+        Text("Live now", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
         if (s.live.isEmpty()) Text("No games on your channels right now", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1)
         s.live.take(liveRows).forEach { (game, channel) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -846,7 +848,7 @@ private fun SportsPanel(s: SportsHeader, fmt: DateFormat, modifier: Modifier) {
             }
         }
         if (s.upcoming.isNotEmpty()) {
-            Text("UP NEXT", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Sky, modifier = Modifier.padding(top = 4.dp))
+            Text("Up next", style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Sky, modifier = Modifier.padding(top = 4.dp))
             s.upcoming.take(2).forEach { f ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(fmt.format(Date(f.startMillis)), style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"), color = MagColors.Sky, modifier = Modifier.width(78.dp))
@@ -899,7 +901,7 @@ private fun HeaderInfo(
             if (programme != null) {
                 val day = dayLabel(programme.startMillis, now).takeIf { it != "Today" }?.let { "$it  " }.orEmpty()
                 Text(
-                    day + fmt.format(Date(programme.startMillis)) + " — " + fmt.format(Date(programme.stopMillis)),
+                    day + fmt.format(Date(programme.startMillis)) + " – " + fmt.format(Date(programme.stopMillis)),
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontFeatureSettings = "tnum"), color = MagColors.TextSecondary, maxLines = 1,
                 )
                 if (airing) Box(Modifier.width(150.dp).height(3.dp).background(MagColors.overlay(0.18f))) {
@@ -918,7 +920,7 @@ private fun HeaderInfo(
         // The channel, then what the guide says about the programme (live, new, in the archive), on one full-width line.
         if (row != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                listOfNotNull(row.primary.number.toString() + "  " + look.displayName(row.primary.name), programme?.episodeNumber ?: programme?.subTitle, programme?.categories?.firstOrNull { it.isNotBlank() }).joinToString("  ·  "),
+                listOfNotNull(row.primary.number.toString() + "  " + look.displayName(row.primary.name), programme?.episodeNumber ?: programme?.subTitle, programme?.categories?.firstOrNull { it.isNotBlank() }).metaLine(),
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
@@ -1323,8 +1325,8 @@ private fun GuideRow(
                             )
                             if (p != null && w > 140.dp) {
                                 // What the guide says about the programme: live broadcast, new episode, and a 4K channel.
-                                if (p.isLive && airing && game == null) CellBadge("LIVE", MagColors.Live, badgeBacking)
-                                if (p.isNew) CellBadge("NEW", if (focused) MagColors.FocusText else MagColors.Sky, badgeBacking)
+                                if (p.isLive && airing && game == null) CellBadge("Live", MagColors.Live, badgeBacking)
+                                if (p.isNew) CellBadge("New", if (focused) MagColors.FocusText else MagColors.Sky, badgeBacking)
                                 if (airing && c.quality == com.magstrem.core.model.StreamQuality.UHD) CellBadge("4K", if (focused) MagColors.FocusText else if (coloured) MagColors.Text else MagColors.TextSecondary, badgeBacking)
                             }
                         }
@@ -1363,7 +1365,7 @@ private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: 
     LocalGuideTime.current?.let { g ->
         MagButton("Guide −30 min", { g.shift(-com.magstrem.core.model.GuideFixes.OFFSET_STEP_MINUTES) })
         MagButton("Guide +30 min", { g.shift(com.magstrem.core.model.GuideFixes.OFFSET_STEP_MINUTES) })
-        if (g.ownSetting) MagButton("Guide time: ${com.magstrem.core.model.GuideFixes.offsetLabel(g.minutes)} · reset", g.reset)
+        if (g.ownSetting) MagButton("Reset guide time (${com.magstrem.core.model.GuideFixes.offsetLabel(g.minutes)})", g.reset)
         else if (g.minutes != 0) Text("Guide time ${com.magstrem.core.model.GuideFixes.offsetLabel(g.minutes)} (playlist)", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
     }
 }
@@ -1407,7 +1409,7 @@ private fun ProgrammeDetails(
                 // No guide data for this channel: only the channel and what can be done with it. A placeholder block
                 // has times but no programme, so no reminder or recording by title; its archive can still be played.
                 Text(row.primary.name, style = MaterialTheme.typography.headlineLarge)
-                if (p != null) Text("${fmt.format(Date(p.startMillis))} – ${fmt.format(Date(p.stopMillis))} · placeholder", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                if (p != null) Text("${fmt.format(Date(p.startMillis))} – ${fmt.format(Date(p.stopMillis))}\u2003placeholder", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 Text(
                     "No programme information for this channel. The guide shows placeholder blocks so the grid stays complete. " +
                         "Check the guide source, or assign guide data to match this channel to a guide.",
@@ -1427,7 +1429,7 @@ private fun ProgrammeDetails(
             Text(p.title, style = MaterialTheme.typography.headlineLarge)
             p.subTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary) }
             Text(
-                "${row.primary.name} · ${fmt.format(Date(p.startMillis))} – ${fmt.format(Date(p.stopMillis))}" + (p.episodeNumber?.let { " · $it" } ?: ""),
+                "${row.primary.name}\u2003${fmt.format(Date(p.startMillis))} – ${fmt.format(Date(p.stopMillis))}" + (p.episodeNumber?.let { "\u2003$it" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1500,7 +1502,7 @@ private fun GuideDayBar(group: String, days: List<Long>, selected: Long, clock: 
     Row(Modifier.fillMaxWidth().height(46.dp).padding(start = edge, end = edge, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Live TV", style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = MagColors.Text, modifier = Modifier.padding(start = 4.dp))
         Text(
-            "  ·  $group", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = MagColors.TextSecondary,
+            "\u2003$group", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = MagColors.TextSecondary,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp).padding(end = 18.dp),
         )
         Row(Modifier.weight(1f).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1564,7 +1566,7 @@ internal object PreviewNote {
         com.magstrem.core.player.PlaybackPhase.ERROR -> {
             val why = error?.takeIf { it.isNotBlank() } ?: "This channel did not play"
             // The countdown first: the pill has two lines, and a long reason is the part that may be cut.
-            if (reconnectInSec != null) "Trying again in $reconnectInSec s · $why" else why
+            if (reconnectInSec != null) "Trying again in $reconnectInSec s. $why" else why
         }
         com.magstrem.core.player.PlaybackPhase.RECOVERING -> recovery ?: "Reconnecting (attempt $attempt)…"
         com.magstrem.core.player.PlaybackPhase.BUFFERING, com.magstrem.core.player.PlaybackPhase.LOADING ->
