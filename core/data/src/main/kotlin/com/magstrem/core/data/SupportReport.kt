@@ -38,6 +38,7 @@ class SupportReport @Inject constructor(
     private val epg: EpgRepository,
     private val vault: ByokCredentialStore,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
+    private val exits: ExitHistory,
 ) {
     /** Writes the report; [deviceLines] are the decoder and display facts the Diagnostics screen already read. */
     suspend fun write(deviceLines: List<String>): File = withContext(io) {
@@ -67,6 +68,7 @@ class SupportReport @Inject constructor(
             "Guide sources" to epg.observeSourcesWithStats().first().mapIndexed { i, e ->
                 "Guide ${i + 1}: ${if (e.enabled) "on" else "off"}, ${e.programmes ?: "?"} programmes, refreshed ${age(e.lastRefreshedAt)}" + (e.lastError?.let { ", last error: $it" } ?: "")
             }.ifEmpty { listOf("none") },
+            "How the app closed" to if (!exits.supported) listOf("not recorded before Android 11") else exits.recent().map { e -> e.line().let { (t, why) -> "$t: $why" } }.ifEmpty { listOf("nothing recorded yet") },
             "Keys" to vault.state.value.let { k -> listOf("TMDB ${if (k.isTmdbConfigured) "set" else "not set"}", "WeTrakr ${if (k.isWeTrakrConfigured) "set" else "not set"}") },
         )
         val dir = (context.getExternalFilesDir("support") ?: File(context.filesDir, "support")).apply { mkdirs() }

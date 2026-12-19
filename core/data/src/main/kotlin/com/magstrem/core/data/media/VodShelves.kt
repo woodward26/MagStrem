@@ -111,6 +111,7 @@ object BuiltInRows {
         val movies = type == VodContentType.MOVIE
         return listOf(
             "continue" to "Continue watching",
+            "mylist" to "My list",
             "trending" to if (movies) "Trending movies" else "Trending shows",
             "recent" to if (movies) "New releases" else "New episodes",
             "top" to "Top rated",
