@@ -59,7 +59,7 @@ internal fun GameWindow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.semantics { contentDescription = "Game window" }, shape = RoundedCornerShape(12.dp), container = MagColors.S1, focusedScale = 1.02f) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.semantics { contentDescription = "Game window" }, shape = RoundedCornerShape(4.dp), container = MagColors.S1, focusedScale = 1.02f) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             video?.invoke()
             if (video == null || note != null) {
@@ -113,7 +113,7 @@ internal fun GameScoreboard(game: Fixture, channel: ChannelSuggestion?, onClick:
     val started = game.homeScore != null && game.awayScore != null && !hide
     val columns = if (hide) 0 else periodColumns(game.sport, maxOf(game.homeLine?.periods?.size ?: 0, game.awayLine?.periods?.size ?: 0))
         .takeIf { game.homeLine != null || game.awayLine != null } ?: 0
-    MagFocusSurface(onClick = onClick, modifier = modifier.semantics { contentDescription = "Scoreboard" }, shape = RoundedCornerShape(12.dp), container = MagColors.S1, border = MagColors.Line, focusedScale = 1.01f) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.semantics { contentDescription = "Scoreboard" }, shape = RoundedCornerShape(4.dp), container = MagColors.S1, border = MagColors.Line, focusedScale = 1.01f) {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp), verticalArrangement = Arrangement.Center) {
             if (columns > 0) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +185,7 @@ internal fun SameGameChannels(
             items(channels, key = { it.channelId }) { c ->
                 val playing = c.channelId == playingId
                 MagFocusSurface(
-                    onClick = { onPick(c) }, shape = RoundedCornerShape(10.dp), focusedScale = 1.04f,
+                    onClick = { onPick(c) }, shape = RoundedCornerShape(4.dp), focusedScale = 1.04f,
                     container = if (playing) MagColors.Sky.copy(alpha = 0.18f) else MagColors.S1, border = if (playing) MagColors.Sky else MagColors.Line,
                     modifier = Modifier.width(230.dp).height(56.dp).then(if (playing && entry != null) Modifier.focusRequester(entry) else Modifier),
                 ) {

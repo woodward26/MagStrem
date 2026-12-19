@@ -103,7 +103,7 @@ private fun HighlightsGrid(items: List<com.magstrem.core.data.highlights.Highlig
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(items, key = { it.id }) { h ->
-                MagFocusSurface(onClick = { onOpen(h) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusedScale = 1.03f) {
+                MagFocusSurface(onClick = { onOpen(h) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), focusedScale = 1.03f) {
                     Column {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MagColors.S2)) {
                             h.imageUrl?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
@@ -111,7 +111,7 @@ private fun HighlightsGrid(items: List<com.magstrem.core.data.highlights.Highlig
                             Text(
                                 h.source.badge, style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                                 color = if (youtube) androidx.compose.ui.graphics.Color.White else MagColors.OnSky,
-                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(if (youtube) MagColors.Live else MagColors.Sky, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(if (youtube) MagColors.Live else MagColors.Sky, RoundedCornerShape(2.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
                         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -467,7 +467,7 @@ private fun FixChannelPanel(
                 MagFocusSurface(
                     onClick = { onPick(scopes[scope].first, c) },
                     modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                    shape = RoundedCornerShape(8.dp), focusedScale = 1.02f,
+                    shape = RoundedCornerShape(3.dp), focusedScale = 1.02f,
                 ) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.width(36.dp))
@@ -483,7 +483,7 @@ private fun FixChannelPanel(
 /** One channel carrying the game: logo, name, why we think so, and how sure. */
 @Composable
 private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f)) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             ChannelLogo(b.logoUrl, b.channelName, size = 24.dp)
             Column(Modifier.weight(1f)) {

@@ -95,7 +95,7 @@ fun statusLabel(f: Fixture): String = when (f.status) {
 @Composable
 fun Crest(t: Team, size: Int) {
     if (t.badgeUrl != null) AsyncImage(t.badgeUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(size.dp))
-    else Box(Modifier.size(size.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.SurfaceRaised), contentAlignment = Alignment.Center) {
+    else Box(Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)).background(MagColors.SurfaceRaised), contentAlignment = Alignment.Center) {
         Text(t.name.take(1), style = MaterialTheme.typography.labelMedium)
     }
 }
