@@ -70,11 +70,13 @@ class TmdbClient(
     }
 
     fun details(tmdbId: Long, isTv: Boolean): TmdbDetails {
-        val append = if (isTv) "credits,similar,external_ids,content_ratings,videos" else "credits,similar,external_ids,release_dates,videos"
+        val append = (if (isTv) "credits,similar,external_ids,content_ratings,videos" else "credits,similar,external_ids,release_dates,videos") + ",images,watch/providers"
         val o = get("${if (isTv) "tv" else "movie"}/$tmdbId") {
             addQueryParameter("append_to_response", append)
             // Trailers in the viewer's language, else the untagged and English ones.
             addQueryParameter("include_video_language", "${language.substringBefore('-')},null,en")
+            // Title logos the same way: the viewer's language, then English, then the ones without words.
+            addQueryParameter("include_image_language", "${language.substringBefore('-')},en,null")
         }.jsonObject
         val credits = o["credits"]?.jsonObject
         val crew = credits?.get("crew")?.jsonArray.orEmpty().map { it.jsonObject }
@@ -109,8 +111,47 @@ class TmdbClient(
             videos = videos(o),
             studioId = if (isTv) null else studio(o, false)?.long("id"),
             genreList = o["genres"]?.jsonArray.orEmpty().mapNotNull { g -> g.jsonObject.let { j -> j.long("id")?.let { id -> GenreDto(id, j.str("name") ?: return@mapNotNull null) } } },
+            logoUrl = titleLogo(o),
+            network = if (isTv) network(o) else null,
+            streaming = streaming(o),
         )
     }
+
+    /**
+     * The title's logo (its name as artwork): one in the viewer's language first, then English, then one without
+     * words; the best voted of those. PNG only (TMDB also has SVG logos, which would need an SVG decoder).
+     */
+    internal fun titleLogo(o: JsonObject): String? {
+        val lang = language.substringBefore('-')
+        val logos = o["images"]?.jsonObject?.get("logos")?.jsonArray.orEmpty().map { it.jsonObject }
+            .filter { it.str("file_path")?.endsWith(".png", ignoreCase = true) == true }
+        fun rank(l: JsonObject) = when (l.str("iso_639_1")) { lang -> 0; "en" -> 1; null -> 2; else -> 3 }
+        return logos.filter { rank(it) < 3 }
+            .sortedWith(compareBy<JsonObject> { rank(it) }.thenByDescending { it.dbl("vote_average") ?: 0.0 })
+            .firstOrNull()?.str("file_path")?.let { image("w500", it) }
+    }
+
+    /** The network a series airs on, when TMDB has its logo as a PNG (a wordmark on a clear background). */
+    internal fun network(o: JsonObject): ProviderDto? =
+        o["networks"]?.jsonArray.orEmpty().map { it.jsonObject }
+            .firstOrNull { it.str("logo_path")?.endsWith(".png", ignoreCase = true) == true }
+            ?.let { ProviderDto(it.str("name") ?: return null, image("w300", it.str("logo_path")), fromJustWatch = false) }
+
+    /**
+     * Where the title streams with a subscription in the viewer's country, as TMDB publishes it (the data comes from
+     * JustWatch, which has to be credited wherever it is shown): the provider listed first.
+     */
+    internal fun streaming(o: JsonObject): ProviderDto? {
+        val results = o["watch/providers"]?.jsonObject?.get("results")?.jsonObject ?: return null
+        val country = results[region()]?.jsonObject ?: return null
+        return country["flatrate"]?.jsonArray.orEmpty().map { it.jsonObject }
+            .sortedBy { it.int("display_priority") ?: Int.MAX_VALUE }
+            .firstOrNull { it.str("provider_name") != null }
+            ?.let { ProviderDto(it.str("provider_name")!!, image("w154", it.str("logo_path")), fromJustWatch = true) }
+    }
+
+    /** The country of [language] ("en-GB" → "GB"), the United States when it names none; as the certifications use. */
+    private fun region(): String = language.substringAfter('-', "US")
 
     /** YouTube trailers and teasers, official trailers first, at most five. */
     internal fun videos(o: JsonObject): List<VideoDto> =

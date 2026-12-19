@@ -36,7 +36,17 @@ data class TmdbDetails(
     val genreList: List<GenreDto> = emptyList(),
     /** YouTube trailers and teasers TMDB lists, official ones first. */
     val videos: List<VideoDto> = emptyList(),
+    /** The title's name as artwork (a PNG logo), when TMDB has one in a language the viewer reads. */
+    val logoUrl: String? = null,
+    /** The network a series airs on, with its wordmark. */
+    val network: ProviderDto? = null,
+    /** The first subscription service it streams on in the viewer's country (JustWatch data, through TMDB). */
+    val streaming: ProviderDto? = null,
 )
+
+/** A network or streaming service and its logo. [fromJustWatch]: the data has to be credited to JustWatch. */
+@Serializable
+data class ProviderDto(val name: String, val logoUrl: String?, val fromJustWatch: Boolean)
 
 /** A TMDB video: only YouTube ones are kept ([key] is the YouTube id). */
 @Serializable

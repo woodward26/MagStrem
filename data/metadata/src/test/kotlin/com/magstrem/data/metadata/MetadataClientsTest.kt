@@ -30,6 +30,7 @@ class MetadataClientsTest {
                         {"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15","popularity":60.0},
                         {"id":9,"title":"Matrix","release_date":"1973-01-01","popularity":1.0}]}""")
                     path.endsWith("/movie/603") -> ok(MOVIE.replace("BEARER", bearer.orEmpty()))
+                    path.endsWith("/tv/90") -> ok(SERIES)
                     path.endsWith("/find/tt0133093") -> ok("""{"movie_results":[{"id":603,"title":"The Matrix","release_date":"1999-03-30"}],"tv_results":[]}""")
                     path == "/omdb/" && request.url.queryParameter("i") == "tt0133093" -> ok(OMDB)
                     path == "/omdb/" -> ok("""{"Response":"False","Error":"Incorrect IMDb ID."}""")
@@ -65,6 +66,29 @@ class MetadataClientsTest {
         assertThat(d.writers.single().name).isEqualTo("Lilly Wachowski")
         assertThat(d.similar.single().title).isEqualTo("Dark City")
         assertThat(server.takeRequest().url.queryParameter("api_key")).isEqualTo("k")
+    }
+
+    @Test fun `title logo, network and where it streams come with the details`() {
+        val d = TmdbClient(http, "k", language = "en-GB", apiBase = server.url("/3/"), imageBase = "https://img/").details(90, isTv = true)
+        // English PNG logo with the best vote; the Italian one and the SVG are skipped.
+        assertThat(d.logoUrl).isEqualTo("https://img/w500/en-best.png")
+        // The first network with a PNG wordmark.
+        assertThat(d.network).isEqualTo(ProviderDto("Streamflix", "https://img/w300/sf.png", fromJustWatch = false))
+        // The viewer's country (GB), subscription only, by display priority.
+        assertThat(d.streaming).isEqualTo(ProviderDto("Streamflix", "https://img/w154/sf-icon.jpg", fromJustWatch = true))
+        val req = server.takeRequest().url
+        assertThat(req.queryParameter("append_to_response")).contains("images,watch/providers")
+        assertThat(req.queryParameter("include_image_language")).isEqualTo("en,en,null")
+    }
+
+    @Test fun `no provider when TMDB lists none for the viewer's country, and none of it for a film without it`() {
+        val d = TmdbClient(http, "k", language = "fr-CA", apiBase = server.url("/3/"), imageBase = "https://img/").details(90, isTv = true)
+        assertThat(d.logoUrl).isEqualTo("https://img/w500/en-best.png") // no French logo: the English one
+        assertThat(d.streaming).isNull() // nothing listed for Canada
+        val m = tmdb().details(603, isTv = false)
+        assertThat(m.logoUrl).isNull()
+        assertThat(m.network).isNull()
+        assertThat(m.streaming).isNull()
     }
 
     @Test fun `v4 token is sent as bearer, not as a query parameter`() {
@@ -106,6 +130,15 @@ class MetadataClientsTest {
               "crew":[{"id":1,"name":"Lana Wachowski","job":"Director","department":"Directing"},{"id":2,"name":"Lilly Wachowski","job":"Director","department":"Directing"},
                       {"id":2,"name":"Lilly Wachowski","job":"Writer","department":"Writing"},{"id":3,"name":"Bill Pope","job":"Director of Photography","department":"Camera"}]},
             "similar":{"results":[{"id":2666,"title":"Dark City","release_date":"1998-02-27"}]}}"""
+        const val SERIES = """{"id":90,"name":"The Envoy","first_air_date":"2023-04-20","genres":[{"id":18,"name":"Drama"}],
+            "networks":[{"id":1,"name":"Old Net","logo_path":"/old.svg"},{"id":213,"name":"Streamflix","logo_path":"/sf.png"}],
+            "images":{"logos":[{"file_path":"/it.png","iso_639_1":"it","vote_average":9.0},{"file_path":"/en-low.png","iso_639_1":"en","vote_average":3.0},
+              {"file_path":"/en-best.png","iso_639_1":"en","vote_average":5.2},{"file_path":"/en.svg","iso_639_1":"en","vote_average":8.0},
+              {"file_path":"/plain.png","iso_639_1":null,"vote_average":9.9}]},
+            "watch/providers":{"results":{"GB":{"link":"https://example.org","flatrate":[
+              {"provider_name":"Second","logo_path":"/second.jpg","display_priority":7},{"provider_name":"Streamflix","logo_path":"/sf-icon.jpg","display_priority":1}],
+              "buy":[{"provider_name":"Shop","logo_path":"/shop.jpg","display_priority":0}]},
+              "US":{"flatrate":[{"provider_name":"Other","logo_path":"/o.jpg","display_priority":1}]}}}}"""
         const val OMDB = """{"Title":"The Matrix","Response":"True","Ratings":[{"Source":"Internet Movie Database","Value":"8.7/10"},
             {"Source":"Rotten Tomatoes","Value":"83%"},{"Source":"Metacritic","Value":"73/100"}]}"""
     }
