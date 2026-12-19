@@ -253,6 +253,10 @@ object DemoContent {
     private const val scraperManifest = """{"id":"org.magstrem.demoscraper","version":"1.0.0","name":"Demo Scraper","description":"Torrent links by IMDb id",
         "resources":["stream"],"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[]}"""
 
+    /** A link add-on that is broken today (made up): answers every stream request with HTTP 500. */
+    private const val brokenManifest = """{"id":"org.magstrem.demobroken","version":"1.0.0","name":"Demo Broken","description":"Always fails",
+        "resources":["stream"],"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[]}"""
+
     private fun linksStreams(base: String) = """{"streams":[
         {"name":"Demo Links","title":"Night Train 2160p HDR","url":"${base}film/links-4k.mp4"},
         {"name":"Demo Links","title":"Night Train 1080p WEB-DL","url":"${base}film/links-1080.mp4"},
@@ -313,6 +317,11 @@ object DemoContent {
         fun film(i: Int) = films[i].let { f -> """{"id":${tmdbId(i)},"title":"${f.title}","release_date":"${f.year}-03-01","poster_path":"/poster-$i.jpg","backdrop_path":"/back-$i.jpg","popularity":${50 - i},"vote_average":${f.rating},"vote_count":${(6 - i) * 1000}}""" }
         return when {
             path == "configuration" -> "{}"
+            // The IPTV provider's "EN - Night Train" (2021): TMDB knows it and its IMDb id.
+            path == "search/movie" && url.queryParameter("query").equals("Night Train", ignoreCase = true) ->
+                """{"results":[{"id":9100,"title":"Night Train","release_date":"2021-04-01","poster_path":"/poster-3.jpg","popularity":20,"vote_average":7.1,"vote_count":400}]}"""
+            path == "movie/9100" -> """{"id":9100,"title":"Night Train","release_date":"2021-04-01","overview":"A sleeper train across the Alps.","runtime":95,
+                "genres":[{"id":53,"name":"Thriller"}],"vote_average":7.1,"vote_count":400,"external_ids":{"imdb_id":"tt7000001"},"credits":{"cast":[],"crew":[]}}"""
             path == "search/movie" -> {
                 val q = url.queryParameter("query").orEmpty()
                 val i = films.indexOfFirst { it.title.equals(q, ignoreCase = true) }
@@ -381,10 +390,14 @@ object DemoContent {
     /** Every path the demo server was asked for, in order (for tests that check which stream was opened). */
     val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
+    /** TMDB paths asked with the viewer's key attached (api_key), to show the key is really used. */
+    val tmdbKeyed = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
     fun dispatcher(baseUrl: () -> String) = object : Dispatcher() {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.url.encodedPath
             requested += path
+            if (path.startsWith("/tmdb/3/") && request.url.queryParameter("api_key") != null) tmdbKeyed += path.removePrefix("/tmdb/3/")
             fun ok(body: String, type: String = "application/json") = MockResponse.Builder().body(Buffer().writeUtf8(body)).addHeader("Content-Type", type).build()
             return when {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
@@ -414,6 +427,12 @@ object DemoContent {
                 path == "/player_api.php" -> xtream(request.url.queryParameter("action"), request.url)?.let { ok(it) } ?: MockResponse.Builder().code(404).build()
                 path == "/links/manifest.json" -> ok(linksManifest)
                 path == "/scraper/manifest.json" -> ok(scraperManifest)
+                // Debrid-style links by IMDb id: what a scraper set up with a debrid service sends.
+                path == "/scraper/stream/movie/tt7000001.json" -> ok("""{"streams":[
+                    {"name":"Demo Scraper\n[RD+] 2160p","title":"Night.Train.2021.2160p.WEB-DL.mkv","url":"${baseUrl()}film/links-4k.mp4"},
+                    {"name":"Demo Scraper\n[RD+] 1080p","title":"Night.Train.2021.1080p.BluRay.mkv","url":"${baseUrl()}film/links-1080.mp4"}]}""")
+                path == "/broken/manifest.json" -> ok(brokenManifest)
+                path.startsWith("/broken/stream/") -> MockResponse.Builder().code(500).body("oops").build()
                 path.startsWith("/links/catalog/movie/links") ->
                     ok("""{"metas":[{"id":"tt7000002","type":"movie","name":"Night Train","releaseInfo":"1959"},{"id":"tt7000001","type":"movie","name":"Night Train","releaseInfo":"2021"}]}""")
                 path == "/links/stream/movie/tt7000001.json" -> ok(linksStreams(baseUrl()))

@@ -1640,7 +1640,8 @@ class ScreenshotTest {
         waitFor("Team stats", 20_000)
         Thread.sleep(1500); compose.waitForIdle()
         // Up from the broadcasts to the row of buttons, then Right to "Fix channel".
-        repeat(12) { if (!focused().startsWith("Fix channel")) { press(if (focused().startsWith("Fix")) Key.DirectionCenter else if (it < 3) Key.DirectionUp else Key.DirectionRight); Thread.sleep(150) } }
+        // (Up from the broadcasts can reach the game window in the corner first: Left from it reaches the buttons.)
+        repeat(14) { if (!focused().startsWith("Fix channel")) { press(if (focused().contains("Game window")) Key.DirectionLeft else if (it < 3) Key.DirectionUp else Key.DirectionRight); Thread.sleep(150) } }
         System.err.println("FOCUSED before fix: " + focused())
         check(focused().startsWith("Fix channel")) { "should reach the Fix channel button, got ${focused()}" }
         press(Key.DirectionCenter)
@@ -1728,6 +1729,74 @@ class ScreenshotTest {
             .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString()
         assertThat(after).isEqualTo(playing)
         assertThat(shown("Live now")).isTrue()
+        assertThat(shown("can't be played")).isFalse()
+    }
+
+    @Test fun `match centre - a game in progress plays in the corner on its best channel, a broadcast or any other channel switches it, OK goes full screen and Back keeps it playing`() {
+        DemoContent.serveLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sports")
+        waitFor("Hub", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(90_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Scoreboard").requestFocus()
+        val before = DemoContent.requested.size
+        press(Key.DirectionCenter)
+        waitFor("Team stats", 20_000)
+        // The game is live: the window in the corner plays the first (best) of the channels showing it, marked in the list.
+        compose.waitUntil(30_000) { shown("In the window") }
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Game window")).fetchSemanticsNodes()).isNotEmpty()
+        compose.waitUntil(20_000) { DemoContent.requested.drop(before).any { it == "/live/espn.us.ts" } }
+        // The window sits top right, beside the score; the broadcasts below it.
+        val win = compose.onNodeWithContentDescription("Game window").fetchSemanticsNode().boundsInRoot
+        val teamStats = compose.onAllNodesWithText("Team stats").onFirst().fetchSemanticsNode().boundsInRoot
+        assertThat(win.left).isGreaterThan(teamStats.right)
+        assertThat(win.bottom).isAtMost(compose.onAllNodesWithText("Your broadcasts").onFirst().fetchSemanticsNode().boundsInRoot.top)
+        assertThat(shown("Other channels")).isTrue()
+        Thread.sleep(1000); compose.waitForIdle()
+        shot("05g-match-centre-window")
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(400); compose.waitForIdle()
+            val row = compose.onAllNodesWithText("In the window", substring = true).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the channel in the window should read").that(textContrast(row)).isGreaterThan(0.25f)
+            if (id != "lumen") shot("05g-match-centre-window-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(400); compose.waitForIdle()
+
+        // Other channels: any channel of the viewer's plays in the window; nothing is remembered for the teams.
+        repeat(6) { if (!focused().startsWith("Other channels")) { press(Key.DirectionDown); Thread.sleep(150) } }
+        check(focused().startsWith("Other channels")) { "Down through the broadcasts should reach Other channels, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { shown("Plays in the window") }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+        assertThat(shown("Remembered for")).isFalse()
+        Thread.sleep(600); compose.waitForIdle()
+        shot("05h-match-centre-other-channels")
+        repeat(15) { if (!focused().contains("BBC One")) { press(Key.DirectionDown); Thread.sleep(100) } }
+        check(focused().contains("BBC One")) { "Down through the list should reach BBC One, got ${focused()}" }
+        val beforePick = DemoContent.requested.size
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { !shown("Plays in the window") }
+        compose.waitUntil(20_000) { DemoContent.requested.drop(beforePick).any { it == "/live/bbcone.uk.ts" } }
+        assertThat(shown("Your choice (Fix channel)")).isFalse()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+
+        // Back on the best broadcast: OK plays it in the window again; OK once more goes full screen with that player.
+        compose.onAllNodes(androidx.compose.ui.test.hasText("ESPN") and androidx.compose.ui.test.hasClickAction()).onFirst().requestFocus()
+        compose.waitForIdle()
+        check("ESPN" in focused().substringBefore('|').split(", ")) { "the best broadcast should take the cursor, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(20_000) { shown("In the window") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Team stats") }
+        Thread.sleep(1500); compose.waitForIdle()
+        // Back: the match centre again, the same channel still in the window.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Team stats", 15_000)
+        compose.waitUntil(15_000) { shown("In the window") }
         assertThat(shown("can't be played")).isFalse()
     }
 
@@ -2370,6 +2439,46 @@ class ScreenshotTest {
         compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement("Disney")
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Close spellings", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun `search - a programme title finds the channel showing it now, at the top, though the channel's name has no such word`() {
+        seed()
+        waitFor("Live now", 20_000)
+        // Whichever Disney Channel show is on air now (its name has none of these words).
+        val onAir = listOf("Bluey", "Moana", "Mickey Mouse").first { t ->
+            runBlocking { epg.searchProgrammes(t) }.any { it.channelName == "Disney Channel" && it.programme.startMillis <= System.currentTimeMillis() && it.programme.stopMillis > System.currentTimeMillis() }
+        }
+        open("Search")
+        waitFor("Search channels and programmes", 10_000)
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextReplacement(onAir)
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("On now (", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Disney Channel · until", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        assertThat(compose.onAllNodesWithText("Channels showing it right now").fetchSemanticsNodes()).isNotEmpty()
+        // On now comes before everything else found.
+        val nowTop = compose.onAllNodesWithText("On now (", substring = true).onFirst().fetchSemanticsNode().boundsInRoot.top
+        for (other in listOf("Upcoming (", "Channels (", "Movies & TV shows (")) {
+            compose.onAllNodesWithText(other, substring = true).fetchSemanticsNodes().firstOrNull()?.let { assertThat(it.boundsInRoot.top).isGreaterThan(nowTop) }
+        }
+        // OK on the card tunes to the channel.
+        compose.onAllNodesWithText("Disney Channel · until", substring = true).onFirst().requestFocus()
+        Thread.sleep(300); compose.waitForIdle()
+        shot("13e-search-on-now")
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(400); compose.waitForIdle()
+            val card = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the focused on-now card should read").that(textContrast(card)).isGreaterThan(0.25f)
+            if (id != "lumen") shot("13e-search-on-now-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        System.err.println("SEARCH before OK focused=" + focused())
+        press(Key.DirectionCenter)
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes().isEmpty() }
+        runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it == "/live/disney.us.ts" } } }.onFailure {
+            shot("zz-search-after-ok")
+            throw AssertionError("focused=${focused()} requests=${DemoContent.requested.toList().takeLast(15)}", it)
+        }
     }
 
     @Test fun `search - programmes in three lists, on now, catch-up and upcoming, in every theme - OK on catch-up plays it from the archive`() {
@@ -3041,6 +3150,50 @@ class ScreenshotTest {
         compose.onAllNodes(film).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         waitFor("Sources", 20_000)
         waitFor("Add-on links need this title's IMDb id", 30_000)
+    }
+
+    @Test fun `title page sources - with the viewer's TMDB key, an IPTV film's IMDb id comes from TMDB, link add-ons are asked, and each add-on's answer is shown`() {
+        seed()
+        waitFor("Live now", 20_000)
+        // An IPTV film with no IMDb id, the viewer's TMDB key, a debrid-style scraper (links by IMDb id only, no search)
+        // and an add-on that fails today.
+        runBlocking { vault.setTmdb("3f1e2d4c5b6a7980a8f9", null) }
+        offMain {
+            playlists.addXtream("Demo provider", server.url("/").toString(), "demo", "demo")
+            mediaSources.ensureXtreamSources()
+            mediaSources.addAddon(server.url("/scraper/manifest.json").toString())
+            mediaSources.addAddon(server.url("/broken/manifest.json").toString())
+        }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val film = androidx.compose.ui.test.hasContentDescription("Night Train", substring = true) and androidx.compose.ui.test.hasClickAction()
+        open("Movies")
+        compose.waitUntil(30_000) {
+            val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())
+            lists.fetchSemanticsNodes().indices.any { i -> runCatching { lists[i].performScrollToNode(film) }.isSuccess } ||
+                compose.onAllNodes(film).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(film).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Sources", 20_000)
+        compose.waitUntil(30_000) { shown("[RD+] 2160p") }
+        assertThat(shown("[RD+] 1080p")).isTrue()
+        // The key was really used: TMDB was asked with it, found the film, and gave the IMDb id the scraper was asked with.
+        assertThat(DemoContent.tmdbKeyed).contains("search/movie")
+        assertThat(DemoContent.tmdbKeyed).contains("movie/9100")
+        assertThat(DemoContent.requested.any { it == "/scraper/stream/movie/tt7000001.json" }).isTrue()
+        assertThat(shown("Add-on links need this title's IMDb id")).isFalse()
+        // What each add-on said, and where the id came from.
+        compose.waitUntil(20_000) { shown("Demo Broken: the add-on returned HTTP 500") }
+        assertThat(shown("Add-ons asked with IMDb tt7000001 (from TMDB)")).isTrue()
+        assertThat(shown("Demo Scraper: 2 links in")).isTrue()
+        shot("10h-title-addon-answers")
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            val lines = compose.onAllNodesWithText("Demo Broken: the add-on returned HTTP 500", substring = true).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the add-on answers should read against the page").that(textContrast(lines)).isGreaterThan(0.4f)
+            if (id != "lumen") shot("10h-title-addon-answers-$id")
+        }
+        setThemeWhileRunning("lumen")
     }
 
     @Test fun `title page extras - TMDB invitation, trailer sound and ducking, YouTube hand-off, stream test, row editor`() {
