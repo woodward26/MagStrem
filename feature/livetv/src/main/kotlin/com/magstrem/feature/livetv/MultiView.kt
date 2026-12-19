@@ -560,6 +560,11 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
     // the remote could never reach them (nothing lies "above" the top windows), so the bar opens on demand: Up from a
     // window in the top row, or the remote's Menu key, opens it with the cursor on Layout; Down or Back closes it and
     // the cursor returns to the window. It also shows for a few seconds on opening MultiView, so it is found.
+    // A held OK opens a window's options (long press), and the cursor moves onto their first button while the key is
+    // still down: the remote's repeats and the release would press "Change channel" at once. Until OK is let go,
+    // OK is ignored. (Only when OK is really held: a long press from accessibility services sends no key at all.)
+    var holdingOk by remember { mutableStateOf(false) }
+    val okDown = remember { booleanArrayOf(false) }
     var barOpen by remember { mutableStateOf(false) }
     var barPeek by remember { mutableStateOf(true) }
     var barHadFocus by remember { mutableStateOf(false) }
@@ -583,7 +588,16 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
     LaunchedEffect(s.windows.size) { if (!barOpen) focusWindow() }
     // Closing the picker (pick, Left, Back) or a window's menu gives focus back to that window.
     LaunchedEffect(picking, actionsFor) { if (picking == null && actionsFor == null) focusWindow() }
-    Box(Modifier.fillMaxSize().background(Color.Black).onBackKey(::onBack)) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).onBackKey(::onBack)
+            .onPreviewKeyEvent { e ->
+                if (!e.isOk()) return@onPreviewKeyEvent false
+                val up = e.type == KeyEventType.KeyUp
+                if (holdingOk) { if (up) { holdingOk = false; okDown[0] = false }; return@onPreviewKeyEvent true }
+                okDown[0] = !up
+                false
+            },
+    ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cells = s.layout.cells()
             s.windows.forEachIndexed { i, w ->
@@ -595,7 +609,7 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                     val accent = LocalMagAccent.current.color
                     androidx.tv.material3.Surface(
                         onClick = { if (w.content == null) picking = i else viewModel.setAudio(i) },
-                        onLongClick = { actionsFor = i },
+                        onLongClick = { holdingOk = okDown[0]; actionsFor = i },
                         modifier = Modifier.fillMaxSize().then(cellFocus.getOrNull(i)?.let { Modifier.focusRequester(it) } ?: Modifier)
                             .onFocusChanged { if (it.isFocused) focused = i }
                             // A film or episode answers the remote's play keys while its window has focus.
@@ -722,6 +736,9 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
         }
     }
 }
+
+/** OK on a remote: the centre key, Enter or the number pad's Enter. */
+private fun androidx.compose.ui.input.key.KeyEvent.isOk(): Boolean = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 /** How the bar of buttons is reached, shown on a focused top-row window (and on the bar while it shows by itself). */
 private const val BAR_HINT = "Up: layout, refresh, exit"
