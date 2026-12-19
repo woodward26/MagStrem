@@ -43,7 +43,10 @@ closing now:
   because the new button and row moved what they counted on (the 24/7 channel button is one step further right; the
   row editor's second row is now My list); their expectations were updated and both then passed. Screenshots looked
   at: the menu in all six themes, the My list row, the title page with "On My list". The Diagnostics list was not
-  looked at in a render (no screenshot test reaches that screen); its wording is unit-tested.
+  looked at in a render (no screenshot test reaches that screen); its wording is unit-tested. Full app suite rerun
+  after the fixes: 122 run, 1 skipped, 0 failed.
+- Gate (GitHub workflow, run 136): success. Release APK versionCode 117 / 0.96.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream). Not tested on a TV.
 
 ## 0.95.0 (2026-12-19): title page with the title's logo, where it streams, and quality badges
 
