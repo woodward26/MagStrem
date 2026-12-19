@@ -60,6 +60,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.magstrem.core.designsystem.AmbientBackground
 import com.magstrem.core.designsystem.LiveBadge
+import com.magstrem.core.designsystem.LocalMagFocused
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagChip
@@ -337,6 +338,19 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
     val hasBroadcasts = !s.where.isNullOrEmpty()
     LaunchedEffect(d != null, hasBroadcasts) { if (d != null && !touched) focus.requestWhenReady() }
     var fixing by remember { mutableStateOf(false) }
+    // "Other channels": any channel of the viewer's, played in the window (nothing is remembered).
+    var picking by remember { mutableStateOf(false) }
+    // The window in the corner plays the game while the page is open; full screen takes its player along and Back
+    // brings it back running, as in the hub.
+    val window by viewModel.window.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) {
+        viewModel.startWindow()
+        onDispose { viewModel.stopWindow() }
+    }
+    val suspended = remember { booleanArrayOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { window?.let { it.suspendPlayback(); suspended[0] = true } }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { if (suspended[0]) { suspended[0] = false; window?.resumePlayback() } }
+    val fullScreen: (Long) -> Unit = { id -> viewModel.handOffWindow(id); onPlayChannel(id) }
     AmbientBackground {
         if (d == null) {
             if (s.error != null) StateMessage("Match unavailable", s.error, Modifier.align(Alignment.Center))
@@ -345,16 +359,40 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
         }
         val f = d.fixture
         Column(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }.padding(start = 30.dp, end = 30.dp, top = 16.dp)) {
-            ScoreHeader(d)
-            val broadcasts = s.where.orEmpty().take(4)
-            Row(Modifier.tvRowGroup().padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val first = if (broadcasts.isEmpty()) Modifier.focusRequester(focus) else Modifier
-                if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = first)
-                MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (f.status != MatchStatus.SCHEDULED) first else Modifier)
-                MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
-                MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
-                // The game is on another channel than the one suggested (or none): the viewer says which, once.
-                MagButton("Fix channel", onClick = { viewModel.loadChannels(); fixing = true }, compact = true)
+            // A game in progress plays in the corner window, top right beside the score: three channels showing it
+            // below, and "Other channels" for any of the viewer's.
+            val live = f.isLiveNow
+            val broadcasts = s.where.orEmpty().take(if (live) 3 else 4)
+            // The channel in the window: a listed broadcast, or one picked under "Other channels".
+            val allChannels by viewModel.allChannels.collectAsStateWithLifecycle()
+            val playing = s.where.orEmpty().firstOrNull { it.channelId == s.windowChannelId }
+                ?: allChannels?.firstOrNull { it.id == s.windowChannelId }?.let { c ->
+                    com.magstrem.core.model.ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, 0.0, com.magstrem.core.model.MatchEvidence.POSSIBLE, "Your pick")
+                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    ScoreHeader(d)
+                    Row(Modifier.tvRowGroup().padding(top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val first = if (broadcasts.isEmpty() && !live) Modifier.focusRequester(focus) else Modifier
+                        if (f.status == MatchStatus.SCHEDULED) MagButton(if (f.id in s.reminders) "Reminder set" else "Remind me", onClick = viewModel::toggleReminder, compact = true, modifier = first)
+                        MagButton((if (viewModel.isFavorite(f.home)) "★ " else "☆ ") + (f.home.shortName ?: f.home.name), onClick = { viewModel.toggleFavorite(f.home) }, compact = true, modifier = if (f.status != MatchStatus.SCHEDULED) first else Modifier)
+                        MagButton((if (viewModel.isFavorite(f.away)) "★ " else "☆ ") + (f.away.shortName ?: f.away.name), onClick = { viewModel.toggleFavorite(f.away) }, compact = true)
+                        MagButton("${f.league.name} table", onClick = { onOpenTable(f.league.id, f.league.name) }, compact = true)
+                        // The game is on another channel than the one suggested (or none): the viewer says which, once.
+                        MagButton("Fix channel", onClick = { viewModel.loadChannels(); fixing = true }, compact = true)
+                    }
+                }
+                if (live) GameWindow(
+                    game = f, channel = playing,
+                    video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                    note = s.windowNote ?: when {
+                        s.where == null -> "Finding the channel showing it"
+                        s.windowChannelId == null && s.where.isNullOrEmpty() -> "None of your channels shows this game: pick one under Other channels"
+                        else -> null
+                    },
+                    onClick = { s.windowChannelId?.let(fullScreen) ?: run { viewModel.loadChannels(); picking = true } },
+                    modifier = Modifier.height(CORNER_WINDOW_HEIGHT).aspectRatio(16f / 9f),
+                )
             }
             val hide = com.magstrem.core.designsystem.LocalHideScores.current
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -381,17 +419,37 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                     d.downAndDistance?.let { dd -> Text(listOfNotNull(d.ballPossession, dd).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(top = 6.dp)) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    // Where the viewer can watch it: their own channels, the strongest evidence first. OK plays.
-                    if (broadcasts.isNotEmpty()) Panel(Modifier.fillMaxWidth(), title = "Your broadcasts") {
+                    // Where the viewer can watch it: their own channels, the strongest evidence first. During the
+                    // game OK plays one in the window (the one already there goes full screen); before or after, OK
+                    // opens it full screen.
+                    val showBroadcasts = broadcasts.isNotEmpty() || live
+                    if (showBroadcasts) Panel(Modifier.fillMaxWidth(), title = "Your broadcasts") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            broadcasts.forEachIndexed { i, b -> Broadcast(b, live = f.isLiveNow, onClick = { onPlayChannel(b.channelId) }, modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier) }
+                            broadcasts.forEachIndexed { i, b ->
+                                val inWindow = live && b.channelId == s.windowChannelId
+                                Broadcast(
+                                    b, live = live, inWindow = inWindow,
+                                    onClick = {
+                                        when {
+                                            !live -> onPlayChannel(b.channelId)
+                                            inWindow && window != null && s.windowNote == null -> fullScreen(b.channelId)
+                                            else -> viewModel.playInWindow(b.channelId)
+                                        }
+                                    },
+                                    modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier,
+                                )
+                            }
+                            if (live) OtherChannels(
+                                onClick = { viewModel.loadChannels(); picking = true },
+                                modifier = if (broadcasts.isEmpty()) Modifier.focusRequester(focus) else Modifier,
+                            )
                         }
                     }
                     val showWin = !hide && d.winProbabilityHome.size > 1
                     val showLeaders = !hide && d.leaders.isNotEmpty()
                     if (showWin) Panel(Modifier.fillMaxWidth(), title = "Win probability") { WinProbability(d) }
                     if (showLeaders) Panel(Modifier.fillMaxWidth(), title = "Leaders") {
-                        d.leaders.groupBy { it.category }.entries.take((3 - (if (showWin) 1 else 0) - (if (broadcasts.isNotEmpty()) 1 else 0)).coerceAtLeast(1)).forEach { (cat, list) ->
+                        d.leaders.groupBy { it.category }.entries.take((3 - (if (showWin) 1 else 0) - (if (showBroadcasts) 1 else 0)).coerceAtLeast(1)).forEach { (cat, list) ->
                             Tag(cat, Modifier.padding(top = 4.dp))
                             list.sortedBy { it.side }.forEach { l ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -408,7 +466,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                         d.headToHead, d.odds?.let { "Line: $it" }, d.attendance?.let { "Attendance %,d".format(it) }, f.venue,
                     )
                     // Three panels fill the column; a fourth would only show as an empty frame.
-                    val panelsAbove = listOf(broadcasts.isNotEmpty(), showWin, showLeaders).count { it }
+                    val panelsAbove = listOf(showBroadcasts, showWin, showLeaders).count { it }
                     if (facts.isNotEmpty() && panelsAbove < 3) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
                         facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) }
                     }
@@ -423,6 +481,16 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                 onPick = { team, ch -> viewModel.fixChannel(team, ch); fixing = false },
                 onClear = { viewModel.clearFix(); fixing = false },
                 onClose = { fixing = false },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+        if (picking) {
+            val all by viewModel.allChannels.collectAsStateWithLifecycle()
+            FixChannelPanel(
+                f, all, fixed = false, watchOnly = true, playingId = s.windowChannelId,
+                onPick = { _, ch -> viewModel.playInWindow(ch.id); picking = false },
+                onClear = {},
+                onClose = { picking = false },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
@@ -442,6 +510,10 @@ private fun FixChannelPanel(
     onClear: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** "Other channels": the pick only plays in the window; nothing is remembered. */
+    watchOnly: Boolean = false,
+    /** The channel in the window, marked in the list. */
+    playingId: Long? = null,
 ) {
     // Remembered for: the home team, the away team, or every game of the league.
     val scopes = listOf<Pair<String?, String>>(f.home.name to (f.home.shortName ?: f.home.name), f.away.name to (f.away.shortName ?: f.away.name), null to "All ${f.league.name}")
@@ -454,12 +526,17 @@ private fun FixChannelPanel(
             .then(Modifier.onBackKey { onClose(); true }),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Fix channel", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
-        Text("Which channel shows ${f.home.name} v ${f.away.name}? Remembered for:", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-        Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            scopes.forEachIndexed { i, (_, label) -> com.magstrem.core.designsystem.MagChip(label, selected = i == scope, onClick = { scope = i }) }
+        if (watchOnly) {
+            Text("Other channels", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
+            Text("Plays in the window. To keep a channel for these teams, use Fix channel.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        } else {
+            Text("Fix channel", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
+            Text("Which channel shows ${f.home.name} v ${f.away.name}? Remembered for:", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                scopes.forEachIndexed { i, (_, label) -> com.magstrem.core.designsystem.MagChip(label, selected = i == scope, onClick = { scope = i }) }
+            }
         }
-        if (fixed) MagButton("Use the suggested channels again", onClear, compact = true)
+        if (fixed && !watchOnly) MagButton("Use the suggested channels again", onClear, compact = true)
         if (channels == null) LoadingSpinner(Modifier.padding(20.dp))
         else androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(channels.size, key = { channels[it].id }) { i ->
@@ -473,6 +550,7 @@ private fun FixChannelPanel(
                         Text(c.number.toString(), style = MagType.Tag.copy(fontSize = 12.sp), color = MagColors.TextSecondary, modifier = Modifier.width(36.dp))
                         ChannelLogo(c.logoUrl, c.name, size = 24.dp)
                         Text(c.name, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (c.id == playingId) Text("In the window", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Sky)
                     }
                 }
             }
@@ -482,13 +560,19 @@ private fun FixChannelPanel(
 
 /** One channel carrying the game: logo, name, why we think so, and how sure. */
 @Composable
-private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f)) {
+private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, inWindow: Boolean = false) {
+    MagFocusSurface(
+        onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(3.dp), border = if (inWindow) MagColors.Sky else null, focusedScale = 1.02f,
+        container = if (inWindow) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             ChannelLogo(b.logoUrl, b.channelName, size = 24.dp)
             Column(Modifier.weight(1f)) {
                 Text(b.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(b.reason, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (inWindow) (if (LocalMagFocused.current) "In the window · OK: full screen" else "In the window") else b.reason,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (inWindow) MagColors.Sky else MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             when (b.evidence) {
                 com.magstrem.core.model.MatchEvidence.STRONG -> Text(if (live) "● On now" else "Listed", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (live) MagColors.Live else MagColors.Ok)
@@ -499,6 +583,23 @@ private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolea
         }
     }
 }
+
+/** "Other channels": any channel of the viewer's, to play in the window when the game is on one not listed. */
+@Composable
+private fun OtherChannels(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Other channels", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1)
+                Text("Play any of your channels in the window", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("›", style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
+        }
+    }
+}
+
+/** The corner window's height: as tall as the score and the row of buttons beside it. */
+private val CORNER_WINDOW_HEIGHT = 170.dp
 
 @Composable
 private fun ScoreHeader(d: FixtureDetail) {

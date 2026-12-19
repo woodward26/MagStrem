@@ -277,6 +277,10 @@ data class FixtureUiState(
     val favorites: List<FavoriteTeam> = emptyList(),
     val reminders: Set<String> = emptySet(),
     val error: String? = null,
+    /** The channel playing in the match centre's window; null when nothing plays there. */
+    val windowChannelId: Long? = null,
+    /** Why the window shows no picture ("locked", "can't be played"); null otherwise. */
+    val windowNote: String? = null,
 )
 
 @HiltViewModel
@@ -285,6 +289,9 @@ class FixtureViewModel @Inject constructor(
     private val sports: SportsRepository,
     private val playlists: com.magstrem.core.data.PlaylistRepository,
     private val channels: com.magstrem.core.data.ChannelRepository,
+    private val settingsRepo: SettingsRepository,
+    private val playerFactory: com.magstrem.core.player.LivePlayerFactory,
+    private val handoff: com.magstrem.core.player.PlayerHandoff,
 ) : ViewModel() {
     /** Every channel of the viewer's playlists, for "Fix channel" (loaded when the list is opened). */
     private val _allChannels = MutableStateFlow<List<com.magstrem.core.model.Channel>?>(null)
@@ -314,6 +321,14 @@ class FixtureViewModel @Inject constructor(
     val state: StateFlow<FixtureUiState> = combine(base, sports.observeFavorites(), sports.observeReminderIds()) { s, f, r -> s.copy(favorites = f, reminders = r) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FixtureUiState())
 
+    // The window in the corner (declared before init, whose first pass may already start it).
+    private val _window = MutableStateFlow<com.magstrem.core.player.LivePlayerController?>(null)
+    /** The player in the window; null when nothing plays there. */
+    val window: StateFlow<com.magstrem.core.player.LivePlayerController?> = _window.asStateFlow()
+    private var windowJob: Job? = null
+    /** The page is on screen: the window may play. */
+    private var windowActive = false
+
     init {
         viewModelScope.launch {
             var first = true
@@ -323,8 +338,13 @@ class FixtureViewModel @Inject constructor(
                 base.update { it.copy(detail = d, error = null) }
                 if (first) {
                     first = false
-                    launch { base.update { it.copy(where = runCatching { sports.whereToWatch(d.fixture) }.getOrDefault(emptyList())) } }
+                    launch {
+                        base.update { it.copy(where = runCatching { sports.whereToWatch(d.fixture) }.getOrDefault(emptyList())) }
+                        autoPlay()
+                    }
                 }
+                // A game that starts while the page is open starts in the window too.
+                autoPlay()
                 if (!d.fixture.status.isLive) break
                 delay(30_000)
             }
@@ -334,6 +354,82 @@ class FixtureViewModel @Inject constructor(
     fun toggleFavorite(team: Team) = viewModelScope.launch { sports.toggleFavorite(team) }
     fun toggleReminder() = viewModelScope.launch { base.value.detail?.fixture?.let { sports.toggleReminder(it) } }
     fun isFavorite(team: Team) = sports.isFavorite(team, state.value.favorites)
+
+    // ---- The window in the corner: the game playing while the page is open ----
+
+    /**
+     * The page is shown: the player that went full screen from the window comes back still running; otherwise a game
+     * in progress starts on the best of the viewer's channels for it (the matcher ranks them: the guide naming the
+     * teams first, then the viewer's preferred feeds).
+     */
+    fun startWindow() {
+        windowActive = true
+        handoff.takeAny()?.let { c ->
+            _window.value?.release()
+            _window.value = c
+            base.update { it.copy(windowChannelId = c.request?.channelId, windowNote = null) }
+            return
+        }
+        autoPlay()
+    }
+
+    /** Off screen (another screen, not full screen): the window stops so it holds no connection. */
+    fun stopWindow() {
+        windowActive = false
+        windowJob?.cancel()
+        _window.value?.release()
+        _window.value = null
+        base.update { it.copy(windowChannelId = null) }
+    }
+
+    /** Plays [channelId] in the window (a listed broadcast, or any channel from "Other channels"). */
+    fun playInWindow(channelId: Long) {
+        if (!windowActive) return
+        if (base.value.windowChannelId == channelId && _window.value != null && base.value.windowNote == null) return
+        base.update { it.copy(windowChannelId = channelId, windowNote = null) }
+        windowJob?.cancel()
+        windowJob = viewModelScope.launch {
+            val request = runCatching { channels.playbackRequest(channelId) }.getOrElse { e ->
+                val note = if (e is com.magstrem.core.data.ChannelLockedException) "This channel is locked: OK opens it with the PIN" else "This channel can't be played right now"
+                _window.value?.suspendPlayback()
+                base.update { if (it.windowChannelId == channelId) it.copy(windowNote = note) else it }
+                return@launch
+            }
+            val player = _window.value ?: playerFactory.createPreview(settingsRepo.current().bufferProfile).also { _window.value = it }
+            player.play(request)
+        }
+    }
+
+    /** A game in progress with a channel of the viewer's starts on the first (best) one when nothing plays yet. */
+    private fun autoPlay() {
+        if (!windowActive || _window.value != null || windowJob?.isActive == true) return
+        val s = base.value
+        if (s.detail?.fixture?.status?.isLive != true) return
+        s.where?.firstOrNull()?.let { playInWindow(it.channelId) }
+    }
+
+    /**
+     * Full screen for [channelId]: the window's player goes along still running when it shows that channel; otherwise
+     * it stops, so the two never compete for the provider's connection.
+     */
+    fun handOffWindow(channelId: Long) {
+        val p = _window.value
+        windowJob?.cancel()
+        if (p != null && base.value.windowChannelId == channelId && base.value.windowNote == null) {
+            _window.value = null
+            handoff.park(p)
+        } else {
+            p?.release()
+            _window.value = null
+        }
+        base.update { it.copy(windowChannelId = null) }
+    }
+
+    override fun onCleared() {
+        windowJob?.cancel()
+        _window.value?.release()
+        _window.value = null
+    }
 }
 
 @HiltViewModel
