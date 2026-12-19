@@ -2267,7 +2267,9 @@ class ScreenshotTest {
             Thread.sleep(500); compose.waitForIdle()
             assertWithMessage("theme applied").that(com.magstrem.core.designsystem.ActiveTheme.tokens.id).isEqualTo(id)
             val row = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().captureToImage().asAndroidBitmap()
-            assertWithMessage("$id: the focused catch-up result should stand out").that(luminanceSpread(row)).isGreaterThan(0.25f)
+            // Its text against its own background. (A spread between the 10th and 90th percentile pixels missed a light row
+            // whose condensed title covers under a tenth of it, though it read clearly; the text measure counts small text.)
+            assertWithMessage("$id: the focused catch-up result should stand out").that(textContrast(row)).isGreaterThan(0.25f)
             shot("13d-search-programmes-$id")
         }
         runBlocking { settings.updateAppearance { it.copy(themeId = "lumen") } }

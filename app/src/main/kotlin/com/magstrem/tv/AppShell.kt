@@ -58,6 +58,8 @@ import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.MagFonts
+import com.magstrem.core.designsystem.MagType
+import com.magstrem.core.designsystem.hairlineDivider
 import com.magstrem.core.designsystem.StatusPill
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -72,20 +74,20 @@ internal data class RailItem(val label: String, val icon: ImageVector, val route
  * small edge).
  */
 internal val ContentStart: androidx.compose.ui.unit.Dp get() = if (com.magstrem.core.designsystem.ScreenEdges.fullWidth) 0.dp else 28.dp
-/** The open menu: a panel this wide with every section's icon and name. */
-private val RailPanelWidth = 236.dp
+/** The open menu: a full-height sheet this wide, flush with the TV's left edge. */
+private val RailPanelWidth = 264.dp
 /** The shade behind the open menu reaches this far across the screen. */
-private val RailScrimWidth = 560.dp
-private val RailItemHeight = 42.dp
-private val RailItemGap = 4.dp
-private val RailPanelShape = RoundedCornerShape(20.dp)
-private val RailItemShape = RoundedCornerShape(12.dp)
+private val RailScrimWidth = 620.dp
+private val RailItemHeight = 40.dp
+private val RailItemGap = 2.dp
+private val RailItemShape = RoundedCornerShape(2.dp)
 
 /**
- * The side menu. Out of sight while the screen has the remote; Left at the screen's edge opens it over the screen as a
- * panel listing every section with its icon and name, the one under the remote filled, the section on screen marked
- * with a bar. Entering the menu always lands on the current section, so Left then OK never jumps somewhere
- * unexpected; Right (or choosing a section) closes it and hands the remote back to the screen.
+ * The side menu. Out of sight while the screen has the remote; Left at the screen's edge slides it in over the screen
+ * as a full-height sheet: the wordmark at the top, every section in tall capitals, the one under the remote a solid
+ * ivory slab, the section on screen marked by an ember bar at the edge. Entering the menu always lands on the current
+ * section, so Left then OK never jumps somewhere unexpected; Right (or choosing a section) closes it and hands the
+ * remote back to the screen.
  */
 @Composable
 internal fun SideRail(
@@ -111,60 +113,56 @@ internal fun SideRail(
     // A shade behind the open menu, so it reads as a layer over the screen and its names stay clear of the picture.
     if (reveal > 0f) Box(
         Modifier.width(RailScrimWidth).fillMaxHeight().graphicsLayer { alpha = reveal }
-            .background(Brush.horizontalGradient(listOf(MagColors.Background.copy(alpha = 0.9f), MagColors.Background.copy(alpha = 0.55f), Color.Transparent))),
+            .background(Brush.horizontalGradient(listOf(MagColors.Background.copy(alpha = 0.92f), MagColors.Background.copy(alpha = 0.6f), Color.Transparent))),
     )
     Box(
         modifier
-            .width(RailPanelWidth + 24.dp)
+            .width(RailPanelWidth)
             .fillMaxHeight()
             .graphicsLayer { translationX = -size.width * (1f - reveal); alpha = reveal }
+            .background(MagColors.Background.copy(alpha = 0.97f))
+            .hairlineDivider(MagColors.Line, vertical = true)
             .onFocusChanged { onFocusChange(it.hasFocus) }
             .focusProperties { onEnter = { requesters.getOrNull(current.coerceAtLeast(0))?.requestFocus() } }
             .focusGroup(),
     ) {
-    Column(
-        Modifier
-            // Centred on the screen's height, so the remote's reach is the same up and down.
-            .align(Alignment.CenterStart)
-            .padding(start = 12.dp)
-            .width(RailPanelWidth)
-            .background(MagColors.S2.copy(alpha = 0.97f), RailPanelShape)
-            .border(1.dp, MagColors.Line, RailPanelShape)
-            .padding(horizontal = 10.dp, vertical = 14.dp),
-    ) {
-        // The app's mark and name at the top of the panel.
-        Row(Modifier.padding(start = 12.dp, top = 2.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                Modifier.size(18.dp)
-                    .shadow(10.dp, CircleShape, ambientColor = MagColors.Sky, spotColor = MagColors.Sky).clip(CircleShape)
-                    .background(Brush.radialGradient(listOf(MagColors.AccentLight, MagColors.Sky, MagColors.AccentDeep), center = Offset(18f, 14f), radius = 40f)),
-            )
-            Text("MagStrem", style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MagColors.Text, maxLines = 1)
+        // The wordmark: condensed capitals with a single ember full stop, the app's only flourish.
+        Row(Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 26.dp), verticalAlignment = Alignment.Bottom) {
+            Text("MAGSTREM", style = MagType.ScreenTitle.copy(fontSize = 26.sp, lineHeight = 28.sp, letterSpacing = 0.08.em), color = MagColors.Text, maxLines = 1)
+            Box(Modifier.padding(start = 3.dp, bottom = 6.dp).size(5.dp).background(MagColors.Sky))
         }
-        Box {
-            // Read in the layout phase: the marker glides without recomposing the menu on every frame.
-            if (current >= 0) Box(
-                Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (marker + 11.dp).roundToPx()) }
-                    .size(width = 3.dp, height = RailItemHeight - 22.dp).clip(RoundedCornerShape(2.dp)).background(MagColors.Sky),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
-                items.forEachIndexed { i, item ->
-                    RailRow(item.label, item.icon, current = i == current, onClick = { onSelect(item) },
-                        modifier = Modifier.focusRequester(requesters[i]).focusProperties { if (screen != null) right = screen })
+        Column(
+            Modifier
+                // Centred on the screen's height, so the remote's reach is the same up and down.
+                .align(Alignment.CenterStart)
+                .padding(top = 40.dp)
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp),
+        ) {
+            Box {
+                // Read in the layout phase: the marker glides without recomposing the menu on every frame.
+                if (current >= 0) Box(
+                    Modifier.offset { androidx.compose.ui.unit.IntOffset((-14).dp.roundToPx(), (marker + 8.dp).roundToPx()) }
+                        .size(width = 3.dp, height = RailItemHeight - 16.dp).background(MagColors.Sky),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(RailItemGap)) {
+                    items.forEachIndexed { i, item ->
+                        RailRow(item.label, item.icon, current = i == current, onClick = { onSelect(item) },
+                            modifier = Modifier.focusRequester(requesters[i]).focusProperties { if (screen != null) right = screen })
+                    }
                 }
             }
+            // Closes the app, below the sections and set apart from them by a line.
+            if (onExit != null) {
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(MagColors.Line))
+                RailRow("Exit", com.magstrem.core.designsystem.MagIcons.Power, current = false, onClick = onExit,
+                    modifier = Modifier.testTag("rail-exit").focusProperties { if (screen != null) right = screen })
+            }
         }
-        // Closes the app, below the sections and set apart from them by a line.
-        if (onExit != null) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(MagColors.Line))
-            RailRow("Exit", com.magstrem.core.designsystem.MagIcons.Power, current = false, onClick = onExit,
-                modifier = Modifier.testTag("rail-exit").focusProperties { if (screen != null) right = screen })
-        }
-    }
     }
 }
 
-/** One row of the side menu: icon and name, filled under the remote, lighter when it is the section on screen. */
+/** One row of the side menu: icon and name in capitals, a solid slab under the remote, bright when it is on screen. */
 @Composable
 private fun RailRow(label: String, icon: ImageVector, current: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
@@ -173,18 +171,18 @@ private fun RailRow(label: String, icon: ImageVector, current: Boolean, onClick:
         onClick = onClick,
         shape = RailItemShape,
         border = null,
-        focusedScale = 1.03f,
-        container = if (current) MagColors.overlay(0.08f) else Color.Transparent,
+        focusedScale = 1.02f,
+        container = Color.Transparent,
         interactionSource = source,
         modifier = modifier.fillMaxWidth().height(RailItemHeight),
     ) {
         Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             val tint = when { focused -> MagColors.FocusText; current -> MagColors.Text; else -> MagColors.TextSecondary }
             // The section's name is said once, from the icon; the written name repeats it for the eye only.
-            Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = tint)
+            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = tint)
             Text(
-                label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = if (focused || current) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+                label.uppercase(), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MagType.Section.copy(fontSize = 20.sp, lineHeight = 22.sp, letterSpacing = 0.06.em, fontWeight = if (focused || current) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.SemiBold),
                 color = tint, modifier = Modifier.clearAndSetSemantics { },
             )
         }
