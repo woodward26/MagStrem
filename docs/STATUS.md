@@ -26,6 +26,8 @@ it; the video in the middle; the other sources right under it.
   recent plays, broadcasts right under the window, recent plays above win probability and aligned with it, columns of
   one width); full app suite 120/120 (1 skipped). Lint sports: 0 errors (one older warning). Screenshots looked at:
   the match centre in lumen and classic teal.
+- Gate (GitHub workflow, run 134): success. Release APK versionCode 115 / 0.94.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.93.0 (2026-12-19): design pass with the Hallmark rules
 
