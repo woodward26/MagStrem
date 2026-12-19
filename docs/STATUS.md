@@ -72,6 +72,8 @@ display face stay as chosen.
   `:core:player` 77/77; `:core:designsystem` 39/39; `:core:matching` 30/30; `:data:sports` 45/45; `:data:mediaservers`
   11/11; `:data:addons` 7/7; `:feature:details` 10/10; `:feature:epg` 22/22; `:feature:livetv` 44/44;
   `:feature:search` 3/3; `:feature:settings` 7/7. Lint designsystem, home, sports, epg: 0 errors (older warnings only).
+- Gate (GitHub workflow, run 133): success. Release APK versionCode 114 / 0.93.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.92.0 (2026-12-19): add-on answers, TMDB check, channels in search, the game in the match centre, MultiView buttons
 
