@@ -147,8 +147,8 @@ private fun periodLabel(sport: Sport, i: Int): String = if (sport == Sport.BASEB
 private fun BoardLine(team: Team, line: TeamLine?, score: Int?, columns: Int, started: Boolean, leads: Boolean, ranked: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (ranked) Text(line?.rank?.let { "#$it" }.orEmpty(), style = MagType.Tag, color = MagColors.TextSecondary, modifier = Modifier.width(34.dp))
-        TeamCrest(team.abbr(), team.badgeUrl, size = 32.dp, teamColor = team.color)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        TeamCrest(team.abbr(), team.badgeUrl, size = 48.dp, teamColor = team.color)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             // Beside four or more period columns the short name ("Lakers") fits where the full one would be cut.
             Text(if (columns >= 4) team.shortName ?: team.name else team.name, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             line?.record?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }

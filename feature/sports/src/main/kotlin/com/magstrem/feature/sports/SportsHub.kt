@@ -511,8 +511,8 @@ private fun ScoreHeader(d: FixtureDetail) {
             Tag(listOfNotNull(f.league.name, f.round, if (f.isLiveNow) f.statusText() else if (f.status == MatchStatus.FINISHED) "Full time" else f.kickoffText()).joinToString(" · "))
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                TeamCrest(f.home.abbr(), f.home.badgeUrl, size = 40.dp)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TeamCrest(f.home.abbr(), f.home.badgeUrl, size = 60.dp, teamColor = f.home.color)
                 Text(f.home.shortName ?: f.home.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
@@ -520,9 +520,9 @@ private fun ScoreHeader(d: FixtureDetail) {
                 style = MagType.Score.copy(fontSize = 44.sp), color = if (started) MagColors.Text else MagColors.Sky,
                 modifier = Modifier.padding(horizontal = 32.dp), textAlign = TextAlign.Center,
             )
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp, Alignment.End)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End)) {
                 Text(f.away.shortName ?: f.away.name, style = MaterialTheme.typography.displaySmall.copy(fontSize = 26.sp), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                TeamCrest(f.away.abbr(), f.away.badgeUrl, size = 40.dp)
+                TeamCrest(f.away.abbr(), f.away.badgeUrl, size = 60.dp, teamColor = f.away.color)
             }
         }
         d.lastPlay?.takeUnless { hide }?.let { Text("Last play: $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }

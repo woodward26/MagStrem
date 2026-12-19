@@ -124,8 +124,8 @@ private fun TableRow(pos: String, team: Team?, name: String, p: String, w: Strin
     MagFocusSurface(onClick = {}, modifier = Modifier.fillMaxWidth(), focusedScale = 1.01f) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pos, Modifier.width(48.dp), style = style)
-            if (team != null) Crest(team, 24) else Spacer(Modifier.width(24.dp))
-            Text(name, Modifier.weight(1f).padding(start = 12.dp), style = style, maxLines = 1)
+            if (team != null) Crest(team, 34) else Spacer(Modifier.width(34.dp))
+            Text(name, Modifier.weight(1f).padding(start = 14.dp), style = style, maxLines = 1)
             listOf(p, w, d, l, gd).forEach { Text(it, Modifier.width(64.dp), style = style, textAlign = TextAlign.End) }
             Text(pts, Modifier.width(72.dp), style = style.copy(color = LocalMagAccent.current.color), textAlign = TextAlign.End)
         }
