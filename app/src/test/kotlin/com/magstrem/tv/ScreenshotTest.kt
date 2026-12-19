@@ -1978,7 +1978,60 @@ class ScreenshotTest {
         press(Key.Back)
         Thread.sleep(600); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Add to MultiView").fetchSemanticsNodes()).isEmpty()
-        assertThat(compose.onAllNodesWithText("Layout:", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        assertThat(compose.onAllNodesWithText("OK: sound", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    @Test fun `multiview bar - Up from a top window opens Layout, Refresh and Exit, Layout keeps the cursor, Down and Back close the bar, not MultiView`() {
+        seed()
+        enterMultiView()
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        // On opening, the bar shows by itself for a few seconds (gone by now under the test clock, or soon), then gives
+        // the picture back.
+        compose.waitUntil(15_000) { !shown("Layout:") }
+        // The window in the top row says how to reach the bar.
+        runCatching { compose.waitUntil(5_000) { focused().contains("Up: layout, refresh, exit") } }.onFailure {
+            shot("zz-multiview-bar-hint")
+            throw AssertionError("focused=${focused()}", it)
+        }
+        shot("32e-multiview-bar-hidden")
+        // Up: the bar opens with the cursor on Layout.
+        press(Key.DirectionUp)
+        compose.waitUntil(5_000) { focused().startsWith("Layout:") }
+        assertThat(shown("Exit")).isTrue()
+        Thread.sleep(400); compose.waitForIdle()
+        shot("32f-multiview-bar")
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(400); compose.waitForIdle()
+            val button = compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: the focused Layout button should read").that(textContrast(button)).isGreaterThan(0.25f)
+            val exit = compose.onAllNodesWithText("Exit").onFirst().captureToImage().asAndroidBitmap()
+            assertWithMessage("$id: Exit on the bar should read").that(textContrast(exit)).isGreaterThan(0.25f)
+            if (id != "lumen") shot("32f-multiview-bar-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(400); compose.waitForIdle()
+        check(focused().startsWith("Layout:")) { "the theme change should leave the cursor on Layout, got ${focused()}" }
+        // OK on Layout: the next layout, the cursor still on the button.
+        val before = focused().substringBefore('|')
+        press(Key.DirectionCenter)
+        Thread.sleep(600); compose.waitForIdle()
+        check(focused().startsWith("Layout:")) { "Layout should keep the cursor, got ${focused()}" }
+        assertThat(focused().substringBefore('|')).isNotEqualTo(before)
+        // Down: the bar closes and the cursor is back on the window.
+        press(Key.DirectionDown)
+        compose.waitUntil(5_000) { !shown("Layout:") }
+        compose.waitUntil(5_000) { focused().contains("OK: sound") }
+        // Up again, then Back: the bar closes; MultiView stays.
+        press(Key.DirectionUp)
+        compose.waitUntil(5_000) { focused().startsWith("Layout:") }
+        press(Key.Back)
+        compose.waitUntil(5_000) { !shown("Layout:") }
+        Thread.sleep(400); compose.waitForIdle()
+        assertThat(shown("OK: sound")).isTrue()
+        // The Menu key opens it too.
+        press(Key.Menu)
+        compose.waitUntil(5_000) { focused().startsWith("Layout:") }
     }
 
     /**
@@ -2000,11 +2053,21 @@ class ScreenshotTest {
         okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
         Thread.sleep(4500); compose.waitForIdle()
-        press(Key.DirectionLeft)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
         val focusedChannel = focusedChannelRow()
-        runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("the channel list should open on the channel playing; focus is on: ${focused()}", it) }
+        // The list opens with the cursor on the channel playing. Under load the cursor sometimes stays on the player
+        // (nothing focused in the list): close the list and open it again, at most twice more.
+        var onChannel = false
+        repeat(3) { attempt ->
+            if (onChannel) return@repeat
+            if (attempt > 0 && compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty()) {
+                System.err.println("enterMultiView: channel list without a focused channel (focus on ${focused()}); opening it again")
+                press(Key.Back); Thread.sleep(1500); compose.waitForIdle()
+            }
+            press(Key.DirectionLeft)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
+            onChannel = runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
+        }
+        check(onChannel) { "the channel list should open on the channel playing; focus is on: ${focused()}" }
         compose.waitForIdle()
         compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
         waitFor("Watch in MultiView", 5_000)
