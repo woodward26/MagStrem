@@ -7,7 +7,7 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## 0.92.0 (2026-12-19): add-on answers on the title page, TMDB check, channels in search, the game in the match centre
+## 0.92.0 (2026-12-19): add-on answers, TMDB check, channels in search, the game in the match centre, MultiView buttons
 
 From the owner: Stremio add-ons still give no links to watch films; is the TMDB key actually used; searching a show
 ("family") finds titles and channels with the word in their name, not the channel showing Family Guy now; and the
@@ -40,20 +40,33 @@ match centre should play the game in a corner, on the best of the broadcasts, wi
   full screen with the same player, and Back brings it back still playing. "Other channels" lists every channel of the
   viewer's to play in the window, without remembering it (Fix channel still does that). Before or after the game,
   broadcasts open full screen as before. The window stops when the page is left, so it holds no connection.
+- **MultiView buttons** (owner's photo, 2×2 grid): Layout, Refresh live and Exit sat over the top-right window and the
+  remote could not reach them. They were drawn inside that window's area, so nothing was "above" the top windows for
+  Up to move to. They are now a bar across the top centre on a dark band, which opens on demand: Up from a window in
+  the top row (or the remote's Menu key) opens it with the cursor on Layout. OK on Layout steps through the layouts
+  (2×2, side by side, picture in picture…) with the cursor staying on it. Down or Back closes the bar and the cursor
+  returns to the window; Back with the bar closed still leaves MultiView. The bar shows by itself for 6 s when
+  MultiView opens, and a focused top-row window says "Up: layout, refresh, exit". Side-by-side windows sit mid-screen,
+  so "top row" means the highest windows on screen, not only those at the very top.
 - Not tested on a TV.
 - Tests: `AddonAnswerTest` (5: links, none, 404, HTTP 500 and bad replies without the address in the text, a slow
   add-on dropped at its limit); a `SourceGroups` test for the add-on link Play picks; screenshot tests for the TMDB
   path (an IPTV film, the viewer's key, a scraper add-on with links and a broken one, each answer shown, six themes),
   search (the Disney Channel show on air now found at the top though the channel's name has none of its words, OK
   tunes in, six themes) and the match centre (the window plays the best channel, Other channels plays BBC One in it,
-  OK on the best broadcast and again goes full screen, Back keeps it, six themes). The Fix channel test now steps Left
-  from the window to the buttons.
+  OK on the best broadcast and again goes full screen, Back keeps it, six themes), and MultiView's bar (hint on the
+  window, Up opens it on Layout, OK changes the layout with the cursor kept, Down and Back close it without leaving,
+  Menu opens it, six themes). The Fix channel test now steps Left from the window to the buttons.
+- Seen in tests, not fixed: opening the full-screen channel list with Left sometimes leaves the cursor on the player
+  instead of the channel playing (about half the runs of the MultiView setup on this machine). The test setup now
+  closes and reopens the list when that happens. Whether it happens on a TV is unknown.
 - Gate (local): new match centre test 1/1; fix channel, sports hub ×2, main screens, title page sources ×3, search ×4
   screenshot tests (one search test failed once in a batch run waiting for the tune-in request, then passed twice;
   it now saves a screenshot and the requests if it fails); `SpoilerFreeTest` 1/1; `FanViewTest` 6/6; `:core:data`
   211/211; `:data:addons` 7/7; `:feature:details` 10/10; `:feature:search` 3/3; `:core:designsystem` 39/39;
-  `:core:common:test --rerun` 34/34; lint core/data, details, search, sports 0 errors (two older warnings). The full
-  app suite was not re-run.
+  `:core:common:test --rerun` 34/34; lint core/data, details, search, sports 0 errors (two older warnings). MultiView
+  screenshot tests 4/4 (picker, bar, films, add-on link first); `:feature:livetv` 44/44; lint livetv 0 errors, nothing
+  in MultiView.kt. The full app suite was not re-run.
 
 ## 0.91.3 (2026-12-19): team logos big, with nothing behind them
 
