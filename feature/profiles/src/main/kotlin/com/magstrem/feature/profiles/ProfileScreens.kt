@@ -35,6 +35,7 @@ import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.MagFocusSurface
 import com.magstrem.core.designsystem.TvTextField
 import com.magstrem.core.model.Profile
+import com.magstrem.core.model.metaLine
 
 @Composable
 fun ProfileAvatar(profile: Profile, size: androidx.compose.ui.unit.Dp = 96.dp) {
@@ -63,7 +64,7 @@ fun ProfilePickerScreen(onPicked: () -> Unit, onManage: () -> Unit, viewModel: P
                             ProfileAvatar(p)
                             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                listOfNotNull("Current".takeIf { p.id == s.activeId }, "PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }).joinToString(" · "),
+                                listOfNotNull("Current".takeIf { p.id == s.activeId }, "PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }).metaLine(),
                                 style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary,
                             )
                         }
@@ -104,7 +105,7 @@ fun ManageProfilesScreen(viewModel: ProfilesViewModel = hiltViewModel()) {
                         ProfileAvatar(p, 56.dp)
                         Text(p.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                         if (p.locked || p.liveTvOff) Text(
-                            listOfNotNull("PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }, "Settings locked".takeIf { p.isMain && p.locked }).joinToString(" · "),
+                            listOfNotNull("PIN".takeIf { p.locked }, "No live TV".takeIf { p.liveTvOff }, "Settings locked".takeIf { p.isMain && p.locked }).metaLine(),
                             style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary,
                         )
                         MagButton("Edit", { viewModel.requestEdit(p) })
