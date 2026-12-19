@@ -100,10 +100,11 @@ fun ScoreCard(
 
 @Composable
 private fun TeamLine(team: Team, score: Int?, dim: Boolean, started: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TeamCrest(team.abbr(), team.badgeUrl)
+    // Big crests: the logo is how most viewers spot their team from the sofa, before reading the name.
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        TeamCrest(team.abbr(), team.badgeUrl, size = 36.dp, teamColor = team.color)
         Text(
-            team.shortName ?: team.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            team.shortName ?: team.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
             color = if (dim) MagColors.TextSecondary else MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         Text(if (started) score.toString() else "–", style = MagType.Score, color = if (dim) MagColors.TextSecondary else MagColors.TextPrimary)
