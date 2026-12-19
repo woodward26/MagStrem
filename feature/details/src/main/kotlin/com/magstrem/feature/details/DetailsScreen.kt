@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -84,7 +83,6 @@ import com.magstrem.core.designsystem.MagAccent
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.PosterCard
-import com.magstrem.core.designsystem.RatingPill
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.StateMessage
 import com.magstrem.core.designsystem.rememberArtworkAccent
@@ -363,21 +361,18 @@ fun DetailsScreen(
 
 private fun FocusRequester.requestFocusSafely() { runCatching { requestFocus() } }
 
-/** The title's artwork behind both panes: blurred where the TV can do it cheaply, darkened everywhere. */
+/**
+ * The title's artwork behind both panes, sharp, as the title's own picture: dark on the left under the title and its
+ * buttons, opening up towards the right, and fading into the page at the bottom.
+ */
 @Composable
 private fun Backdrop(url: String?, accent: Color?) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // Blur is a GPU effect from Android 12; on TVs Android marks as low on memory the scrim alone does the job.
-    val blur = remember {
-        android.os.Build.VERSION.SDK_INT >= 31 &&
-            !(context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
-    }
     if (url != null) AsyncImage(
-        model = url, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = Modifier.bleedStart().fillMaxSize().then(if (blur) Modifier.blur(18.dp) else Modifier),
+        model = url, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopEnd,
+        modifier = Modifier.bleedStart().fillMaxSize(),
     )
-    Box(Modifier.bleedStart().fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.92f), 0.5f to MagColors.Night.copy(alpha = if (blur) 0.62f else 0.82f), 1f to MagColors.Night.copy(alpha = if (blur) 0.45f else 0.7f))))
-    Box(Modifier.bleedStart().fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, (accent ?: MagColors.Background).copy(alpha = 0.16f), MagColors.Background))))
+    Box(Modifier.bleedStart().fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.94f), 0.38f to MagColors.Night.copy(alpha = 0.8f), 0.62f to MagColors.Night.copy(alpha = 0.5f), 1f to MagColors.Night.copy(alpha = 0.3f))))
+    Box(Modifier.bleedStart().fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to (accent ?: MagColors.Background).copy(alpha = 0.14f), 1f to MagColors.Background)))
 }
 
 @Composable
@@ -394,57 +389,54 @@ private fun Header(
     onPlaySource: (VodSource) -> Unit = {},
 ) {
     val d = s.details
-    Column(Modifier.padding(top = 14.dp)) {
+    val p = target?.progress
+    val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
+    // Add-on links first (Settings → Add-ons): Play takes the best add-on link found so far for a film, so the
+    // provider's connection stays free; the provider's copy only when no add-on link plays here (yet).
+    val addonPick = if (s.links.addonsFirst && item.type == MediaType.MOVIE) SourceGroups.bestAddonLink(s.sources.orEmpty(), s.debridSet) else null
+    Column(Modifier.padding(top = 10.dp)) {
         item.seriesTitle?.let { Tag(it, Modifier.padding(bottom = 6.dp)) }
-        val long = item.title.length > 22
-        Text(
-            item.title, style = MagType.Hero.copy(fontSize = if (long) 30.sp else 40.sp, lineHeight = if (long) 36.sp else 46.sp),
-            color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        d?.tagline?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = LocalMagAccent.current.color, modifier = Modifier.padding(top = 4.dp)) }
-        Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            item.contentRating?.let { OutlineBadge(it) }
+        // The title's logo when TMDB has one, else its name; then where it is on, its year, genres and length.
+        TitleArt(item.title, d?.logoUrl)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            d?.watchOn?.let { WatchOnMark(it) }
             Text(
                 listOfNotNull(item.year?.toString(), item.genres.take(3).joinToString(", ").ifBlank { null }, item.runtimeMs?.let(::timeLabel)).metaLine(),
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp), color = MagColors.TextOnArt, maxLines = 1,
             )
-            item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
+            item.contentRating?.let { OutlineBadge(it) }
         }
-        RatingBar(d?.ratings.orEmpty(), item.serverRating)
-        item.quality?.readyLine?.let { line ->
-            Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ready", style = MagType.Tag, color = MagColors.Ok)
-                Text(line, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            hdrNote(item.quality?.hdr)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp)) }
-        }
-        item.overview?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
-        }
+        RatingsLine(d?.ratings.orEmpty(), item.serverRating, Modifier.padding(top = 9.dp))
+        d?.tagline?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = Modifier.padding(top = 9.dp)) }
         // The buttons wrap onto a second line rather than squeeze one to an icon (Play, Sources, Mark watched, Trailer…).
         androidx.compose.foundation.layout.FlowRow(
             Modifier.padding(top = 14.dp).tvRowGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            val p = target?.progress
-            val resumable = p != null && !p.completed && p.positionMs >= WatchProgress.MIN_RESUME_MS
             if (target != null) {
+                val episode = if (item.type == MediaType.SERIES) target.displayTitle.substringBefore("\u2003") else null
                 val label = when {
-                    resumable -> "Resume " + timeLabel(p.positionMs)
-                    item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore("\u2003")
+                    resumable -> listOfNotNull("Resume", episode).joinToString(" ")
+                    episode != null -> "Play $episode"
                     else -> "Play"
                 }
-                // Add-on links first (Settings → Add-ons): Play takes the best add-on link found so far for a film, so the
-                // provider's connection stays free; the provider's copy only when no add-on link plays here (yet).
-                // Only add-on links: Play goes to the links found rather than the provider's copy.
-                val addonPick = if (s.links.addonsFirst && item.type == MediaType.MOVIE) SourceGroups.bestAddonLink(s.sources.orEmpty(), s.debridSet) else null
-                MagButton(label, {
+                // What is left of it ("16 min left"), else where it stopped when the length is not known.
+                val detail = when {
+                    !resumable -> null
+                    p.durationMs > p.positionMs -> timeLabel(p.durationMs - p.positionMs) + " left"
+                    else -> "from " + timeLabel(p.positionMs)
+                }
+                ResumeButton(label, detail, if (resumable) p.fraction else 0f, onClick = {
                     when {
                         addonPick != null -> onPlaySource(addonPick)
                         s.links.usesProvider -> onPlay(target, false)
                         else -> onSources()
                     }
-                }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
+                }, modifier = Modifier.focusRequester(playFocus))
                 if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
                 MagButton("Sources", onSources, icon = MagIcons.Channels)
                 if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
@@ -458,40 +450,37 @@ private fun Header(
             }
             onChannel?.takeIf { item.type == MediaType.SERIES }?.let { MagButton("24/7 channel", it, icon = MagIcons.Channels) }
         }
+        item.overview?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextOnArt, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
+        }
+        // What Play gives: the picture and sound formats as badges, with where that comes from.
+        HeroQuality.of(item, addonPick)?.let { q ->
+            QualityBadges(q, Modifier.padding(top = 12.dp))
+            if (q.addon != null) {
+                Text("Play uses a link from ${q.addon}; quality as the add-on names it.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MagColors.Mute, modifier = Modifier.padding(top = 5.dp))
+            }
+        }
+        item.quality?.readyLine?.takeIf { addonPick == null }?.let { line ->
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ready", style = MagType.Tag, color = MagColors.Ok)
+                Text(line, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            hdrNote(item.quality?.hdr)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp)) }
+        }
         if (d != null) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (d.directors.isNotEmpty()) Credits("Director", d.directors.take(2).joinToString { it.name })
-                d.studioName?.let { Credits("Studio", it) }
+                // A series' studio is its network, already shown by its logo above.
+                d.studioName?.takeIf { it != d.watchOn?.name }?.let { Credits("Studio", it) }
+            }
+            // TMDB's streaming data comes from JustWatch, which asks to be credited where it is shown.
+            if (d.watchOn?.fromJustWatch == true) {
+                Text("Streaming info from JustWatch", style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = MagColors.Mute, modifier = Modifier.padding(top = 6.dp))
             }
         }
         if (d?.metadataSource == null && item.tmdbId == null && item.imdbId == null) {
             Text("Add a TMDB key in Settings → API keys for cast, ratings and similar titles.", style = MaterialTheme.typography.labelMedium, color = MagColors.Mute, modifier = Modifier.padding(top = 10.dp))
         }
-    }
-}
-
-/**
- * The ratings sources published for this title, side by side in a fixed order. Rotten Tomatoes is the critics'
- * Tomatometer (OMDb publishes no audience score). With no ratings provider set up, the library's own score.
- */
-@Composable
-private fun RatingBar(ratings: List<com.magstrem.core.model.Rating>, serverRating: Double?) {
-    val order = listOf(com.magstrem.core.model.RatingSource.IMDB, com.magstrem.core.model.RatingSource.ROTTEN_TOMATOES, com.magstrem.core.model.RatingSource.METACRITIC, com.magstrem.core.model.RatingSource.TMDB)
-    val shown = order.mapNotNull { src -> ratings.firstOrNull { it.source == src } }
-    if (shown.isEmpty() && (serverRating == null || serverRating <= 0)) return
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (shown.isEmpty()) RatingTile("Library", "%.1f".format(serverRating))
-        shown.forEach { r -> RatingTile(if (r.source == com.magstrem.core.model.RatingSource.ROTTEN_TOMATOES) "Tomatometer" else r.source.label, r.display) }
-    }
-}
-
-@Composable
-private fun RatingTile(label: String, value: String) {
-    Column(
-        Modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.overlay(0.15f)).padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MagColors.Text)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MagColors.TextSecondary)
     }
 }
 
