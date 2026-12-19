@@ -7,6 +7,44 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.96.0 (2026-12-19): My list, a quick menu on title cards, and how the app last closed
+
+From the owner: see whether anything in another open-source IPTV player's latest release (v1.5.8, GPL-3.0) could
+improve MagStrem. Its notes were read as a list of ideas only; no code, text or layout was taken from it. Most of
+what it lists MagStrem already has (live channels retried after a login refusal, held arrows that never spill,
+frame rate measured on live channels, background loading, catch-up, sports reminders). Three gaps were worth
+closing now:
+
+- **My list:** films and shows can be saved for later, per profile, kept on this TV only. A "My list" row sits after
+  Continue watching in Movies and in TV Shows (last added first, one title is enough for the row); it can be hidden
+  or moved in the row editor like any other row. A saved title still on the sources shows as the sources have it
+  now (rating, synopsis, 4K), else as it was saved. Removing a source takes its titles off every list. Episodes,
+  recordings and catch-up cannot be saved. The title page has a "My list" button, which reads "On My list" with a
+  tick once saved and takes it off on a second press. Not in backups yet: a backup does not carry the sources the
+  list points to.
+- **Quick menu on title cards:** hold OK, or press the Menu key, on a poster in Movies or TV Shows for: Add to / Remove
+  from My list, Mark watched / unwatched (films and episodes), Remove from Continue watching (in that row), and
+  Details. It opens on its first entry over a dimmed page, the cursor cannot leave it, Back closes it, and the cursor
+  goes back to the poster afterwards. The Home rows do not have it yet.
+- **How the app closed the last times:** Settings, Diagnostics lists the last five times the app ended as Android 11
+  and later record them: when, why in plain words (closed to free memory, crashed, stopped responding, closed for an
+  update...), whether it was on screen, and how much memory it held. Only Android's reason code is read, never its
+  free-text description, so nothing from a stream or a provider can reach the screen or the support report, which
+  now has the same list. Older Android versions say they do not record it.
+- New table for My list (database version 16, added by a migration; nothing existing changes).
+- Not checked on a TV.
+- Gate (local): new database migration test (v15 to v16, list emptied with its source) and the full chain to v16,
+  database 23/23; My list repository tests 3/3 (add, remove, order; what cannot be saved; one list per profile) and
+  exit-reason wording tests 2/2, core data 216 (1 skipped); browse row and quick-menu entry tests (library 15/15); new
+  screenshot test 1/1 (Menu key opens the menu on its first entry, the cursor stays in it, Add to My list, the cursor
+  back on the poster, the My list row, hold OK, Mark watched recorded, Back closes, the title page reads "On My
+  list"); details 14/14, settings 7/7, core model 51; design and security guards 15/15; lint library, details,
+  settings: no new warnings (one of mine fixed). Full app suite 122: 119 passed, 1 skipped, and two older tests failed
+  because the new button and row moved what they counted on (the 24/7 channel button is one step further right; the
+  row editor's second row is now My list); their expectations were updated and both then passed. Screenshots looked
+  at: the menu in all six themes, the My list row, the title page with "On My list". The Diagnostics list was not
+  looked at in a render (no screenshot test reaches that screen); its wording is unit-tested.
+
 ## 0.95.0 (2026-12-19): title page with the title's logo, where it streams, and quality badges
 
 From the owner, with a screenshot of a streaming service's title page: make the film page look more like it, with
