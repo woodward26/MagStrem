@@ -196,9 +196,25 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v15 validates`() {
+    @Test fun `v15 to v16 adds My list, keeps followed people, and empties a list with its source`() {
+        helper.createDatabase(DB16, 15).use { db ->
+            db.execSQL("INSERT INTO followed_person (personId, name, profileUrl, followedAt) VALUES (6193, 'Leonardo DiCaprio', NULL, 9)")
+            db.execSQL("INSERT INTO profile (id, name, colorIndex, createdAt) VALUES (1, 'Main', 0, 0)")
+            db.execSQL("INSERT INTO media_source (id, type, name, baseUrl, userId, playlistId, createdAt) VALUES (7, 'JELLYFIN', 'Home', NULL, NULL, NULL, 1)")
+        }
+        helper.runMigrationsAndValidate(DB16, 16, true, MIGRATION_15_16).use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            db.execSQL("INSERT INTO saved_title (profileId, sourceId, itemId, type, title, year, posterUrl, backdropUrl, savedAt) VALUES (1, 7, 'm1', 'MOVIE', 'Sintel', 2010, NULL, NULL, 5)")
+            db.query("SELECT title FROM saved_title").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("Sintel") }
+            db.query("SELECT COUNT(*) FROM followed_person").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(1) }
+            db.execSQL("DELETE FROM media_source WHERE id = 7")
+            db.query("SELECT COUNT(*) FROM saved_title").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(0) }
+        }
+    }
+
+    @Test fun `full chain v1 to v16 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 15, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 16, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).close()
     }
 
     private companion object {
@@ -207,6 +223,7 @@ class MigrationTest {
         const val DB13 = "migration-test-13"
         const val DB14 = "migration-test-14"
         const val DB15 = "migration-test-15"
+        const val DB16 = "migration-test-16"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"

@@ -179,3 +179,18 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `followed_person` (`personId` INTEGER NOT NULL, `name` TEXT NOT NULL, `profileUrl` TEXT, `followedAt` INTEGER NOT NULL, PRIMARY KEY(`personId`))")
     }
 }
+
+/** v16: My list, the films and shows a profile saved for later. */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `saved_title` (`profileId` INTEGER NOT NULL, `sourceId` INTEGER NOT NULL, `itemId` TEXT NOT NULL, " +
+                "`type` TEXT NOT NULL, `title` TEXT NOT NULL, `year` INTEGER, `posterUrl` TEXT, `backdropUrl` TEXT, `savedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`profileId`, `sourceId`, `itemId`), " +
+                "FOREIGN KEY(`profileId`) REFERENCES `profile`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`sourceId`) REFERENCES `media_source`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_title_sourceId` ON `saved_title` (`sourceId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_title_profileId_savedAt` ON `saved_title` (`profileId`, `savedAt`)")
+    }
+}

@@ -29,8 +29,9 @@ const val DEFAULT_PROFILE_ID = 1L
         SportsChannelOverrideEntity::class,
         CustomChannelEntity::class,
         FollowedPersonEntity::class,
+        SavedTitleEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class MagStremDatabase : RoomDatabase() {
@@ -47,6 +48,7 @@ abstract class MagStremDatabase : RoomDatabase() {
     abstract fun recordingDao(): RecordingDao
     abstract fun customChannelDao(): CustomChannelDao
     abstract fun followedPersonDao(): FollowedPersonDao
+    abstract fun savedTitleDao(): SavedTitleDao
     abstract fun watchHistoryDao(): WatchHistoryDao
     abstract fun weTrakrDao(): WeTrakrDao
     abstract fun catalogPageDao(): CatalogPageDao
@@ -63,7 +65,7 @@ abstract class MagStremDatabase : RoomDatabase() {
             Room.databaseBuilder(context, MagStremDatabase::class.java, "magstrem.db")
                 // WAL lets the UI read the guide while a refresh writes in the background.
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .addCallback(SEED_DEFAULT_PROFILE)
                 .build()
     }
@@ -90,6 +92,7 @@ object DatabaseModule {
     @Provides fun recordingDao(db: MagStremDatabase) = db.recordingDao()
     @Provides fun customChannelDao(db: MagStremDatabase) = db.customChannelDao()
     @Provides fun followedPersonDao(db: MagStremDatabase) = db.followedPersonDao()
+    @Provides fun savedTitleDao(db: MagStremDatabase) = db.savedTitleDao()
     @Provides fun watchHistoryDao(db: MagStremDatabase) = db.watchHistoryDao()
     @Provides fun weTrakrDao(db: MagStremDatabase) = db.weTrakrDao()
 }
