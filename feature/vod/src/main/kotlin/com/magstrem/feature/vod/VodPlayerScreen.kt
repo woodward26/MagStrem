@@ -261,7 +261,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                         val x = (maxWidth - 240.dp) * fraction
                         Column(Modifier.offset(x = x).width(240.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ui.preview?.let { bmp ->
-                                Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.width(240.dp).height(135.dp).clip(RoundedCornerShape(8.dp)))
+                                Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.width(240.dp).height(135.dp).clip(RoundedCornerShape(3.dp)))
                             }
                             Text(formatTime(target), style = MaterialTheme.typography.titleMedium)
                         }
