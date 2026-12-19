@@ -42,6 +42,39 @@ class DesignRulesTest {
         assertWithMessage("weights below Medium").that(v).isEmpty()
     }
 
+    // The next four follow the Hallmark design rules (github.com/nutlope/hallmark, MIT), used as a reference only:
+    // the habits that make a screen look machine-made rather than designed.
+
+    @Test fun `no wide letter spacing outside the wordmark`() {
+        // Capitals belong to the wordmark and the condensed display face; anything spaced wider than 0.04 em reads
+        // as a tracked-caps label.
+        val wide = Regex("""letterSpacing = ([0-9.]+)\.(em|sp)""")
+        val v = violations(wide, allowLine = { "MAGSTREM" in it }).filter { line ->
+            wide.findAll(line).any { m -> val n = m.groupValues[1].toDouble(); if (m.groupValues[2] == "em") n > 0.04 else n > 0.0 }
+        }
+        assertWithMessage("letter spacing past 0.04 em").that(v).isEmpty()
+    }
+
+    @Test fun `small labels keep the case they are written in`() {
+        val components = mainSources.first { it.name == "Components.kt" && "/core/designsystem/" in it.invariantSeparatorsPath }.readText()
+        for (name in listOf("Tag", "OutlineBadge", "SourceBadge", "LiveBadge")) {
+            val body = components.substringAfter("fun $name(").substringBefore("\n}\n")
+            assertWithMessage("$name must not set its text in capitals").that(body).doesNotContain(".uppercase()")
+        }
+    }
+
+    @Test fun `no middle dots joining facts in text`() {
+        // "2010 · Drama · 14 min" is the separator of generated pages: facts are set apart by a gap (MetaLine), and
+        // instructions are sentences ("In the window. OK: full screen").
+        val v = violations(Regex(""" \u00b7 |joinToString\(" \u00b7"""), allowLine = { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") || it.trimStart().startsWith("/*") })
+        assertWithMessage("middle-dot separators in text").that(v).isEmpty()
+    }
+
+    @Test fun `no em dashes in text`() {
+        val v = violations(Regex("\"[^\"]*\u2014[^\"]*\""), allowLine = { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") || it.trimStart().startsWith("/*") || "Regex(" in it })
+        assertWithMessage("em dashes in user-facing text: use a colon, a comma or a full stop").that(v).isEmpty()
+    }
+
     @Test fun `one-pixel strokes appear only in the hairline divider`() {
         val v = violations(
             Regex("""Size\(1f, |strokeWidth = 1f|1f / density|\.border\(0\.5\.dp"""),
