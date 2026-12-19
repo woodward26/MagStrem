@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 /** One shelf of the browse page. [id] is stable, for keys and focus memory. */
 @Immutable
@@ -264,7 +265,7 @@ class VodBrowseViewModel @Inject constructor(
             launch {
                 progress.observeContinueWatching(30).collect { list ->
                     continuing = list.filter { e -> kind.holds(e.type) }.map { e ->
-                        MediaItem(e.key, e.type, e.seriesTitle?.let { s -> "$s · ${e.title}" } ?: e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, progress = e.progress,
+                        MediaItem(e.key, e.type, e.seriesTitle?.let { s -> "$s\u2003${e.title}" } ?: e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, progress = e.progress,
                             seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber, seriesTitle = e.seriesTitle)
                     }
                     publish(false)
@@ -435,7 +436,7 @@ private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarg
             atScreenEdge = false,
         ) {
             if (row.status == RowStatus.FAILED) item(key = "retry") {
-                MagButton("Couldn't load — Retry", onRetry, modifier = Modifier.padding(vertical = 40.dp))
+                MagButton("Couldn't load. Try again", onRetry, modifier = Modifier.padding(vertical = 40.dp))
             }
             if (row.status == RowStatus.EMPTY) item(key = "empty") {
                 Text("No items in this catalog", color = MagColors.TextSecondary, modifier = Modifier.padding(vertical = 48.dp, horizontal = 8.dp))
@@ -482,7 +483,7 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
         // As on the profiles: the title, then its year and kind, quieter.
         Text(item.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            listOfNotNull(item.year?.toString(), if (item.type == MediaType.SERIES) "Series" else "Film").joinToString(" · "),
+            listOfNotNull(item.year?.toString(), if (item.type == MediaType.SERIES) "Series" else "Film").metaLine(),
             style = MaterialTheme.typography.bodySmall, color = MagColors.TextSecondary, maxLines = 1,
         )
     }

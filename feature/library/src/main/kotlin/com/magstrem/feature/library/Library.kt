@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 /**
  * The two on-demand tabs. Separate route classes, so each tab keeps its own back stack (and its own view models:
@@ -373,14 +374,14 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                             .padding(horizontal = 6.dp),
                     ) {
                         Tag(kind.label, Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp))
-                        Text(sources.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
+                        Text(sources.joinToString(com.magstrem.core.model.MetaLine.GAP) { it.name }, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 22.dp))
                         LazyColumn(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(bottom = 24.dp, end = 6.dp)) {
                             // This tab's own home (hero and shelves); Movies and TV Shows are separate tabs on the rail.
                             item(key = "search") { Pick("Search", if (kind == LibraryKind.SERIES) "Find a show" else "Find a film", s.showSearch) { viewModel.showSearch() } }
                             item(key = "browse") { Pick("Browse", "Every source", s.browsing) { viewModel.setBrowse(true) } }
                             item(key = "sources") { Tag("Sources", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(sources, key = { "s${it.id}" }) { src ->
-                                Pick(src.name, src.type.label + (src.lastError?.let { " · offline" } ?: ""), src.id == s.sourceId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectSource(src.id) }
+                                Pick(src.name, src.type.label + (src.lastError?.let { "\u2003offline" } ?: ""), src.id == s.sourceId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectSource(src.id) }
                             }
                             if (s.kindLibraries.isNotEmpty()) item(key = "libs") { Tag(if (s.kind == LibraryKind.SERIES) "Series collections" else "Movie collections", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp)) }
                             items(s.kindLibraries, key = { "l${it.id}" }) { lib -> Pick(lib.name, null, lib.id == s.libraryId && !s.special && !s.browsing) { viewModel.setBrowse(false); viewModel.selectLibrary(lib.id) } }
@@ -404,7 +405,7 @@ fun LibraryScreen(kind: LibraryKind, onOpen: (MediaItem) -> Unit, onAddSource: (
                         }
                         if (s.folders.isNotEmpty()) Text(s.folders.joinToString(" › ") { it.title }, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 6.dp))
                         else if (!s.special) s.libraries.firstOrNull { it.id == s.libraryId }?.let {
-                            SectionTitle(if (s.filter == LibraryFilter.ALL) it.name else "${it.name} · ${s.filter.label}", Modifier.padding(start = 2.dp))
+                            SectionTitle(if (s.filter == LibraryFilter.ALL) it.name else "${it.name}\u2003${s.filter.label}", Modifier.padding(start = 2.dp))
                         }
                         when {
                             s.showSearch -> SearchPane(s, viewModel::setQuery, onOpen)
@@ -466,7 +467,7 @@ private fun PosterWall(
                         art = item.posterRef(),
                         badges = item.quality?.badges.orEmpty().take(1),
                         rating = item.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
-                        subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).joinToString(" · "),
+                        subtitle = listOfNotNull(when (item.type) { MediaType.FOLDER -> "Folder"; MediaType.SERIES -> "Series"; else -> item.year?.toString() }, "Watched".takeIf { item.progress?.completed == true }).metaLine(),
                         progress = item.progress?.takeIf { !it.completed }?.fraction,
                         width = 118.dp,
                         onClick = { onClick(item) },
@@ -541,9 +542,9 @@ private fun History(entries: List<com.magstrem.core.model.ResumeEntry>?, onOpen:
                 groups.forEach { (label, list) ->
                     item(key = "d$label") { Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
                     items(list, key = { "h" + it.key.encode() }) { e ->
-                        val episode = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber} · ${e.title}" else e.title
+                        val episode = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber}\u2003${e.title}" else e.title
                         Pick(
-                            listOfNotNull(e.seriesTitle, episode).joinToString(" — "),
+                            listOfNotNull(e.seriesTitle, episode).metaLine(),
                             if (e.progress.completed) "Watched" else "${(e.progress.fraction * 100).toInt()}% watched",
                             selected = false,
                         ) { onOpen(MediaItem(e.key, e.type, e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, seriesTitle = e.seriesTitle, seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber)) }
@@ -570,7 +571,7 @@ private fun Calendar(items: List<MediaItem>?, onOpen: (MediaItem) -> Unit) {
                     item(key = "d$label") { Text(label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
                     items(list, key = { "u" + it.key.encode() }) { ep ->
                         Pick(
-                            listOfNotNull(ep.seriesTitle, ep.displayTitle).joinToString(" — "),
+                            listOfNotNull(ep.seriesTitle, ep.displayTitle).metaLine(),
                             time.format(java.util.Date(ep.premiereAt!!)),
                             selected = false,
                         ) { ep.seriesKey?.let { k -> onOpen(MediaItem(k, MediaType.SERIES, ep.seriesTitle ?: ep.title)) } }
