@@ -7,6 +7,54 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.92.0 (2026-12-19): add-on answers on the title page, TMDB check, channels in search, the game in the match centre
+
+From the owner: Stremio add-ons still give no links to watch films; is the TMDB key actually used; searching a show
+("family") finds titles and channels with the word in their name, not the channel showing Family Guy now; and the
+match centre should play the game in a corner, on the best of the broadcasts, with a way to choose other channels.
+
+- **Add-ons, what was found:** the path TMDB → IMDb id → add-on streams works end to end in the tests (an IPTV film
+  with no IMDb id gets it from TMDB with the viewer's key, then the add-ons are asked with it). Why the owner's TV gets
+  no links is not confirmed from here. So the title page now says what each add-on answered:
+  - "Add-ons asked with IMDb tt… (from TMDB / from your source / found by an add-on's search)", then one line per
+    add-on: "2 links in 0.4 s", "no links for this title", "the add-on returned HTTP 500", or "no answer within 30 s".
+    Lines show only the add-on's name, a count, an HTTP status and a time: never its address, which carries the
+    viewer's debrid key and settings.
+  - Only add-ons whose manifest says they give streams for that kind of title and id are asked (before, every add-on
+    was asked, catalogue-only ones included).
+  - Slow add-ons that search debrid caches get 30 s (was 15 s). Each request has its own time limit, so an add-on that
+    never answers is dropped at 30 s while the others still show.
+  - A real gap fixed: with "Both, add-on links first" chosen in Settings, Play on a film played the provider's copy;
+    it now plays the first add-on link that plays here (a debrid or direct link). Only checked by a unit test: the test
+    player does not open streams, so the end-to-end Play step is not tested.
+- **TMDB key:** checked by test. With the viewer's key, the title page's requests to TMDB carry it (search, then the
+  film with its external ids), and the IMDb id used for add-ons comes from TMDB. The title page now says so in the
+  add-on line ("from TMDB").
+- **Search, channels showing it now:** a programme on air now that matches the search was listed, but last, below
+  every film, series and channel name. "On now" is now the first row, "Channels showing it right now": a card per
+  channel with the programme, channel, time left and progress. OK tunes in. Catch-up and Upcoming stay below.
+- **Match centre plays the game:** a game in progress plays in a window top right, beside the score. It starts on the
+  first of the viewer's channels for the game, the one the matcher ranks best (the guide naming the teams first, then
+  the viewer's preferred feed countries, then the lowest channel number); a channel fixed with Fix channel is used
+  first. "Your broadcasts" below marks the one in the window; OK on another plays it there, OK on the one playing goes
+  full screen with the same player, and Back brings it back still playing. "Other channels" lists every channel of the
+  viewer's to play in the window, without remembering it (Fix channel still does that). Before or after the game,
+  broadcasts open full screen as before. The window stops when the page is left, so it holds no connection.
+- Not tested on a TV.
+- Tests: `AddonAnswerTest` (5: links, none, 404, HTTP 500 and bad replies without the address in the text, a slow
+  add-on dropped at its limit); a `SourceGroups` test for the add-on link Play picks; screenshot tests for the TMDB
+  path (an IPTV film, the viewer's key, a scraper add-on with links and a broken one, each answer shown, six themes),
+  search (the Disney Channel show on air now found at the top though the channel's name has none of its words, OK
+  tunes in, six themes) and the match centre (the window plays the best channel, Other channels plays BBC One in it,
+  OK on the best broadcast and again goes full screen, Back keeps it, six themes). The Fix channel test now steps Left
+  from the window to the buttons.
+- Gate (local): new match centre test 1/1; fix channel, sports hub ×2, main screens, title page sources ×3, search ×4
+  screenshot tests (one search test failed once in a batch run waiting for the tune-in request, then passed twice;
+  it now saves a screenshot and the requests if it fails); `SpoilerFreeTest` 1/1; `FanViewTest` 6/6; `:core:data`
+  211/211; `:data:addons` 7/7; `:feature:details` 10/10; `:feature:search` 3/3; `:core:designsystem` 39/39;
+  `:core:common:test --rerun` 34/34; lint core/data, details, search, sports 0 errors (two older warnings). The full
+  app suite was not re-run.
+
 ## 0.91.3 (2026-12-19): team logos big, with nothing behind them
 
 From the owner (photo of Home's Live now cards): the team logos are still too small; no pill behind them, make the
