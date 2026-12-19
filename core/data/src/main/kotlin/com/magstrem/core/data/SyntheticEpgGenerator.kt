@@ -3,6 +3,7 @@ package com.magstrem.core.data
 import com.magstrem.core.model.EpgProgramme
 import java.time.Instant
 import java.time.ZoneId
+import com.magstrem.core.model.metaLine
 
 /**
  * Placeholder guide blocks for channels the guide has nothing for, so a new playlist whose guide address is
@@ -30,7 +31,7 @@ object SyntheticEpgGenerator {
         if (toMs <= fromMs) return emptyList()
         val end = minOf(toMs, fromMs + MAX_SPAN_MS)
         val title = titleFor(channelName)
-        val subTitle = listOfNotNull(group?.trim()?.takeIf { it.isNotEmpty() }, "No guide data").joinToString(" · ")
+        val subTitle = listOfNotNull(group?.trim()?.takeIf { it.isNotEmpty() }, "No guide data").metaLine()
         val out = ArrayList<EpgProgramme>(((end - fromMs) / BLOCK_MS + 2).toInt())
         var start = blockStart(fromMs, zone)
         while (start < end) {
@@ -44,7 +45,7 @@ object SyntheticEpgGenerator {
         return out
     }
 
-    /** The channel's name as a block title: "UK: Sky Sports Main Event FHD" → "Sky Sports Main Event"; "24/7 Friends HD" → "24/7 · Friends". */
+    /** The channel's name as a block title: "UK: Sky Sports Main Event FHD" → "Sky Sports Main Event"; "24/7 Friends HD" → "24/7  Friends". */
     fun titleFor(channelName: String): String {
         val raw = channelName.trim()
         val is247 = TWENTY_FOUR_SEVEN.containsMatchIn(raw)
@@ -56,7 +57,7 @@ object SyntheticEpgGenerator {
         if (is247) name = TWENTY_FOUR_SEVEN.replace(name, " ")
         name = name.replace(SEPARATORS, " ").replace(Regex("""\s{2,}"""), " ").trim(' ', '-', '|', ':', '·')
         if (name.isEmpty()) name = raw
-        return if (is247) "24/7 · $name" else name
+        return if (is247) "24/7\u2003$name" else name
     }
 
     /** Start of the two-hour block (on an even hour of the local clock) that contains [ms]. */

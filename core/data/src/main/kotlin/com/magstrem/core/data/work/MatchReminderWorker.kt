@@ -40,7 +40,7 @@ class MatchReminderWorker @AssistedInject constructor(
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_reminder)
             .setContentTitle(r.title)
-            .setContentText("${r.league} · kick-off ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.startMillis))}")
+            .setContentText("${r.league}, kick-off ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.startMillis))}")
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(pending)

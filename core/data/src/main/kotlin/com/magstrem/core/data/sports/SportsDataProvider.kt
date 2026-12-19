@@ -178,8 +178,8 @@ class MockSportsDataProvider(private val fixture: Fixture, private val intervalM
                 inning = 6 + atBat / 6, top = atBat % 2 == 1, balls = balls, strikes = strikes, outs = outs,
                 onFirst = BATTERS[(atBat + 1) % BATTERS.size].takeIf { atBat % 2 == 0 }, onSecond = null,
                 onThird = BATTERS[(atBat + 2) % BATTERS.size].takeIf { atBat % 3 == 0 },
-                pitcher = PlayerLine("M. Fried", TeamSide.HOME, "5.2 IP · 1 ER · 3 H · 6 K · 1 BB"),
-                batter = PlayerLine(BATTERS[atBat % BATTERS.size], TeamSide.AWAY, "H-AB 0-2 · K 1"),
+                pitcher = PlayerLine("M. Fried", TeamSide.HOME, "5.2 IP\u20031 ER\u20033 H\u20036 K\u20031 BB"),
+                batter = PlayerLine(BATTERS[atBat % BATTERS.size], TeamSide.AWAY, "H-AB 0-2\u2003K 1"),
                 battedBalls = spray, atBatPitches = pitches, lastPitch = pitches.last(),
             ),
             lastPlay = "Pitch ${pitchInAtBat + 1}: ${pitches.last().label}",
@@ -190,8 +190,8 @@ class MockSportsDataProvider(private val fixture: Fixture, private val intervalM
     }
 
     fun players(step: Int): List<PlayerStat> = BATTERS.mapIndexed { i, n ->
-        PlayerStat(n, if (i % 2 == 0) TeamSide.AWAY else TeamSide.HOME, listOf("DH", "1B", "SS", "CF", "RF")[i % 5], "H-AB ${(step + i) % 3}-${2 + (step / 5) % 3} · K ${i % 2}")
-    } + PlayerStat("M. Fried", TeamSide.HOME, "SP", "5.2 IP · 1 ER · 3 H · 6 K · 1 BB", pitcher = true)
+        PlayerStat(n, if (i % 2 == 0) TeamSide.AWAY else TeamSide.HOME, listOf("DH", "1B", "SS", "CF", "RF")[i % 5], "H-AB ${(step + i) % 3}-${2 + (step / 5) % 3}\u2003K ${i % 2}")
+    } + PlayerStat("M. Fried", TeamSide.HOME, "SP", "5.2 IP\u20031 ER\u20033 H\u20036 K\u20031 BB", pitcher = true)
 
     private companion object {
         val BATTERS = listOf("Jahmai Jones", "Ben Rice", "W. Abreu", "J. Duran", "A. Judge", "R. Devers")

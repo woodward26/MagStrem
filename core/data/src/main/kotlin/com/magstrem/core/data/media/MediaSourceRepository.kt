@@ -37,6 +37,7 @@ import okhttp3.OkHttpClient
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.magstrem.core.model.metaLine
 
 /** Overridable endpoints (tests point these at a mock server). */
 data class MediaEndpoints(val plexApi: HttpUrl = "https://plex.tv/api/v2/".toHttpUrl())
@@ -231,12 +232,12 @@ class MediaSourceRepository @Inject constructor(
 
 /** What one add-on offers: catalog rows per tab, video links ("streams"), subtitles. */
 data class AddonAbilities(val movieCatalogs: Int, val seriesCatalogs: Int, val links: Boolean, val subtitles: Boolean) {
-    /** One plain line for the add-ons list: "2 Movies rows · 1 TV Shows row · Finds links". */
+    /** One plain line for the add-ons list: "2 Movies rows  1 TV Shows row  Finds links". */
     val summary: String
         get() = listOfNotNull(
             movieCatalogs.takeIf { it > 0 }?.let { "$it Movies row" + if (it == 1) "" else "s" },
             seriesCatalogs.takeIf { it > 0 }?.let { "$it TV Shows row" + if (it == 1) "" else "s" },
             "Finds links".takeIf { links },
             "Subtitles".takeIf { subtitles },
-        ).joinToString(" · ").ifEmpty { "Titles and details only" }
+        ).metaLine().ifEmpty { "Titles and details only" }
 }

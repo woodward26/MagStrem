@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.magstrem.core.model.metaLine
 
 /** Where a MultiView window plays a film or episode from. */
 sealed interface WindowLink {
@@ -32,7 +33,7 @@ sealed interface WindowLink {
     /** A link an add-on found for the title (direct only). */
     data class Addon(val source: VodSource) : WindowLink {
         override val label: String
-            get() = "Playing an add-on link: " + listOfNotNull(source.provider, source.tags.badges.firstOrNull()).joinToString(" · ") +
+            get() = "Playing an add-on link: " + listOfNotNull(source.provider, source.tags.badges.firstOrNull()).metaLine() +
                 ". Your IPTV streams stay free."
     }
 }

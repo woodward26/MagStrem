@@ -18,6 +18,7 @@ import java.net.UnknownHostException
 import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import javax.net.ssl.SSLException
+import com.magstrem.core.model.metaLine
 
 /** The kinds of playlist the wizard can tell apart. Portals are recognised only to explain why they are not supported. */
 enum class PlaylistKind { XTREAM, M3U, PORTAL }
@@ -90,19 +91,19 @@ object PlaylistDetector {
     /** The viewer-facing reason behind a failed request: the HTTP status or the network cause, never "invalid input". */
     fun describe(e: Throwable): String = when (e) {
         is HttpStatus -> when (e.code) {
-            401, 403 -> "HTTP ${e.code} — check username/password (or the account is not active)"
-            404 -> "HTTP 404 — nothing at this address on the server; check the path"
-            in 500..599 -> "HTTP ${e.code} — the provider's server has a problem; try again later"
+            401, 403 -> "HTTP ${e.code}: check username/password (or the account is not active)"
+            404 -> "HTTP 404: nothing at this address on the server; check the path"
+            in 500..599 -> "HTTP ${e.code}: the provider's server has a problem; try again later"
             else -> "HTTP ${e.code} from the server"
         }
-        is XtreamException.AuthFailed -> "Login rejected — check username/password, or the account has expired"
+        is XtreamException.AuthFailed -> "Login rejected: check username/password, or the account has expired"
         is XtreamException.Http -> describe(HttpStatus(e.code))
         is XtreamException.Malformed -> "The server answered, but not like an Xtream Codes server (${e.message?.substringAfter(": ")})"
         is XtreamException.InvalidServer -> "That server address is not valid"
-        is SocketTimeoutException -> "Timeout — server unreachable (no answer within 15 s)"
-        is UnknownHostException -> "Server name not found — check the address (DNS)"
-        is ConnectException -> "Connection refused — the server is down or the port is wrong"
-        is SSLException -> "Secure connection failed — try http:// instead of https://, or the server's certificate is wrong"
+        is SocketTimeoutException -> "Timeout: server unreachable (no answer within 15 s)"
+        is UnknownHostException -> "Server name not found: check the address (DNS)"
+        is ConnectException -> "Connection refused: the server is down or the port is wrong"
+        is SSLException -> "Secure connection failed: try http:// instead of https://, or the server's certificate is wrong"
         else -> Redaction.text(e.message ?: e.javaClass.simpleName)
     }
 
@@ -127,7 +128,7 @@ class PlaylistProbe @Inject constructor(
                     info.maxConnections?.let { "$it connection${if (it == 1) "" else "s"} allowed" },
                     info.expiresAtEpochSeconds?.takeIf { it > 0 }?.let { "expires " + java.text.DateFormat.getDateInstance().format(java.util.Date(it * 1000)) },
                 )
-                ProbeResult.Ok(parts.joinToString(" · "))
+                ProbeResult.Ok(parts.metaLine())
             },
             { ProbeResult.Failed(PlaylistDetector.describe(it)) },
         )
@@ -136,7 +137,7 @@ class PlaylistProbe @Inject constructor(
     suspend fun m3u(url: String, userAgent: String? = null): ProbeResult = withContext(io) {
         runCatching { head(url, userAgent) }.fold(
             { head ->
-                if (PlaylistDetector.fromHead(head) != PlaylistKind.M3U) ProbeResult.Failed("Not an M3U file — no #EXTM3U header at the start")
+                if (PlaylistDetector.fromHead(head) != PlaylistKind.M3U) ProbeResult.Failed("Not an M3U file: no #EXTM3U header at the start")
                 else {
                     val sample = Regex("#EXTINF").findAll(head).count()
                     ProbeResult.Ok("M3U playlist found" + if (sample > 0) " ($sample entries in the first 8 KB)" else "")
@@ -148,7 +149,7 @@ class PlaylistProbe @Inject constructor(
 
     suspend fun epg(url: String): ProbeResult = withContext(io) {
         runCatching { head(url, null) }.fold(
-            { head -> if (PlaylistDetector.isXmltv(head)) ProbeResult.Ok("XMLTV guide found") else ProbeResult.Failed("Not an XMLTV guide — the file does not start with <?xml or <tv") },
+            { head -> if (PlaylistDetector.isXmltv(head)) ProbeResult.Ok("XMLTV guide found") else ProbeResult.Failed("Not an XMLTV guide: the file does not start with <?xml or <tv") },
             { ProbeResult.Failed(PlaylistDetector.describe(it)) },
         )
     }

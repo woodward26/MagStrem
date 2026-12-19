@@ -93,7 +93,7 @@ class CustomTvRepositoryTest {
         assertThat(ch.recipe).isEqualTo(ChannelRecipe.Series(1, "s9", "Harbour Lights", false)) // kept as it was made
         assertThat(ch.name).isEqualTo("Every episode of Harbour Lights, in order")
         val lineup = repo.lineup(ch)
-        assertThat(lineup.map { it.title }).containsExactly("S1 E1 · Episode 1", "S1 E2 · Episode 2", "S1 E3 · Episode 3", "S2 E1 · Episode 1").inOrder()
+        assertThat(lineup.map { it.title }).containsExactly("S1 E1\u2003Episode 1", "S1 E2\u2003Episode 2", "S1 E3\u2003Episode 3", "S2 E1\u2003Episode 1").inOrder()
         assertThat(lineup[2].durationMs).isEqualTo(45 * min) // no length listed: 45 min, marked approximate
         assertThat(lineup[2].estimated).isTrue()
         assertThat(repo.onNow(ch, now + 10 * min)!!.item.key.itemId).isEqualTo("e1-1")

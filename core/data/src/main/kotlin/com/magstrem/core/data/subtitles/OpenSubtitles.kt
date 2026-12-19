@@ -160,7 +160,7 @@ class OpenSubtitlesRepository @Inject constructor(
             tmp.writeBytes(bytes)
             tmp.renameTo(file)
         }
-        ExternalSubtitle(file.toURI().toString(), ExternalSubtitle.MIME_SRT, result.language, "${result.language.uppercase()} · OpenSubtitles")
+        ExternalSubtitle(file.toURI().toString(), ExternalSubtitle.MIME_SRT, result.language, "${result.language.uppercase()}\u2003OpenSubtitles")
     }
 
     private fun request(key: String) = Request.Builder().header("Api-Key", key).header("User-Agent", USER_AGENT).header("Accept", "application/json")

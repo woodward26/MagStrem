@@ -20,7 +20,7 @@ class SyntheticEpgGeneratorTest {
         // They name the channel and say there is no guide data; never a made-up programme, never "live".
         with(blocks.first()) {
             assertThat(title).isEqualTo("Sky Sports Main Event")
-            assertThat(subTitle).isEqualTo("Sports · No guide data")
+            assertThat(subTitle).isEqualTo("Sports\u2003No guide data")
             assertThat(synthetic).isTrue()
             assertThat(isLive).isFalse()
             assertThat(categories).isEmpty()
@@ -29,7 +29,7 @@ class SyntheticEpgGeneratorTest {
     }
 
     @Test fun `titles keep the channel name and a 24-7 tag`() {
-        assertThat(SyntheticEpgGenerator.titleFor("24/7 Friends HD")).isEqualTo("24/7 · Friends")
+        assertThat(SyntheticEpgGenerator.titleFor("24/7 Friends HD")).isEqualTo("24/7\u2003Friends")
         assertThat(SyntheticEpgGenerator.titleFor("[DE] Das Erste (1080p)")).isEqualTo("Das Erste")
         assertThat(SyntheticEpgGenerator.titleFor("US | ESPN 4K")).isEqualTo("ESPN")
         assertThat(SyntheticEpgGenerator.titleFor("HD")).isEqualTo("HD") // nothing left: the name as given

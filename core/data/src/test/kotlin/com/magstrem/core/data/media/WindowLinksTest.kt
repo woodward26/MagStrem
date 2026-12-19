@@ -65,7 +65,7 @@ class WindowLinksTest {
     }
 
     @Test fun `the menu says which copy plays`() {
-        assertThat(WindowLink.Addon(link("hd", "1080p WEB-DL")).label).isEqualTo("Playing an add-on link: Links · 1080p. Your IPTV streams stay free.")
+        assertThat(WindowLink.Addon(link("hd", "1080p WEB-DL")).label).isEqualTo("Playing an add-on link: Links\u20031080p. Your IPTV streams stay free.")
         assertThat(WindowLink.Own("Provider on demand", account = 7).label).isEqualTo("Playing from your IPTV provider (uses one of its streams)")
         assertThat(WindowLink.Own("Home server", account = null).label).isEqualTo("Playing from Home server")
     }

@@ -50,10 +50,10 @@ class PlaylistProbeTest {
 
     @Test fun `m3u test passes on a real header and names the real failure otherwise`() = runBlocking<Unit> {
         assertThat((probe.m3u(url("/good.m3u")) as ProbeResult.Ok).summary).contains("2 entries")
-        assertThat((probe.m3u(url("/page.html")) as ProbeResult.Failed).message).isEqualTo("Not an M3U file — no #EXTM3U header at the start")
+        assertThat((probe.m3u(url("/page.html")) as ProbeResult.Failed).message).isEqualTo("Not an M3U file: no #EXTM3U header at the start")
         assertThat((probe.m3u(url("/missing.m3u")) as ProbeResult.Failed).message).startsWith("HTTP 404")
         assertThat((probe.m3u(url("/broken.m3u")) as ProbeResult.Failed).message).startsWith("HTTP 503")
-        assertThat((probe.m3u(url("/slow.m3u")) as ProbeResult.Failed).message).startsWith("Timeout — server unreachable")
+        assertThat((probe.m3u(url("/slow.m3u")) as ProbeResult.Failed).message).startsWith("Timeout: server unreachable")
         assertThat((probe.m3u("http://no-such-host.invalid/x.m3u") as ProbeResult.Failed).message).startsWith("Server name not found")
     }
 
@@ -61,7 +61,7 @@ class PlaylistProbeTest {
         assertThat((probe.xtream(url("/"), "ok", "p") as ProbeResult.Ok).summary).contains("2 connections allowed")
         assertThat((probe.xtream(url("/"), "denied", "p") as ProbeResult.Failed).message).contains("check username/password")
         assertThat((probe.xtream(url("/"), "locked", "p") as ProbeResult.Failed).message).contains("check username/password")
-        assertThat(PlaylistDetector.describe(PlaylistDetector.HttpStatus(401))).isEqualTo("HTTP 401 — check username/password (or the account is not active)")
+        assertThat(PlaylistDetector.describe(PlaylistDetector.HttpStatus(401))).isEqualTo("HTTP 401: check username/password (or the account is not active)")
     }
 
     @Test fun `guide test accepts XMLTV, gzipped or not, and nothing else`() = runBlocking<Unit> {

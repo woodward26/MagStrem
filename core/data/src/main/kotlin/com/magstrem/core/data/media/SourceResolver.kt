@@ -33,7 +33,7 @@ enum class SourceKind(val label: String) { LIBRARY("Library"), ADDON("Add-on") }
 data class VodSource(
     val id: String,
     val kind: SourceKind,
-    /** "Jellyfin · Home server", or the add-on's name. */
+    /** "Jellyfin  Home server", or the add-on's name. */
     val provider: String,
     /** The main line: the add-on's name for the stream, or the library copy's title. */
     val title: String,
@@ -124,7 +124,7 @@ class SourceResolver @Inject constructor(
             list.forEach { found.putIfAbsent(it.id, it) }
             send(found.values.sortedWith(order))
         }
-        val providerOf = runCatching { sources.all() }.getOrDefault(emptyList()).associate { it.id to "${it.type.label} · ${it.name}" }
+        val providerOf = runCatching { sources.all() }.getOrDefault(emptyList()).associate { it.id to "${it.type.label}\u2003${it.name}" }
         if (item.isPlayable && links.usesProvider) add(listOf(libraryCopy(item, providerOf[item.key.sourceId] ?: "Library")))
         else send(emptyList())
 

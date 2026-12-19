@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.magstrem.core.model.metaLine
 
 /** Browsing and playback for on-demand sources; servers stay the source of truth (nothing mirrored). */
 @Singleton
@@ -323,8 +324,8 @@ class LibraryRepository @Inject constructor(
     private suspend fun recordingItem(key: MediaKey): MediaItem = withContext(io) {
         val r = recordings.get(key.itemId.toLong()) ?: throw IllegalStateException("Recording was deleted")
         MediaItem(
-            key = key, type = MediaType.VIDEO, title = listOfNotNull(r.title, r.episode).joinToString(" · "),
-            overview = listOfNotNull(r.channelName, r.description).joinToString(" — "), runtimeMs = r.recordedMs.takeIf { it > 0 },
+            key = key, type = MediaType.VIDEO, title = listOfNotNull(r.title, r.episode).metaLine(),
+            overview = listOfNotNull(r.channelName, r.description).joinToString(". "), runtimeMs = r.recordedMs.takeIf { it > 0 },
         )
     }
 

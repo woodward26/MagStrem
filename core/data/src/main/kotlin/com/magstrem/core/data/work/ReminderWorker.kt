@@ -62,7 +62,7 @@ class ReminderWorker @AssistedInject constructor(
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_reminder)
                 .setContentTitle(r.title)
-                .setContentText("${r.channelName} · starts $time")
+                .setContentText("${r.channelName}, starts $time")
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)

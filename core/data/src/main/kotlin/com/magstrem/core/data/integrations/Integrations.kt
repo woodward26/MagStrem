@@ -187,6 +187,6 @@ class IntegrationSecrets @Inject constructor(
     }
 
     companion object {
-        const val UNCONFIGURED = "This looks like an unconfigured add-on address — open the add-on's web page first, configure it, then use the address it gives you"
+        const val UNCONFIGURED = "This looks like an unconfigured add-on address: open the add-on's web page first, configure it, then use the address it gives you"
     }
 }

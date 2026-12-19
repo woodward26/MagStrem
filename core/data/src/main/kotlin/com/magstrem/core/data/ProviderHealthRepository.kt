@@ -120,7 +120,7 @@ class ProviderHealthRepository @Inject constructor(
     private fun codecs(): String {
         val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filterNot { it.isEncoder }
         fun has(mime: String) = infos.any { info -> info.supportedTypes.any { it.equals(mime, ignoreCase = true) } }
-        return "HEVC ${if (has("video/hevc")) "yes" else "no"} · AV1 ${if (has("video/av01")) "yes" else "no"}"
+        return "HEVC ${if (has("video/hevc")) "yes" else "no"}\u2003AV1 ${if (has("video/av01")) "yes" else "no"}"
     }
 
     private fun ProbeResult.toStep(name: String) = when (this) {

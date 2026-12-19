@@ -62,7 +62,7 @@ class SportsDataProviderTest {
 
     @Test fun `players come from the box score, else from the game's leaders`() = runTest {
         val finished = game.copy(status = MatchStatus.FINISHED)
-        val box = listOf(PlayerStat("Aaron Judge", TeamSide.HOME, "RF", "H-AB 2-4 · HR 1 · K 1"))
+        val box = listOf(PlayerStat("Aaron Judge", TeamSide.HOME, "RF", "H-AB 2-4\u2003HR 1\u2003K 1"))
         assertThat(LiveSportsDataProvider({ FixtureDetail(finished, players = box) }, 15_000, { 0L }).getPlayerStats(game.id).toList().single()).isEqualTo(box)
         val leaders = listOf(GameLeader(TeamSide.AWAY, "Points", "Jayson Tatum", "31"))
         assertThat(LiveSportsDataProvider({ FixtureDetail(finished, leaders = leaders) }, 15_000, { 0L }).getPlayerStats(game.id).toList().single())
