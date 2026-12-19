@@ -73,6 +73,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.coroutines.flow.stateIn
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.magstrem.core.model.metaLine
 
 /** [engine]: a [com.magstrem.core.model.VodEngine] name to use for this title; null follows the setting. */
 /** [source]: a stream chosen in the sources list (an add-on stream) instead of the item's own. */
@@ -283,7 +284,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                     MagButton(subtitlesLabel(player.textTracks.size, player.subtitlesEnabled, captionsOn), { panel = VodPanel.SUBTITLES })
                     MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
                     MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
-                    MagButton("Picture · ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
+                    MagButton("Picture: ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
                     MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", { panel = VodPanel.SYNC })
                     MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
@@ -311,7 +312,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
             GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(460.dp).padding(vertical = 24.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Subtitle timing", style = MaterialTheme.typography.titleLarge)
-                    Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s · moves every subtitle track, without rebuffering", color = MagColors.TextSecondary)
+                    Text("Offset ${"%+.1f".format(player.subtitleOffsetMs / 1000.0)} s. Moves every subtitle track, without rebuffering", color = MagColors.TextSecondary)
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MagButton("−0.5 s", { viewModel.nudgeSubtitles(-500) }, Modifier.focusRequester(panelFocus))
                         MagButton("+0.5 s", { viewModel.nudgeSubtitles(500) })
@@ -357,7 +358,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
         // is a button among them).
         ui.activeSkip?.takeIf { panel == VodPanel.NONE && ui.nextCountdown == null }?.let { seg ->
             com.magstrem.core.designsystem.MagButton(
-                if (controls) seg.kind.label else "${seg.kind.label}  ·  OK", { viewModel.skipSegment() },
+                if (controls) seg.kind.label else "${seg.kind.label} (OK)", { viewModel.skipSegment() },
                 Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controls) 200.dp else 72.dp),
             )
         }
@@ -367,7 +368,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Next episode in $s s", style = MaterialTheme.typography.titleMedium)
                     ui.next?.let { Text(it.displayTitle, color = MagColors.TextSecondary) }
-                    Text("OK to play now · Back to cancel", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    Text("OK to play now. Back to cancel", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
                     MagButton("Play now", { viewModel.playNext() })
                 }
             }
@@ -393,7 +394,7 @@ private fun FindSubtitlesPanel(
                 return@Column
             }
             Text(
-                "OpenSubtitles · " + (if (search.languages.isEmpty()) "all languages" else search.languages.joinToString { it.uppercase() }),
+                "OpenSubtitles\u2003" + (if (search.languages.isEmpty()) "all languages" else search.languages.joinToString { it.uppercase() }),
                 style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
             )
             Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -408,13 +409,13 @@ private fun FindSubtitlesPanel(
                     ListItem(
                         selected = false, onClick = { onPick(r) }, enabled = search.fetching == null,
                         modifier = if (r == search.results.first()) Modifier.focusRequester(focus) else Modifier,
-                        headlineContent = { Text("${r.language.uppercase()} · ${r.release}", maxLines = 1) },
+                        headlineContent = { Text("${r.language.uppercase()}\u2003${r.release}", maxLines = 1) },
                         supportingContent = {
                             Text(
                                 listOfNotNull(
                                     "${r.downloads} downloads", r.fps?.let { "%.3f fps".format(it) }, "SDH".takeIf { r.hearingImpaired },
                                     "Trusted".takeIf { r.fromTrusted }, "Downloading…".takeIf { search.fetching == r.fileId },
-                                ).joinToString(" · "),
+                                ).metaLine(),
                                 maxLines = 1,
                             )
                         },
@@ -428,8 +429,8 @@ private fun FindSubtitlesPanel(
 /** The Subtitles button's label: how many tracks, whether one shows, and whether AI captions are on. */
 internal fun subtitlesLabel(tracks: Int, enabled: Boolean, captionsOn: Boolean): String =
     "Subtitles" + when {
-        captionsOn -> " · AI on"
-        tracks > 0 && enabled -> " · on"
+        captionsOn -> "\u2003AI on"
+        tracks > 0 && enabled -> "\u2003on"
         tracks > 0 -> " ($tracks)"
         else -> ""
     }
@@ -460,12 +461,12 @@ private fun SubtitlesPanel(
             if (tracks.isNotEmpty()) item {
                 ListItem(
                     selected = false, onClick = onTiming, headlineContent = { Text("Subtitle timing") },
-                    supportingContent = { Text(if (offsetMs == 0L) "In time · move them earlier or later" else "Moved ${"%+.1f".format(offsetMs / 1000.0)} s") },
+                    supportingContent = { Text(if (offsetMs == 0L) "In time. Move them earlier or later" else "Moved ${"%+.1f".format(offsetMs / 1000.0)} s") },
                 )
             }
             item {
                 ListItem(
-                    selected = captionsOn, onClick = onCaptions, headlineContent = { Text(if (captionsOn) "AI captions · on" else "AI captions") },
+                    selected = captionsOn, onClick = onCaptions, headlineContent = { Text(if (captionsOn) "AI captions on" else "AI captions") },
                     supportingContent = { Text(if (captionsOn) "OK turns them off" else "Captions made from the sound (Settings → Subtitles)") },
                 )
             }

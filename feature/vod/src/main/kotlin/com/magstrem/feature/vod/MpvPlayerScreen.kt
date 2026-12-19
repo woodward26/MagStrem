@@ -190,7 +190,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
                     MagButton("Speed ${PlaybackSpeeds.label(st.speed.toFloat())}", { viewModel.cycleSpeed() })
                     if (viewModel.enhanced) {
                         MagButton(if (ui.settings.deband) "Deband on" else "Deband off", { viewModel.toggleDeband() })
-                        MagButton("Scaling · ${ui.settings.scaling.label}", { viewModel.cycleScaling() })
+                        MagButton("Scaling: ${ui.settings.scaling.label}", { viewModel.cycleScaling() })
                     }
                     MagButton("Standard player", onUseStandard)
                     if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })

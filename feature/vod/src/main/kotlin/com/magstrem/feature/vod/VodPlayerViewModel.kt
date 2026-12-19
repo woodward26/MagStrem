@@ -48,7 +48,7 @@ data class VodUiState(
     val next: MediaItem? = null,
     /** Seconds left before the next episode starts automatically; null when not counting down. */
     val nextCountdown: Int? = null,
-    /** The custom channel playing, and what comes on next ("Horror nights · Next: The Fog"). */
+    /** The custom channel playing, and what comes on next ("Horror nights  Next: The Fog"). */
     val channelLine: String? = null,
     /** True while a server-transcoded fallback is playing. */
     val transcoded: Boolean = false,
@@ -260,7 +260,7 @@ class VodPlayerViewModel @Inject constructor(
         if (on == null) { _ui.update { it.copy(error = "Nothing in your library matches ${ch.name} right now") }; return }
         play(on.item, fromStart = true, startAtMs = on.offsetMs)
         val nextTitle = on.next?.entry?.title
-        _ui.update { it.copy(channelLine = ch.name + (nextTitle?.let { n -> " · Next: $n" } ?: "") + if (on.slot.entry.estimated) " · times approximate" else "") }
+        _ui.update { it.copy(channelLine = ch.name + (nextTitle?.let { n -> "\u2003Next: $n" } ?: "") + if (on.slot.entry.estimated) "\u2003times approximate" else "") }
     }
 
     private suspend fun play(item: MediaItem, fromStart: Boolean, startAtMs: Long? = null) {
