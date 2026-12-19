@@ -124,7 +124,12 @@ class ScreenshotTest {
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
-    @After fun stop() { DemoContent.serveLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close() }
+    @After fun stop() {
+        // The title page hero test turns add-on links first on; settings outlive the test, so a failure there must not
+        // leave it on for the next tests.
+        if (DemoContent.sintelImdb) runCatching { runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) } }
+        DemoContent.serveLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close()
+    }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
     private fun guideToGroups() = repeat(3) { if (focused().startsWith("|@")) { press(Key.Back); Thread.sleep(300); compose.waitForIdle(); System.err.println("GROUPS-BACK focused=" + focused()) } }
@@ -2383,6 +2388,7 @@ class ScreenshotTest {
         DemoContent.sintelImdb = true
         runBlocking {
             vault.setTmdb("3f1e2d4c5b6a7980a8f9", null)
+            // Put back at the end of the test, and by @After if the test fails before that.
             settings.setVodLinks(com.magstrem.core.model.VodLinks.ADDONS_FIRST)
             mediaSources.addAddon(server.url("/openlinks/manifest.json").toString())
         }
@@ -2426,6 +2432,8 @@ class ScreenshotTest {
             shot("10e-title-hero-$id")
         }
         setThemeWhileRunning("lumen")
+        // Settings outlive a test's database here: put the link order back for the tests after this one.
+        runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) }
     }
 
     @Test fun `profiles - an actor from the cast, filmography with library badges and filters, a title and back, the studio and a genre`() {
