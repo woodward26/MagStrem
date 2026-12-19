@@ -7,6 +7,62 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.91.0 (2026-12-18): Noir, a new look for the whole app
+
+From the owner: MagStrem looked too much like another IPTV player built the same way (navy background, sky-blue
+accent, rounded cards, white focus ring, a floating labelled side panel). They asked for a complete redesign and chose
+the "Noir Cinema" direction: warm graphite black, ivory text, one ember accent used sparingly, tall condensed titles,
+sharp corners, artwork full-bleed, focus that lifts and brightens with a thin ivory edge, and a guide on a hairline
+grid with the selected programme as a solid ivory block.
+
+- **New default theme, Noir** (it replaces Lumen; the saved setting carries over, so anyone on the default gets Noir):
+  background #0E0C0B, warm graphite surfaces, ivory text #F3EDE4, ember #FF6A3D for progress, the selected tab, the
+  now-playing name and kickers only. Focus on rows and buttons is a solid ivory slab with dark text; on artwork it is a
+  thin ivory edge. Classic Teal moves from navy to cool graphite. Midnight Blue, OLED Black, Amber Warmth and Matrix
+  Green keep their colours and take on the new shapes, type and layouts.
+- **Type:** titles, headings, buttons and section names use Barlow Condensed (bundled, SIL Open Font License 1.1; its
+  licence is listed in Settings under Open-source licences, with the other fonts). Section names, buttons, the side menu
+  and billboard titles are set in capitals; TalkBack still reads the words as written. Body text moves from Inter to
+  Plus Jakarta Sans, which was already bundled; Inter is removed. Nothing goes below 12 sp or below Medium weight.
+- **Shapes:** every corner in the app is 2 to 6 dp (it was up to 26 dp); pills, chips, buttons, the now-line pill and
+  the day picker are square-cut slabs. Dots, avatars and team crests stay round.
+- **Focus:** cards still lift (1.08×) with a shadow; artwork now sits a shade dimmer until its card has focus and
+  brightens as it lifts; poster titles under the artwork are quiet until focused. A poster's own title, revealed over
+  its art on focus, now shows in every theme (before, only in fill themes) and is always light text on the artwork:
+  in fill themes it used to be drawn dark on the dark shade at the bottom of the picture.
+- **Side menu:** no longer a floating rounded panel. Left opens a full-height sheet flush with the TV's edge: the
+  MAGSTREM wordmark at the top, sections in tall capitals, the one under the remote a solid slab, the section on screen
+  marked by an ember bar at the edge, Exit at the bottom as before.
+- **Home:** the billboard is taller (350 dp) with the picture full-bleed, darkened only behind the words; the title is
+  a title card in 58 sp condensed capitals, the kicker in ember, the slide count a strip of hairline bars. The page's
+  backdrop light now comes from below, so the billboard meets the rows without a visible seam.
+- **Guide:** open cells on a hairline grid (a 1 dp line at the start of each programme and under each row). The
+  programme under the cursor is a solid block in the focus fill with dark text, badges and icons (fill themes), or the
+  theme's ring over a light wash (ring themes). Programme colours by kind still work.
+- **Player:** the controls no longer sit in a boxed glass card over the picture. The channel details, timeline and
+  pills stand on a deep shade rising from the bottom edge (and falling from the top when the details are at the top).
+  Transport buttons are square-cut.
+- Not tested on a TV. Checked in screenshots from the test suite in all six themes (Home, side menu, guide, player
+  controls, OLED screens); not seen on a real screen, so how the condensed type and the dimmed artwork read from a
+  sofa is not verified.
+- Not done here: every screen does not yet have artwork behind it (Settings, Search and Recordings keep a plain dark
+  backdrop), and the on-demand side panel and settings panes keep their framed panels with the new corners.
+- Tests: the theme rules (contrast of every text, ring, badge and focus colour on every surface, focus changing at least
+  two visual channels, type minimums, programme colours kept apart from the red of LIVE) pass for Noir and the
+  restyled Classic Teal; the first Noir red for LIVE sat too close to the guide's colour for shows and was moved.
+- One screenshot test changed its measure: "the focused search result stands out" compared the 10th and 90th
+  percentile brightness of the row. The ivory row with its condensed title (text under a tenth of the pixels) read
+  clearly in the screenshot but scored 0; it now uses the suite's existing text measure (the middle tone against the
+  brightest or darkest 1%), as the other small-text checks do. It passes in all six themes.
+- The design-rule guard caught the guide's new grid line drawn one pixel wide (one-pixel strokes are kept to the
+  divider helper); it is now 1 dp like the line under each row.
+- Gate (local): all module unit tests (`testDebugUnitTest`, `:core:model:test`; `:core:common:test` re-run on its own
+  after the grid fix, 34/34 with the security and design guards). App suite, 108 tests, 1 skipped (promo pictures):
+  first run, only the search test above failed (passed on its own after the change); second full run after the grid
+  fix, all passed but one: the player-controls test hung for 300 s inside a settings write (`runBlocking` on the
+  DataStore) and was stopped; it passed in the first run and again on its own. `:feature:epg` 22/22. Lint:
+  designsystem, home, epg, livetv, settings, app no new issues (existing warnings only).
+
 ## 0.90.0 (2026-12-18): failed channels reconnect by themselves, audio badges, Exit in the menu
 
 From the owner: an Exit item in the side menu, badges for the audio language and number of audio tracks, and a
