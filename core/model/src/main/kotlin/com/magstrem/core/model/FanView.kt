@@ -123,7 +123,7 @@ data class PlayerStat(
     val name: String,
     val side: TeamSide,
     val position: String?,
-    /** The headline numbers: "H-AB 1-3 · K 1" for a batter, "5.2 IP · 1 ER · 6 K" for a pitcher. */
+    /** The headline numbers: "H-AB 1-3  K 1" for a batter, "5.2 IP  1 ER  6 K" for a pitcher. */
     val line: String,
     val pitcher: Boolean = false,
 ) {

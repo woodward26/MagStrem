@@ -56,7 +56,7 @@ data class MediaQuality(
             sizeBytes?.takeIf { it > 0 }?.let { b ->
                 if (b >= 1_000_000_000) "%.1f GB".format(java.util.Locale.ROOT, b / 1e9) else "${b / 1_000_000} MB"
             },
-        ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        ).takeIf { it.isNotEmpty() }?.metaLine()
 }
 
 enum class HdrFormat(val label: String) { DOLBY_VISION("Dolby Vision"), HDR10_PLUS("HDR10+"), HDR10("HDR10"), HLG("HLG") }
@@ -146,9 +146,9 @@ data class MediaItem(
 ) {
     val isPlayable: Boolean get() = type == MediaType.MOVIE || type == MediaType.EPISODE || type == MediaType.VIDEO
 
-    /** "S2 E5 · Title" style label for episodes. */
+    /** "S2 E5  Title" style label for episodes. */
     val displayTitle: String
-        get() = if (type == MediaType.EPISODE && seasonNumber != null && episodeNumber != null) "S$seasonNumber E$episodeNumber · $title" else title
+        get() = if (type == MediaType.EPISODE && seasonNumber != null && episodeNumber != null) "S$seasonNumber E$episodeNumber\u2003$title" else title
 }
 
 data class WatchProgress(

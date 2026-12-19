@@ -106,7 +106,7 @@ data class FixtureDetail(
     /** Home team's win probability after each play, 0..1 (published for some US sports). */
     val winProbabilityHome: List<Float> = emptyList(),
     val lastPlay: String? = null,
-    /** Betting line as published with the source, e.g. "DET -8.5 · O/U 216.5 (DraftKings)". */
+    /** Betting line as published with the source, e.g. "DET -8.5  O/U 216.5 (DraftKings)". */
     val odds: String? = null,
     val headToHead: String? = null,
     /** Recent results per team, oldest first ("W", "D", "L"). */
