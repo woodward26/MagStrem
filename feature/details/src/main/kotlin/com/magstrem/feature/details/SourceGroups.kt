@@ -3,6 +3,7 @@ package com.magstrem.feature.details
 import com.magstrem.core.data.media.SourceKind
 import com.magstrem.core.data.media.VodSource
 import com.magstrem.core.model.StreamPlayability
+import com.magstrem.core.model.metaLine
 
 /**
  * The sources list's sections: your own library and provider first (the default action), then one section per add-on,
@@ -50,7 +51,7 @@ object SourceGroups {
             torrents.takeIf { it > 0 }?.let { "$it plain torrent link${if (it == 1) "" else "s"} hidden" },
             web.takeIf { it > 0 }?.let { "$it need${if (it == 1) "s" else ""} a browser" },
         )
-        return "Only playable · " + parts.joinToString(" · ")
+        return "Only playable: " + parts.metaLine()
     }
 
     /**

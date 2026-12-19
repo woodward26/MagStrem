@@ -84,6 +84,7 @@ import java.time.Period
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 @Serializable data class PersonRoute(val personId: Long, val name: String)
 
@@ -199,7 +200,7 @@ private fun ActorProfile(
     CinematicProfileLayout(
         hero = ProfileHero(
             title = p.name,
-            subtitle = listOfNotNull(department?.let(::departmentLabel), "${p.filmography.size} titles", "$inLibrary in your library".takeIf { inLibrary > 0 }).joinToString("  ·  "),
+            subtitle = listOfNotNull(department?.let(::departmentLabel), "${p.filmography.size} titles", "$inLibrary in your library".takeIf { inLibrary > 0 }).metaLine(),
             backdropUrl = p.heroBackdrop,
             portraitUrl = p.profileUrl,
         ),
@@ -238,7 +239,7 @@ private fun LazyGridScope.overview(
                     "Born" to bornLine(p.birthday, p.deathday),
                     "Died" to p.deathday?.let(::dateLabel),
                     "Birthplace" to p.placeOfBirth,
-                    "Credits" to "${p.filmography.size} titles" + if (inLibrary > 0) " · $inLibrary in your library" else "",
+                    "Credits" to "${p.filmography.size} titles" + if (inLibrary > 0) "\u2003$inLibrary in your library" else "",
                 ),
                 Modifier.width(420.dp),
             )
@@ -316,7 +317,7 @@ private fun FilmCard(i: FilmographyItem, focusKey: String, open: (String, Filmog
     )
 }
 
-private fun metaLine(i: FilmographyItem) = listOfNotNull(i.year?.toString(), if (i.isTv) "Series" else "Film").joinToString(" · ")
+private fun metaLine(i: FilmographyItem) = listOfNotNull(i.year?.toString(), if (i.isTv) "Series" else "Film").metaLine()
 
 /** TMDB's department names as people say them. */
 private fun departmentLabel(d: String) = when (d) {

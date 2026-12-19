@@ -95,6 +95,7 @@ import com.magstrem.core.model.MediaType
 import com.magstrem.core.model.MetadataTitle
 import com.magstrem.core.model.WatchProgress
 import kotlinx.serialization.Serializable
+import com.magstrem.core.model.metaLine
 
 @Serializable data class DetailsRoute(val key: String)
 
@@ -128,7 +129,7 @@ private fun TrailerControls(t: com.magstrem.core.model.Trailer, audio: com.magst
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(t.title, style = MaterialTheme.typography.titleLarge, color = MagColors.Text)
-        Text("Trailer · ${t.source}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        Text("Trailer\u2003${t.source}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
         TvButtonRow(atScreenEdge = false) {
             MagButton(if (audio.muted) "Sound on" else "Mute", onMute, Modifier.focusRequester(first))
             MagButton("Back to the title", onCollapse)
@@ -404,7 +405,7 @@ private fun Header(
         Row(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             item.contentRating?.let { OutlineBadge(it) }
             Text(
-                listOfNotNull(item.year?.toString(), item.genres.take(3).joinToString(", ").ifBlank { null }, item.runtimeMs?.let(::timeLabel)).joinToString("  ·  "),
+                listOfNotNull(item.year?.toString(), item.genres.take(3).joinToString(", ").ifBlank { null }, item.runtimeMs?.let(::timeLabel)).metaLine(),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1,
             )
             item.quality?.badges.orEmpty().forEach { OutlineBadge(it, color = MagColors.Sky) }
@@ -412,7 +413,7 @@ private fun Header(
         RatingBar(d?.ratings.orEmpty(), item.serverRating)
         item.quality?.readyLine?.let { line ->
             Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("READY", style = MagType.Tag, color = MagColors.Ok)
+                Text("Ready", style = MagType.Tag, color = MagColors.Ok)
                 Text(line, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 12.sp), color = MagColors.TextOnArt, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             hdrNote(item.quality?.hdr)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MagColors.Mute, modifier = Modifier.padding(top = 2.dp)) }
@@ -430,7 +431,7 @@ private fun Header(
             if (target != null) {
                 val label = when {
                     resumable -> "Resume " + timeLabel(p.positionMs)
-                    item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore(" · ")
+                    item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore("\u2003")
                     else -> "Play"
                 }
                 // Add-on links first (Settings → Add-ons): Play takes the best add-on link found so far for a film, so the
@@ -522,7 +523,7 @@ private fun SourcesPane(
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var inspect by remember { mutableStateOf<VodSource?>(null) }
     Column {
-        SectionTitle("Sources", note = sources?.let { "${it.size} found · hold OK for details and a test" } ?: "Looking…")
+        SectionTitle("Sources", note = sources?.let { "${it.size} found. Hold OK for details and a test" } ?: "Looking…")
         val present = SourceFilter.entries.filter { f -> f == SourceFilter.ALL || sources.orEmpty().any(f.keep) }
         TvButtonRow(Modifier.padding(bottom = 8.dp), atScreenEdge = false) {
             present.forEach { f -> com.magstrem.core.designsystem.MagChip(f.label, selected = f == filter, onClick = { filter = f }) }
@@ -623,7 +624,7 @@ private fun SourceInfo(src: VodSource, check: SourceCheck?, onTest: () -> Unit, 
         com.magstrem.core.designsystem.GlassPanel(Modifier.width(520.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(src.title, style = MaterialTheme.typography.titleMedium)
-                Text("${src.kind.label} · ${src.provider}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+                Text("${src.kind.label}\u2003${src.provider}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 val t = src.tags
                 listOfNotNull(
                     t.height?.let { "Picture: ${it}p" + (t.hdr?.let { h -> ", ${h.label}" } ?: "") },
@@ -743,7 +744,7 @@ private fun Related(items: List<MediaItem>, onOpen: (MediaItem) -> Unit) {
                 com.magstrem.core.designsystem.ComposedPoster(
                     title = m.title, imageUrl = m.posterUrl, onClick = { onOpen(m) }, art = m.posterRef(),
                     rating = m.serverRating?.takeIf { it > 0 }?.let { "%.1f".format(it) },
-                    subtitle = listOfNotNull(m.year?.toString(), m.genres.firstOrNull()).joinToString(" · "), width = 104.dp,
+                    subtitle = listOfNotNull(m.year?.toString(), m.genres.firstOrNull()).metaLine(), width = 104.dp,
                 )
             }
         }

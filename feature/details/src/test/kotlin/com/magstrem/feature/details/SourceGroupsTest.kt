@@ -12,7 +12,7 @@ class SourceGroupsTest {
         VodSource(id, kind, provider, id, null, StreamTags.parse(null, null), null, playability = p)
 
     private val sources = listOf(
-        src("lib", SourceKind.LIBRARY, "Xtream · Provider"),
+        src("lib", SourceKind.LIBRARY, "Xtream\u2003Provider"),
         src("a1", SourceKind.ADDON, "Torrentio"),
         src("a2", SourceKind.ADDON, "Torrentio", StreamPlayability.DEBRID_REQUIRED),
         src("b1", SourceKind.ADDON, "Other", StreamPlayability.EXTERNAL_ONLY),
@@ -53,8 +53,8 @@ class SourceGroupsTest {
         assertThat(withDebrid.flatMap { g -> g.second.map { it.id } }).containsExactly("lib", "a1", "a2", "b2").inOrder()
         assertThat(SourceGroups.hiddenCount(sources, debridSet = true)).isEqualTo(1)
         assertThat(SourceGroups.hiddenLabel(sources, debridSet = false))
-            .isEqualTo("Only playable · 1 plain torrent link hidden · 1 needs a browser")
-        assertThat(SourceGroups.hiddenLabel(sources, debridSet = true)).isEqualTo("Only playable · 1 needs a browser")
+            .isEqualTo("Only playable: 1 plain torrent link hidden\u20031 needs a browser")
+        assertThat(SourceGroups.hiddenLabel(sources, debridSet = true)).isEqualTo("Only playable: 1 needs a browser")
     }
 
     @Test fun `an add-on set up with debrid needs no key here - its links show, and plain torrents point to the add-on's configure page`() {

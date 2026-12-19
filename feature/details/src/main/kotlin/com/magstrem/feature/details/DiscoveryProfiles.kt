@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 @Serializable data class StudioRoute(val studioId: Long, val name: String)
 @Serializable data class GenreRoute(val genreId: Long, val name: String)
@@ -102,7 +103,7 @@ fun StudioScreen(onOpen: (MediaItem) -> Unit, onSearch: (String) -> Unit, viewMo
             val tabs = remember(p) { listOfNotNull("Overview", "Films".takeIf { p.films.isNotEmpty() }, "Series".takeIf { p.series.isNotEmpty() }) }
             val focus = rememberProfileFocus(viewModel.lastFocusedKey)
             ProfileGrid(
-                hero = ProfileHero(p.name, listOfNotNull("Studio", p.headquarters ?: p.country).joinToString("  ·  "), logoUrl = p.logoUrl),
+                hero = ProfileHero(p.name, listOfNotNull("Studio", p.headquarters ?: p.country).metaLine(), logoUrl = p.logoUrl),
                 tabs = tabs, focus = focus,
             ) { tab ->
                 val open = { k: String, t: ProfileTitle -> viewModel.lastFocusedKey = k; t.match?.let { onOpen(it.item) } ?: onSearch(t.title.title) }
@@ -145,7 +146,7 @@ fun GenreScreen(onOpen: (MediaItem) -> Unit, onSearch: (String) -> Unit, viewMod
             val tabs = remember(p) { listOfNotNull("In your library".takeIf { p.library.isNotEmpty() }, "Popular".takeIf { p.popular.isNotEmpty() }) }
             val focus = rememberProfileFocus(viewModel.lastFocusedKey)
             ProfileGrid(
-                hero = ProfileHero(p.name, listOfNotNull("Genre", "${p.library.size} in your library".takeIf { p.library.isNotEmpty() }).joinToString("  ·  "), backdropUrl = p.library.firstNotNullOfOrNull { it.backdropUrl }),
+                hero = ProfileHero(p.name, listOfNotNull("Genre", "${p.library.size} in your library".takeIf { p.library.isNotEmpty() }).metaLine(), backdropUrl = p.library.firstNotNullOfOrNull { it.backdropUrl }),
                 tabs = tabs, focus = focus,
             ) { tab ->
                 val record = { k: String -> viewModel.lastFocusedKey = k }
@@ -204,7 +205,7 @@ private fun LazyGridScope.titleSection(prefix: String, heading: String?, titles:
         val k = "$prefix:" + t.key
         MediaPosterCard(
             t.title.title, t.title.posterUrl, onClick = { open(k, t) }, modifier = focus.modifierFor(k, i == 0),
-            meta = listOfNotNull(t.title.year?.toString(), if (t.title.isTv) "Series" else "Film").joinToString(" · "),
+            meta = listOfNotNull(t.title.year?.toString(), if (t.title.isTv) "Series" else "Film").metaLine(),
             libraryCopies = t.match?.copies ?: 0, width = 124.dp,
         )
     }
