@@ -35,7 +35,7 @@ internal val NOTICES = listOf(
     Notice("Upscaler shaders from FFmpeg Forge 3.0.1.1 (github.com/Aaronstanley78/FFmpeg-Forge-Desktop)", "GNU GPL v3.0. Ports of AMD FidelityFX Super Resolution 1.0 (MIT, © 2021 Advanced Micro Devices), NVIDIA Image Scaling 1.0.3 (MIT, © 2022 NVIDIA), Snapdragon Game Super Resolution 1 (BSD-3-Clause, © 2023-2025 Qualcomm Innovation Center) and Anime4K v4.0 (MIT, © 2019-2021 bloc97). Used by mpv's Upscaler setting.", "shaders-MIT-BSD.txt"),
     Notice("dav1d AV1 decoder", "Copyright © 2018-2025, VideoLAN and dav1d authors. BSD 2-Clause.", "dav1d-BSD-2-Clause.txt"),
     Notice("Plus Jakarta Sans typeface (The Plus Jakarta Sans Project Authors)", "SIL Open Font License 1.1.", "OFL-1.1-PlusJakartaSans.txt"),
-    Notice("Inter typeface (The Inter Project Authors)", "SIL Open Font License 1.1.", "OFL-1.1-Inter.txt"),
+    Notice("Barlow Condensed typeface (The Barlow Project Authors)", "SIL Open Font License 1.1.", "OFL-1.1-BarlowCondensed.txt"),
     Notice("aes-js (Richard Moore) and js-sha256 (Chen, Yi-Cyuan)", "MIT License. Served to your phone by Phone & web setup.", null),
     Notice("AndroidX, Jetpack Compose, Media3, Room, WorkManager, Hilt/Dagger, OkHttp, Coil, kotlinx, smbj, ZXing", "Apache License 2.0.", null),
 )

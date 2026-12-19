@@ -142,7 +142,7 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
                 }
             }
             s.qrUrl?.let { url ->
-                Box(Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp)) {
+                Box(Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(5.dp)).background(Color.White).padding(16.dp)) {
                     QrCode(url, Modifier.size(300.dp))
                 }
             }

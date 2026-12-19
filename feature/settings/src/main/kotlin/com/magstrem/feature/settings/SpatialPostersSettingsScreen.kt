@@ -182,7 +182,7 @@ fun SpatialPostersSettingsScreen(onEnterSecret: (com.magstrem.core.data.integrat
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             AsyncImage(
                                 model = sample, contentDescription = "Sample poster from your server", contentScale = ContentScale.Crop,
-                                modifier = Modifier.width(150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MagColors.SurfaceRaised),
+                                modifier = Modifier.width(150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(3.dp)).background(MagColors.SurfaceRaised),
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Sample from your server", style = MaterialTheme.typography.titleMedium)
@@ -225,7 +225,7 @@ private fun StatusLight(config: SpatialPostersConfig, status: SpatialStatus) {
         else -> MagColors.Warning to "Not checked yet"
     }
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("spatial-status"),
+        Modifier.clip(RoundedCornerShape(2.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp).testTag("spatial-status"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))

@@ -337,7 +337,7 @@ private fun StatusBadge(status: KeyStatus) {
         KeyStatus.NOT_CONFIGURED -> MagColors.Mute
     }
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(2.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
@@ -354,7 +354,7 @@ private fun PhoneCard(s: CompanionUiState, onNewCode: () -> Unit) {
                 s.error != null -> Text(s.error, color = MagColors.Live)
                 s.qrUrl == null -> Text("Starting…", color = MagColors.TextSecondary)
                 else -> {
-                    Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp)) { QrCode(s.qrUrl, Modifier.size(200.dp)) }
+                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White).padding(10.dp)) { QrCode(s.qrUrl, Modifier.size(200.dp)) }
                     Text("Scan, or open ${s.address} and enter ${s.code.chunked(3).joinToString(" ")}", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                     Text("Then open the API keys tab. Code valid ${s.secondsLeft / 60}:${"%02d".format(s.secondsLeft % 60)}; same network only, encrypted.", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)
                     MagButton("New code", onNewCode, compact = true)
@@ -369,7 +369,7 @@ private fun SignInCard(code: DeviceCode) {
     GlassPanel(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             Text("Sign in to WeTrakr", style = MaterialTheme.typography.titleMedium)
-            Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(10.dp)) { QrCode(code.qrUrl, Modifier.size(200.dp)) }
+            Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White).padding(10.dp)) { QrCode(code.qrUrl, Modifier.size(200.dp)) }
             Text("Scan, or open wetrakr.com/activate and enter", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
             Text(code.userCode, style = MaterialTheme.typography.displaySmall)
             Text("Waiting for you to allow MagStrem on WeTrakr…", style = MaterialTheme.typography.bodySmall, color = MagColors.Mute)

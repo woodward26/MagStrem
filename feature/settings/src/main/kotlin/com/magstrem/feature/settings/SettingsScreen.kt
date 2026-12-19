@@ -278,7 +278,7 @@ private fun RailItem(section: SettingsSection, selected: Boolean, onFocus: () ->
     MagFocusSurface(
         onClick = onFocus,
         modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocus() },
-        shape = RoundedCornerShape(10.dp), border = null, focusedScale = 1.02f,
+        shape = RoundedCornerShape(4.dp), border = null, focusedScale = 1.02f,
         container = if (selected) accent.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

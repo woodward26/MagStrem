@@ -151,7 +151,7 @@ private fun ProgrammeTypeLegend() {
     ) {
         com.magstrem.core.model.ProgrammeType.entries.forEach { type ->
             val hue = com.magstrem.core.designsystem.ProgrammeTypePalette.of(type)
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(5.dp)
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
             androidx.compose.foundation.layout.Row(
                 Modifier.clip(shape).background(MagColors.overlay(0.06f)).background(hue.copy(alpha = com.magstrem.core.designsystem.ProgrammeTypePalette.TINT))
                     .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
