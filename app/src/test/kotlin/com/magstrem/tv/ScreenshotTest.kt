@@ -1737,7 +1737,7 @@ class ScreenshotTest {
         assertThat(shown("can't be played")).isFalse()
     }
 
-    @Test fun `match centre - a game in progress plays in the corner on its best channel, a broadcast or any other channel switches it, OK goes full screen and Back keeps it playing`() {
+    @Test fun `match centre - a game in progress plays in the middle column on its best channel, a broadcast or any other channel switches it, OK goes full screen and Back keeps it playing`() {
         DemoContent.serveLive = true
         seed()
         waitFor("Live now", 20_000)
@@ -1749,15 +1749,26 @@ class ScreenshotTest {
         val before = DemoContent.requested.size
         press(Key.DirectionCenter)
         waitFor("Team stats", 20_000)
-        // The game is live: the window in the corner plays the first (best) of the channels showing it, marked in the list.
+        // The game is live: the window plays the first (best) of the channels showing it, marked in the list.
         compose.waitUntil(30_000) { shown("In the window") }
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Game window")).fetchSemanticsNodes()).isNotEmpty()
         compose.waitUntil(20_000) { DemoContent.requested.drop(before).any { it == "/live/espn.us.ts" } }
-        // The window sits top right, beside the score; the broadcasts below it.
+        // Three columns of one width: team stats on the left; the window in the middle with the broadcasts right under
+        // it; recent plays at the top of the right column, above win probability.
+        fun at(t: String) = compose.onAllNodesWithText(t).onFirst().fetchSemanticsNode().boundsInRoot
         val win = compose.onNodeWithContentDescription("Game window").fetchSemanticsNode().boundsInRoot
-        val teamStats = compose.onAllNodesWithText("Team stats").onFirst().fetchSemanticsNode().boundsInRoot
+        val teamStats = at("Team stats")
+        val yours = at("Your broadcasts")
+        val plays = at("Recent plays")
+        val chances = at("Win probability")
         assertThat(win.left).isGreaterThan(teamStats.right)
-        assertThat(win.bottom).isAtMost(compose.onAllNodesWithText("Your broadcasts").onFirst().fetchSemanticsNode().boundsInRoot.top)
+        assertThat(win.bottom).isAtMost(yours.top)
+        assertThat(yours.top - win.bottom).isLessThan(40f)
+        assertThat(plays.left).isGreaterThan(win.right)
+        assertThat(plays.top).isLessThan(win.top)
+        assertThat(plays.bottom).isAtMost(chances.top)
+        assertThat(kotlin.math.abs(plays.left - chances.left)).isLessThan(1f)
+        assertThat(kotlin.math.abs((plays.left - yours.left) - (yours.left - teamStats.left))).isLessThan(2f)
         assertThat(shown("Other channels")).isTrue()
         Thread.sleep(1000); compose.waitForIdle()
         shot("05g-match-centre-window")
