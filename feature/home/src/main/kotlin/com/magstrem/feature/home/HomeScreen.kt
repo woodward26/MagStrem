@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import com.magstrem.core.designsystem.readsAs
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
@@ -182,7 +184,7 @@ private fun HomeContent(
             Box(headerScroll.header.onFocusChanged { if (it.hasFocus) memory.record(HERO) }) {
                 if (slides.isNotEmpty()) Billboard(slides, heroFocus, state, preview, onPreview, onPlay, onGuide, onResume, onOpenMedia, onOpenFixture, onMultiView)
                 else Column(Modifier.padding(start = Spacing.ContentStart, top = 40.dp)) {
-                    Text("MagStrem", style = MagType.ScreenTitle, color = MagColors.Sky)
+                    Text("MAGSTREM", style = MagType.ScreenTitle.copy(letterSpacing = 0.08.em), color = MagColors.Text, modifier = Modifier.readsAs("MagStrem"))
                     if (state.refreshing) Tag("Updating playlists and guide…")
                 }
             }
@@ -371,15 +373,16 @@ private fun Billboard(
     LaunchedEffect(slide.id, state.livePreviews) { onPreview(if (state.livePreviews) slide.channelId else null) }
     DisposableEffect(Unit) { onDispose { onPreview(null) } }
 
-    Box(Modifier.fillMaxWidth().height(310.dp)) {
+    Box(Modifier.fillMaxWidth().height(350.dp)) {
         Crossfade(slide, animationSpec = tween(600), label = "backdrop") { s -> Backdrop(s) }
         if (preview != null && slide.channelId != null && state.previewChannelId == slide.channelId) {
             com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to MagColors.Night)))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night, 0.35f to MagColors.Night.copy(alpha = 0.72f), 0.7f to Color.Transparent)))
+        // Full-bleed picture, darkened only where the words sit: the left third and the foot, into the rows below.
+        Box(Modifier.bleedStart().fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.82f to MagColors.Night.copy(alpha = 0.7f), 1f to MagColors.Night)))
+        Box(Modifier.bleedStart().fillMaxSize().background(Brush.horizontalGradient(0f to MagColors.Night.copy(alpha = 0.94f), 0.3f to MagColors.Night.copy(alpha = 0.6f), 0.62f to Color.Transparent)))
 
-        Column(Modifier.align(Alignment.BottomStart).padding(start = Spacing.ContentStart, bottom = 22.dp).widthIn(max = 520.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = Spacing.ContentStart + 14.dp, bottom = 22.dp).widthIn(max = 560.dp)) {
             val buttons = Modifier.padding(top = 14.dp)
                 .onFocusChanged { focused = it.hasFocus }
                 .onPreviewKeyEvent { e ->
@@ -393,7 +396,7 @@ private fun Billboard(
                     val f = slide.item.fixture
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         if (f.isLiveNow) LiveBadge()
-                        Tag(listOfNotNull(f.league.name, f.round, f.statusText()).joinToString(" · "))
+                        Tag(listOfNotNull(f.league.name, f.round, f.statusText()).joinToString(" · "), color = MagColors.Sky)
                     }
                     HeroTitle(f.home.shortName ?: f.home.name, f.away.shortName ?: f.away.name)
                     Meta(listOfNotNull(f.visibleScoreLine(), slide.item.channel?.channelName, f.venue), boldFirst = f.visibleScoreLine() != null)
@@ -408,7 +411,7 @@ private fun Billboard(
                 is HomeHero.OnNow -> {
                     val p = slide.item.programme
                     val now = System.currentTimeMillis()
-                    Tag("On now · ${slide.item.channel.name}")
+                    Tag("On now · ${slide.item.channel.name}", color = MagColors.Sky)
                     BigTitle(p.title)
                     Meta(listOf("${((p.stopMillis - now) / 60_000).coerceAtLeast(0)} min left", "Channel ${slide.item.channel.number}") + p.categories.take(2))
                     p.description?.let { HeroText(it) }
@@ -419,7 +422,7 @@ private fun Billboard(
                 }
                 is HomeHero.Resume -> {
                     val e = slide.entry
-                    Tag("Continue watching")
+                    Tag("Continue watching", color = MagColors.Sky)
                     BigTitle(e.seriesTitle ?: e.title)
                     Meta(listOfNotNull(if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} · E${e.episodeNumber}" else null, e.title.takeIf { e.seriesTitle != null }, "${(e.progress.fraction * 100).toInt()}% watched"))
                     TvButtonRow(buttons) {
@@ -428,7 +431,7 @@ private fun Billboard(
                 }
                 is HomeHero.Title -> {
                     val m = slide.item
-                    Tag(slide.kicker)
+                    Tag(slide.kicker, color = MagColors.Sky)
                     BigTitle(m.title)
                     Row(Modifier.padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         m.contentRating?.let { OutlineBadge(it) }
@@ -443,9 +446,10 @@ private fun Billboard(
                 }
             }
         }
-        if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 35.dp, bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Slide count as a film-strip of hairline bars; the one showing is ivory and long.
+        if (slides.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 35.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             slides.forEachIndexed { i, _ ->
-                Box(Modifier.size(width = if (i == index) 14.dp else 4.dp, height = 4.dp).clip(CircleShape).background(if (i == index) Color.White else MagColors.overlay(0.4f)))
+                Box(Modifier.size(width = if (i == index) 26.dp else 10.dp, height = 2.dp).background(if (i == index) MagColors.Text else MagColors.overlay(0.32f)))
             }
         }
         if (state.refreshing) Tag("Updating playlists and guide…", Modifier.align(Alignment.TopStart).padding(start = Spacing.ContentStart, top = 18.dp))
@@ -463,9 +467,9 @@ private fun Backdrop(slide: HomeHero) {
     }
     Box(
         Modifier.bleedStart().fillMaxSize().drawBehind {
+            // No artwork: a dark stage with one low warm light, like a screen before the film starts.
             drawRect(Brush.linearGradient(listOf(MagColors.Night, MagColors.AmbientA, MagColors.AmbientB), start = Offset(0f, 0f), end = Offset(size.width, size.height * 0.8f)))
-            drawRect(Brush.radialGradient(listOf(MagColors.Sky.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width * 0.78f, size.height * 0.3f), radius = size.width * 0.42f))
-            drawRect(Brush.radialGradient(listOf(MagColors.Glow.copy(alpha = 0.27f), Color.Transparent), center = Offset(size.width * 0.92f, size.height * 0.85f), radius = size.width * 0.35f))
+            drawRect(Brush.radialGradient(listOf(MagColors.Glow.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.8f, size.height * 0.55f), radius = size.width * 0.45f))
         },
     ) {
         if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
@@ -475,9 +479,10 @@ private fun Backdrop(slide: HomeHero) {
 
 @Composable
 private fun BigTitle(title: String) {
-    val long = title.length > 24
-    Text(title, style = MagType.Hero.copy(fontSize = if (long) 32.sp else 44.sp, lineHeight = if (long) 38.sp else 50.sp),
-        color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp, bottom = 8.dp))
+    // A title card: tall condensed capitals, big enough to read from the sofa, smaller only for long titles.
+    val long = title.length > 28
+    Text(title.uppercase(), style = MagType.Hero.copy(fontSize = if (long) 40.sp else 58.sp, lineHeight = if (long) 42.sp else 60.sp),
+        color = MagColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).readsAs(title))
 }
 
 @Composable
@@ -494,13 +499,13 @@ private fun Meta(parts: List<String>, boldFirst: Boolean = false) {
 private fun HeroTitle(home: String, away: String) {
     Text(
         buildAnnotatedString {
-            append(home); append(" ")
-            withStyle(SpanStyle(color = MagColors.Sky)) { append("v") }
-            append(" "); append(away)
+            append(home.uppercase()); append(" ")
+            withStyle(SpanStyle(color = MagColors.Sky)) { append("V") }
+            append(" "); append(away.uppercase())
         },
-        style = MagType.Hero.copy(fontSize = if (home.length + away.length > 20) 34.sp else 44.sp),
+        style = MagType.Hero.copy(fontSize = if (home.length + away.length > 24) 42.sp else 58.sp, lineHeight = 60.sp),
         color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 10.dp, bottom = 9.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp).readsAs("$home v $away"),
     )
 }
 
