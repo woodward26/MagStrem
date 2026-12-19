@@ -220,6 +220,26 @@ fun SearchScreen(
             if (s.query.trim().length >= 2 && !s.searching && s.channels.isEmpty() && s.programmes.isEmpty() && s.catchup.isEmpty() && s.media.isEmpty()) {
                 item { Text("Nothing found for \"${s.query.trim()}\".", color = MagColors.TextSecondary, style = MaterialTheme.typography.bodyLarge) }
             }
+            // Channels showing a match right now come first: "family" finds the channel airing Family Guy, not only titles
+            // and channel names with the word in them. A row of live cards, so a long list never pushes the rest away.
+            val sections = ProgrammeSections.split(s.programmes, System.currentTimeMillis())
+            if (sections.onNow.isNotEmpty()) {
+                item(key = "h-now") { SectionTitle("On now (${sections.onNow.size})", Modifier.padding(top = 16.dp), note = "Channels showing it right now") }
+                item(key = "now-row") {
+                    TvLazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(sections.onNow, key = { "n${it.channelId}:${it.programme.startMillis}" }) { hit ->
+                            val p = hit.programme
+                            val now = System.currentTimeMillis()
+                            com.magstrem.core.designsystem.WideCard(
+                                title = p.title, subtitle = "${hit.channelName} · until ${fmt.format(Date(p.stopMillis))}",
+                                onClick = { onPlay(hit.channelId) }, live = true, source = hit.channelNumber.takeIf { it > 0 }?.toString(),
+                                logoUrl = hit.logoUrl,
+                                progress = ((now - p.startMillis).toFloat() / (p.stopMillis - p.startMillis).coerceAtLeast(1)).coerceIn(0f, 1f),
+                            )
+                        }
+                    }
+                }
+            }
             if (s.media.isNotEmpty()) {
                 item { SectionTitle("Movies & TV shows (${s.media.size})", Modifier.padding(top = 16.dp)) }
                 item(key = "media-chips") {
@@ -254,16 +274,9 @@ fun SearchScreen(
                     }
                 }
             }
-            // Programmes as three lists: on now (OK tunes in), catch-up (OK plays it from the archive) and upcoming.
-            val sections = ProgrammeSections.split(s.programmes, System.currentTimeMillis())
+            // Programmes already shown (OK plays it from the archive), then still to come; on now is at the top.
             fun whenOn(p: com.magstrem.core.model.EpgProgramme) =
                 "${dayFmt.format(Date(p.startMillis))} ${fmt.format(Date(p.startMillis))}–${fmt.format(Date(p.stopMillis))}"
-            if (sections.onNow.isNotEmpty()) {
-                item(key = "h-now") { SectionTitle("On now (${sections.onNow.size})", Modifier.padding(top = 16.dp)) }
-                items(sections.onNow, key = { "n${it.channelId}:${it.programme.startMillis}" }) { hit ->
-                    ProgrammeRow(hit, whenOn(hit.programme), onClick = { onPlay(hit.channelId) }) { Badge("On now", color = MagColors.Live) }
-                }
-            }
             if (s.catchup.isNotEmpty()) {
                 item(key = "h-catchup") { SectionTitle("Catch-up (${s.catchup.size})", Modifier.padding(top = 16.dp)) }
                 items(s.catchup, key = { "a${it.channelId}:${it.programme.startMillis}" }) { hit ->
