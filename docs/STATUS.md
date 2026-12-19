@@ -7,6 +7,52 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.93.0 (2026-12-19): design pass with the Hallmark rules
+
+From the owner: use github.com/nutlope/hallmark to improve the design. Hallmark (MIT, by Together AI) is a design skill
+for web pages: HTML and CSS, with Node scripts that check a page in a browser. None of its tooling runs on a Compose TV
+app, and no code was taken from it. Its written rules were used as a reference: the gates that catch the habits of
+generated screens (labels in spaced capitals, a line of small type over every heading, one coloured word in a title,
+facts strung together with middle dots, em dashes in copy). The Noir Cinema look, its palette and its condensed
+display face stay as chosen.
+
+- **Labels as written:** small labels (group names, list headings, team codes, statuses, the badges on posters, the
+  ticker's "Latest scores", "Live", "New", "Catch-up", "Ready", "In library") are now in sentence case and not
+  letter-spaced. Capitals stay where they are the display voice: the wordmark, film and section titles, buttons and
+  the side menu, now spaced 0.03 em (buttons were 0.07 em, the side menu 0.06 em).
+- **Nothing over a title:** the screen header no longer has a small line above the title or a second colour in it
+  ("Hub" in "Sports Hub" was in the accent colour). The facts that sat above now follow the title as a caption
+  ("Today, Dec 19, 2026  36 games  8 live"). On Home, the line over the big title ("NBA · 4:48 - 4TH", "On now · BBC
+  One", "Continue watching", "In your library · Movie") moved into the facts under it; only the red live badge stays
+  above, as the game's state. The "V" between two teams is no longer in the accent colour. The update notice on Home
+  lost its small "Update" line over "MagStrem 0.93.0 is ready to install".
+- **Facts set apart by space, not dots:** every "2010 · Animation · 14 min" line in the app (title pages, cards, the
+  guide, the player, sports, settings, notifications) now separates its facts with a wide space (MetaLine in
+  core/model), and blank parts are dropped: a card no longer ends in a stray dot ("2008 ·" under a film with no genre).
+  Hints that are instructions are now sentences ("In the window. OK: full screen", "Press OK to install. Back for
+  later"); button labels with a value use a colon ("Audio: 2", "Timeshift: on").
+- **No em dashes in copy:** playlist test errors, the add-on address warning, diagnostics and the library's episode
+  lines use a colon, comma or full stop instead. Missing player statistics say "Not reported" instead of a dash.
+- **Kept on purpose:** the two soft fixed lights in the background (Hallmark allows two for a dark, atmospheric
+  product, never animated); en dashes in time ranges and scores ("20:00 – 21:00", "2 – 1"), which are figures, not
+  prose; the remote's key names in the guide's key list.
+- **Guide fix found on the way:** hiding a group from its hold-OK options closed the panel without putting focus
+  back on the groups list, as Back does. Focus then landed wherever it fell: sometimes on All channels, sometimes on
+  a wide area below the preview with nothing highlighted, from where Down did not move through the groups. It now goes back to the groups (All channels, when the hidden group was
+  the one shown). The guide groups screenshot test failed in two full-suite runs this way, and passed when run on
+  its own; it now checks where focus goes after hiding.
+- **Guarded:** DesignRulesTest now fails on letter spacing past 0.04 em outside the wordmark, on a small-label
+  component that turns its text into capitals, on a middle dot joining text, and on an em dash in text.
+- Not checked on a TV. Screenshots looked at: Home, Sports Hub and a title page (lumen), Home with the update notice
+  (matrix green), the match centre (amber warmth) and a title page with add-on links (OLED black).
+- Gate (local): full app suite 120/120 (1 skipped) after the guide fix; before it, two full runs each failed the
+  guide groups test as above, and the first also two FanViewTest checks still looking for the old capitals (updated,
+  including two checks that a label is absent, which would otherwise pass for the wrong reason). `:core:common` 38/38
+  with the new guards; `:core:model` 51/51; `:core:data` 211/211; `:core:mpv` 17/17; `:core:playback` 99/99;
+  `:core:player` 77/77; `:core:designsystem` 39/39; `:core:matching` 30/30; `:data:sports` 45/45; `:data:mediaservers`
+  11/11; `:data:addons` 7/7; `:feature:details` 10/10; `:feature:epg` 22/22; `:feature:livetv` 44/44;
+  `:feature:search` 3/3; `:feature:settings` 7/7. Lint designsystem, home, sports, epg: 0 errors (older warnings only).
+
 ## 0.92.0 (2026-12-19): add-on answers, TMDB check, channels in search, the game in the match centre, MultiView buttons
 
 From the owner: Stremio add-ons still give no links to watch films; is the TMDB key actually used; searching a show
