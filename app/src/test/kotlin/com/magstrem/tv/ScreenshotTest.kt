@@ -119,6 +119,7 @@ class ScreenshotTest {
     @Inject lateinit var channelRepo: com.magstrem.core.data.ChannelRepository
     @Inject lateinit var libraryRepo: com.magstrem.core.data.media.LibraryRepository
     @Inject lateinit var progressRepo: com.magstrem.core.data.media.ProgressRepository
+    @Inject lateinit var myListRepo: com.magstrem.core.data.media.MyListRepository
     @Inject lateinit var updateChecker: com.magstrem.core.data.UpdateChecker
     @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
 
@@ -3421,7 +3422,7 @@ class ScreenshotTest {
         for (i in 1..10) { Thread.sleep(300); compose.waitForIdle() } // the write runs on the main looper
         compose.waitUntil(5_000) { runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first() }.isNotEmpty() }
         val order = runBlocking { settings.rowOrder(com.magstrem.core.model.VodContentType.MOVIE).first() }
-        assertThat(order.take(2)).containsExactly("trending", "continue").inOrder()
+        assertThat(order.take(2)).containsExactly("mylist", "continue").inOrder() // My list is the app's second row
         assertThat(order.any { it.startsWith("catalog:") && it.endsWith(":movie|featured") }).isTrue() // the add-on's catalog row is listed too
         scrollToText("Featured films", 15_000)
         runBlocking { settings.setRowOrder(com.magstrem.core.model.VodContentType.MOVIE, emptyList()); settings.setTmdbBannerDismissed(false) }
@@ -3518,6 +3519,71 @@ class ScreenshotTest {
         // And the controls offer it again.
         press(Key.DirectionRight)
         compose.waitUntil(5_000) { shown("Fan View") }
+    }
+
+    @Test fun `movies - Menu or hold OK on a poster opens its quick menu - My list, watched, details - and the title page shows My list, in every theme`() {
+        fun shown(t: String, sub: Boolean = false) = compose.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // the hero's buttons
+        step(Key.DirectionDown) // first shelf
+        val poster = step(Key.DirectionRight).label()
+        // The Menu key opens the card's menu with the cursor on its first entry.
+        press(Key.Menu)
+        waitFor("Add to My list", 10_000)
+        compose.waitUntil(5_000) { focused().startsWith("Add to My list") }
+        assertThat(shown("Mark watched")).isTrue()
+        assertThat(shown("Details")).isTrue()
+        assertThat(shown("Remove from Continue watching")).isFalse()
+        // The cursor stays in the menu: Left and Right go nowhere, Down past the last entry stays on it.
+        press(Key.DirectionLeft); press(Key.DirectionRight)
+        assertThat(focused()).startsWith("Add to My list")
+        shot("40a-title-menu")
+        for (id in listOf("midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            shot("40a-title-menu-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        press(Key.DirectionCenter) // Add to My list
+        runCatching { compose.waitUntil(10_000) { !shown("Add to My list") && runCatching { focusedNode().label() == poster }.getOrDefault(false) } }.onFailure {
+            System.err.println("MENU closed? shown=${shown("Add to My list")} focused=${focused()} poster=$poster list=${runBlocking { myListRepo.observe().first() }.map { it.title }}")
+            shot("zz-menu-after"); throw it
+        }
+        assertThat(poster).contains(runBlocking { myListRepo.observe().first() }.single().title)
+        // The list is a row of the tab now, above the shelf the cursor is on: Up reaches it, on the saved film.
+        press(Key.DirectionUp)
+        waitFor("My list", 10_000)
+        compose.waitUntil(5_000) { runCatching { focusedNode().label() == poster }.getOrDefault(false) }
+        shot("40c-my-list-row")
+        // Holding OK opens the same menu, now offering to take it off the list; Mark watched records it as watched.
+        compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitFor("Remove from My list", 10_000)
+        press(Key.DirectionDown)
+        assertThat(focused()).startsWith("Mark watched")
+        press(Key.DirectionDown, 3) // Details is the last entry, and the cursor stays there
+        assertThat(focused()).startsWith("Details")
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter) // Mark watched
+        compose.waitUntil(10_000) { !shown("Mark watched") }
+        val film = runBlocking { myListRepo.observe().first() }.single()
+        compose.waitUntil(10_000) { runBlocking { progressRepo.resolve(film)?.completed } == true }
+        // Back closes the menu without doing anything.
+        compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitFor("Mark unwatched", 10_000)
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { !shown("Mark unwatched") }
+        assertThat(shown("Sintel", sub = true)).isTrue()
+        // The title page has the same choice as a button.
+        compose.waitUntil(10_000) { runCatching { focusedNode().label() == poster }.getOrDefault(false) }
+        press(Key.DirectionCenter)
+        waitFor("On My list", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        shot("40b-title-page-on-my-list")
     }
 
     @Test fun `movies and tv shows - each tab keeps its own back stack and the poster it left`() {
@@ -3756,6 +3822,7 @@ class ScreenshotTest {
         // From Play along the hero's buttons to 24/7 channel, as on the remote.
         compose.waitUntil(10_000) { focused().contains("Play S1 E1") }
         step(Key.DirectionRight) // Sources
+        assertThat(step(Key.DirectionRight).label()).contains("My list")
         assertThat(step(Key.DirectionRight).label()).contains("24/7 channel")
         press(Key.DirectionCenter)
         waitFor("In order from S1 E1", 10_000)
