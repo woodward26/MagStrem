@@ -49,8 +49,8 @@ class FrameRateEstimatorTest {
     }
 
     @Test fun `the stats line names both rates and warns only on a real cadence mismatch`() {
-        assertThat(MotionLine.value(50f, measured = true, refreshHz = 60f)).isEqualTo("50 fps (measured) · TV at 60 Hz")
-        assertThat(MotionLine.value(30000f / 1001f, measured = false, refreshHz = 60000f / 1001f)).isEqualTo("29.97 fps · TV at 59.94 Hz")
+        assertThat(MotionLine.value(50f, measured = true, refreshHz = 60f)).isEqualTo("50 fps (measured)\u2003TV at 60 Hz")
+        assertThat(MotionLine.value(30000f / 1001f, measured = false, refreshHz = 60000f / 1001f)).isEqualTo("29.97 fps\u2003TV at 59.94 Hz")
         assertThat(MotionLine.value(null, measured = false, refreshHz = 60f)).isNull()
         assertThat(MotionLine.note(50f, 60f)).contains("Match refresh rate to video: Always")
         assertThat(MotionLine.note(25f, 50f)).isNull()

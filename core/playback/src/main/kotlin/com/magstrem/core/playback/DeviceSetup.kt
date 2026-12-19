@@ -3,6 +3,7 @@ package com.magstrem.core.playback
 import com.magstrem.core.model.AppSettings
 import com.magstrem.core.model.BufferProfile
 import com.magstrem.core.model.FrameRateMode
+import com.magstrem.core.model.metaLine
 
 /** What the TV reports about itself, gathered once for "Set up for this TV". Nothing here is measured. */
 data class DeviceFacts(
@@ -94,7 +95,7 @@ object DeviceSetup {
             listOfNotNull(
                 f.hdrTypes.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "No HDR reported",
                 rates.takeIf { it.isNotEmpty() }?.joinToString(" / ", postfix = " Hz"),
-            ).joinToString(" · "),
+            ).metaLine(),
         )
         when {
             rates.size <= 1 && (s.frameRateMode != FrameRateMode.OFF || s.frameRateModeVod != FrameRateMode.OFF) -> {

@@ -61,11 +61,11 @@ class FrameRateEstimator(private val window: Int = 48) {
 
 /** The stats panel's motion line: the video's frame rate against the TV's refresh rate, and when that judders. */
 object MotionLine {
-    /** "50 fps (measured) · TV at 60 Hz", or null when the frame rate is not known yet. */
+    /** "50 fps (measured)  TV at 60 Hz", or null when the frame rate is not known yet. */
     fun value(fps: Float?, measured: Boolean, refreshHz: Float?): String? {
         if (fps == null || fps <= 0f) return null
         val rate = rate(fps) + " fps" + if (measured) " (measured)" else ""
-        return if (refreshHz == null || refreshHz <= 1f) rate else "$rate · TV at ${rate(refreshHz)} Hz"
+        return if (refreshHz == null || refreshHz <= 1f) rate else "$rate\u2003TV at ${rate(refreshHz)} Hz"
     }
 
     /** A note when the TV's rate is not a whole multiple of the video's (uneven motion), else null. */
