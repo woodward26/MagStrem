@@ -1279,6 +1279,133 @@ class ScreenshotTest {
         assertThat(compose.onAllNodesWithText("API key ••••a8f9").fetchSemanticsNodes()).isEmpty()
     }
 
+    /** Watches focus for [ms] after a press: the side menu (which opens whenever it has focus) must never take it. */
+    private fun assertMenuStaysShut(what: String, ms: Long = 3_000) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(100); compose.waitForIdle()
+            val n = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+            assertWithMessage("$what: the side menu took focus (${focused()})").that(n.any(::isRailItem)).isFalse()
+        }
+        assertWithMessage("$what: nothing focused").that(compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    @Test fun `first launch - OK on TMDB API key opens its entry screen with the cursor on it, the side menu stays shut`() {
+        waitFor("IPTV playlist", 20_000)
+        Thread.sleep(600); compose.waitForIdle()
+        fun at() = focusedNode().label()
+        compose.waitUntil(5_000) { runCatching { at().startsWith("IPTV playlist") }.getOrDefault(false) }
+        repeat(2) { step(Key.DirectionDown) }
+        assertThat(at()).startsWith("TMDB API key")
+        press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        assertMenuStaysShut("OK on TMDB API key in setup")
+        System.err.println("AFTER SETUP OK: ${focused()}")
+    }
+
+    @Test fun `movies - OK on Add TMDB key opens its entry screen with the cursor on it, the side menu stays shut`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        // As the viewer gets there: Down from the top of the page until the button has the cursor.
+        var n = 0
+        press(Key.DirectionRight); Thread.sleep(300); compose.waitForIdle() // from the page's side list into the shelves
+        while (!focused().contains("Add TMDB key") && n++ < 15) { press(Key.DirectionDown); Thread.sleep(150); compose.waitForIdle() }
+        System.err.println("BEFORE MOVIES OK: ${focused()}")
+        assertThat(focused()).contains("Add TMDB key")
+        press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        assertMenuStaysShut("OK on Add TMDB key in Movies")
+        System.err.println("AFTER MOVIES OK: ${focused()}")
+    }
+
+    @Test fun `API keys - focus goes straight from the add-key line to the key screen, never left with nowhere to be`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Backup & keys").onFirst().requestFocus()
+        compose.waitForIdle()
+        waitFor("API keys & scrobbling")
+        compose.onAllNodesWithText("API keys & scrobbling").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Add the TMDB key from your phone", 15_000)
+        Thread.sleep(600); compose.waitForIdle()
+        compose.onAllNodesWithText("Add the TMDB key from your phone").onFirst().requestFocus()
+        compose.waitForIdle()
+        // Frame by frame through the screen change: with nothing focused, whatever picks focus up next decides where
+        // the remote is (on a TV that was the side menu, which opens when it has focus).
+        compose.mainClock.autoAdvance = false
+        val lost = mutableListOf<Int>()
+        try {
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+            repeat(90) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                val n = compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+                if (n.isEmpty()) lost += frame
+                assertWithMessage("frame $frame: the side menu took focus (${focused()})").that(n.any(::isRailItem)).isFalse()
+            }
+        } finally { compose.mainClock.autoAdvance = true }
+        compose.waitForIdle()
+        waitFor("Add TMDB API key", 5_000)
+        System.err.println("LOST FRAMES: $lost; now ${focused()}")
+        assertWithMessage("frames with nothing focused after OK").that(lost).isEmpty()
+        assertThat(focused()).startsWith("Phone")
+    }
+
+    @Test fun `API keys - with a TMDB key saved, OK on the add-key line lands on Edit, the side menu stays shut`() {
+        seed()
+        runBlocking { vault.setTmdb("3f1e2d4c5b6a7980a8f9", null) }
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Backup & keys").onFirst().requestFocus()
+        compose.waitForIdle()
+        waitFor("API keys & scrobbling")
+        compose.onAllNodesWithText("API keys & scrobbling").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Add the TMDB key from your phone", 15_000)
+        Thread.sleep(600); compose.waitForIdle()
+        System.err.println("ON KEYS SCREEN: ${focused()}")
+        compose.onAllNodesWithText("Add the TMDB key from your phone").onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        assertMenuStaysShut("OK on the add-key line with a key saved")
+        System.err.println("AFTER SAVED OK: ${focused()}")
+    }
+
+    @Test fun `API keys - OK on the TMDB key line or field stays on the screen, the side menu never opens`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(800); compose.waitForIdle()
+        compose.onAllNodesWithText("Backup & keys").onFirst().requestFocus()
+        compose.waitForIdle()
+        waitFor("API keys & scrobbling")
+        compose.onAllNodesWithText("API keys & scrobbling").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Add the TMDB key from your phone", 15_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // The field on the TMDB card: OK opens the remote keyboard under it, with a key under the cursor.
+        compose.onAllNodesWithContentDescription("API key (v3)", substring = true).onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        assertMenuStaysShut("OK on the API key field")
+        System.err.println("AFTER FIELD OK: ${focused()}")
+        press(Key.Back)
+        Thread.sleep(400); compose.waitForIdle()
+        // The line that opens the key entry screen: it opens with its first choice focused.
+        compose.onAllNodesWithText("Add the TMDB key from your phone").onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        assertMenuStaysShut("OK on the add-key line")
+        System.err.println("AFTER ENTRY OK: ${focused()}")
+    }
+
     @Test fun `guide without guide data - placeholders, the fallback strip and the guide source panel`() {
         // A new playlist whose guide address does not answer (404).
         seed(guidePath = "/missing-guide.xml")
