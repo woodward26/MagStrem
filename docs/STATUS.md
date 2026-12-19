@@ -75,6 +75,8 @@ match centre should play the game in a corner, on the best of the broadcasts, wi
   screenshot tests 4/4 before the hold-OK fix (picker, bar, films, add-on link first); `:feature:livetv` 44/44; lint livetv 0 errors, nothing
   in MultiView.kt; after the hold-OK fix, MultiView screenshot tests 5/5 and the picker test again on the shared
   setup. The full app suite was not re-run.
+- Gate (GitHub workflow, run 132): success. Release APK versionCode 113 / 0.92.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.91.3 (2026-12-19): team logos big, with nothing behind them
 
