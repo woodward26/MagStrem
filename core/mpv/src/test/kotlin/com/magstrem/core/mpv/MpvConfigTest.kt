@@ -76,10 +76,10 @@ class MpvConfigTest {
         )
         val t = MpvTracks.read { props[it] }
         assertThat(t.map { it.type }).containsExactly("video", "audio", "sub", "sub").inOrder()
-        assertThat(t[1].label).isEqualTo("English · EAC3 · 5.1")
+        assertThat(t[1].label).isEqualTo("English\u2003EAC3\u20035.1")
         assertThat(t[1].selected).isTrue()
-        assertThat(t[2].label).isEqualTo("Signs & Songs · English · ASS")
-        assertThat(t[3].label).isEqualTo("Track 2 · external")
+        assertThat(t[2].label).isEqualTo("Signs & Songs\u2003English\u2003ASS")
+        assertThat(t[3].label).isEqualTo("Track 2\u2003external")
         assertThat(MpvTracks.read { null }).isEmpty()
     }
 }

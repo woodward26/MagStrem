@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import com.magstrem.core.model.metaLine
 
 /** One audio or subtitle track as mpv lists it. */
 data class MpvTrack(val id: Int, val type: String, val label: String, val selected: Boolean)
@@ -27,7 +28,7 @@ data class MpvState(
     val error: String? = null,
     val audioTracks: List<MpvTrack> = emptyList(),
     val subtitleTracks: List<MpvTrack> = emptyList(),
-    /** "1920×1080 · HEVC · HDR10 · hardware" style summary, when known. */
+    /** "1920×1080  HEVC  HDR10  hardware" style summary, when known. */
     val videoSummary: String? = null,
     val audioSummary: String? = null,
     val speed: Double = 1.0,
@@ -169,7 +170,7 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
         val gamma = mpv.getPropertyString("video-params/gamma")
         val hdr = when (gamma) { "pq" -> "HDR10"; "hlg" -> "HLG"; else -> null }
         val hw = mpv.getPropertyString("hwdec-current")?.takeIf { it.isNotBlank() && it != "no" }?.let { "hardware" } ?: "software"
-        return listOfNotNull("${w}×$h", codec, hdr, hw).joinToString(" · ")
+        return listOfNotNull("${w}×$h", codec, hdr, hw).metaLine()
     }
 
     companion object {
@@ -240,7 +241,7 @@ object MpvTracks {
                 codec?.uppercase(),
                 channels?.let { c -> when (c) { 1 -> "mono"; 2 -> "stereo"; 6 -> "5.1"; 8 -> "7.1"; else -> "$c ch" } },
                 "external".takeIf { external },
-            ).distinct().joinToString(" · ")
+            ).distinct().metaLine()
             MpvTrack(id, type, label, get("track-list/$i/selected") == "yes")
         }
     }
