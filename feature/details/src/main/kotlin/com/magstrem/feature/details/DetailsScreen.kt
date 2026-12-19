@@ -228,6 +228,7 @@ fun DetailsScreen(
                                     },
                                     onChannel = { channelPanel = SeriesChannelPanel() },
                                     onPlaySource = { src -> playSource(item, src) },
+                                    onToggleMyList = viewModel::toggleMyList,
                                     onTrailer = {
                                         val t = s.trailer ?: s.trailers.firstOrNull()
                                         when {
@@ -387,6 +388,7 @@ private fun Header(
     onTrailer: () -> Unit = {},
     onChannel: (() -> Unit)? = null,
     onPlaySource: (VodSource) -> Unit = {},
+    onToggleMyList: (MediaItem) -> Unit = {},
 ) {
     val d = s.details
     val p = target?.progress
@@ -440,6 +442,9 @@ private fun Header(
                 if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
                 MagButton("Sources", onSources, icon = MagIcons.Channels)
                 if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
+            }
+            if (com.magstrem.core.data.media.MyListRepository.canSave(item)) {
+                MagButton(if (s.onMyList) "On My list" else "My list", { onToggleMyList(item) }, icon = if (s.onMyList) MagIcons.Check else MagIcons.Plus)
             }
             // A trailer file plays in the panel; a YouTube one opens the YouTube app.
             s.trailers.firstOrNull()?.let { t ->

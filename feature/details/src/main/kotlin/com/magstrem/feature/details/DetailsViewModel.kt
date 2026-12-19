@@ -22,6 +22,8 @@ import javax.inject.Inject
 data class DetailsUiState(
     val item: MediaItem? = null,
     val details: MediaDetails? = null,
+    /** The title is on the profile's My list. */
+    val onMyList: Boolean = false,
     val seasons: List<MediaItem> = emptyList(),
     val season: MediaItem? = null,
     val episodes: List<MediaItem> = emptyList(),
@@ -76,6 +78,7 @@ class DetailsViewModel @Inject constructor(
     private val tester: com.magstrem.core.data.media.SourceTester,
     @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
     private val customTv: com.magstrem.core.data.customtv.CustomTvRepository,
+    private val myList: com.magstrem.core.data.media.MyListRepository,
 ) : ViewModel() {
     private lateinit var trailerAudio: com.magstrem.core.playback.TrailerAudio
     private var autoUnmute = true
@@ -95,6 +98,7 @@ class DetailsViewModel @Inject constructor(
         viewModelScope.launch { settings.onlyPlayable.collect { on -> _state.update { it.copy(onlyPlayable = on) } } }
         viewModelScope.launch { settings.vodLinks.collect { l -> _state.update { it.copy(links = l) } } }
         viewModelScope.launch { settings.trailerAutoUnmute.collect { autoUnmute = it } }
+        key?.let { k -> viewModelScope.launch { myList.observeSaved(k).collect { saved -> _state.update { it.copy(onMyList = saved) } } } }
         viewModelScope.launch { trailerAudio.state.collect { a -> _state.update { it.copy(trailerAudio = a) } } }
     }
 
@@ -212,6 +216,9 @@ class DetailsViewModel @Inject constructor(
             }
         }
     }
+
+    /** Puts the title on My list, or takes it off. */
+    fun toggleMyList(item: MediaItem) = viewModelScope.launch { myList.toggle(item) }
 
     fun toggleWatched(item: MediaItem) = viewModelScope.launch {
         progress.markWatched(item, watched = item.progress?.completed != true)
