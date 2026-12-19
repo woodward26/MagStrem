@@ -16,6 +16,7 @@ import com.magstrem.core.model.PassthroughFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.magstrem.core.model.metaLine
 
 /** Where the sound goes: over HDMI to a TV or receiver, to Bluetooth headphones, or to built-in speakers. */
 enum class AudioRoute(val label: String) { HDMI("HDMI"), BLUETOOTH("Bluetooth"), WIRED("Headphones"), SPEAKER("TV speakers"), OTHER("Audio out") }
@@ -102,7 +103,7 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
                 C.ENCODING_AC4 -> "Dolby AC-4 bitstream"
                 else -> "Encoded bitstream"
             }
-            return listOfNotNull(what, route?.label).joinToString(" · ")
+            return listOfNotNull(what, route?.label).metaLine()
         }
     }
 

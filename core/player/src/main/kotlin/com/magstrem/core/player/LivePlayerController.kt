@@ -48,6 +48,7 @@ import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+import com.magstrem.core.model.metaLine
 
 /** Creates controllers; one per player screen so decoders are released with the screen. */
 class LivePlayerFactory @Inject constructor(
@@ -1127,7 +1128,7 @@ class LivePlayerController internal constructor(
         private fun trackLabel(f: Format, type: Int, ordinal: Int): String {
             val lang = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale.forLanguageTag(it).displayLanguage.ifEmpty { it } }
             val name = f.label ?: lang ?: "Track $ordinal"
-            return if (type == C.TRACK_TYPE_AUDIO) listOfNotNull(name, describeAudio(f).ifEmpty { null }).joinToString(" · ") else name
+            return if (type == C.TRACK_TYPE_AUDIO) listOfNotNull(name, describeAudio(f).ifEmpty { null }).metaLine() else name
         }
 
         private fun userMessage(e: PlaybackException): String = when (e.errorCode) {

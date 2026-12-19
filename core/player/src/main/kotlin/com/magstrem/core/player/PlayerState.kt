@@ -72,7 +72,7 @@ data class PlayerState(
     val error: String? = null,
     val video: VideoInfo? = null,
     val audioSummary: String? = null,
-    /** How the sound leaves the box: "PCM 5.1 (decoded) · HDMI" or "Dolby Digital+ bitstream · HDMI"; null until audio starts. */
+    /** How the sound leaves the box: "PCM 5.1 (decoded)  HDMI" or "Dolby Digital+ bitstream  HDMI"; null until audio starts. */
     val audioOutput: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val textTracks: List<TrackOption> = emptyList(),

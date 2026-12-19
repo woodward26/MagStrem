@@ -47,9 +47,9 @@ class AudioOutputPolicyTest {
     }
 
     @Test fun `output label says decoded or bitstream, with the route`() {
-        assertThat(rules.describeOutput(C.ENCODING_PCM_16BIT, 6, AudioRoute.HDMI)).isEqualTo("PCM 5.1 (decoded) · HDMI")
-        assertThat(rules.describeOutput(C.ENCODING_PCM_FLOAT, 2, AudioRoute.BLUETOOTH)).isEqualTo("PCM stereo (decoded) · Bluetooth")
-        assertThat(rules.describeOutput(C.ENCODING_E_AC3_JOC, 6, AudioRoute.HDMI)).isEqualTo("Dolby Atmos (DD+) bitstream · HDMI")
+        assertThat(rules.describeOutput(C.ENCODING_PCM_16BIT, 6, AudioRoute.HDMI)).isEqualTo("PCM 5.1 (decoded)\u2003HDMI")
+        assertThat(rules.describeOutput(C.ENCODING_PCM_FLOAT, 2, AudioRoute.BLUETOOTH)).isEqualTo("PCM stereo (decoded)\u2003Bluetooth")
+        assertThat(rules.describeOutput(C.ENCODING_E_AC3_JOC, 6, AudioRoute.HDMI)).isEqualTo("Dolby Atmos (DD+) bitstream\u2003HDMI")
         assertThat(rules.describeOutput(C.ENCODING_DTS_HD, 8, null)).isEqualTo("DTS-HD bitstream")
     }
 
