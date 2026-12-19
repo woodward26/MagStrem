@@ -27,6 +27,8 @@ From the owner: in the sports hub, make the team logos bigger.
   create an instance of PlayerViewModel": an interrupted local build had left the live TV and settings modules with
   an empty code-generation output that Gradle then treated as up to date; re-running that step fixed it (a local
   build problem, no code change). Lint: designsystem and sports no new issues.
+- Gate (GitHub workflow, run 50424909715): success. Release APK versionCode 110 / 0.91.1, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.91.0 (2026-12-18): Noir, a new look for the whole app
 
