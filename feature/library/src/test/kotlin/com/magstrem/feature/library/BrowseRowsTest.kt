@@ -27,6 +27,41 @@ class BrowseRowsTest {
         assertThat(rows.flatMap { it.items }.none { it.type == MediaType.SERIES }).isTrue()
     }
 
+    @Test fun `My list sits after Continue watching, keeps its own order, holds one title, and only this tab's`() {
+        val all = (1..4).map { m("f$it", 7.0) }
+        val p = pool(LibraryKind.MOVIES, all, all)
+        val saved = listOf(m("f3"), m("show", type = MediaType.SERIES), m("f1"))
+        val rows = BrowseRows.build(LibraryKind.MOVIES, continuing = listOf(m("f2")), picks = emptyList(), trending = emptyList(), pool = p, random = emptyList(), saved = saved)
+        assertThat(rows.map { it.id }.take(2)).containsExactly("continue", "mylist").inOrder()
+        assertThat(rows[1].title).isEqualTo("My list")
+        assertThat(rows[1].items.map { it.title }).containsExactly("f3", "f1").inOrder()
+        // Shown as the sources have the title now (its rating here), not as it was saved.
+        assertThat(rows[1].items.first().serverRating).isEqualTo(7.0)
+        val shows = BrowseRows.build(LibraryKind.SERIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.SERIES, emptyList(), emptyList()), emptyList(), saved = saved)
+        assertThat(shows.single().items.map { it.title }).containsExactly("show")
+        // A saved title alone does not stand in for the library: a small library still shows all its titles.
+        val small = BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), pool(LibraryKind.MOVIES, emptyList(), listOf(m("only"))), emptyList(), saved = listOf(m("only")))
+        assertThat(small.map { it.id }).containsExactly("mylist", "all").inOrder()
+        // The viewer can hide it like any other row.
+        assertThat(BrowseRows.build(LibraryKind.MOVIES, emptyList(), emptyList(), emptyList(), p, emptyList(), hidden = setOf("mylist"), saved = saved).map { it.id }).doesNotContain("mylist")
+    }
+
+    @Test fun `a card's quick menu offers what applies to the title`() {
+        val film = MediaItem(MediaKey(1, "f"), MediaType.MOVIE, "Sintel")
+        assertThat(TitleActions("recent", film, saved = false, watched = false).entries.map { it.second })
+            .containsExactly("Add to My list", "Mark watched", "Details").inOrder()
+        assertThat(TitleActions("mylist", film, saved = true, watched = true).entries.map { it.second })
+            .containsExactly("Remove from My list", "Mark unwatched", "Details").inOrder()
+        val show = MediaItem(MediaKey(1, "s"), MediaType.SERIES, "Show")
+        assertThat(TitleActions("top", show, saved = false, watched = false).entries.map { it.first })
+            .containsExactly(TitleAction.MY_LIST, TitleAction.DETAILS).inOrder()
+        val episode = MediaItem(MediaKey(1, "e"), MediaType.EPISODE, "Show\u2003Pilot")
+        assertThat(TitleActions("continue", episode, saved = false, watched = false).entries.map { it.second })
+            .containsExactly("Mark watched", "Remove from Continue watching", "Details").inOrder()
+        val recording = MediaItem(MediaKey.recording(3), MediaType.MOVIE, "Recorded")
+        assertThat(TitleActions("recent", recording, saved = false, watched = false).entries.map { it.first }).doesNotContain(TitleAction.MY_LIST)
+    }
+
     @Test fun `trending appears only when TMDB matched enough of the library`() {
         val all = (1..5).map { m("t$it", 7.0) }
         val p = pool(LibraryKind.MOVIES, emptyList(), all)

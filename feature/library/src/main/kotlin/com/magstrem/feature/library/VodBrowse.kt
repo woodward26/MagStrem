@@ -40,6 +40,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,6 +119,22 @@ data class BrowseRow(
 /** OK rows show their titles; a failed catalog shows a Retry tile; an empty one says so (it never vanishes silently). */
 enum class RowStatus { OK, FAILED, EMPTY }
 
+/** What the quick menu of a title card can do. */
+enum class TitleAction { MY_LIST, WATCHED, FORGET, DETAILS }
+
+/** The quick menu of one card (hold OK, or the Menu key): what is true of the title when it opened. */
+@Immutable
+data class TitleActions(val rowId: String, val item: MediaItem, val saved: Boolean, val watched: Boolean) {
+    /** The entries, in order, with their labels; pure, so it is unit-tested. */
+    val entries: List<Pair<TitleAction, String>>
+        get() = buildList {
+            if (com.magstrem.core.data.media.MyListRepository.canSave(item)) add(TitleAction.MY_LIST to if (saved) "Remove from My list" else "Add to My list")
+            if (item.isPlayable) add(TitleAction.WATCHED to if (watched) "Mark unwatched" else "Mark watched")
+            if (rowId == "continue") add(TitleAction.FORGET to "Remove from Continue watching")
+            add(TitleAction.DETAILS to "Details")
+        }
+}
+
 /**
  * The rows of one tab, cut from that tab's [VodPool] (so no row can hold the other type); pure, so it is
  * unit-tested. Rows with too few titles to browse are left out; a title appears once per row.
@@ -127,6 +150,7 @@ object BrowseRows {
         catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList(),
         layout: com.magstrem.core.model.RowLayout = com.magstrem.core.model.RowLayout(),
         hidden: Set<String> = emptySet(),
+        saved: List<MediaItem> = emptyList(),
     ): List<BrowseRow> {
         val type = kind.contentType
         val rows = buildList {
@@ -139,6 +163,11 @@ object BrowseRows {
             // Continue watching keeps episodes (they are what you resume), so it is filtered by the show's type, not the pool.
             continuing.filter { kind.holds(it.type) }.distinctBy { it.key }.take(30)
                 .takeIf { it.isNotEmpty() }?.let { add(BrowseRow("continue", title("continue"), null, it)) }
+            // My list: what the viewer saved (hold OK on a title, or the title page), last added first; one title is a row.
+            // A saved title still on the sources shows as the sources have it now (rating, overview, quality).
+            val current = if (saved.isEmpty()) emptyMap() else pool.all.associateBy { it.key }
+            saved.map { current[it.key] ?: it }.filter { kind.holds(it) }.distinctBy { it.key }.take(30)
+                .takeIf { it.isNotEmpty() }?.let { add(BrowseRow("mylist", title("mylist"), null, it)) }
             row("trending", "Trending this week on TMDB, from your sources", trending)
             row("recent", if (movies) "Newest on your sources" else "Shows added or updated on your sources", VodShelves.newReleases(pool))
             row("top", "By your sources' ratings", VodShelves.topRated(pool))
@@ -148,7 +177,7 @@ object BrowseRows {
             row("uhd", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
             row("random", "Shuffled once per session", random)
             // A small library fills no shelf of three: show what there is rather than call the tab empty.
-            if (none { it.id != "continue" } && catalogs.isEmpty()) row("all", null, pool.all, min = 1, name = if (movies) "All movies" else "All shows")
+            if (none { it.id != "continue" && it.id != "mylist" } && catalogs.isEmpty()) row("all", null, pool.all, min = 1, name = if (movies) "All movies" else "All shows")
             // Add-on catalogs come after the app's own rows, one row per catalog, each named and credited.
             catalogs.filter { it.type == type }.forEach { c ->
                 val items = c.items.filter { kind.holds(it) }.distinctBy { it.key }.take(com.magstrem.core.data.media.CatalogShelf.MAX_ITEMS)
@@ -194,6 +223,7 @@ class VodBrowseViewModel @Inject constructor(
     private val progress: ProgressRepository,
     private val recommendations: RecommendationRepository,
     private val byok: com.magstrem.core.data.ByokCredentialStore,
+    private val myList: com.magstrem.core.data.media.MyListRepository,
 ) : ViewModel() {
     /** Show the TMDB invitation ([TmdbInvite]). */
     val tmdbInvite: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(byok.state, settings.tmdbBannerDismissed, settings.onboardingDone) { k, dismissed, done ->
@@ -205,6 +235,44 @@ class VodBrowseViewModel @Inject constructor(
     private val _state = MutableStateFlow(BrowseUiState())
     val state: StateFlow<BrowseUiState> = _state.asStateFlow()
     private var job: Job? = null
+
+    /** The quick menu of a title card (hold OK or the Menu key), or null when closed. */
+    private val _actions = MutableStateFlow<TitleActions?>(null)
+    val actions: StateFlow<TitleActions?> = _actions.asStateFlow()
+
+    /** Opens the quick menu with what is true of the title now (on My list, watched). */
+    fun openActions(rowId: String, item: MediaItem) {
+        viewModelScope.launch {
+            val saved = myList.isSaved(item.key)
+            val watched = runCatching { progress.resolve(item) }.getOrNull()?.completed ?: (item.progress?.completed == true)
+            _actions.value = TitleActions(rowId, item, saved, watched)
+        }
+    }
+
+    fun closeActions() { _actions.value = null }
+
+    fun act(action: TitleAction) {
+        val a = _actions.value ?: return
+        _actions.value = null
+        viewModelScope.launch {
+            when (action) {
+                TitleAction.MY_LIST -> myList.toggle(a.item)
+                TitleAction.WATCHED -> {
+                    progress.markWatched(a.item, watched = !a.watched)
+                    runCatching { progress.resolve(a.item) }.getOrNull()?.let { marks[a.item.key] = it }
+                    publishNow()
+                }
+                TitleAction.FORGET -> progress.remove(a.item.key)
+                TitleAction.DETAILS -> Unit
+            }
+        }
+    }
+
+    /** Titles marked watched or unwatched from their cards this visit: their rows show the new state without gathering again. */
+    private val marks = java.util.concurrent.ConcurrentHashMap<com.magstrem.core.model.MediaKey, com.magstrem.core.model.WatchProgress>()
+
+    /** Leaving for a title page or the player: what happens there is newer than these marks. */
+    fun leaving() { marks.clear(); _actions.value = null }
 
     /** The card opened last ("row|key"), so coming back from its page lands on it. */
     var lastOpened: String? = null
@@ -252,6 +320,7 @@ class VodBrowseViewModel @Inject constructor(
     fun load(kind: LibraryKind, refresh: Boolean = false) {
         if (!refresh && _state.value.kind == kind && job != null) return
         job?.cancel()
+        marks.clear()
         _state.value = BrowseUiState(kind = kind, loading = true)
         job = viewModelScope.launch {
             val type = kind.contentType
@@ -260,17 +329,22 @@ class VodBrowseViewModel @Inject constructor(
             var trending = emptyList<MediaItem>()
             var pool = VodPool(type, emptyList(), emptyList())
             var random = emptyList<MediaItem>()
-            fun publish(done: Boolean) = _state.update { it.copy(rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs, layout, hidden), loading = !done) }
+            var saved = emptyList<MediaItem>()
+            fun publish(done: Boolean) = _state.update {
+                val rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs, layout, hidden, saved)
+                it.copy(rows = if (marks.isEmpty()) rows else rows.map { r -> r.copy(items = r.items.map { i -> marks[i.key]?.let { p -> i.copy(progress = p) } ?: i }) }, loading = !done)
+            }
             publishNow = { publish(true) }
             launch {
                 progress.observeContinueWatching(30).collect { list ->
                     continuing = list.filter { e -> kind.holds(e.type) }.map { e ->
                         MediaItem(e.key, e.type, e.seriesTitle?.let { s -> "$s\u2003${e.title}" } ?: e.title, posterUrl = e.posterUrl, backdropUrl = e.backdropUrl, progress = e.progress,
-                            seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber, seriesTitle = e.seriesTitle)
+                            seasonNumber = e.seasonNumber, episodeNumber = e.episodeNumber, seriesTitle = e.seriesTitle, runtimeMs = e.progress.durationMs.takeIf { it > 0 })
                     }
                     publish(false)
                 }
             }
+            launch { myList.observe().collect { list -> saved = list; publish(!_state.value.loading) } }
             launch { picks = runCatching { recommendations.media(30) }.getOrDefault(emptyList()).map { it.item }; publish(false) }
             // One gathering per tab (every source at once, a slow one dropped after 12 s); every row is cut from it.
             pool = runCatching { library.vodPool(type, refresh) }.getOrDefault(pool)
@@ -338,7 +412,24 @@ fun VodBrowse(
             if (focused.value?.let { restoreTarget.endsWith("|" + it.key.encode()) } == true) return@LaunchedEffect
         }
     }
+    val actions by viewModel.actions.collectAsStateWithLifecycle()
+    // The card whose menu is (or was last) open, so closing the menu puts the cursor back on it.
+    var menuFrom by remember(kind) { mutableStateOf<String?>(null) }
+    var menuClosed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val menuReturn = remember { FocusRequester() }
+    LaunchedEffect(menuClosed) {
+        val target = menuFrom?.takeIf { menuClosed > 0 } ?: return@LaunchedEffect
+        // As on coming back from a title: the rule that focus is never lost can enter the page at its first poster in
+        // the same frames, so ask again until the card is the one under the cursor (it may be gone: then let it be).
+        repeat(10) {
+            if (!menuReturn.requestWhenReady(frames = 10)) return@LaunchedEffect
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            if (focused.value?.let { target.endsWith("|" + it.key.encode()) } == true) return@LaunchedEffect
+        }
+    }
+    val openMenu: (String, MediaItem) -> Unit = { rowId, item -> menuFrom = "$rowId|${item.key.encode()}"; viewModel.openActions(rowId, item) }
     val open: (String, MediaItem) -> Unit = { rowId, item ->
+        viewModel.leaving()
         viewModel.lastOpened = "$rowId|${item.key.encode()}"
         if (rowId == "continue") onPlay(item) else onOpen(item)
     }
@@ -365,7 +456,51 @@ fun VodBrowse(
             listOf(s.rows.take(split), s.rows.drop(split)).forEachIndexed { part, rows ->
                 if (part == 1 && invite && s.rows.isNotEmpty()) item(key = "tmdb-invite") { TmdbInviteBanner(onAdd = onAddTmdbKey, onDismiss = viewModel::dismissTmdbInvite) }
                 items(rows, key = { it.id }, contentType = { "shelf" }) { row ->
-                    Shelf(row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) })
+                    Shelf(
+                        row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) },
+                        onActions = { openMenu(row.id, it) }, menuFrom = menuFrom, menuReturn = menuReturn,
+                    )
+                }
+            }
+        }
+        actions?.let { a ->
+            TitleActionsMenu(
+                a,
+                onPick = { action ->
+                    if (action == TitleAction.DETAILS) { viewModel.closeActions(); open(a.rowId, a.item) }
+                    else { viewModel.act(action); menuClosed++ }
+                },
+                onDismiss = { viewModel.closeActions(); menuClosed++ },
+            )
+        }
+    }
+}
+
+/**
+ * A title card's quick menu, over a dimmed page: My list, watched, Continue watching and Details, whichever apply.
+ * The cursor stays inside it; Back closes it.
+ */
+@Composable
+private fun TitleActionsMenu(a: TitleActions, onPick: (TitleAction) -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(a) { first.requestWhenReady() }
+    com.magstrem.core.designsystem.BackLayer(onBack = onDismiss)
+    Box(Modifier.fillMaxSize().background(MagColors.scrim(0.55f)), contentAlignment = Alignment.Center) {
+        com.magstrem.core.designsystem.GlassPanel(Modifier.width(400.dp)) {
+            Column(
+                Modifier.focusProperties { onExit = { cancelFocusChange() } }.focusGroup(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(a.item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
+                a.entries.forEachIndexed { i, (action, label) ->
+                    MagFocusSurface(
+                        onClick = { onPick(action) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
+                        modifier = Modifier.fillMaxWidth().height(44.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                    ) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextPrimary)
+                        }
+                    }
                 }
             }
         }
@@ -424,7 +559,10 @@ private fun Hero(item: MediaItem?, modifier: Modifier, drawArt: Boolean = true, 
 }
 
 @Composable
-private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit, onRetry: () -> Unit = {}, onNearEnd: () -> Unit = {}) {
+private fun Shelf(
+    row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit, onRetry: () -> Unit = {}, onNearEnd: () -> Unit = {},
+    onActions: (MediaItem) -> Unit = {}, menuFrom: String? = null, menuReturn: FocusRequester? = null,
+) {
     val rowHasFocus = remember { mutableStateOf(false) }
     Column {
         com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = row.note)
@@ -444,12 +582,14 @@ private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarg
             itemsIndexed(row.items, key = { _, it -> it.key.encode() }, contentType = { _, _ -> "poster" }) { index, item ->
                 // Within three of the end of a catalog row that has more: the next page is fetched (lazily, once).
                 if (row.more && index >= row.items.size - 3) LaunchedEffect(row.items.size) { onNearEnd() }
-                val target = restoreTarget == "${row.id}|${item.key.encode()}"
+                val id = "${row.id}|${item.key.encode()}"
                 BrowseCard(
                     item, rowHasFocus,
-                    modifier = if (target) Modifier.focusRequester(restore) else Modifier,
+                    modifier = Modifier.then(if (restoreTarget == id) Modifier.focusRequester(restore) else Modifier)
+                        .then(if (menuFrom == id && menuReturn != null) Modifier.focusRequester(menuReturn) else Modifier),
                     onFocused = { focused.value = item },
                     onClick = { onClick(item) },
+                    onActions = { onActions(item) },
                 )
             }
         }
@@ -458,14 +598,16 @@ private fun Shelf(row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarg
 
 /** Poster that grows (1.12) when focused while its row's other posters dim to 75%; both read in the draw phase. */
 @Composable
-private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit) {
+private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit, onActions: () -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
     val isFocused = source.collectIsFocusedAsState()
     LaunchedEffect(isFocused.value) { if (isFocused.value) onFocused() }
     Column(modifier.width(112.dp).graphicsLayer { alpha = if (rowHasFocus.value && !isFocused.value) 0.75f else 1f }) {
+        // Hold OK, or the Menu key, opens the card's quick menu (My list, watched, Continue watching).
         MagFocusSurface(
-            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
+            onClick = onClick, onLongClick = onActions, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title }
+                .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Menu) { onActions(); true } else false },
         ) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (item.posterUrl != null) AsyncImage(model = com.magstrem.core.designsystem.rememberPosterModel(item.posterUrl, item.posterRef()), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
