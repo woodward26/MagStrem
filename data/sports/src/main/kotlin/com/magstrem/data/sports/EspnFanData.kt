@@ -15,6 +15,7 @@ import com.magstrem.core.model.TeamSide
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import com.magstrem.core.model.metaLine
 
 /**
  * Fan View data for American football, basketball and ice hockey from ESPN's game summary (shapes taken from games
@@ -152,18 +153,18 @@ internal object EspnFanData {
                     val (line, rank) = when (sport) {
                         Sport.BASKETBALL -> {
                             if (v["MIN"].isNullOrBlank() || v["MIN"] == "0") return@a
-                            listOfNotNull(v["PTS"]?.let { "PTS $it" }, v["REB"]?.let { "REB $it" }, v["AST"]?.let { "AST $it" }, v["FG"]?.let { "FG $it" }).joinToString(" · ") to (v["PTS"]?.toDoubleOrNull() ?: 0.0)
+                            listOfNotNull(v["PTS"]?.let { "PTS $it" }, v["REB"]?.let { "REB $it" }, v["AST"]?.let { "AST $it" }, v["FG"]?.let { "FG $it" }).metaLine() to (v["PTS"]?.toDoubleOrNull() ?: 0.0)
                         }
                         Sport.ICE_HOCKEY -> if (name == "goalies") {
-                            listOfNotNull(v["SV"]?.let { sv -> "SV $sv/${v["SA"] ?: "?"}" }, v["SV%"]?.let { "SV% $it" }, v["TOI"]?.let { "TOI $it" }).joinToString(" · ") to -1.0
+                            listOfNotNull(v["SV"]?.let { sv -> "SV $sv/${v["SA"] ?: "?"}" }, v["SV%"]?.let { "SV% $it" }, v["TOI"]?.let { "TOI $it" }).metaLine() to -1.0
                         } else {
                             val g = v["G"]?.toIntOrNull() ?: 0; val asst = v["A"]?.toIntOrNull() ?: 0
-                            listOfNotNull("G $g", "A $asst", v["SOG"]?.let { "SOG $it" }, v["TOI"]?.let { "TOI $it" }).joinToString(" · ") to (g * 2.0 + asst + (v["SOG"]?.toDoubleOrNull() ?: 0.0) / 10)
+                            listOfNotNull("G $g", "A $asst", v["SOG"]?.let { "SOG $it" }, v["TOI"]?.let { "TOI $it" }).metaLine() to (g * 2.0 + asst + (v["SOG"]?.toDoubleOrNull() ?: 0.0) / 10)
                         }
                         Sport.AMERICAN_FOOTBALL -> when (name) {
-                            "passing" -> listOfNotNull(v["C/ATT"]?.let { "C/ATT $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.let { "$it TD" }, v["INT"]?.takeIf { it != "0" }?.let { "$it INT" }).joinToString(" · ") to 300 + (v["YDS"]?.toDoubleOrNull() ?: 0.0)
-                            "rushing" -> listOfNotNull(v["CAR"]?.let { "CAR $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.takeIf { it != "0" }?.let { "$it TD" }).joinToString(" · ") to (v["YDS"]?.toDoubleOrNull() ?: 0.0)
-                            "receiving" -> listOfNotNull(v["REC"]?.let { "REC $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.takeIf { it != "0" }?.let { "$it TD" }).joinToString(" · ") to (v["YDS"]?.toDoubleOrNull() ?: 0.0)
+                            "passing" -> listOfNotNull(v["C/ATT"]?.let { "C/ATT $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.let { "$it TD" }, v["INT"]?.takeIf { it != "0" }?.let { "$it INT" }).metaLine() to 300 + (v["YDS"]?.toDoubleOrNull() ?: 0.0)
+                            "rushing" -> listOfNotNull(v["CAR"]?.let { "CAR $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.takeIf { it != "0" }?.let { "$it TD" }).metaLine() to (v["YDS"]?.toDoubleOrNull() ?: 0.0)
+                            "receiving" -> listOfNotNull(v["REC"]?.let { "REC $it" }, v["YDS"]?.let { "$it YDS" }, v["TD"]?.takeIf { it != "0" }?.let { "$it TD" }).metaLine() to (v["YDS"]?.toDoubleOrNull() ?: 0.0)
                             else -> return@a
                         }
                         else -> return@a

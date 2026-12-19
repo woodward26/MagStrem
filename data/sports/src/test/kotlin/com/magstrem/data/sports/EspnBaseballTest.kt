@@ -74,7 +74,7 @@ class EspnBaseballTest {
         assertThat(ohtani.line).startsWith("H-AB ")
         assertThat(ohtani.initials).isEqualTo("SO")
         assertThat(players.filter { it.pitcher }.map { it.side }.toSet()).containsExactly(TeamSide.HOME, TeamSide.AWAY)
-        assertThat(players.first { it.pitcher }.line).matches("""[\d.]+ IP · \d+ ER · \d+ H · \d+ K · \d+ BB""")
+        assertThat(players.first { it.pitcher }.line).matches("""[\d.]+ IP\u2003\d+ ER\u2003\d+ H\u2003\d+ K\u2003\d+ BB""")
     }
 
     @Test fun `no plays, no situation`() {

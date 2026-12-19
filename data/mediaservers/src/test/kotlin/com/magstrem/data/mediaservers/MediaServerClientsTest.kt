@@ -96,7 +96,7 @@ class MediaServerClientsTest {
         assertThat(matrix.contentType).isEqualTo(com.magstrem.core.model.VodContentType.MOVIE)
         val season = c.children(show).single()
         val ep = c.children(season).single()
-        assertThat(ep.displayTitle).isEqualTo("S1 E1 · Pilot")
+        assertThat(ep.displayTitle).isEqualTo("S1 E1\u2003Pilot")
         assertThat(ep.runtimeMs).isEqualTo(2_700_000)
 
         val stream = c.stream(matrix)
@@ -114,10 +114,10 @@ class MediaServerClientsTest {
         // Verified badges come from the file's stream analysis on the detail call.
         assertThat(c.item("m1").quality!!.badges).containsExactly("4K", "Dolby Vision", "Dolby Atmos").inOrder()
         // The "Ready" line on the title page: what the file is, from the same analysis (3840×1600 is still 2160p).
-        assertThat(c.item("m1").quality!!.readyLine).isEqualTo("2160p HEVC · Dolby Vision · Dolby TrueHD 7.1 · Atmos · 58.3 GB")
+        assertThat(c.item("m1").quality!!.readyLine).isEqualTo("2160p HEVC\u2003Dolby Vision\u2003Dolby TrueHD 7.1\u2003Atmos\u200358.3 GB")
         assertThat(matrix.quality).isNull() // list calls carry no stream info: no badges rather than guesses
         val upcoming = c.upcoming().single()
-        assertThat(upcoming.displayTitle).isEqualTo("S2 E9 · Return")
+        assertThat(upcoming.displayTitle).isEqualTo("S2 E9\u2003Return")
         assertThat(upcoming.premiereAt).isEqualTo(java.time.Instant.parse("2026-11-12T02:00:00Z").toEpochMilli())
 
         requests.clear()
@@ -162,7 +162,7 @@ class MediaServerClientsTest {
         assertThat(stream.subtitles.map { it.label to it.mimeType }).containsExactly("English (SRT External)" to "application/x-subrip")
         assertThat(stream.subtitles.single().url).contains("/plex/library/streams/77?X-Plex-Token=serverToken")
         assertThat(c.item("101").quality!!.badges).containsExactly("4K", "HDR10").inOrder() // EAC3 5.1 is not Atmos
-        assertThat(c.item("101").quality!!.readyLine).isEqualTo("2160p HEVC · HDR10 · Dolby Digital+ 5.1 · 21.4 GB")
+        assertThat(c.item("101").quality!!.readyLine).isEqualTo("2160p HEVC\u2003HDR10\u2003Dolby Digital+ 5.1\u200321.4 GB")
         val hls = c.transcode(movie)
         assertThat(hls.url).contains("/plex/video/:/transcode/universal/start.m3u8?path=%2Flibrary%2Fmetadata%2F101")
         assertThat(hls.url).contains("protocol=hls")
@@ -198,7 +198,7 @@ class MediaServerClientsTest {
         assertThat(seasons.map { it.seasonNumber }).containsExactly(1, 2).inOrder()
         val ep = c.children(seasons[1]).single()
         assertThat(ep.key.itemId).isEqualTo("e9002.mp4")
-        assertThat(ep.displayTitle).isEqualTo("S2 E1 · Return")
+        assertThat(ep.displayTitle).isEqualTo("S2 E1\u2003Return")
         // get_series and get_series_info: the show and its episodes are TV Shows content.
         assertThat(show.contentType).isEqualTo(com.magstrem.core.model.VodContentType.SERIES)
         assertThat(ep.contentType).isEqualTo(com.magstrem.core.model.VodContentType.SERIES)

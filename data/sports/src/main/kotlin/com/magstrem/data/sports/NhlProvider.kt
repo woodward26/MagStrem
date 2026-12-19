@@ -23,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
+import com.magstrem.core.model.metaLine
 
 /**
  * The NHL's own feed (api-web.nhle.com), the JSON behind nhl.com and the league's app. **The data is the league's,
@@ -83,7 +84,7 @@ class NhlProvider(
                 val strength = STRENGTH[goal.str("strength")]
                 MatchEvent(
                     clock = goal.str("timeInPeriod").orEmpty(), period = n, kind = EventKind.GOAL,
-                    text = listOfNotNull(scorer + (strength?.let { " ($it)" } ?: ""), assists.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Assists: ")).joinToString(" · "),
+                    text = listOfNotNull(scorer + (strength?.let { " ($it)" } ?: ""), assists.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Assists: ")).metaLine(),
                     side = side(goal.name("teamAbbrev")), player = scorer,
                     homeScore = goal.int("homeScore"), awayScore = goal.int("awayScore"),
                 )
@@ -96,7 +97,7 @@ class NhlProvider(
                 val who = p.obj("committedByPlayer")?.let { c -> listOfNotNull(c.name("firstName"), c.name("lastName")).joinToString(" ").takeIf { it.isNotEmpty() } }
                 MatchEvent(
                     clock = p.str("timeInPeriod").orEmpty(), period = n, kind = EventKind.PENALTY,
-                    text = listOfNotNull(what, p.int("duration")?.let { "$it min" }, who).joinToString(" · "),
+                    text = listOfNotNull(what, p.int("duration")?.let { "$it min" }, who).metaLine(),
                     side = side(p.name("teamAbbrev")), player = who,
                 )
             }

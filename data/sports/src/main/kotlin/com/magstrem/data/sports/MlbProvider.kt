@@ -18,6 +18,7 @@ import okhttp3.Request
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import com.magstrem.core.model.metaLine
 
 /**
  * MLB's own feed (statsapi.mlb.com), the JSON behind the league's site and apps. **The data is the league's, the
@@ -84,7 +85,7 @@ class MlbProvider(
         )
     }
 
-    /** "2-1 count, 2 out · At bat: Francisco Lindor · Pitching: José Alvarado · On base: 2nd", from the fields published. */
+    /** "2-1 count, 2 out  At bat: Francisco Lindor  Pitching: José Alvarado  On base: 2nd", from the fields published. */
     private fun situation(line: JsonObject): String? {
         val offense = line.obj("offense")
         val bases = listOf("first" to "1st", "second" to "2nd", "third" to "3rd").filter { offense?.obj(it.first) != null }.map { it.second }
@@ -95,7 +96,7 @@ class MlbProvider(
             offense?.obj("batter")?.str("fullName")?.let { "At bat: $it" },
             line.obj("defense")?.obj("pitcher")?.str("fullName")?.let { "Pitching: $it" },
             if (bases.isEmpty()) "Bases empty" else "On base: ${bases.joinToString(", ")}",
-        ).joinToString(" · ").takeIf { it.isNotEmpty() }
+        ).metaLine().takeIf { it.isNotEmpty() }
     }
 
     override fun standings(leagueId: String): List<StandingRow> {

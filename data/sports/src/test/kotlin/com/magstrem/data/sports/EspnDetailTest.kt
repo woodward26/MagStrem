@@ -48,7 +48,7 @@ class EspnDetailTest {
         assertThat(d.leaders.map { it.category }).contains("Total Shots")
         assertThat(d.leaders.first { it.category == "Total Shots" && it.side == TeamSide.HOME }.player).isEqualTo("Bruno Fernandes")
         assertThat(d.headToHead).isEqualTo("MAN leads series 3-1-1")
-        assertThat(d.odds).isEqualTo("MAN +100 · O/U 3.5 (DraftKings)")
+        assertThat(d.odds).isEqualTo("MAN +100\u2003O/U 3.5 (DraftKings)")
         assertThat(d.attendance).isEqualTo(74149)
         assertThat(d.form[TeamSide.HOME]).hasSize(5)
         assertThat(d.form[TeamSide.AWAY]).hasSize(5)

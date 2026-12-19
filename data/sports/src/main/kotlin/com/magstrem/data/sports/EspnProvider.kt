@@ -26,6 +26,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.magstrem.core.model.metaLine
 
 /** An ESPN competition, addressed by its URL path ("football/nfl", "soccer/eng.1"). */
 data class EspnLeague(val path: String, val name: String, val sport: Sport)
@@ -179,7 +180,7 @@ class EspnProvider(
             lastPlay = (situation?.obj("lastPlay")?.str("text") ?: plays.lastOrNull()?.str("text")).takeIf { fixture.status.isLive },
             odds = root.arr("pickcenter").firstOrNull()?.let { o ->
                 val details = o.str("details") ?: return@let null
-                listOfNotNull(details, o.str("overUnder")?.let { "O/U $it" }).joinToString(" · ") + (o.obj("provider")?.str("name")?.let { " ($it)" } ?: "")
+                listOfNotNull(details, o.str("overUnder")?.let { "O/U $it" }).metaLine() + (o.obj("provider")?.str("name")?.let { " ($it)" } ?: "")
             },
             headToHead = root.arr("seasonseries").firstOrNull()?.str("summary")?.takeIf { it.isNotBlank() },
             form = root.arr("lastFiveGames").mapNotNull { t ->

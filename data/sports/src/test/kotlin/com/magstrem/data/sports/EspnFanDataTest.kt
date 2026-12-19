@@ -44,7 +44,7 @@ class EspnFanDataTest {
         assertThat(players).hasSize(19) // everyone who played
         assertThat(players.first().name).isEqualTo("Austin Reaves")
         assertThat(players.first().side).isEqualTo(TeamSide.AWAY)
-        assertThat(players.first().line).isEqualTo("PTS 34 · REB 5 · AST 3 · FG 13-25")
+        assertThat(players.first().line).isEqualTo("PTS 34\u2003REB 5\u2003AST 3\u2003FG 13-25")
     }
 
     @Test fun `hockey - every shot attempt turned toward the right-hand goal, strength and goalies`() {
@@ -66,7 +66,7 @@ class EspnFanDataTest {
         val players = EspnFanData.players(root, Sport.ICE_HOCKEY, side)
         val vasilevskiy = players.first { it.name == "Andrei Vasilevskiy" }
         assertThat(vasilevskiy.pitcher).isTrue() // the goalie flag
-        assertThat(vasilevskiy.line).isEqualTo("SV 18/21 · SV% .857 · TOI 48:10")
+        assertThat(vasilevskiy.line).isEqualTo("SV 18/21\u2003SV% .857\u2003TOI 48:10")
         assertThat(players.first().line).startsWith("G ")
     }
 
@@ -93,8 +93,8 @@ class EspnFanDataTest {
 
         val players = EspnFanData.players(root, Sport.AMERICAN_FOOTBALL, side)
         assertThat(players.first().name).isEqualTo("Patrick Mahomes")
-        assertThat(players.first().line).startsWith("C/ATT 23/31 · 242 YDS · 2 TD")
-        assertThat(players.first { it.name == "Kenneth Walker III" }.line).contains("CAR 18 · 102 YDS · 1 TD")
+        assertThat(players.first().line).startsWith("C/ATT 23/31\u2003242 YDS\u20032 TD")
+        assertThat(players.first { it.name == "Kenneth Walker III" }.line).contains("CAR 18\u2003102 YDS\u20031 TD")
     }
 
     @Test fun `a drive in progress - a kickoff's return is where it starts, not where the kick was taken`() {

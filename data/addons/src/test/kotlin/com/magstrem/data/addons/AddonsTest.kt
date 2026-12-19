@@ -110,7 +110,7 @@ class AddonsTest {
         val seasons = films.children(show)
         assertThat(seasons.map { it.title }).containsExactly("Season 1", "Season 2").inOrder()
         val eps = films.children(seasons[0])
-        assertThat(eps.map { it.displayTitle }).containsExactly("S1 E1 · Chapter 1", "S1 E2 · Chapter 2").inOrder()
+        assertThat(eps.map { it.displayTitle }).containsExactly("S1 E1\u2003Chapter 1", "S1 E2\u2003Chapter 2").inOrder()
         assertThat(eps[0].key.itemId).isEqualTo("series|exs1:1:1")
 
         // Torrent and YouTube entries are skipped; unsafe headers dropped; subtitles from the stream and the subtitle add-on.

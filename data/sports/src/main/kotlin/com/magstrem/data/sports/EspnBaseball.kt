@@ -9,6 +9,7 @@ import com.magstrem.core.model.PlayerLine
 import com.magstrem.core.model.PlayerStat
 import com.magstrem.core.model.TeamSide
 import kotlinx.serialization.json.JsonObject
+import com.magstrem.core.model.metaLine
 
 /**
  * Baseball from ESPN's game summary: the live situation and the box score, read from the play-by-play (`plays`), the
@@ -85,11 +86,11 @@ internal object EspnBaseball {
     private fun battingLine(v: Map<String, String>) = listOfNotNull(
         v["H-AB"]?.let { "H-AB $it" }, v["HR"]?.takeIf { it != "0" }?.let { "HR $it" }, v["RBI"]?.takeIf { it != "0" }?.let { "RBI $it" },
         v["BB"]?.takeIf { it != "0" }?.let { "BB $it" }, v["K"]?.let { "K $it" },
-    ).joinToString(" · ")
+    ).metaLine()
 
     private fun pitchingLine(v: Map<String, String>) = listOfNotNull(
         v["IP"]?.let { "$it IP" }, v["ER"]?.let { "$it ER" }, v["H"]?.let { "$it H" }, v["K"]?.let { "$it K" }, v["BB"]?.let { "$it BB" },
-    ).joinToString(" · ")
+    ).metaLine()
 
     private class Box(val side: TeamSide, var batting: String? = null, var pitching: String? = null)
 

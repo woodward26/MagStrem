@@ -116,7 +116,7 @@ class LeagueFeedsTest {
         assertThat(d.stats.take(4).map { it.name }).containsExactly("Runs", "Hits", "Errors", "Left on base").inOrder()
         assertThat(d.stats.first { it.name == "1st inning" }.away).isEqualTo("2")
         assertThat(d.stats.first { it.name == "5th inning" }.home).isEqualTo("–") // the bottom of the 5th has not been played
-        assertThat(d.lastPlay).isEqualTo("2-1 count, 2 out · At bat: Francisco Lindor · Pitching: José Alvarado · On base: 2nd")
+        assertThat(d.lastPlay).isEqualTo("2-1 count, 2 out\u2003At bat: Francisco Lindor\u2003Pitching: José Alvarado\u2003On base: 2nd")
         assertThat(synchronized(requests) { requests.last { it.startsWith("/mlb/v1/schedule") } }).contains("gamePk=823570")
     }
 
@@ -186,15 +186,15 @@ class LeagueFeedsTest {
         assertThat(d.stats.single().let { Triple(it.name, it.home, it.away) }).isEqualTo(Triple("Shots on goal", "37", "13"))
         // In game order: the penalty at 05:14 comes before the goal it led to at 11:12.
         assertThat(d.events.map { it.kind }).containsExactly(EventKind.PENALTY, EventKind.GOAL, EventKind.GOAL, EventKind.GOAL).inOrder()
-        assertThat(d.events[0].text).isEqualTo("High sticking · 2 min · Brandon Montour")
+        assertThat(d.events[0].text).isEqualTo("High sticking\u20032 min\u2003Brandon Montour")
         assertThat(d.events[0].side).isEqualTo(TeamSide.AWAY)
         val first = d.events[1]
-        assertThat(first.text).isEqualTo("J. Blake (power play) · Assists: S. Aho, N. Ehlers")
+        assertThat(first.text).isEqualTo("J. Blake (power play)\u2003Assists: S. Aho, N. Ehlers")
         assertThat(first.side).isEqualTo(TeamSide.HOME)
         assertThat(first.period).isEqualTo(1)
         assertThat(first.clock).isEqualTo("11:12")
         assertThat(first.homeScore).isEqualTo(1)
-        assertThat(d.events[2].text).isEqualTo("M. Jankowski · Assists: J. Kotkaniemi") // even strength: nothing added
+        assertThat(d.events[2].text).isEqualTo("M. Jankowski\u2003Assists: J. Kotkaniemi") // even strength: nothing added
         assertThat(d.events[3].side).isEqualTo(TeamSide.AWAY)
         assertThat(d.leaders.map { Triple(it.category, it.player, it.value) }).containsExactly(Triple("Star 1", "M. Jankowski", "2 G, 0 A"), Triple("Star 3", "N. Ehlers", "0 G, 3 A")).inOrder()
     }

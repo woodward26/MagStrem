@@ -329,7 +329,7 @@ class StremioAddonClient(
         val ext = url.substringBefore('?').substringAfterLast('.', "")
         val mime = ExternalSubtitle.mimeForExtension(ext) ?: ExternalSubtitle.MIME_SRT // OpenSubtitles-style add-ons serve SRT without an extension
         val lang = s.s("lang")
-        ExternalSubtitle(url, mime, lang, "${lang ?: "Subtitle"} · ${manifest.name}")
+        ExternalSubtitle(url, mime, lang, "${lang ?: "Subtitle"}\u2003${manifest.name}")
     }
 
     private fun toItem(o: JsonObject): MediaItem? {
