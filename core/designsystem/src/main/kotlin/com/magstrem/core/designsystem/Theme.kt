@@ -28,7 +28,7 @@ val LocalMagFocused = compositionLocalOf { false }
 
 /**
  * The app-wide colour facade. Every value comes from the theme in force ([ActiveTheme]); the names are the
- * original Lumen ones so existing screens need no change. Getters, not stored values: they can be read anywhere
+ * original ones so existing screens need no change. Getters, not stored values: they can be read anywhere
  * (in composition, or while drawing), and follow a theme change. Sizes in this design system are dp for a
  * 960×540 dp TV screen (1920×1080 px).
  */
@@ -109,9 +109,9 @@ object MagColors {
 
     /** Gradient pairs for artwork placeholders and tiles (deterministic per title). */
     private val art = listOf(
-        Color(0xFFFF7A45) to Color(0xFF7A1F3D), Color(0xFF4AA3FF) to Color(0xFF1B2A6B), Color(0xFFFFB547) to Color(0xFF7A3A12),
-        Color(0xFF3DDC97) to Color(0xFF0F4A45), Color(0xFFB06BFF) to Color(0xFF2D1A63), Color(0xFFFF4D5E) to Color(0xFF4A0F23),
-        Color(0xFF6BD3FF) to Color(0xFF103A5C),
+        Color(0xFFE8794A) to Color(0xFF5A1A22), Color(0xFF6E8FA8) to Color(0xFF1A2230), Color(0xFFD9A55A) to Color(0xFF4A2A12),
+        Color(0xFF7FA88A) to Color(0xFF16302A), Color(0xFF9A7AB8) to Color(0xFF2A1A3A), Color(0xFFD9545E) to Color(0xFF3A0F1A),
+        Color(0xFF7AA0B8) to Color(0xFF14283A),
     )
 
     fun artBrush(seed: String): Brush {
@@ -137,17 +137,21 @@ data class MagAccent(val color: Color)
 val LocalMagAccent = staticCompositionLocalOf { MagAccent(ActiveTheme.tokens.primary) }
 
 object MagFonts {
-    /** Titles, headings, scores (bundled, SIL OFL). */
+    /**
+     * Titles, headings, scores: a tall condensed face (bundled, SIL OFL), the film-poster voice of the app. Narrow
+     * letters let a long title stay on one line at a size that reads from across the room.
+     */
     val Display = FontFamily(
-        Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
-        Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
-        Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+        Font(R.font.barlow_condensed_medium, FontWeight.Medium),
+        Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
+        Font(R.font.barlow_condensed_bold, FontWeight.Bold),
     )
 
     /** Body text, metadata, labels (bundled, SIL OFL). Medium and up only: thinner strokes break up at TV distance. */
     val Body = FontFamily(
-        Font(R.font.inter_medium, FontWeight.Medium),
-        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+        Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+        Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
     )
 }
 
@@ -184,10 +188,10 @@ object TypeScale {
 object MagType {
     /** Small uppercase kicker ("PREMIER LEAGUE · 74'"). */
     private val baseTag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.08.em, fontFeatureSettings = TNUM)
-    private val baseHero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = (-0.01).em)
-    private val baseScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp)
-    private val baseSection = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp)
-    private val baseScore = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 23.sp, fontFeatureSettings = TNUM)
+    private val baseHero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 58.sp, lineHeight = 60.sp, letterSpacing = 0.005.em)
+    private val baseScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 42.sp, lineHeight = 46.sp, letterSpacing = 0.01.em)
+    private val baseSection = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 24.sp, letterSpacing = 0.04.em)
+    private val baseScore = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 26.sp, fontFeatureSettings = TNUM)
     /** Never below 12 sp, whatever a size setting multiplies it by. */
     fun atLeast(size: androidx.compose.ui.unit.TextUnit, min: androidx.compose.ui.unit.TextUnit = MIN_TEXT): androidx.compose.ui.unit.TextUnit =
         if (size.value < min.value) min else size
@@ -224,23 +228,23 @@ private fun schemeOf(t: ThemeTokens) = darkColorScheme(
 
 /** Badges (HD, 4K, LIVE) small; guide cells and list rows medium; hero banners and dialogs large. */
 private val shapes = androidx.tv.material3.Shapes(
-    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-    medium = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-    large = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(5.dp),
 )
 
-// Jakarta Sans for anything that names something (titles, channels, headings); Inter for everything read.
+// The condensed display face for anything that names something (titles, headings); Jakarta Sans for everything read.
 internal val MagTypography = Typography(
     displayLarge = MagType.Hero,
     displayMedium = MagType.ScreenTitle,
-    displaySmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp),
-    headlineLarge = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp),
-    headlineMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+    displaySmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 38.sp),
+    headlineLarge = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 40.sp, lineHeight = 42.sp),
+    headlineMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 27.sp, lineHeight = 28.sp),
     headlineSmall = MagType.Section,
-    titleLarge = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+    titleLarge = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, letterSpacing = 0.01.em),
     // Card titles: two lines reserved under every poster (YouTube TV-style strong titles).
-    titleMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
-    titleSmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp),
+    titleMedium = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 20.sp, letterSpacing = 0.01.em),
+    titleSmall = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 21.sp, letterSpacing = 0.01.em),
     bodyLarge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),

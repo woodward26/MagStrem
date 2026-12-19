@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,11 +57,13 @@ fun PosterCard(
     art: com.magstrem.core.model.PosterRef? = null,
 ) {
     val model = rememberPosterModel(imageUrl, art)
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     Column(modifier.width(width)) {
-        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, interactionSource = source, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (imageUrl != null) {
-                    AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().artworkFocusDim())
                 } else {
                     Text(title, Modifier.align(Alignment.Center).padding(12.dp), style = MaterialTheme.typography.titleMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
@@ -72,7 +75,8 @@ fun PosterCard(
                 }
             }
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // The title brightens with its card: quiet until focus arrives.
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = if (focused) MagColors.Text else MagColors.Mute, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
     }
 }
@@ -88,14 +92,16 @@ fun LandscapeCard(
     progress: Float? = null,
     width: Dp = 300.dp,
 ) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     Column(modifier.width(width)) {
-        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, interactionSource = source, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
-                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                if (imageUrl != null) AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().artworkFocusDim())
                 if (progress != null && progress > 0f) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
             }
         }
-        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = if (focused) MagColors.Text else MagColors.Mute, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary, maxLines = 1)
     }
 }
@@ -196,7 +202,7 @@ object AccentColor {
 
 @Composable
 fun RatingPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Row(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(MagColors.SurfaceRaised).padding(horizontal = 10.dp, vertical = 6.dp)) {
+    Row(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(MagColors.SurfaceRaised).padding(horizontal = 10.dp, vertical = 6.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
         Text("  $value", style = MaterialTheme.typography.labelLarge)
     }

@@ -155,7 +155,7 @@ fun ComposedPoster(
 private fun Chip(text: String, scrimAlpha: Float) {
     // Chips always get a backing; its strength follows the analysed contrast need (min 0.45 for small text).
     val alpha = maxOf(0.45f, scrimAlpha)
-    Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = alpha)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = alpha)).padding(horizontal = 6.dp, vertical = 2.dp)) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
     }
 }

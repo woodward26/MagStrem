@@ -78,7 +78,7 @@ fun ScoreCard(
     val started = fixture.homeScore != null && fixture.awayScore != null && !LocalHideScores.current
     val homeLeads = started && fixture.homeScore!! > fixture.awayScore!!
     val awayLeads = started && fixture.awayScore!! > fixture.homeScore!!
-    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, container = MagColors.S1, border = MagColors.Line, shape = RoundedCornerShape(11.dp), modifier = modifier) {
+    MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, container = MagColors.S1, border = MagColors.Line, shape = RoundedCornerShape(4.dp), modifier = modifier) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tag(fixture.league.name, Modifier.weight(1f))
@@ -136,7 +136,7 @@ fun LiveScorePill(game: Fixture, modifier: androidx.compose.ui.Modifier = androi
     // A distinct dark pill on any background: a red live dot, the score in white (tabular figures, so digits do not
     // jump as it changes), the game clock in the secondary colour.
     Row(
-        modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+        modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f), androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {

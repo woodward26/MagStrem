@@ -110,7 +110,7 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
     val clear = look.opacity != com.magstrem.core.model.TickerOpacity.SOLID
     val corner = look.position.corner
     val top = look.position == com.magstrem.core.model.TickerPosition.TOP
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(4.dp)
     Row(
         modifier.fillMaxWidth().height(TickerHeight)
             .then(if (corner) Modifier.clip(shape) else Modifier)
@@ -127,7 +127,7 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
             label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
             // Across the screen it starts inside the TV's title-safe margin, so overscan never cuts the label; a corner
             // box is already placed inside it.
-            modifier = Modifier.padding(start = if (corner) 8.dp else Spacing.SafeHorizontal, end = 4.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(start = if (corner) 8.dp else Spacing.SafeHorizontal, end = 4.dp).clip(RoundedCornerShape(3.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
         )
         Box(Modifier.weight(1f).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
             Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { translationX = offset.floatValue }, verticalAlignment = Alignment.CenterVertically) {
@@ -160,7 +160,7 @@ private fun TickerEntry(item: TickerItem) {
                     TickerItem.State.LIVE -> if (clear) {
                         Text(
                             "LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text,
-                            modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 4.dp),
+                            modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Live).padding(horizontal = 4.dp),
                         )
                         Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = quiet, maxLines = 1)
                     } else {

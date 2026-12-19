@@ -8,30 +8,32 @@ import androidx.compose.ui.unit.dp
  */
 object ThemePresets {
     /**
-     * The app's original look: deep slate rather than pure black (no OLED smearing, less eye strain), slate
-     * surfaces, a light focused fill with dark text, sky blue for rings and progress, red for live.
+     * Noir, the app's own look: warm graphite black (never pure black, so no OLED smearing), ivory text, and one
+     * ember accent kept for what matters (live progress, the now line, the selected tab). Focus is an ivory fill
+     * with dark text on rows and buttons, and a thin ivory edge on artwork. The id stays "lumen" so a viewer's
+     * saved choice carries over.
      */
     val Lumen = ThemeTokens(
-        id = "lumen", name = "Lumen",
-        background = Color(0xFF0B0F19), surface = Color(0xFF151C2C), surfaceElevated = Color(0xFF1E293B), surfaceGlass = Color(0xEB151C2C),
-        borderSubtle = Color(0xFF283548),
-        primary = Color(0xFF38BDF8), onPrimary = Color(0xFF082F49), secondaryAccent = Color(0xFF60A5FA),
-        focusStyle = FocusStyle.FILL, focusRing = Color(0xFF38BDF8), focusRingWidth = 2.dp,
-        focusFill = Color(0xFFF8FAFC), onFocusFill = Color(0xFF0B0F19), onFocusFillMuted = Color(0xFF475569),
-        textPrimary = Color(0xFFF1F5F9), textSecondary = Color(0xFF94A3B8), textDisabled = Color(0xFF64748B), textOnArt = Color(0xFFCBD5E1),
-        unfocusedAlpha = 0.65f, pastProgramDim = 0.4f,
-        liveBadge = Color(0xFFEF4444), recordingBadge = Color(0xFFF43F5E), catchupBadge = Color(0xFFA78BFA),
-        success = Color(0xFF34D399), warning = Color(0xFFFBBF24),
-        overlay = Color(0xFFFFFFFF), scrim = Color(0xFF000000), osdScrimTop = Color(0xDD000000), osdScrimBottom = Color(0xFF000000),
-        ambientA = Color(0xFF141A33), ambientB = Color(0xFF241A2A), glow = Color(0xFF5B8CFF), glowSoft = Color(0xFF2A3A7A),
-        accentLight = Color(0xFFBAE6FD), accentDeep = Color(0xFF0369A1),
+        id = "lumen", name = "Noir",
+        background = Color(0xFF0E0C0B), surface = Color(0xFF191614), surfaceElevated = Color(0xFF231F1C), surfaceGlass = Color(0xEB161311),
+        borderSubtle = Color(0xFF2F2A26),
+        primary = Color(0xFFFF6A3D), onPrimary = Color(0xFF1A0A04), secondaryAccent = Color(0xFFE2B27C),
+        focusStyle = FocusStyle.FILL, focusRing = Color(0xFFF3EDE4), focusRingWidth = 2.dp,
+        focusFill = Color(0xFFF3EDE4), onFocusFill = Color(0xFF0E0C0B), onFocusFillMuted = Color(0xFF5C534B),
+        textPrimary = Color(0xFFF3EDE4), textSecondary = Color(0xFFABA196), textDisabled = Color(0xFF7A7067), textOnArt = Color(0xFFDDD5CA),
+        unfocusedAlpha = 0.62f, pastProgramDim = 0.42f,
+        liveBadge = Color(0xFFF04438), recordingBadge = Color(0xFFF43F5E), catchupBadge = Color(0xFFB9A3E8),
+        success = Color(0xFF6CC596), warning = Color(0xFFF2B84B),
+        overlay = Color(0xFFFFF8F0), scrim = Color(0xFF000000), osdScrimTop = Color(0xE0000000), osdScrimBottom = Color(0xFF000000),
+        ambientA = Color(0xFF1C1411), ambientB = Color(0xFF120F0D), glow = Color(0xFFFF6A3D), glowSoft = Color(0xFF4A2014),
+        accentLight = Color(0xFFFFC2A8), accentDeep = Color(0xFFB8401C),
     )
 
-    /** Teal on deep slate, ring focus: the classic IPTV-guide look (thick ring, the card keeps its colour). */
+    /** Teal on cool graphite, ring focus (thick ring, the card keeps its colour). */
     val ClassicTeal = ThemeTokens(
         id = "classic_teal", name = "Classic Teal",
-        background = Color(0xFF0B0F19), surface = Color(0xFF141B2A), surfaceElevated = Color(0xFF1C2638), surfaceGlass = Color(0xEB141B2A),
-        borderSubtle = Color(0xFF263247),
+        background = Color(0xFF0A0D0E), surface = Color(0xFF141A1C), surfaceElevated = Color(0xFF1C2427), surfaceGlass = Color(0xEB141A1C),
+        borderSubtle = Color(0xFF263033),
         primary = Color(0xFF00B4D8), onPrimary = Color(0xFF00222A), secondaryAccent = Color(0xFF5EA8FF),
         focusStyle = FocusStyle.RING, focusRing = Color(0xFF00B4D8), focusRingWidth = 3.dp,
         focusFill = Color(0xFFE6FAFF), onFocusFill = Color(0xFF00222A), onFocusFillMuted = Color(0xFF2F4A55),
@@ -40,7 +42,7 @@ object ThemePresets {
         liveBadge = Color(0xFFEF4444), recordingBadge = Color(0xFFF43F5E), catchupBadge = Color(0xFFA78BFA),
         success = Color(0xFF34D399), warning = Color(0xFFFBBF24),
         overlay = Color(0xFFFFFFFF), scrim = Color(0xFF000000), osdScrimTop = Color(0xDD000000), osdScrimBottom = Color(0xFF000000),
-        ambientA = Color(0xFF0F1D2A), ambientB = Color(0xFF13202A), glow = Color(0xFF00B4D8), glowSoft = Color(0xFF0E3A4A),
+        ambientA = Color(0xFF0C1A1C), ambientB = Color(0xFF101618), glow = Color(0xFF00B4D8), glowSoft = Color(0xFF0E3A4A),
         accentLight = Color(0xFFB3F0FF), accentDeep = Color(0xFF00708A),
     )
 

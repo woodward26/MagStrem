@@ -42,7 +42,7 @@ fun AudioSyncPanel(delayMs: Int, audioSummary: String?, focus: FocusRequester, o
             style = MaterialTheme.typography.bodySmall, color = MagColors.Mute,
         )
         MagFocusSurface(
-            onClick = {}, shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+            onClick = {}, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
                 if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {

@@ -69,7 +69,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -88,8 +91,12 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 
-val PillShape = RoundedCornerShape(percent = 50)
-val CardShape = RoundedCornerShape(10.dp)  // medium
+/** Noir keeps every corner nearly square: buttons and chips are crisp slabs, not pills. */
+val PillShape = RoundedCornerShape(2.dp)
+val CardShape = RoundedCornerShape(3.dp)
+
+/** True inside a focused [MagFocusSurface] in every theme style ([LocalMagFocused] only in fill themes). */
+val LocalMagHasFocus = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
  * The one focus language for every focusable element (see [FocusSpec]). Focus scales the surface (1.04× for rows
@@ -173,7 +180,7 @@ fun MagFocusSurface(
     ) {
         Box(Modifier.matchParentSize().drawBehind { drawRect(fill.value) })
         if (containerBrush != null && !(focused && fillStyle)) Box(Modifier.matchParentSize().background(containerBrush))
-        CompositionLocalProvider(LocalMagFocused provides (focused && fillStyle)) { content() }
+        CompositionLocalProvider(LocalMagFocused provides (focused && fillStyle), LocalMagHasFocus provides focused) { content() }
         Box(Modifier.matchParentSize().focusDecoration(shape, { ringWidth.value }, ring, wash, marker, t))
     }
 }
@@ -181,7 +188,7 @@ fun MagFocusSurface(
 /** Frosted panel used for overlays and side sheets. */
 @Composable
 fun GlassPanel(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(13.dp), content: @Composable BoxScope.() -> Unit) {
-    val shape = RoundedCornerShape(14.dp)  // large
+    val shape = RoundedCornerShape(5.dp)  // large
     Box(
         modifier = modifier.clip(shape).background(MagColors.Glass).border(1.dp, MagColors.GlassBorder, shape).padding(padding),
         content = content,
@@ -191,14 +198,14 @@ fun GlassPanel(modifier: Modifier = Modifier, padding: PaddingValues = PaddingVa
 /** Solid content panel (settings groups, stat tables). */
 @Composable
 fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)  // large
+    val shape = RoundedCornerShape(5.dp)  // large
     Column(modifier.clip(shape).background(MagColors.S1).border(1.dp, MagColors.Line, shape).padding(horizontal = 15.dp, vertical = 13.dp)) {
         if (title != null) Text(title, style = MagType.Section.copy(fontSize = 16.sp), color = MagColors.Text, modifier = Modifier.padding(bottom = 7.dp))
         content()
     }
 }
 
-/** Night backdrop with two soft glows (blue top-right, amber bottom-left), tinted by the current accent. */
+/** Night backdrop with a low, soft glow from below, tinted by the current accent. */
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val accent = LocalMagAccent.current.color
@@ -208,8 +215,10 @@ fun AmbientBackground(modifier: Modifier = Modifier, content: @Composable BoxSco
             Modifier.matchParentSize().bleedStart()
                 .background(MagColors.Night)
                 .drawBehind {
-                    drawRect(Brush.radialGradient(listOf(MagColors.GlowSoft.copy(alpha = 0.33f), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.5f))
-                    drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.09f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.4f))
+                    // One low warm light from below, like the spill of a screen in a dark room: nothing bright up top,
+                    // where headers and billboards sit, so they meet the backdrop without a seam.
+                    drawRect(Brush.radialGradient(listOf(MagColors.GlowSoft.copy(alpha = 0.34f), Color.Transparent), center = Offset(size.width * 0.72f, size.height * 1.25f), radius = size.width * 0.55f))
+                    drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.06f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.35f))
                 },
         )
         content()
@@ -240,10 +249,17 @@ fun Modifier.bleedStart(): Modifier {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, note: String? = null) {
     Row(modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(text, style = MagType.Section, color = MagColors.Text)
+        // Set in capitals like a film title card; the words themselves are what TalkBack reads and tests look for.
+        Text(text.uppercase(), style = MagType.Section, color = MagColors.Text, modifier = Modifier.readsAs(text))
         if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, modifier = Modifier.padding(bottom = 2.dp))
     }
 }
+
+/**
+ * For text drawn in capitals (titles, buttons, section names): TalkBack, and anything that looks the text up, gets
+ * the words as written rather than shouted letters.
+ */
+fun Modifier.readsAs(words: String): Modifier = clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(words) }
 
 /** Screen header: monospace kicker plus a big condensed title whose [accent] part is amber ("SPORTS **HUB**"). */
 @Composable
@@ -267,7 +283,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MagColors.Te
 @Composable
 fun LiveBadge(modifier: Modifier = Modifier, text: String = "LIVE") {
     Row(
-        modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Live).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Live).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -300,7 +316,7 @@ fun ChannelLogo(url: String?, name: String, modifier: Modifier = Modifier, size:
     var index by remember(candidates) { mutableIntStateOf(0) }
     val current = candidates.getOrNull(index)
     Box(
-        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(if (current == null) MagColors.artColor(name) else MagColors.S2),
+        modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.08f)).background(if (current == null) MagColors.artColor(name) else MagColors.S2),
         contentAlignment = Alignment.Center,
     ) {
         if (current == null) {
@@ -343,7 +359,7 @@ fun TeamCrest(abbreviation: String, logoUrl: String?, modifier: Modifier = Modif
 fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.S2, textColor: Color = MagColors.Text) {
     Text(
         text = text,
-        modifier = modifier.clip(RoundedCornerShape(4.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.clip(RoundedCornerShape(2.dp)).background(color).padding(horizontal = 6.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelMedium,
         color = textColor,
         maxLines = 1,
@@ -353,7 +369,7 @@ fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.
 /** Outlined monospace badge ("HD", "5.1", "CATCH-UP" in amber, "LIVE SPORT" in red). */
 @Composable
 fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.TextOnArt, large: Boolean = false) {
-    val shape = RoundedCornerShape(if (large) 8.dp else 6.dp)
+    val shape = RoundedCornerShape(3.dp)
     Text(
         text.uppercase(), style = if (large) MagType.Badge.copy(fontSize = 13.sp) else MagType.Badge, color = color, maxLines = 1,
         modifier = modifier.border(1.dp, if (color == MagColors.TextOnArt) MagColors.overlay(0.3f) else color, shape)
@@ -384,7 +400,7 @@ fun StreamBadges(
 @Composable
 fun SourceBadge(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = MagType.Badge.copy(fontSize = 12.sp, letterSpacing = 0.08.sp), color = Color.White, maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.scrim(0.67f)).padding(horizontal = 4.5.dp, vertical = 1.5.dp))
+        modifier = modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.scrim(0.67f)).padding(horizontal = 4.5.dp, vertical = 1.5.dp))
 }
 
 @Composable
@@ -440,7 +456,7 @@ fun StateMessage(
     }
 }
 
-/** Pill button: 36 dp tall, translucent idle, bright pill with amber ring on focus. [live] makes it red ("● Go live"). */
+/** Button: a 36 dp slab with its label in condensed capitals; translucent idle, solid on focus. [live] makes it red ("● Go live"). */
 @Composable
 fun MagButton(
     text: String,
@@ -463,9 +479,9 @@ fun MagButton(
         ) {
             if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 14.dp else 17.dp))
             Text(
-                text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = if (compact) 12.sp else 13.5.sp, fontWeight = if (live) FontWeight.Bold else FontWeight.SemiBold),
-                color = if (enabled) MagColors.TextPrimary else MagColors.Mute,
+                text.uppercase(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MagType.Section.copy(fontSize = if (compact) 15.sp else 17.sp, lineHeight = 18.sp, letterSpacing = 0.07.em, fontWeight = FontWeight.Bold),
+                color = if (enabled) MagColors.TextPrimary else MagColors.Mute, modifier = Modifier.readsAs(text),
             )
         }
     }
@@ -474,7 +490,7 @@ fun MagButton(
 /** Round icon button (player transport). */
 @Composable
 fun MagIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 42.dp) {
-    MagFocusSurface(onClick = onClick, shape = CircleShape, border = null, container = MagColors.overlay(0.09f), modifier = modifier.size(size).semantics { this.contentDescription = contentDescription }) {
+    MagFocusSurface(onClick = onClick, shape = PillShape, border = null, container = MagColors.overlay(0.09f), modifier = modifier.size(size).semantics { this.contentDescription = contentDescription }) {
         Icon(icon, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(size * 0.45f))
     }
 }
@@ -525,12 +541,12 @@ fun WideCard(
     val art = imageUrl?.takeIf { it.isNotBlank() && !imageFailed }
     MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (art == null) CardSurface else null, border = null, modifier = modifier.width(wideW).height(ShelfSizing.height(ShelfCard.WIDE, wideW))) {
         if (art != null) {
-            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(), onError = { imageFailed = true })
+            AsyncImage(model = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().artworkFocusDim(), onError = { imageFailed = true })
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.85f)))))
             // The channel stays recognisable on programme artwork.
             if (!logoUrl.isNullOrBlank() && !logoFailed) Box(
                 Modifier.align(Alignment.TopEnd).padding(top = if (source != null) 26.dp else 7.dp, end = 7.dp).size(width = 46.dp, height = 26.dp)
-                    .clip(RoundedCornerShape(5.dp)).background(MagColors.panel(0.7f)).padding(3.dp),
+                    .clip(RoundedCornerShape(2.dp)).background(MagColors.panel(0.7f)).padding(3.dp),
             ) { AsyncImage(model = logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), onError = { logoFailed = true }) }
         }
         if (art == null) {
@@ -566,8 +582,9 @@ fun WideCard(
                 if (source != null) SourceBadge(source)
             }
             Column {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = if (LocalMagFocused.current) MagColors.FocusText else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else MagColors.overlay(0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Over artwork the focus fill is hidden, so the text stays light whatever the theme's focus style.
+                Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (progress != null) ProgressLine(progress, Modifier.padding(top = 5.dp), color = MagColors.Sky, height = 2.5.dp)
             }
         }
@@ -593,13 +610,16 @@ fun PosterCard(
     val model = rememberPosterModel(imageUrl, art)
     MagFocusSurface(focusedScale = FocusSpec.CARD_SCALE, onClick = onClick, onLongClick = onLongClick, containerBrush = if (imageUrl == null) MagColors.artBrush(title) else null, border = null, modifier = modifier.width(posterW).height(ShelfSizing.height(ShelfCard.POSTER, posterW))) {
         if (imageUrl != null) {
-            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize().artworkFocusDim())
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to MagColors.scrim(0.9f))))
         }
         if (source != null) SourceBadge(source, Modifier.align(Alignment.TopEnd).padding(7.dp))
-        if (imageUrl == null || LocalMagFocused.current) Column(Modifier.align(Alignment.BottomStart).padding(9.dp)) {
-            Text(title, style = MagType.Section.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold), color = if (LocalMagFocused.current) MagColors.FocusText else Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else MagColors.overlay(0.85f), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        // Artwork speaks for itself; focus reveals the title over it. Light text: the focus fill is under the artwork.
+        val onArt = imageUrl != null
+        if (!onArt || LocalMagHasFocus.current) Column(Modifier.align(Alignment.BottomStart).padding(9.dp)) {
+            val dark = !onArt && LocalMagFocused.current
+            Text(title, style = MagType.Section.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), color = if (dark) MagColors.FocusText else Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (dark) MagColors.FocusMute else Color.White.copy(alpha = 0.85f), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -688,7 +708,7 @@ fun TvTextField(
         return
     }
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(3.dp)
     // Switched from the on-screen keyboard: the text box takes focus so the TV's keyboard comes up.
     val systemFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     if (onScreenKeyboard) LaunchedEffect(Unit) { systemFocus.requestWhenReady() }
@@ -751,7 +771,7 @@ fun SettingRow(
 ) {
     val large = LocalLargeRows.current
     var focused by remember { mutableStateOf(false) }
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }, shape = RoundedCornerShape(if (large) 10.dp else 8.dp), border = null, focusedScale = 1.02f) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }, shape = RoundedCornerShape(if (large) 4.dp else 3.dp), border = null, focusedScale = 1.02f) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = if (large) 56.dp else 36.dp).padding(horizontal = if (large) 16.dp else 10.dp, vertical = if (large) 11.dp else 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -772,7 +792,7 @@ fun SettingRow(
 fun MagSwitch(checked: Boolean, modifier: Modifier = Modifier) {
     val large = LocalLargeRows.current
     Box(modifier.padding(start = if (large) 16.dp else 10.dp).width(if (large) 44.dp else 32.dp).height(if (large) 24.dp else 17.dp).clip(PillShape).background(if (checked) MagColors.Ok else MagColors.overlay(0.3f))) {
-        Box(Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(if (large) 3.dp else 2.dp).size(if (large) 18.dp else 13.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(if (large) 3.dp else 2.dp).size(if (large) 18.dp else 13.dp).clip(RoundedCornerShape(1.dp)).background(Color.White))
     }
 }
 
@@ -807,7 +827,7 @@ fun SliderRow(
                 else -> false
             }
         },
-        shape = RoundedCornerShape(if (LocalLargeRows.current) 10.dp else 8.dp), border = null, focusedScale = 1.02f,
+        shape = RoundedCornerShape(if (LocalLargeRows.current) 4.dp else 3.dp), border = null, focusedScale = 1.02f,
     ) {
         val large = LocalLargeRows.current
         Column(Modifier.fillMaxWidth().padding(horizontal = if (large) 16.dp else 10.dp, vertical = if (large) 11.dp else 7.dp), verticalArrangement = Arrangement.spacedBy(if (large) 8.dp else 5.dp)) {

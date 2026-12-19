@@ -135,7 +135,7 @@ fun ProfileSectionTitle(title: String, modifier: Modifier = Modifier, note: Stri
 fun RatingBadge(rating: Double, modifier: Modifier = Modifier) {
     Text(
         "★ %.1f".format(rating), style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = Color.White,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.scrim(0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.scrim(0.62f)).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
@@ -145,9 +145,9 @@ private fun Hero(hero: ProfileHero, actions: @Composable RowScope.() -> Unit) {
         when {
             hero.portraitUrl != null -> AsyncImage(
                 model = hero.portraitUrl, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 128.dp, height = 168.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, MagColors.GlassBorder, RoundedCornerShape(20.dp)),
+                modifier = Modifier.size(width = 128.dp, height = 168.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, MagColors.GlassBorder, RoundedCornerShape(6.dp)),
             )
-            hero.logoUrl != null -> Box(Modifier.size(width = 200.dp, height = 120.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.92f)).padding(18.dp)) {
+            hero.logoUrl != null -> Box(Modifier.size(width = 200.dp, height = 120.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.92f)).padding(18.dp)) {
                 AsyncImage(model = hero.logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
         }
@@ -163,13 +163,13 @@ private fun Hero(hero: ProfileHero, actions: @Composable RowScope.() -> Unit) {
 @Composable
 fun ProfileTabBar(tabs: List<String>, selected: Int, onTab: (Int) -> Unit, focus: FocusRequester? = null) {
     Row(
-        Modifier.tvRowGroup().clip(RoundedCornerShape(50)).background(MagColors.Glass).border(1.dp, MagColors.GlassBorder, RoundedCornerShape(50)).padding(6.dp),
+        Modifier.tvRowGroup().clip(RoundedCornerShape(2.dp)).background(MagColors.Glass).border(1.dp, MagColors.GlassBorder, RoundedCornerShape(2.dp)).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         tabs.forEachIndexed { i, label ->
             val on = i == selected
             MagFocusSurface(
-                onClick = { onTab(i) }, shape = RoundedCornerShape(50), border = null, focusedScale = 1.04f,
+                onClick = { onTab(i) }, shape = RoundedCornerShape(2.dp), border = null, focusedScale = 1.04f,
                 container = if (on) Color.White else Color.Transparent,
                 modifier = (if (on && focus != null) Modifier.focusRequester(focus) else Modifier),
             ) {
@@ -222,7 +222,7 @@ fun LibraryAvailabilityBadge(copies: Int, modifier: Modifier = Modifier) {
     Text(
         if (copies > 1) "IN LIBRARY ×$copies" else "IN LIBRARY", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
         color = MagColors.Night,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(MagColors.Success).padding(horizontal = 7.dp, vertical = 3.dp),
+        modifier = modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Success).padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
 
@@ -243,7 +243,7 @@ fun MediaPosterCard(
     width: Dp = 168.dp,
 ) {
     Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MagFocusSurface(onClick = onClick, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(onClick = onClick, shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             if (posterUrl != null) AsyncImage(model = posterUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(MagColors.artColor(title)).padding(10.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 4, modifier = Modifier.align(Alignment.Center))
@@ -260,9 +260,9 @@ fun MediaPosterCard(
 /** A wide row for list mode: artwork on the left, title, year, role and rating to the right. */
 @Composable
 fun MediaListRow(title: String, posterUrl: String?, onClick: () -> Unit, modifier: Modifier = Modifier, meta: String? = null, role: String? = null, rating: Double? = null, libraryCopies: Int = 0) {
-    MagFocusSurface(onClick = onClick, shape = RoundedCornerShape(12.dp), focusedScale = 1.01f, modifier = modifier.fillMaxWidth()) {
+    MagFocusSurface(onClick = onClick, shape = RoundedCornerShape(4.dp), focusedScale = 1.01f, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(60.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(MagColors.artColor(title))) {
+            Box(Modifier.width(60.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(3.dp)).background(MagColors.artColor(title))) {
                 posterUrl?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -280,14 +280,14 @@ fun MediaListRow(title: String, posterUrl: String?, onClick: () -> Unit, modifie
 fun ProfileLoading(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().background(MagColors.Background).padding(56.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(120.dp).clip(RoundedCornerShape(20.dp)).background(MagColors.S1))
+            Box(Modifier.size(120.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.S1))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(width = 360.dp, height = 34.dp).clip(RoundedCornerShape(8.dp)).background(MagColors.S1))
-                Box(Modifier.size(width = 200.dp, height = 18.dp).clip(RoundedCornerShape(6.dp)).background(MagColors.S1))
+                Box(Modifier.size(width = 360.dp, height = 34.dp).clip(RoundedCornerShape(3.dp)).background(MagColors.S1))
+                Box(Modifier.size(width = 200.dp, height = 18.dp).clip(RoundedCornerShape(3.dp)).background(MagColors.S1))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            repeat(6) { Box(Modifier.width(168.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(MagColors.S1)) }
+            repeat(6) { Box(Modifier.width(168.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(MagColors.S1)) }
         }
     }
 }

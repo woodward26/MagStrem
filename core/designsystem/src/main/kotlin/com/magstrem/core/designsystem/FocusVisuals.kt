@@ -46,6 +46,9 @@ object FocusSpec {
     const val ROW_SCALE = 1.04f
     const val ANIM_MS = 120
 
+    /** How much artwork is dimmed while its card has no focus (see [artworkFocusDim]). */
+    const val ART_DIM = 0.22f
+
     val FocusedElevation = 8.dp
     val SelectedElevation = 16.dp
 
@@ -172,3 +175,15 @@ fun Modifier.focusDecoration(shape: Shape, width: () -> Dp, ring: Color, wash: C
             }
         }
     }
+
+/**
+ * Artwork sits a shade dimmer until its card has focus, then brightens to full as the card lifts: with the ivory
+ * edge and the scale, the third channel that says "here". Reads [LocalMagHasFocus], so it works inside any
+ * [MagFocusSurface]; the alpha is read while drawing, so the fade repaints without recomposing.
+ */
+@Composable
+fun Modifier.artworkFocusDim(dim: Float = FocusSpec.ART_DIM): Modifier {
+    val focused = LocalMagHasFocus.current
+    val a = animateFloatAsState(if (focused) 0f else dim, tween(FocusSpec.ANIM_MS * 2, easing = EaseOut), label = "art-dim")
+    return drawWithCache { onDrawWithContent { drawContent(); if (a.value > 0f) drawRect(Color.Black.copy(alpha = a.value)) } }
+}

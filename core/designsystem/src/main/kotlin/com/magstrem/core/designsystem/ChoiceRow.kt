@@ -89,7 +89,7 @@ fun <T> ChoiceRow(
 @Composable
 private fun ChoiceOption(label: String, detail: String?, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val large = LocalLargeRows.current
-    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(if (large) 10.dp else 8.dp), border = null, focusedScale = 1.02f, selected = selected) {
+    MagFocusSurface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(if (large) 4.dp else 3.dp), border = null, focusedScale = 1.02f, selected = selected) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = if (large) 48.dp else 32.dp).padding(horizontal = if (large) 14.dp else 10.dp, vertical = if (large) 8.dp else 5.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -140,9 +140,9 @@ fun DpadKeyboard(
     val rows = DpadKeyboardModel.rows(layout, shifted, symbols, canReveal = onReveal != null && layout == KeyboardLayout.PASSWORD)
     Column(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(MagColors.S1)
-            .border(1.dp, MagColors.VeilLine, RoundedCornerShape(12.dp))
+            .border(1.dp, MagColors.VeilLine, RoundedCornerShape(4.dp))
             .padding(12.dp)
             .onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyUp && (e.key == InputKey.Back || e.key == InputKey.Escape)) { onClose(); true }
@@ -186,7 +186,7 @@ fun DpadKeyboard(
 @Composable
 private fun KeyCap(label: String, spoken: String, wide: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     MagFocusSurface(
-        onClick = onClick, shape = RoundedCornerShape(6.dp), border = null, container = MagColors.overlay(0.10f),
+        onClick = onClick, shape = RoundedCornerShape(3.dp), border = null, container = MagColors.overlay(0.10f),
         modifier = modifier.width(if (wide) 104.dp else 44.dp).heightIn(min = 40.dp).semantics { contentDescription = spoken },
     ) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = MagColors.TextPrimary, maxLines = 1, modifier = Modifier.align(Alignment.Center))
@@ -209,7 +209,7 @@ internal fun DpadFieldBox(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(3.dp)
     MagFocusSurface(
         onClick = onOpen, shape = shape, border = null, focusedScale = 1f,
         container = if (focused || open) MagColors.S2 else MagColors.Veil,

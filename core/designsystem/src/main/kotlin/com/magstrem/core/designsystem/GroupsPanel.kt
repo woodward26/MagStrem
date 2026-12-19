@@ -109,7 +109,7 @@ fun GroupsPanel(
                                 }
                                 MagFocusSurface(
                                     onClick = { onPick(e) },
-                                    shape = RoundedCornerShape(8.dp), border = null, focusedScale = 1.02f,
+                                    shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
                                     container = if (e.selected) MagColors.overlay(0.08f) else Color.Transparent,
                                     modifier = Modifier.fillMaxWidth().height(38.dp).then(if (i == selectedIndex) Modifier.focusRequester(start) else Modifier),
                                 ) {

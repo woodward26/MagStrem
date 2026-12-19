@@ -35,7 +35,7 @@ fun ThemePreviewCard(tokens: ThemeTokens, modifier: Modifier = Modifier) {
     CompositionLocalProvider(LocalThemeTokens provides tokens) {
         val t = themeTokens()
         Column(
-            modifier.clip(RoundedCornerShape(12.dp)).background(t.background).border(1.dp, t.borderSubtle, RoundedCornerShape(12.dp)).padding(14.dp)
+            modifier.clip(RoundedCornerShape(4.dp)).background(t.background).border(1.dp, t.borderSubtle, RoundedCornerShape(4.dp)).padding(14.dp)
                 .semantics { contentDescription = "Preview of ${t.name}" },
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
@@ -43,7 +43,7 @@ fun ThemePreviewCard(tokens: ThemeTokens, modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 for (i in 0 until 3) {
                     val focused = i == 0
-                    val shape = RoundedCornerShape(8.dp)
+                    val shape = RoundedCornerShape(3.dp)
                     val fill = if (focused && t.focusStyle == FocusStyle.FILL) t.focusFill else t.surface
                     Box(
                         Modifier.width(if (focused) 86.dp else 78.dp).height(if (focused) 52.dp else 48.dp).clip(shape).background(fill)
@@ -58,7 +58,7 @@ fun ThemePreviewCard(tokens: ThemeTokens, modifier: Modifier = Modifier) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(t.liveBadge).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Box(Modifier.clip(RoundedCornerShape(2.dp)).background(t.liveBadge).padding(horizontal = 6.dp, vertical = 2.dp)) {
                     Text("LIVE", style = MagType.Badge, color = Color.White)
                 }
                 Text("Evening news · 18:00–19:00", style = MaterialTheme.typography.bodyMedium, color = t.textSecondary)
