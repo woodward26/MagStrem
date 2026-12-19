@@ -1919,28 +1919,9 @@ class ScreenshotTest {
 
     @Test fun `multiview picker - glass panel beside the windows, Left to the groups, Right to the channels, Left closes`() {
         seed()
-        waitFor("Live now", 20_000)
-        open("Live guide")
-        waitFor("Live TV", 20_000)
-        Thread.sleep(1200); compose.waitForIdle()
-        okFullScreen()
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live TV").fetchSemanticsNodes().isEmpty() }
-        Thread.sleep(4500); compose.waitForIdle()
-        press(Key.DirectionLeft)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("GROUPS").fetchSemanticsNodes().isNotEmpty() }
-        // The list opens with the cursor on the channel playing; on a busy machine that can take a moment after the
-        // list shows, so wait for a focused channel (one that takes a long press) rather than a fixed pause.
-        val focusedChannel = focusedChannelRow()
-        runCatching { compose.waitUntil(10_000) { compose.onAllNodes(focusedChannel).fetchSemanticsNodes().isNotEmpty() } }
-            .onFailure { throw AssertionError("the channel list should open on the channel playing; focus is on: ${focused()}", it) }
-        compose.waitForIdle()
-        // Hold OK on the channel: its actions; "Watch in MultiView".
-        compose.onAllNodes(focusedChannel).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        waitFor("Watch in MultiView", 5_000)
-        compose.onAllNodesWithText("Watch in MultiView").onFirst().requestFocus()
-        press(Key.DirectionCenter)
+        // From a channel's actions in the full-screen list, "Watch in MultiView".
+        enterMultiView()
         // (Robolectric's TV has no spare decoders: MultiView offers one window.) Hold OK on it: Change channel.
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("OK: sound", substring = true).fetchSemanticsNodes().isNotEmpty() }
         fun openPicker() {
             compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
             waitFor("Change channel", 5_000)
@@ -1979,6 +1960,30 @@ class ScreenshotTest {
         Thread.sleep(600); compose.waitForIdle()
         assertThat(compose.onAllNodesWithText("Add to MultiView").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("OK: sound", substring = true).fetchSemanticsNodes()).isNotEmpty()
+    }
+
+    @Test fun `multiview window menu - holding OK on a window opens its options and stays there, the held key never presses Change channel`() {
+        seed()
+        enterMultiView()
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(5_000) { focused().contains("OK: sound") }
+        // A held OK, as a remote sends it: the press, repeats while held (the long press opens the menu and moves the
+        // cursor onto its first button, which then receives the remaining repeats), and the release.
+        fun repeatDown(n: Int) = compose.onRoot().performKeyPress(androidx.compose.ui.input.key.KeyEvent(
+            android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER, n)))
+        compose.onRoot().performKeyInput { keyDown(Key.DirectionCenter) }
+        repeatDown(1)
+        compose.waitForIdle(); Thread.sleep(300); compose.waitForIdle()
+        for (n in 2..6) { repeatDown(n); compose.waitForIdle() }
+        compose.onRoot().performKeyInput { keyUp(Key.DirectionCenter) }
+        Thread.sleep(500); compose.waitForIdle()
+        check(shown("Sound from this window")) { "holding OK should open the window's options; focused ${focused()}" }
+        assertThat(shown("Add to MultiView")).isFalse()
+        check(focused().startsWith("Change channel")) { "the options open on Change channel, got ${focused()}" }
+        shot("32g-multiview-window-menu")
+        // A fresh OK then presses Change channel: the picker.
+        press(Key.DirectionCenter)
+        waitFor("Add to MultiView", 5_000)
     }
 
     @Test fun `multiview bar - Up from a top window opens Layout, Refresh and Exit, Layout keeps the cursor, Down and Back close the bar, not MultiView`() {
