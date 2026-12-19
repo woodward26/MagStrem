@@ -46,6 +46,8 @@ layout stays our own (the two panes, the sources list on the right); the hero on
   20+ failures because the settings, profiles and player modules' generated Hilt code had gone missing from the
   local build (not the code); regenerated, then one test of mine left "add-on links first" on for the tests after it
   (settings outlive each test), which is fixed.
+- Gate (GitHub workflow, run 135): success. Release APK versionCode 116 / 0.95.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream).
 
 ## 0.94.0 (2026-12-19): match centre in three columns, the game in the middle
 
