@@ -37,7 +37,7 @@ internal fun MetaChips(m: MediaItem, modifier: Modifier = Modifier, withRuntime:
 
 @Composable
 private fun GlassChip(text: String, tonal: Boolean = false) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(3.dp)
     Text(
         text, maxLines = 1,
         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),

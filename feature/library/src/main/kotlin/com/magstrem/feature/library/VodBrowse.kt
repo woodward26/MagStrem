@@ -463,13 +463,13 @@ private fun BrowseCard(item: MediaItem, rowHasFocus: State<Boolean>, modifier: M
     LaunchedEffect(isFocused.value) { if (isFocused.value) onFocused() }
     Column(modifier.width(112.dp).graphicsLayer { alpha = if (rowHasFocus.value && !isFocused.value) 0.75f else 1f }) {
         MagFocusSurface(
-            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(12.dp),
+            onClick = onClick, interactionSource = source, focusedScale = FocusSpec.SELECTED_SCALE, shape = RoundedCornerShape(4.dp),
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).semantics { contentDescription = item.title },
         ) {
             Box(Modifier.fillMaxSize().background(MagColors.SurfaceRaised)) {
                 if (item.posterUrl != null) AsyncImage(model = com.magstrem.core.designsystem.rememberPosterModel(item.posterUrl, item.posterRef()), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Text(item.title, Modifier.align(Alignment.Center).padding(8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(6.dp).background(MagColors.scrim(0.8f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
+                item.quality?.takeIf { it.uhd }?.let { Tag("4K", Modifier.align(Alignment.TopEnd).padding(6.dp).background(MagColors.scrim(0.8f), RoundedCornerShape(2.dp)).padding(horizontal = 4.dp, vertical = 1.dp), color = Color.White) }
                 item.serverRating?.takeIf { it > 0 }?.let { com.magstrem.core.designsystem.RatingBadge(it, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
                 item.progress?.takeIf { !it.completed && it.fraction > 0f }?.let { p ->
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).drawBehind {

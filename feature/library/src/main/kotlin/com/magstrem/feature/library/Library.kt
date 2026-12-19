@@ -587,7 +587,7 @@ private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: (
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     MagFocusSurface(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(22.dp), border = null,
+        onClick = onClick, modifier = Modifier.fillMaxWidth(), focusedScale = 1.02f, shape = RoundedCornerShape(6.dp), border = null,
         container = if (selected) MagColors.Sky.copy(alpha = 0.18f) else Color.Transparent, interactionSource = source,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (subtitle != null) 7.dp else 9.dp)) {
@@ -601,7 +601,7 @@ private fun Pick(title: String, subtitle: String?, selected: Boolean, onClick: (
 }
 
 /** The glass panels of the Movies and TV Shows tabs (the player's glass), a little lighter so the artwork reads through. */
-private val LibraryGlassShape = RoundedCornerShape(22.dp)
+private val LibraryGlassShape = RoundedCornerShape(6.dp)
 private val LibraryGlass get() = MagColors.Glass.copy(alpha = 0.78f)
 
 /** How long typing pauses before a search goes out. */
