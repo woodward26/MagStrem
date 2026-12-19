@@ -295,9 +295,9 @@ class StremioAddonClient(
      * `series`/`tt0903747:1:2` for an episode). Torrent and other link kinds are left out. Empty when the
      * add-on does not provide streams for the id. Subtitles are this add-on's own for each stream.
      */
-    fun streams(type: String, id: String): List<AddonStream> {
+    fun streams(type: String, id: String, timeoutMs: Long = 0): List<AddonStream> {
         if (!manifest.provides("stream", type, id)) return emptyList()
-        return get(resourcePath("stream", type, id)).arr("streams").mapNotNull { it as? JsonObject }.mapNotNull { s ->
+        return get(resourcePath("stream", type, id), timeoutMs).arr("streams").mapNotNull { it as? JsonObject }.mapNotNull { s ->
             // Every kind is classified: direct links play, torrents and web pages are offered with what they need,
             // YouTube ids and unknown kinds are left out. A torrent keeps its hash (validated, never printed) and which
             // file the add-on meant, for the viewer's debrid service.
@@ -369,9 +369,11 @@ class StremioAddonClient(
         return "$base/$resource/${enc(type)}/${enc(id)}$extraPart.json"
     }
 
-    internal fun get(url: String): JsonObject {
+    /** GETs [url] as JSON; with [timeoutMs] above 0 the whole call (connect, wait, read) is abandoned after that long. */
+    internal fun get(url: String, timeoutMs: Long = 0): JsonObject {
         val req = Request.Builder().url(url).header("Accept", "application/json").build()
-        val r = try { http.newCall(req).execute() } catch (e: IOException) {
+        val call = http.newCall(req).apply { if (timeoutMs > 0) timeout().timeout(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val r = try { call.execute() } catch (e: IOException) {
             throw MediaServerException("Add-on unreachable: ${e.javaClass.simpleName}", MediaServerException.Kind.UNREACHABLE, e)
         }
         r.use {
