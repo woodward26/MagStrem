@@ -7,6 +7,30 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.91.2 (2026-12-19): adding a TMDB key no longer opens the side menu
+
+From the owner: in Settings → API keys & scrobbling, OK on "Add the TMDB key from your phone" opened the side menu
+straight away (TV remote, OK button) instead of the key screen.
+
+- **Cause:** the line pressed goes away with the API keys screen, and the key screen did not take the remote itself.
+  For a moment nothing had focus, and whatever picked it up next decided where the cursor went; on the owner's TV
+  that was the side menu, which opens whenever it has focus. Stepping through the screen change frame by frame in
+  the test suite showed two frames with nothing focused; there the app's own recovery put the cursor on the key
+  screen, which is why the earlier tests never saw the menu.
+- **Fix:** the key screen puts the cursor on its first choice (Phone, or Edit when a key is already saved) as it
+  arrives, so focus moves straight from the line to the new screen. It does the same when the saved-key buttons
+  replace the entry choices or the other way round. The same key screen opens from first-run setup, the Movies and
+  TV Shows invitation, and the add-on and poster-server settings, so those get the fix too.
+- Not tested on a TV. Other screens opened from a list rely on the same recovery for their first focus; none other
+  was reported, and they are unchanged here.
+- Tests: new app tests: OK on the add-key line, step by step, never leaves nothing focused and the menu never takes
+  focus (fails without the fix: frames 19 and 20 had nothing focused); the same line with a key saved lands on Edit;
+  OK on the "API key (v3)" field opens the keyboard with a key focused; OK on TMDB API key in first-run setup and on
+  Add TMDB key in Movies land on Phone with the menu shut.
+- Gate (local): app tests for API keys, first-run setup and the Movies invitation 9/9; `:feature:settings` 7/7;
+  `:core:common:test --rerun` 34/34 (security and design guards); lint settings no new issues. The full app suite
+  was not re-run for this change (one screen; the tests above cover every way into it).
+
 ## 0.91.1 (2026-12-19): bigger team logos in the sports hub
 
 From the owner: in the sports hub, make the team logos bigger.
