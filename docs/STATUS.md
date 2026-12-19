@@ -48,6 +48,11 @@ match centre should play the game in a corner, on the best of the broadcasts, wi
   returns to the window; Back with the bar closed still leaves MultiView. The bar shows by itself for 6 s when
   MultiView opens, and a focused top-row window says "Up: layout, refresh, exit". Side-by-side windows sit mid-screen,
   so "top row" means the highest windows on screen, not only those at the very top.
+- **Holding OK on a window went straight to Change channel** (owner): the long press opened the window's options and
+  moved the cursor onto their first button, Change channel, while OK was still held; the remote's repeated presses and
+  the release then pressed it. Now, after a long press, OK is ignored until it is let go, so the options stay open
+  (Change channel, Refresh, Make main window, Sound from this window, Close window). This applies only when OK is
+  really held: a long press from an accessibility service sends no key and is not affected.
 - Not tested on a TV.
 - Tests: `AddonAnswerTest` (5: links, none, 404, HTTP 500 and bad replies without the address in the text, a slow
   add-on dropped at its limit); a `SourceGroups` test for the add-on link Play picks; screenshot tests for the TMDB
@@ -56,7 +61,9 @@ match centre should play the game in a corner, on the best of the broadcasts, wi
   tunes in, six themes) and the match centre (the window plays the best channel, Other channels plays BBC One in it,
   OK on the best broadcast and again goes full screen, Back keeps it, six themes), and MultiView's bar (hint on the
   window, Up opens it on Layout, OK changes the layout with the cursor kept, Down and Back close it without leaving,
-  Menu opens it, six themes). The Fix channel test now steps Left from the window to the buttons.
+  Menu opens it, six themes), and holding OK on a window as a remote does (press, repeats, release): the options open
+  on Change channel and stay; the next OK opens the picker. The test failed before the fix (the held key opened the
+  picker). The Fix channel test now steps Left from the window to the buttons.
 - Seen in tests, not fixed: opening the full-screen channel list with Left sometimes leaves the cursor on the player
   instead of the channel playing (about half the runs of the MultiView setup on this machine). The test setup now
   closes and reopens the list when that happens. Whether it happens on a TV is unknown.
@@ -65,8 +72,9 @@ match centre should play the game in a corner, on the best of the broadcasts, wi
   it now saves a screenshot and the requests if it fails); `SpoilerFreeTest` 1/1; `FanViewTest` 6/6; `:core:data`
   211/211; `:data:addons` 7/7; `:feature:details` 10/10; `:feature:search` 3/3; `:core:designsystem` 39/39;
   `:core:common:test --rerun` 34/34; lint core/data, details, search, sports 0 errors (two older warnings). MultiView
-  screenshot tests 4/4 (picker, bar, films, add-on link first); `:feature:livetv` 44/44; lint livetv 0 errors, nothing
-  in MultiView.kt. The full app suite was not re-run.
+  screenshot tests 4/4 before the hold-OK fix (picker, bar, films, add-on link first); `:feature:livetv` 44/44; lint livetv 0 errors, nothing
+  in MultiView.kt; after the hold-OK fix, MultiView screenshot tests 5/5 and the picker test again on the shared
+  setup. The full app suite was not re-run.
 
 ## 0.91.3 (2026-12-19): team logos big, with nothing behind them
 
