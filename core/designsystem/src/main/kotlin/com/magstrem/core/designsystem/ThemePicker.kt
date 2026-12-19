@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.magstrem.core.model.metaLine
 
 /**
  * A small mock of the interface drawn with [tokens] only: background, cards (one focused), guide text, progress
@@ -59,9 +60,9 @@ fun ThemePreviewCard(tokens: ThemeTokens, modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clip(RoundedCornerShape(2.dp)).background(t.liveBadge).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    Text("LIVE", style = MagType.Badge, color = Color.White)
+                    Text("Live", style = MagType.Badge, color = Color.White)
                 }
-                Text("Evening news · 18:00–19:00", style = MaterialTheme.typography.bodyMedium, color = t.textSecondary)
+                Text("Evening news\u200318:00–19:00", style = MaterialTheme.typography.bodyMedium, color = t.textSecondary)
             }
             Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(t.overlay.copy(alpha = 0.15f))) {
                 Box(Modifier.fillMaxWidth(0.6f).height(4.dp).background(t.primary))
@@ -95,6 +96,6 @@ fun AccentGrid(selected: Long?, onPick: (Long) -> Unit, modifier: Modifier = Mod
             }
         }
         val label = selected?.let { "#%06X".format(it) } ?: "Theme colour"
-        Text(listOfNotNull(label, note).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+        Text(listOfNotNull(label, note).metaLine(), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
     }
 }

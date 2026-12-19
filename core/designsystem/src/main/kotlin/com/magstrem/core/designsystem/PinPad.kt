@@ -97,7 +97,7 @@ fun PinPad(
                 }
             }
             Text(
-                error ?: if (entered.length >= minLength) "OK to confirm · Back to undo a press" else "Back to undo a press, or to cancel",
+                error ?: if (entered.length >= minLength) "OK to confirm. Back to undo a press" else "Back to undo a press, or to cancel",
                 style = MaterialTheme.typography.bodyMedium, color = if (error != null) MagColors.Live else MagColors.Mute, textAlign = TextAlign.Center,
             )
         }

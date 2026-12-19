@@ -91,6 +91,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.magstrem.core.model.metaLine
 
 /** Noir keeps every corner nearly square: buttons and chips are crisp slabs, not pills. */
 val PillShape = RoundedCornerShape(2.dp)
@@ -262,38 +263,39 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, note: String? = nu
  */
 fun Modifier.readsAs(words: String): Modifier = clearAndSetSemantics { text = androidx.compose.ui.text.AnnotatedString(words) }
 
-/** Screen header: monospace kicker plus a big condensed title whose [accent] part is amber ("SPORTS **HUB**"). */
+/**
+ * Screen header: a big condensed title in one colour, and under it an optional [caption] with the facts the screen
+ * is about ("8 live of 36 games"). Nothing sits above the title: a line of small type that only names what comes
+ * next adds nothing, and the facts read better after the name than before it.
+ */
 @Composable
-fun ScreenHeader(title: String, modifier: Modifier = Modifier, accent: String? = null, kicker: String? = null) {
+fun ScreenHeader(title: String, modifier: Modifier = Modifier, caption: String? = null) {
     Column(modifier) {
-        if (kicker != null) Tag(kicker)
-        Row {
-            Text(title, style = MagType.ScreenTitle, color = MagColors.Text)
-            if (accent != null) Text((if (title.isEmpty()) "" else " ") + accent, style = MagType.ScreenTitle, color = MagColors.Sky)
-        }
+        Text(title, style = MagType.ScreenTitle, color = MagColors.Text)
+        if (caption != null) Text(caption, style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Small monospace uppercase label. */
+/** Small label in the body face: sentence case, untracked, shown as written. */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MagColors.TextSecondary) {
-    Text(text.uppercase(), style = MagType.Tag, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MagType.Tag, color = color, modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Red LIVE badge with a steady dot (no endless pulse: several of these share a screen while a channel plays). */
+/** Red live badge with a steady dot (no endless pulse: several of these share a screen while a channel plays). */
 @Composable
-fun LiveBadge(modifier: Modifier = Modifier, text: String = "LIVE") {
+fun LiveBadge(modifier: Modifier = Modifier, text: String = "Live") {
     Row(
         modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Live).padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(Modifier.size(4.dp).clip(CircleShape).background(Color.White))
-        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 12.sp), color = Color.White)
+        Text(text, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 12.sp), color = Color.White)
     }
 }
 
-/** Translucent status pill ("● 3 playlists · 1,284 ch", the clock). */
+/** Translucent status pill ("● 3 playlists  1,284 ch", the clock). */
 @Composable
 fun StatusPill(text: String, modifier: Modifier = Modifier, dot: Color? = null) {
     Row(
@@ -377,12 +379,12 @@ fun Badge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.
     )
 }
 
-/** Outlined monospace badge ("HD", "5.1", "CATCH-UP" in amber, "LIVE SPORT" in red). */
+/** Outlined badge, shown as written ("HD", "5.1", "Catch-up" in the accent). */
 @Composable
 fun OutlineBadge(text: String, modifier: Modifier = Modifier, color: Color = MagColors.TextOnArt, large: Boolean = false) {
     val shape = RoundedCornerShape(3.dp)
     Text(
-        text.uppercase(), style = if (large) MagType.Badge.copy(fontSize = 13.sp) else MagType.Badge, color = color, maxLines = 1,
+        text, style = if (large) MagType.Badge.copy(fontSize = 13.sp) else MagType.Badge, color = color, maxLines = 1,
         modifier = modifier.border(1.dp, if (color == MagColors.TextOnArt) MagColors.overlay(0.3f) else color, shape)
             .padding(horizontal = if (large) 9.dp else 6.dp, vertical = if (large) 4.dp else 2.dp),
     )
@@ -407,10 +409,10 @@ fun StreamBadges(
     }
 }
 
-/** Source label on artwork ("XTREAM", "STREMIO"). */
+/** Source label on artwork ("Xtream", "Plex"), shown as written. */
 @Composable
 fun SourceBadge(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = MagType.Badge.copy(fontSize = 12.sp, letterSpacing = 0.08.sp), color = Color.White, maxLines = 1,
+    Text(text, style = MagType.Badge.copy(fontSize = 12.sp), color = Color.White, maxLines = 1,
         modifier = modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.scrim(0.67f)).padding(horizontal = 4.5.dp, vertical = 1.5.dp))
 }
 
@@ -491,7 +493,7 @@ fun MagButton(
             if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 14.dp else 17.dp))
             Text(
                 text.uppercase(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MagType.Section.copy(fontSize = if (compact) 15.sp else 17.sp, lineHeight = 18.sp, letterSpacing = 0.07.em, fontWeight = FontWeight.Bold),
+                style = MagType.Section.copy(fontSize = if (compact) 15.sp else 17.sp, lineHeight = 18.sp, letterSpacing = 0.03.em, fontWeight = FontWeight.Bold),
                 color = if (enabled) MagColors.TextPrimary else MagColors.Mute, modifier = Modifier.readsAs(text),
             )
         }
@@ -571,7 +573,7 @@ fun WideCard(
                     TeamCrest(crests.second.abbreviation, crests.second.logoUrl, size = 64.dp, neutral = true)
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium, color = if (LocalMagFocused.current) MagColors.FocusText else MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val details = listOfNotNull(source, subtitle).joinToString(" · ").ifEmpty { null }
+                val details = listOfNotNull(source, subtitle).metaLine().ifEmpty { null }
                 if (live || details != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (live) LiveBadge()
                     if (details != null) Text(details, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp), color = if (LocalMagFocused.current) MagColors.FocusMute else MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)

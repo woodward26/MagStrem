@@ -54,7 +54,7 @@ class FrameDropCounter(private val refreshPeriodNanos: Long) {
 
     fun summary(): String =
         if (frames == 0) "UI frames: waiting"
-        else "UI frames $frames · missed $missed (%.1f%%) · hitches $pauses · worst $worstMs ms".format(missed * 100.0 / (frames + missed))
+        else "UI frames $frames\u2003missed $missed (%.1f%%)\u2003hitches $pauses\u2003worst $worstMs ms".format(missed * 100.0 / (frames + missed))
 
     private companion object { const val PAUSE_FRAMES = 3 }
 }

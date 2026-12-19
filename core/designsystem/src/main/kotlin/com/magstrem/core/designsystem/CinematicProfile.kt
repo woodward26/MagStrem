@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.magstrem.core.model.metaLine
 
 /** What the hero shows: a title, a line under it, a backdrop, and a portrait or a logo. Missing parts are left out. */
 data class ProfileHero(
@@ -220,7 +221,7 @@ fun ProfileTextCard(title: String, text: String, expanded: Boolean, onToggle: ()
 @Composable
 fun LibraryAvailabilityBadge(copies: Int, modifier: Modifier = Modifier) {
     Text(
-        if (copies > 1) "IN LIBRARY ×$copies" else "IN LIBRARY", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+        if (copies > 1) "In library ×$copies" else "In library", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
         color = MagColors.Night,
         modifier = modifier.clip(RoundedCornerShape(3.dp)).background(MagColors.Success).padding(horizontal = 7.dp, vertical = 3.dp),
     )
@@ -267,7 +268,7 @@ fun MediaListRow(title: String, posterUrl: String?, onClick: () -> Unit, modifie
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                listOfNotNull(meta, role).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                listOfNotNull(meta, role).takeIf { it.isNotEmpty() }?.let { Text(it.metaLine(), style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             if (libraryCopies > 0) LibraryAvailabilityBadge(libraryCopies)
             rating?.let { Text("★ %.1f".format(it), style = MaterialTheme.typography.titleSmall, color = MagColors.TextPrimary) }

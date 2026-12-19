@@ -124,7 +124,7 @@ fun ScoreTicker(items: List<TickerItem>, modifier: Modifier = Modifier, label: S
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            label.uppercase(), style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
+            label, style = MagType.Tag.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.OnSky, maxLines = 1,
             // Across the screen it starts inside the TV's title-safe margin, so overscan never cuts the label; a corner
             // box is already placed inside it.
             modifier = Modifier.padding(start = if (corner) 8.dp else Spacing.SafeHorizontal, end = 4.dp).clip(RoundedCornerShape(3.dp)).background(MagColors.Sky).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -159,17 +159,17 @@ private fun TickerEntry(item: TickerItem) {
                     // See-through, red text could sink into the picture behind: LIVE becomes a solid red badge.
                     TickerItem.State.LIVE -> if (clear) {
                         Text(
-                            "LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text,
+                            "Live", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text,
                             modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(MagColors.Live).padding(horizontal = 4.dp),
                         )
                         Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = quiet, maxLines = 1)
                     } else {
                         Box(Modifier.size(6.dp).clip(CircleShape).background(MagColors.Live))
-                        Text("LIVE", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
+                        Text("Live", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Live)
                         Text(item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"), color = MagColors.Mute, maxLines = 1)
                     }
                     // "F/OT" would tell how close it was.
-                    TickerItem.State.FINAL -> Text(if (hide) "FINAL" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = quiet)
+                    TickerItem.State.FINAL -> Text(if (hide) "Final" else item.detail, style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = quiet)
                     TickerItem.State.UPCOMING -> Text(
                         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.startMillis)),
                         style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = if (clear) quiet else MagColors.Sky,
@@ -178,7 +178,7 @@ private fun TickerEntry(item: TickerItem) {
             }
             is TickerItem.Headline -> {
                 Icon(MagIcons.News, contentDescription = null, tint = quiet, modifier = Modifier.size(14.dp))
-                Text("NEWS", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text)
+                Text("News", style = MagType.Badge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MagColors.Text)
                 Text(item.text, style = MagType.Badge.copy(fontSize = 12.sp, letterSpacing = 0.sp), color = MagColors.Text, maxLines = 1)
             }
         }

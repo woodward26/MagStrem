@@ -186,11 +186,14 @@ object TypeScale {
 
 /** Extra text styles the Material type scale has no slot for. */
 object MagType {
-    /** Small uppercase kicker ("PREMIER LEAGUE · 74'"). */
-    private val baseTag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.08.em, fontFeatureSettings = TNUM)
+    /**
+     * Small label ("Premier League", "Sources"): the body face a step smaller, in sentence case and untracked.
+     * Capitals with wide letter spacing are kept for the wordmark and the condensed display face only.
+     */
+    private val baseTag = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp, fontFeatureSettings = TNUM)
     private val baseHero = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 58.sp, lineHeight = 60.sp, letterSpacing = 0.005.em)
     private val baseScreenTitle = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 42.sp, lineHeight = 46.sp, letterSpacing = 0.01.em)
-    private val baseSection = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 24.sp, letterSpacing = 0.04.em)
+    private val baseSection = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 24.sp, letterSpacing = 0.03.em)
     private val baseScore = TextStyle(fontFamily = MagFonts.Display, fontWeight = FontWeight.Bold, fontSize = 26.sp, fontFeatureSettings = TNUM)
     /** Never below 12 sp, whatever a size setting multiplies it by. */
     fun atLeast(size: androidx.compose.ui.unit.TextUnit, min: androidx.compose.ui.unit.TextUnit = MIN_TEXT): androidx.compose.ui.unit.TextUnit =
@@ -199,7 +202,7 @@ object MagType {
     /** The smallest text anywhere (badges, tags, metadata). */
     val MIN_TEXT = 12.sp
 
-    private val baseBadge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.04.em, fontFeatureSettings = TNUM)
+    private val baseBadge = TextStyle(fontFamily = MagFonts.Body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, fontFeatureSettings = TNUM)
 
     // Scaled by the viewer's text size (Settings → Appearance & themes); never below the 12 sp floor.
     val Tag: TextStyle get() = TypeScale.apply(baseTag)
