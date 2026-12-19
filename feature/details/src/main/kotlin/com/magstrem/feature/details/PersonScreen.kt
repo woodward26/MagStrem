@@ -302,7 +302,7 @@ private fun LazyGridScope.filmography(
 
 private fun LazyGridScope.photos(p: PersonProfile, onPhoto: (String) -> Unit) {
     items(p.images, key = { "photo:$it" }, contentType = { "photo" }) { url ->
-        MagFocusSurface(onClick = { onPhoto(url) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        MagFocusSurface(onClick = { onPhoto(url) }, shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             AsyncImage(model = url, contentDescription = "Photo of ${p.name}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
     }
@@ -350,7 +350,7 @@ internal fun ShareDialog(name: String, url: String, onDismiss: () -> Unit) {
         GlassPanel(Modifier.width(420.dp), padding = androidx.compose.foundation.layout.PaddingValues(24.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Share $name", style = MaterialTheme.typography.titleLarge, color = MagColors.Text)
-                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(14.dp)) { QrCode(url, Modifier.size(220.dp)) }
+                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White).padding(14.dp)) { QrCode(url, Modifier.size(220.dp)) }
                 Text("Scan with a phone to open this page on TMDB.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 Text(url, style = MaterialTheme.typography.labelMedium, color = MagColors.Mute)
                 MagButton("Close", onDismiss, Modifier.focusRequester(close))
