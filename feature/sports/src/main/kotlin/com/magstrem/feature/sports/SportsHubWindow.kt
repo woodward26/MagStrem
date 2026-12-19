@@ -45,6 +45,7 @@ import com.magstrem.core.model.Fixture
 import com.magstrem.core.model.Sport
 import com.magstrem.core.model.Team
 import com.magstrem.core.model.TeamLine
+import com.magstrem.core.model.metaLine
 
 /**
  * The game window: the featured game playing on one of the viewer's channels. OK opens it full screen (the running
@@ -80,7 +81,7 @@ internal fun GameWindow(
                     channel?.let { Text(it.channelName, style = MaterialTheme.typography.titleLarge, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     game?.let { g ->
                         Text(
-                            "${g.away.name} at ${g.home.name} · ${g.statusDetail ?: g.statusText()}",
+                            "${g.away.name} at ${g.home.name}\u2003${g.statusDetail ?: g.statusText()}",
                             style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -127,7 +128,7 @@ internal fun GameScoreboard(game: Fixture, channel: ChannelSuggestion?, onClick:
             BoardLine(game.away, game.awayLine, game.awayScore, columns, started, leads = started && game.awayScore!! > game.homeScore!!, ranked)
             BoardLine(game.home, game.homeLine, game.homeScore, columns, started, leads = started && game.homeScore!! > game.awayScore!!, ranked)
             Text(
-                listOfNotNull(game.league.name, game.statusDetail ?: game.statusText(), channel?.channelName).joinToString("  ·  "),
+                listOfNotNull(game.league.name, game.statusDetail ?: game.statusText(), channel?.channelName).metaLine(),
                 style = MaterialTheme.typography.titleMedium, color = MagColors.Sky, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 12.dp),
             )
@@ -194,7 +195,7 @@ internal fun SameGameChannels(
                         Column(Modifier.weight(1f)) {
                             Text(c.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                if (playing) "Playing above" else "${c.channelNumber}" + if (c.fromGuide) " · in your guide" else " · listed broadcaster",
+                                if (playing) "Playing above" else "${c.channelNumber}" + if (c.fromGuide) "\u2003in your guide" else "\u2003listed broadcaster",
                                 style = MaterialTheme.typography.bodySmall, color = if (playing) MagColors.Sky else MagColors.TextSecondary, maxLines = 1,
                             )
                         }

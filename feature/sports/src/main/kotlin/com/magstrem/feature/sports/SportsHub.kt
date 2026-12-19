@@ -176,14 +176,14 @@ fun SportsHubScreen(
 
     AmbientBackground {
         Column(Modifier.fillMaxSize().padding(start = Spacing.ContentStart, top = Spacing.SafeVertical, end = Spacing.SafeHorizontal)) {
-            val day = if (s.date == LocalDate.now()) "Today · " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
-            ScreenHeader("Sports", accent = "Hub", kicker = "$day · ${s.liveCount} live · ${s.fixtures.size} games")
+            val day = if (s.date == LocalDate.now()) "Today, " + s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) else s.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+            ScreenHeader("Sports Hub", caption = com.magstrem.core.model.MetaLine.of(day, "${s.fixtures.size} games", "${s.liveCount} live"))
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(vertical = 4.dp)) }
             // While the guide downloads, games may not have their channels yet: say so instead of showing none.
             s.guideStatus?.let { status ->
                 Row(Modifier.padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LoadingSpinner(size = 16.dp)
-                    Text("Updating the TV guide to find the channels showing these games · $status", style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky, maxLines = 1)
+                    Text("Updating the TV guide to find the channels showing these games: $status", style = MaterialTheme.typography.bodyMedium, color = MagColors.Sky, maxLines = 1)
                 }
             }
             val chips: @Composable () -> Unit = {
@@ -249,7 +249,7 @@ fun SportsHubScreen(
                     if (s.visible.isEmpty()) item(key = "none") { StateMessage("No games", s.error ?: "Nothing scheduled for this filter on this day.") }
                     if (s.liveNow.isNotEmpty()) item(key = "live") {
                         GameRow(
-                            "Live now", "${s.liveNow.size} in progress · ${s.startingSoon} starting soon", s.liveNow, s, featured?.id,
+                            "Live now", "${s.liveNow.size} in progress, ${s.startingSoon} starting soon", s.liveNow, s, featured?.id,
                             onChoose = { f -> if (s.channels[f.id].isNullOrEmpty()) onOpenFixture(f.id) else viewModel.choose(f) },
                             onHold = { f -> onOpenFixture(f.id) },
                             firstFocus = if (featured == null) first else null,
@@ -291,7 +291,7 @@ private fun GameRow(
     Column {
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(bottom = 6.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
-            count?.let { Text("   ${it.uppercase()}", style = MagType.Tag, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 3.dp)) }
+            count?.let { Text("   $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary, modifier = Modifier.padding(bottom = 2.dp)) }
         }
         // Room on every side for the focused card to grow without being cut by the row.
         androidx.compose.foundation.lazy.LazyRow(Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -302,15 +302,15 @@ private fun GameRow(
                     fixture = f,
                     // Channels from the viewer's guide; otherwise what the sports data says, marked as such.
                     footer = when {
-                        ch != null -> ch.channelName + (if (chs.size > 1) " +${chs.size - 1}" else "") + (if (!ch.fromGuide) " · listed broadcaster" else "")
-                        f.broadcasts.isNotEmpty() -> f.broadcasts.first().name + " · not found in your guide"
+                        ch != null -> ch.channelName + (if (chs.size > 1) " +${chs.size - 1}" else "") + (if (!ch.fromGuide) " (listed broadcaster)" else "")
+                        f.broadcasts.isNotEmpty() -> f.broadcasts.first().name + ", not found in your guide"
                         else -> f.venue
                     },
                     action = when {
                         f.id == featuredId && ch != null -> "In the window"
                         f.isLiveNow && ch != null -> "OK: watch here"
                         f.isLiveNow -> "Stats"
-                        f.status == MatchStatus.FINISHED -> "Final · Stats"
+                        f.status == MatchStatus.FINISHED -> "Final: stats"
                         f.id in s.reminders -> "Reminder set"
                         else -> "Hold OK: remind"
                     },
@@ -416,7 +416,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                     val events = d.events.filter { it.kind != EventKind.PERIOD }
                     if (events.isEmpty()) Text(d.downAndDistance ?: "No events yet.", style = MaterialTheme.typography.bodyMedium, color = MagColors.Mute)
                     (if (f.isLiveNow) events.takeLast(11).reversed() else events.take(11)).forEach { EventLine(it, f) }
-                    d.downAndDistance?.let { dd -> Text(listOfNotNull(d.ballPossession, dd).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(top = 6.dp)) }
+                    d.downAndDistance?.let { dd -> Text(com.magstrem.core.model.MetaLine.of(d.ballPossession, dd), style = MaterialTheme.typography.bodyMedium, color = MagColors.Amber, modifier = Modifier.padding(top = 6.dp)) }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     // Where the viewer can watch it: their own channels, the strongest evidence first. During the
@@ -570,7 +570,7 @@ private fun Broadcast(b: com.magstrem.core.model.ChannelSuggestion, live: Boolea
             Column(Modifier.weight(1f)) {
                 Text(b.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (inWindow) (if (LocalMagFocused.current) "In the window · OK: full screen" else "In the window") else b.reason,
+                    if (inWindow) (if (LocalMagFocused.current) "In the window. OK: full screen" else "In the window") else b.reason,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = if (inWindow) MagColors.Sky else MagColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -609,7 +609,7 @@ private fun ScoreHeader(d: FixtureDetail) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (f.isLiveNow) LiveBadge()
-            Tag(listOfNotNull(f.league.name, f.round, if (f.isLiveNow) f.statusText() else if (f.status == MatchStatus.FINISHED) "Full time" else f.kickoffText()).joinToString(" · "))
+            Tag(com.magstrem.core.model.MetaLine.of(f.league.name, f.round, if (f.isLiveNow) f.statusText() else if (f.status == MatchStatus.FINISHED) "Full time" else f.kickoffText()))
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -638,14 +638,14 @@ private fun EventLine(e: MatchEvent, f: Fixture) {
         EventKind.SUBSTITUTION -> "⇄"
         EventKind.SCORE -> "●"
         EventKind.PENALTY -> "⚑"
-        else -> "·"
+        else -> ""
     }
     val label = when (e.kind) {
         EventKind.GOAL -> "Goal " + (e.player ?: "")
         EventKind.PENALTY_GOAL -> "Penalty " + (e.player ?: "")
         EventKind.OWN_GOAL -> "Own goal " + (e.player ?: "")
-        EventKind.YELLOW_CARD -> "Yellow card · " + (e.player ?: e.text)
-        EventKind.RED_CARD -> "Red card · " + (e.player ?: e.text)
+        EventKind.YELLOW_CARD -> "Yellow card: " + (e.player ?: e.text)
+        EventKind.RED_CARD -> "Red card: " + (e.player ?: e.text)
         EventKind.SUBSTITUTION -> e.player ?: e.text
         else -> e.text
     }.trim()

@@ -83,7 +83,7 @@ fun NavGraphBuilder.sportsScreens(
 private val timeFmt: DateFormat get() = DateFormat.getTimeInstance(DateFormat.SHORT)
 
 fun statusLabel(f: Fixture): String = when (f.status) {
-    MatchStatus.LIVE -> f.clock ?: "LIVE"
+    MatchStatus.LIVE -> f.clock ?: "Live"
     MatchStatus.HALFTIME -> "HT"
     MatchStatus.FINISHED -> "FT"
     MatchStatus.POSTPONED -> "Postponed"
