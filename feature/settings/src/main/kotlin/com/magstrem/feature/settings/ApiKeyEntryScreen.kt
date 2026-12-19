@@ -16,8 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.magstrem.core.designsystem.requestWhenReady
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -197,6 +201,11 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
         if (s.mode == EntryMode.PASTE) viewModel.clipboard(context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString())
     }
     LaunchedEffect(s.revealUntil) { if (s.revealUntil > 0) { delay((s.revealUntil - System.currentTimeMillis()).coerceAtLeast(0)); viewModel.hide() } }
+    // The screen takes the remote itself as it arrives: the line that opened it goes away with the old screen, and
+    // focus left with nowhere to be was picked up by the side menu on a TV (the menu slid open on OK). Again when the
+    // saved-key buttons replace the entry choices, or the other way round, since the focused one goes with them.
+    val first = remember { FocusRequester() }
+    LaunchedEffect(s.showSaved) { first.requestWhenReady() }
     val w = Modifier.width(760.dp)
     AmbientBackground {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -205,13 +214,13 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
             if (s.showSaved) {
                 Text("••••••••••  saved", style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MagButton("Edit", viewModel::edit)
+                    MagButton("Edit", viewModel::edit, Modifier.focusRequester(first))
                     MagButton(if (s.confirmRemove) "Press again to remove" else "Remove", viewModel::remove)
                     MagButton("Done", onSaved)
                 }
             } else {
                 Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryMode.entries.forEach { m -> MagChip(m.label, s.mode == m, onClick = { viewModel.setMode(m) }) }
+                    EntryMode.entries.forEach { m -> MagChip(m.label, s.mode == m, onClick = { viewModel.setMode(m) }, modifier = if (s.mode == m) Modifier.focusRequester(first) else Modifier) }
                 }
                 when (s.mode) {
                     EntryMode.QR -> {
