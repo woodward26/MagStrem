@@ -228,6 +228,7 @@ fun DetailsScreen(
                                         else playTarget?.let(viewModel::showSources)
                                     },
                                     onChannel = { channelPanel = SeriesChannelPanel() },
+                                    onPlaySource = { src -> playSource(item, src) },
                                     onTrailer = {
                                         val t = s.trailer ?: s.trailers.firstOrNull()
                                         when {
@@ -259,7 +260,7 @@ fun DetailsScreen(
                     if (item.type == MediaType.SERIES) EpisodesPane(s, viewModel, onPlay = { onPlay(it, false) }, onSources = viewModel::showSources)
                     else SourcesPane(
                         s.sources, sourcesFocus, onPick = { playSource(item, it) }, onlyPlayable = s.onlyPlayable, onTogglePlayable = viewModel::toggleOnlyPlayable, links = s.links,
-                        check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck, debridSet = s.debridSet, addonNote = s.addonNote,
+                        check = s.check, onTest = viewModel::testSource, onCloseInfo = viewModel::clearCheck, debridSet = s.debridSet, addonNote = s.addonNote, addonReport = s.addonReport,
                     )
                 }
             }
@@ -389,6 +390,7 @@ private fun Header(
     onSources: () -> Unit,
     onTrailer: () -> Unit = {},
     onChannel: (() -> Unit)? = null,
+    onPlaySource: (VodSource) -> Unit = {},
 ) {
     val d = s.details
     Column(Modifier.padding(top = 14.dp)) {
@@ -431,8 +433,17 @@ private fun Header(
                     item.type == MediaType.SERIES -> "Play " + target.displayTitle.substringBefore(" · ")
                     else -> "Play"
                 }
-                // Only add-on links (Settings → Add-ons): Play goes to the links found rather than the provider's copy.
-                MagButton(label, { if (s.links.usesProvider) onPlay(target, false) else onSources() }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
+                // Add-on links first (Settings → Add-ons): Play takes the best add-on link found so far for a film, so the
+                // provider's connection stays free; the provider's copy only when no add-on link plays here (yet).
+                // Only add-on links: Play goes to the links found rather than the provider's copy.
+                val addonPick = if (s.links.addonsFirst && item.type == MediaType.MOVIE) SourceGroups.bestAddonLink(s.sources.orEmpty(), s.debridSet) else null
+                MagButton(label, {
+                    when {
+                        addonPick != null -> onPlaySource(addonPick)
+                        s.links.usesProvider -> onPlay(target, false)
+                        else -> onSources()
+                    }
+                }, Modifier.focusRequester(playFocus), icon = MagIcons.Play)
                 if (resumable) MagButton("Start over", { onPlay(target, true) }, icon = MagIcons.Restart)
                 MagButton("Sources", onSources, icon = MagIcons.Channels)
                 if (item.isPlayable) MagButton(if (p?.completed == true) "Mark unwatched" else "Mark watched", { onToggleWatched(item) })
@@ -506,6 +517,7 @@ private fun SourcesPane(
     links: com.magstrem.core.model.VodLinks = com.magstrem.core.model.VodLinks.PROVIDER_FIRST,
     debridSet: Boolean = false,
     addonNote: String? = null,
+    addonReport: com.magstrem.core.data.media.AddonReport? = null,
 ) {
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var inspect by remember { mutableStateOf<VodSource?>(null) }
@@ -525,6 +537,8 @@ private fun SourcesPane(
             addonNote, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
             modifier = Modifier.padding(bottom = 8.dp),
         )
+        // What the add-ons were asked and what each said: a missing link always has a reason on screen.
+        if (addonReport != null && links.usesAddons) AddonAnswers(addonReport, Modifier.padding(bottom = 8.dp))
         // Plain torrents hidden: the add-on that sent them has no debrid in the address installed here.
         val torrentNote = if (onlyPlayable && links.usesAddons) SourceGroups.torrentNote(sources.orEmpty(), debridSet) else null
         if (torrentNote != null) Text(
@@ -558,6 +572,22 @@ private fun SourcesPane(
         }
     }
     inspect?.let { src -> SourceInfo(src, check?.takeIf { it.sourceId == src.id }, onTest = { onTest(src) }) { inspect = null; onCloseInfo() } }
+}
+
+/** The IMDb id add-ons were asked with (and where it came from), then one line per add-on: links, none, error, or no answer. */
+@Composable
+private fun AddonAnswers(report: com.magstrem.core.data.media.AddonReport, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        report.imdbLine?.let { Text("Add-ons asked with $it", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary) }
+        report.answers.forEach { a ->
+            val color = when (a.outcome) {
+                com.magstrem.core.data.media.AddonAnswer.Outcome.LINKS -> MagColors.Sky
+                com.magstrem.core.data.media.AddonAnswer.Outcome.FAILED, com.magstrem.core.data.media.AddonAnswer.Outcome.TIMED_OUT -> MagColors.Amber
+                else -> MagColors.TextSecondary
+            }
+            Text(a.text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable
@@ -699,7 +729,7 @@ private fun SourcesDrawer(ep: MediaItem, sources: List<VodSource>?, onPick: (Vod
         Column {
             Tag(ep.seriesTitle ?: "Episode")
             Text(ep.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck, links = s.links, debridSet = s.debridSet, addonNote = s.drawerNote)
+            SourcesPane(sources, first, onPick, s.onlyPlayable, viewModel::toggleOnlyPlayable, s.check, viewModel::testSource, viewModel::clearCheck, links = s.links, debridSet = s.debridSet, addonNote = s.drawerNote, addonReport = s.drawerReport)
         }
     }
 }

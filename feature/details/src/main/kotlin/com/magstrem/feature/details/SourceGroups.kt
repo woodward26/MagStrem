@@ -28,6 +28,13 @@ object SourceGroups {
         return if (links.addonsFirst) addons + library else library + addons
     }
 
+    /**
+     * What Play starts when add-on links come first: the best add-on link that plays here ([sources] arrive sorted best
+     * first), or null when none has come in (yet), and Play falls back to the provider's copy.
+     */
+    fun bestAddonLink(sources: List<VodSource>, debridSet: Boolean): VodSource? =
+        sources.firstOrNull { it.kind == SourceKind.ADDON && playsHere(it, debridSet) }
+
     /** Direct links play here; torrent links too once the viewer set a debrid key (they play through it). */
     fun playsHere(s: VodSource, debridSet: Boolean): Boolean =
         s.playability == StreamPlayability.DIRECT || (debridSet && s.playability == StreamPlayability.DEBRID_REQUIRED)

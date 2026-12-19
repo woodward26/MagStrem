@@ -72,4 +72,16 @@ class SourceGroupsTest {
         val two = sources + src("c1", SourceKind.ADDON, "Comet", StreamPlayability.DEBRID_REQUIRED) + src("c2", SourceKind.ADDON, "Comet", StreamPlayability.DEBRID_REQUIRED)
         assertThat(SourceGroups.torrentNote(two, debridSet = false)).startsWith("Torrentio and Comet sent plain torrent links")
     }
+
+    @Test fun `with add-on links first, Play takes the best add-on link that plays here, never a browser link or a plain torrent without debrid`() {
+        val list = listOf(
+            src("lib", SourceKind.LIBRARY, "Xtream VOD"),
+            src("web", SourceKind.ADDON, "Site", StreamPlayability.EXTERNAL_ONLY),
+            src("tor", SourceKind.ADDON, "Torrentio", StreamPlayability.DEBRID_REQUIRED),
+            src("rd", SourceKind.ADDON, "Torrentio"),
+        )
+        assertThat(SourceGroups.bestAddonLink(list, debridSet = false)?.id).isEqualTo("rd")
+        assertThat(SourceGroups.bestAddonLink(list, debridSet = true)?.id).isEqualTo("tor") // first in the sorted list that plays
+        assertThat(SourceGroups.bestAddonLink(list.take(2), debridSet = true)).isNull() // none yet: Play uses the provider's copy
+    }
 }

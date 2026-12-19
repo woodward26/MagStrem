@@ -42,6 +42,9 @@ data class DetailsUiState(
     /** Why add-ons were not asked for the film's / the drawer episode's links (no IMDb id), or null. */
     val addonNote: String? = null,
     val drawerNote: String? = null,
+    /** What each add-on said for the film / the drawer episode, and where its IMDb id came from (null before asking). */
+    val addonReport: com.magstrem.core.data.media.AddonReport? = null,
+    val drawerReport: com.magstrem.core.data.media.AddonReport? = null,
     /** The viewer set a debrid key, so torrent links play here too. */
     val debridSet: Boolean = false,
     /** Sources list: only streams that play here (remembered between visits). */
@@ -147,7 +150,10 @@ class DetailsViewModel @Inject constructor(
                 // Movies list their sources beside the details. Add-ons find streams by IMDb id, which the metadata
                 // provider may know when the source does not; resolving waits for it (or for its absence).
                 if (item.type == MediaType.MOVIE && sourcesJob == null) sourcesJob = launch {
-                    resolver.resolve(item, details.item.imdbId, currentLinks(), onNote = { n -> _state.update { it.copy(addonNote = n) } })
+                    // The id is the source's own when it has one, otherwise TMDB's (details() fills it in from TMDB).
+                    val from = if (item.imdbId == null && details.metadataSource == "TMDB") com.magstrem.core.data.media.ImdbFrom.METADATA else com.magstrem.core.data.media.ImdbFrom.SOURCE
+                    resolver.resolve(item, details.item.imdbId, currentLinks(), onNote = { n -> _state.update { it.copy(addonNote = n) } },
+                        overrideFrom = from, onReport = { r -> _state.update { it.copy(addonReport = r) } })
                         .collect { list -> _state.update { it.copy(sources = list) } }
                 }
             }
@@ -170,18 +176,24 @@ class DetailsViewModel @Inject constructor(
     /** Opens the sources drawer for [item] (an episode, or the movie itself). */
     fun showSources(item: MediaItem) {
         drawerJob?.cancel()
-        _state.update { it.copy(sourcesFor = item, drawerSources = if (item.key == it.item?.key) it.sources else null, drawerNote = if (item.key == it.item?.key) it.addonNote else null) }
+        _state.update {
+            val same = item.key == it.item?.key
+            it.copy(sourcesFor = item, drawerSources = if (same) it.sources else null, drawerNote = if (same) it.addonNote else null, drawerReport = if (same) it.addonReport else null)
+        }
         if (item.key == _state.value.item?.key && _state.value.sources != null) return
         drawerJob = viewModelScope.launch {
-            val seriesImdb = _state.value.details?.item?.imdbId.takeIf { item.type == MediaType.EPISODE }
+            val seriesDetails = _state.value.details
+            val seriesImdb = seriesDetails?.item?.imdbId.takeIf { item.type == MediaType.EPISODE }
+            val from = if (_state.value.item?.imdbId == null && seriesDetails?.metadataSource == "TMDB") com.magstrem.core.data.media.ImdbFrom.METADATA else com.magstrem.core.data.media.ImdbFrom.SOURCE
             val note = { n: String? -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerNote = n) else st } }
-            resolver.resolve(item, seriesImdb, currentLinks(), onNote = note).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
+            val report = { r: com.magstrem.core.data.media.AddonReport -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerReport = r) else st } }
+            resolver.resolve(item, seriesImdb, currentLinks(), onNote = note, overrideFrom = from, onReport = report).collect { list -> _state.update { st -> if (st.sourcesFor?.key == item.key) st.copy(drawerSources = list) else st } }
         }
     }
 
     fun hideSources() {
         drawerJob?.cancel()
-        _state.update { it.copy(sourcesFor = null, drawerSources = null) }
+        _state.update { it.copy(sourcesFor = null, drawerSources = null, drawerReport = null) }
     }
 
     fun setEpisodeQuery(q: String) = _state.update { it.copy(episodeQuery = q) }
