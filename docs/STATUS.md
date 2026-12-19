@@ -7,6 +7,27 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.91.1 (2026-12-19): bigger team logos in the sports hub
+
+From the owner: in the sports hub, make the team logos bigger.
+
+- **Score cards** (the rows of games): crests 22 → 36 dp, team names 15 → 16 sp, a little more space between the lines.
+- **Scoreboard beside the playing game:** crests 32 → 48 dp.
+- **Match centre header:** crests 40 → 60 dp.
+- **League table:** crests 24 → 34 dp.
+- When a team has no logo (or it fails to load), the monogram on the score cards and in the match centre now uses the
+  team's own colour from the sports data, as the scoreboard already did, so a team looks the same everywhere.
+- The ticker pills and the guide's sports header keep their small crests (they sit in one line of text).
+- Not tested on a TV. Checked in the test suite's screenshots (hub, game rows, match centre): the bigger crests fit the
+  cards and the scoreboard panel with nothing cut off. The test machine cannot load the logo hosts, so the screenshots
+  show monograms; real logos draw in the same circle.
+- Gate (local): `:core:designsystem:testDebugUnitTest` 39/39, `:core:common:test --rerun` 34/34 (security and design
+  guards), app tests for the sports hub (filter chips; game in the window beside its scoreboard), main screens with
+  demo content and spoiler-free mode pass (promo pictures skipped as usual). First run of those failed with "Cannot
+  create an instance of PlayerViewModel": an interrupted local build had left the live TV and settings modules with
+  an empty code-generation output that Gradle then treated as up to date; re-running that step fixed it (a local
+  build problem, no code change). Lint: designsystem and sports no new issues.
+
 ## 0.91.0 (2026-12-18): Noir, a new look for the whole app
 
 From the owner: MagStrem looked too much like another IPTV player built the same way (navy background, sky-blue
