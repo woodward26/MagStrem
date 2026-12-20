@@ -55,6 +55,8 @@ mood row.
   skipped (8 sports tests failed on the first run because an interrupted local build had left the sports module
   without its generated Hilt code; after regenerating it they pass). Screenshots looked at: the mood row in all six
   themes, the setup screen with the switch off and on, the title page opened from the phone.
+- Gate (GitHub workflow, run 140): success on the first try. Release APK versionCode 119 / 0.98.0, checksum OK, signed
+  v2 + v3 (CN=Mag Stream). Not tested on a TV.
 
 ## 0.97.0 (2026-12-20): the quick menu on Home, My list on Home, and My list in backups
 
