@@ -25,30 +25,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import com.magstrem.core.data.CompanionBackend
 import com.magstrem.core.designsystem.AmbientBackground
 import com.magstrem.core.designsystem.GlassPanel
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
-import com.magstrem.data.companion.CompanionServer
-import com.magstrem.data.companion.PairingManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import javax.inject.Inject
 
 data class CompanionUiState(
@@ -58,58 +46,20 @@ data class CompanionUiState(
     val secondsLeft: Long = 0,
     val devices: Int = 0,
     val error: String? = null,
+    /** Paired phones stay connected after this screen closes, to choose what to watch. */
+    val phoneRemote: Boolean = false,
 )
 
-/**
- * The phone/web companion server for one screen: started with the screen, closed with it (closing ends every
- * phone session). LAN only; nothing goes through the internet and no account is involved. Pairing needs the
- * short-lived code shown on the TV; the QR holds that code and a one-time secret, never a lasting credential.
- */
-class CompanionHost(backend: CompanionBackend, private val scope: kotlinx.coroutines.CoroutineScope) {
-    private val pairing = PairingManager()
-    private val server = CompanionServer(pairing, backend, port = PORT)
-    private val _state = MutableStateFlow(CompanionUiState())
-    val state: StateFlow<CompanionUiState> = _state.asStateFlow()
-
-    init {
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { server.start() }.isSuccess }
-            if (!ok) { _state.value = CompanionUiState(error = "Port $PORT is in use; close other apps and try again"); return@launch }
-            val ips = lanAddresses()
-            if (ips.isEmpty()) { _state.value = CompanionUiState(error = "This TV is not connected to a local network"); return@launch }
-            server.allowHosts(ips + ips.map { "$it:${server.boundPort}" })
-            val address = "http://${ips.first()}:${server.boundPort}"
-            while (true) {
-                val offer = pairing.currentOffer()
-                _state.value = CompanionUiState(
-                    address = address, code = offer.code, qrUrl = "$address/#c=${offer.code}&k=${offer.qrSecret}",
-                    secondsLeft = ((offer.expiresAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0), devices = pairing.activeSessions.size,
-                )
-                delay(1_000)
-            }
-        }
-    }
-
-    fun newCode() = pairing.rotate()
-    fun disconnectAll() = pairing.revokeAll()
-    fun close() = server.close()
-
-    private fun lanAddresses(): List<String> = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isVirtual }
-            .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }.map { it.hostAddress!! }
-    }.getOrDefault(emptyList())
-
-    private companion object { const val PORT = 8765 }
-}
-
 @HiltViewModel
-class CompanionViewModel @Inject constructor(backend: CompanionBackend) : ViewModel() {
-    private val host = CompanionHost(backend, viewModelScope)
+class CompanionViewModel @Inject constructor(private val host: CompanionHost) : ViewModel() {
     val state: StateFlow<CompanionUiState> = host.state
+
+    init { host.openSetup() }
 
     fun newCode() = host.newCode()
     fun disconnectAll() = host.disconnectAll()
-    override fun onCleared() = host.close()
+    fun setPhoneRemote(on: Boolean) = host.setPhoneRemote(on)
+    override fun onCleared() = host.closeSetup()
 }
 
 @Composable
@@ -120,8 +70,8 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Phone & web setup", style = MaterialTheme.typography.displaySmall)
                 Text(
-                    "Add playlists, guides, favourites and profiles from your phone or computer on the same network. " +
-                        "The connection is encrypted and stays on your network; it closes when you leave this screen.",
+                    "Choose what to watch, and add playlists, guides, favourites and profiles, from your phone or computer on the same network. " +
+                        "The connection is encrypted and stays on your network.",
                     style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                 )
                 s.error?.let { Text(it, color = MagColors.Live, style = MaterialTheme.typography.titleMedium) }
@@ -135,6 +85,16 @@ fun CompanionScreen(viewModel: CompanionViewModel = hiltViewModel()) {
                         }
                     }
                     Text(if (s.devices == 0) "No device connected" else "${s.devices} device(s) connected", style = MaterialTheme.typography.titleMedium)
+                }
+                // Shown without a network too: it can be set before the TV joins one.
+                com.magstrem.core.designsystem.SwitchRow(
+                    "Keep my phone connected",
+                    checked = s.phoneRemote,
+                    onToggle = viewModel::setPhoneRemote,
+                    subtitle = if (s.phoneRemote) "After you leave this screen, a connected phone can still choose what the TV shows while MagStrem is open"
+                    else "Phones disconnect when you leave this screen",
+                )
+                if (s.address != null) {
                     Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MagButton("New code", viewModel::newCode)
                         if (s.devices > 0) MagButton("Disconnect devices", viewModel::disconnectAll)

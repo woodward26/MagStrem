@@ -30,7 +30,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.magstrem.core.data.ByokConfigState
 import com.magstrem.core.data.ByokCredentialStore
-import com.magstrem.core.data.CompanionBackend
 import com.magstrem.core.data.KeyStatus
 import com.magstrem.core.data.media.MetadataRepository
 import com.magstrem.core.data.wetrakr.SignInStep
@@ -82,12 +81,11 @@ class ApiKeysViewModel @Inject constructor(
     private val vault: ByokCredentialStore,
     private val metadata: MetadataRepository,
     private val weTrakr: WeTrakrRepository,
-    backend: CompanionBackend,
+    private val host: CompanionHost,
 ) : ViewModel() {
     /** Masks and statuses; react the moment a key changes (from this screen or from the phone). */
     val keys: StateFlow<ByokConfigState> = vault.state
-    /** Phone provisioning: the companion server runs while this screen is open. */
-    private val host = CompanionHost(backend, viewModelScope)
+    /** Phone provisioning: a phone can pair while this screen is open. */
     val phone: StateFlow<CompanionUiState> = host.state
     val queued: StateFlow<Int> = weTrakr.queued.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -189,7 +187,8 @@ class ApiKeysViewModel @Inject constructor(
         }
     }
 
-    override fun onCleared() = host.close()
+    init { host.openSetup() }
+    override fun onCleared() = host.closeSetup()
 }
 
 /**
