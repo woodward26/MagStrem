@@ -16,8 +16,9 @@ class ModelTest {
         // A layout saved before the "recently added" rows existed, reordered and with one row off.
         val saved = "ON_NOW:1,RESUME_MEDIA:1,FOR_YOU_NOW:0,FOR_YOU_MEDIA:1,CONTINUE_WATCHING:1,FAVORITES:1,REMINDERS:1,CATEGORIES:1"
         val rows = HomeLayoutDefaults.decode(saved)
-        assertThat(rows.map { it.row }.take(4)).containsExactly(HomeRow.ON_NOW, HomeRow.RESUME_MEDIA, HomeRow.NEW_MOVIES, HomeRow.NEW_SERIES).inOrder()
+        assertThat(rows.map { it.row }.take(5)).containsExactly(HomeRow.ON_NOW, HomeRow.RESUME_MEDIA, HomeRow.MY_LIST, HomeRow.NEW_MOVIES, HomeRow.NEW_SERIES).inOrder()
         assertThat(rows.first { it.row == HomeRow.NEW_MOVIES }.enabled).isTrue()
+        assertThat(rows.first { it.row == HomeRow.MY_LIST }.enabled).isTrue()
         assertThat(rows.first { it.row == HomeRow.FOR_YOU_NOW }.enabled).isFalse()
     }
 

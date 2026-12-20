@@ -335,6 +335,7 @@ data class Profile(
 
 enum class HomeRow(val title: String) {
     RESUME_MEDIA("Continue watching"),
+    MY_LIST("My list"),
     NEW_MOVIES("Recently added movies"),
     NEW_SERIES("Recently added series"),
     FOR_YOU_NOW("Your usual at this time"),
