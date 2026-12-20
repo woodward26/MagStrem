@@ -455,7 +455,7 @@ class ScreenshotTest {
             compose.waitForIdle()
         }
         tap("Paste")
-        waitFor("The clipboard is empty.", 5_000)
+        waitFor("The TV's clipboard is empty.", 5_000)
         shot("14b-key-entry-paste-empty")
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("addon", server.url("/shows/manifest.json").toString() + "\n"))
@@ -4585,5 +4585,80 @@ class ScreenshotTest {
         // Back from the title page lands where the viewer was before the player: Home.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("Live now", 15_000)
+    }
+
+    @Test fun `API key entry - text a phone app types on the TV, the Paste key and the clipboard all reach the key, wherever the cursor is`() {
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val clipboard = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        var n = 0
+        press(Key.DirectionRight); Thread.sleep(300); compose.waitForIdle()
+        while (!focused().contains("Add TMDB key") && n++ < 15) { press(Key.DirectionDown); Thread.sleep(150); compose.waitForIdle() }
+        press(Key.DirectionCenter)
+        waitFor("Add TMDB API key", 5_000)
+        Thread.sleep(600); compose.waitForIdle()
+        // The Phone tab is open, the cursor on its chip. A phone app types the key the way ADB does: one key press per
+        // character, all in one go, faster than the screen redraws.
+        val key = "0123456789abcdef0123456789ABCDEF"
+        val events = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(key.toCharArray())
+        assertThat(events).isNotNull()
+        compose.activityRule.scenario.onActivity { a -> events.forEach { a.dispatchKeyEvent(it) } }
+        compose.waitForIdle()
+        // It lands in Type it (the screen switches there), every character of it.
+        waitFor("32 characters", 5_000)
+        // Down to the buttons, Right to Show for 10 s, OK: the key in full.
+        compose.onAllNodesWithText("Save").onFirst().requestFocus()
+        compose.waitForIdle()
+        var g = 0
+        while (!focused().startsWith("Show for 10 s") && g++ < 4) press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        waitFor(key, 5_000)
+        shot("73a-key-typed-from-phone")
+        // Delete from a keyboard takes one off; the Paste key adds the TV's clipboard (one line, trimmed).
+        compose.activityRule.scenario.onActivity { a ->
+            a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL))
+            a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DEL))
+        }
+        compose.waitForIdle()
+        waitFor("31 characters", 5_000)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("key", "  F\n"))
+        compose.activityRule.scenario.onActivity { a ->
+            a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_PASTE))
+            a.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_PASTE))
+        }
+        compose.waitForIdle()
+        waitFor("32 characters", 5_000)
+        assertThat(shown(key)).isTrue()
+        // The on-screen keyboard offers Paste while the clipboard holds text.
+        // The on-screen keyboard: OK on the field opens it; Clear empties the field; Paste is offered.
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("TMDB API key")).onFirst().requestFocus()
+        compose.waitForIdle()
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Clear")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Clear")).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitUntil(5_000) { !shown("characters") }
+        assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Paste")).fetchSemanticsNodes()).isNotEmpty()
+        compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Paste")).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("1 character", 5_000) // the clipboard still holds the F pasted above
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("key", key))
+        compose.waitForIdle()
+        shot("73b-keyboard-paste-key")
+        press(Key.Back) // closes the keyboard, the screen stays
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Clear")).fetchSemanticsNodes().isEmpty() }
+        waitFor("Add TMDB API key", 2_000)
+        // The Paste tab: empty at first, it notices text copied to the clipboard while it is open.
+        clipboard.clearPrimaryClip()
+        compose.onAllNodesWithText("Paste").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("The TV's clipboard is empty", 5_000)
+        shot("73c-paste-tab-empty")
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("key", key))
+        compose.waitForIdle()
+        waitFor("32 characters on the clipboard", 5_000)
+        shot("73d-paste-tab-ready")
     }
 }
