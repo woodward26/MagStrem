@@ -7,6 +7,36 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.98.1 (2026-12-20): pasting a key from the phone
+
+From the owner: people type API keys from their phones with apps that paste from the phone to the TV, and pasting a
+key did not work. Cause: the key field the remote uses ("Type it") is the app's own box with its own keyboard, not a
+system text box, and it only listened to OK. Phone apps that control the TV over network debugging send text as one
+key press per character (and paste as the Paste key), so every character was dropped. The Paste tab also read the
+TV's clipboard only once, when the tab opened, so text sent to the clipboard afterwards was never seen.
+
+- On the key entry screens (API keys, add-on addresses), text typed from a phone app or a keyboard now goes straight
+  into Type it wherever the cursor is (the screen switches to it), every character of a burst included. Delete
+  removes one; the Paste key, Ctrl+V and Shift+Insert add the TV's clipboard (one line, spaces trimmed). Remote keys
+  (arrows, OK, Back, media keys) never type. A character count is shown, so a pasted key can be checked without
+  revealing it.
+- Every other field that uses the remote keyboard (playlist addresses and logins in setup, Sources, custom channels)
+  takes typed text and Paste too, while the cursor is on the field or its keyboard.
+- The remote keyboard has a Paste key while the clipboard holds text. Opening the keyboard only checks whether there
+  is text; the clipboard is read only when Paste is pressed, so Android's "pasted from your clipboard" notice does not
+  appear every time.
+- The Paste tab reads the clipboard again whenever something new is copied to it while the tab is open, on coming
+  back to the app, and on a new Check again button; its empty message says what to do.
+- Not tested on a TV, and not tried with a phone app: the test injects the same key presses network debugging
+  sends (the system's key map for each character, all in one burst).
+
+Gate (local): core:designsystem unit tests 44/44 (new TypedInputTest 4, keyboard model 5); feature:settings 9/9;
+security guards 38/38; lint on both modules, no new warnings. New end-to-end test (TMDB key: a 32-character burst
+typed from outside the field, Delete, the Paste key with a padded multi-line clip, the keyboard's Paste key, the
+Paste tab empty then ready) passes, and fails at the first typed burst with the fix taken out. Full app suite: 128
+tests, 1 failed, 1 skipped; the failure was the older add-on key test waiting for the Paste tab's old empty message,
+updated to the new one and passing on re-run.
+
 ## 0.98.0 (2026-12-20): choose on the phone, and Discover by mood
 
 From the owner, after 0.97.0: yes to both offered ideas, plus "install any of these tools that will make the app
