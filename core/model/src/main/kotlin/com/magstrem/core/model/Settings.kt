@@ -63,6 +63,11 @@ data class AppSettings(
     val vodDiskCache: Boolean = true,
     /** Nothing is added to watch history, progress or recent channels while on. */
     val privateViewing: Boolean = false,
+    /**
+     * A phone paired in Phone & web setup stays connected while the app is open (to choose what to watch), instead
+     * of being disconnected when that screen closes. Off by default; never turned on by a restored backup.
+     */
+    val phoneRemote: Boolean = false,
     /** 3D-style depth effect on poster rows (off by default: performance first on TV hardware). */
     val posterDepth: Boolean = false,
     /** The viewer's remote buttons: key code → what it does (see [RemoteButtons]). */

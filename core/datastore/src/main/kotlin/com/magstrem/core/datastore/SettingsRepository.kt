@@ -76,6 +76,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val subPadding = intPreferencesKey("subtitle_bottom_padding")
         val vodDiskCache = booleanPreferencesKey("vod_disk_cache")
         val privateViewing = booleanPreferencesKey("private_viewing")
+        val phoneRemote = booleanPreferencesKey("phone_remote")
         val posterDepth = booleanPreferencesKey("poster_depth")
         val livePreviews = booleanPreferencesKey("live_previews")
         val guideLook = stringPreferencesKey("guide_look")
@@ -180,6 +181,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             ),
             vodDiskCache = p[Keys.vodDiskCache] ?: d.vodDiskCache,
             privateViewing = p[Keys.privateViewing] ?: d.privateViewing,
+            phoneRemote = p[Keys.phoneRemote] ?: d.phoneRemote,
             posterDepth = p[Keys.posterDepth] ?: d.posterDepth,
             livePreviews = p[Keys.livePreviews] ?: d.livePreviews,
             guideLook = com.magstrem.core.model.GuideLook.decode(p[Keys.guideLook]),
@@ -314,6 +316,7 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     }
     suspend fun setVodDiskCache(enabled: Boolean) = store.edit { it[Keys.vodDiskCache] = enabled }
     suspend fun setPrivateViewing(enabled: Boolean) = store.edit { it[Keys.privateViewing] = enabled }
+    suspend fun setPhoneRemote(enabled: Boolean) = store.edit { it[Keys.phoneRemote] = enabled }
     suspend fun setPosterDepth(enabled: Boolean) = store.edit { it[Keys.posterDepth] = enabled }
     suspend fun setLivePreviews(enabled: Boolean) = store.edit { it[Keys.livePreviews] = enabled }
     suspend fun setGuideLook(look: com.magstrem.core.model.GuideLook) = store.edit { it[Keys.guideLook] = look.encode() }
@@ -579,4 +582,5 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
 }
 
 /** Settings a backup never carries (they belong to this TV or to profile ids a restore renumbers). */
-private val LOCAL_ONLY = setOf("active_profile_id", "last_channel_id", "left_place")
+// phone_remote: a backup or transfer from another TV never opens this one to phones on its network.
+private val LOCAL_ONLY = setOf("active_profile_id", "last_channel_id", "left_place", "phone_remote")
