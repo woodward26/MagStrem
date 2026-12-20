@@ -85,6 +85,9 @@ import com.magstrem.core.designsystem.Tag
 import com.magstrem.core.designsystem.WideCard
 import com.magstrem.core.designsystem.isLiveNow
 import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.designsystem.QuickMenu
+import com.magstrem.core.data.media.TitleAction
+import com.magstrem.core.data.media.TitleActions
 import com.magstrem.core.designsystem.kickoffText
 import com.magstrem.core.designsystem.shortTitle
 import com.magstrem.core.designsystem.statusText
@@ -92,6 +95,7 @@ import com.magstrem.core.model.posterRef
 import com.magstrem.core.model.metaLine
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.HomeRow
+import kotlinx.coroutines.flow.first
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.model.Reminder
 import com.magstrem.core.model.ResumeEntry
@@ -133,6 +137,8 @@ fun HomeScreen(
                 val activity = androidx.activity.compose.LocalActivity.current
                 LaunchedEffect(Unit) { runCatching { activity?.reportFullyDrawn() } }
                 val preview by viewModel.preview.collectAsStateWithLifecycle()
+                val actions by viewModel.actions.collectAsStateWithLifecycle()
+                val menu = remember { CardMenu() }
                 // Full-screen playback must never compete with the billboard preview for the provider's connection.
                 HomeContent(
                     state, preview, viewModel::previewChannel,
@@ -140,7 +146,25 @@ fun HomeScreen(
                     onPlayReminder = { viewModel.stopPreview(); onPlayReminder(it) },
                     onResume = { viewModel.stopPreview(); onResume(it) }, onOpenMedia, onOpenFixture,
                     onMultiView = { viewModel.stopPreview(); onMultiView(it) },
+                    menu = menu,
+                    onActions = { rowId, item -> menu.from = menu.id(rowId, item); viewModel.openActions(rowId, item) },
                 )
+                actions?.let { a ->
+                    val entries = a.entries
+                    QuickMenu(
+                        a.item.title, entries.map { it.second }, openedFor = a,
+                        onPick = { i ->
+                            val action = entries[i].first
+                            if (action == TitleAction.DETAILS) { viewModel.closeActions(); viewModel.stopPreview(); onOpenMedia(a.item) }
+                            else {
+                                // Taken off the row it is on: the cursor then goes to the title that takes its place.
+                                menu.removing = action == TitleAction.FORGET || (action == TitleAction.MY_LIST && a.saved && a.rowId == HomeRow.MY_LIST.name)
+                                viewModel.act(action); menu.closed++
+                            }
+                        },
+                        onDismiss = { viewModel.closeActions(); menu.removing = false; menu.closed++ },
+                    )
+                }
             }
         }
     }
@@ -159,8 +183,37 @@ private fun HomeContent(
     onOpenMedia: (MediaItem) -> Unit,
     onOpenFixture: (String) -> Unit,
     onMultiView: (Long) -> Unit,
+    menu: CardMenu = remember { CardMenu() },
+    onActions: (String, MediaItem) -> Unit = { _, _ -> },
 ) {
     val heroFocus = remember { FocusRequester() }
+    // Closing a card's quick menu puts the cursor back on that card. As on coming back from a title, the rule that
+    // focus is never lost can take it elsewhere in the same frames, so ask again until the card has it (it may be
+    // gone from its row by then: then let it be).
+    val current by androidx.compose.runtime.rememberUpdatedState(state)
+    LaunchedEffect(menu.closed) {
+        val target = menu.from?.takeIf { menu.closed > 0 } ?: return@LaunchedEffect
+        val rowId = target.substringBefore('|')
+        if (menu.removing) {
+            // The card leaves its row a moment later, once the change is saved: wait for that, then put the cursor on
+            // the title that takes its place, so it stays in the row instead of jumping to another one.
+            kotlinx.coroutines.withTimeoutOrNull(3_000) { androidx.compose.runtime.snapshotFlow { current.holds(target) }.first { !it } }
+            val row = menu.rows[menu.rowKey(rowId)] ?: return@LaunchedEffect
+            repeat(10) {
+                if (!row.requestWhenReady(frames = 10)) return@LaunchedEffect
+                repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                if (menu.focused?.startsWith("$rowId|") == true) return@LaunchedEffect
+            }
+            return@LaunchedEffect
+        }
+        repeat(10) {
+            if (!menu.back.requestWhenReady(frames = 10)) return@LaunchedEffect
+            repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+            if (menu.focused == target) return@LaunchedEffect
+        }
+    }
+    /** A title card's quick menu: hold OK, or the Menu key. */
+    fun Modifier.titleMenu(rowId: String, item: MediaItem) = cardMenu(menu, menu.id(rowId, item)) { onActions(rowId, item) }
     val slides = state.featured
     // Coming back to Home (Back from a title or the player) gives focus to the row left last, not the billboard.
     val memory = com.magstrem.core.designsystem.rememberFocusMemory()
@@ -175,7 +228,7 @@ private fun HomeContent(
     // While the billboard has focus the list sits at its very top; rows below scroll just enough to stay clear of the edges.
     val headerScroll = com.magstrem.core.designsystem.rememberHeaderScroll(listState)
     com.magstrem.core.designsystem.ProvideTvScroll(headerScroll.spec) {
-    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalFocusMemory provides memory) {
+    androidx.compose.runtime.CompositionLocalProvider(com.magstrem.core.designsystem.LocalFocusMemory provides memory, LocalCardMenu provides menu) {
     // Rows never touch (24 dp apart) and the last one scrolls fully clear of the bottom edge.
     LazyColumn(Modifier.fillMaxSize().focusRestorer(), state = listState, contentPadding = PaddingValues(bottom = 80.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         item(key = "hero", contentType = "hero") {
@@ -215,21 +268,38 @@ private fun HomeContent(
                 HomeRow.RESUME_MEDIA -> if (state.resume.isNotEmpty()) shelf(row.name, row.title) {
                     items(state.resume, key = { it.key.encode() }) { e ->
                         val ep = if (e.seasonNumber != null && e.episodeNumber != null) "S${e.seasonNumber} E${e.episodeNumber}" else null
+                        val item = e.asItem()
                         WideCard(
                             title = e.seriesTitle ?: e.title, imageUrl = e.backdropUrl ?: e.posterUrl, progress = e.progress.fraction,
                             subtitle = listOfNotNull(ep, "${(e.progress.fraction * 100).toInt()}% watched").metaLine(),
                             onClick = { onResume(e) },
+                            onLongClick = { onActions(TitleActions.CONTINUE_ROW, item) },
+                            modifier = Modifier.titleMenu(TitleActions.CONTINUE_ROW, item),
+                        )
+                    }
+                }
+                HomeRow.MY_LIST -> if (state.myList.isNotEmpty()) shelf(row.name, row.title) {
+                    items(state.myList, key = { "ml" + it.key.encode() }) { m ->
+                        PosterCard(
+                            title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef(),
+                            onLongClick = { onActions(row.name, m) }, modifier = Modifier.titleMenu(row.name, m),
                         )
                     }
                 }
                 HomeRow.NEW_MOVIES -> if (state.newMovies.isNotEmpty()) shelf(row.name, row.title, "In your library") {
                     items(state.newMovies, key = { "nm" + it.key.encode() }) { m ->
-                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef())
+                        PosterCard(
+                            title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef(),
+                            onLongClick = { onActions(row.name, m) }, modifier = Modifier.titleMenu(row.name, m),
+                        )
                     }
                 }
                 HomeRow.NEW_SERIES -> if (state.newSeries.isNotEmpty()) shelf(row.name, row.title, "In your library") {
                     items(state.newSeries, key = { "ns" + it.key.encode() }) { m ->
-                        PosterCard(title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef())
+                        PosterCard(
+                            title = m.title, subtitle = m.year?.toString(), imageUrl = m.posterUrl, onClick = { onOpenMedia(m) }, art = m.posterRef(),
+                            onLongClick = { onActions(row.name, m) }, modifier = Modifier.titleMenu(row.name, m),
+                        )
                     }
                 }
                 HomeRow.ON_NOW -> if (state.onNow.isNotEmpty()) shelf(row.name, row.title, "From your guide") {
@@ -254,13 +324,19 @@ private fun HomeContent(
                     val because = com.magstrem.core.recommendations.BecauseYouWatched.pick(state.forYouMedia, { it.reason })
                     if (because != null) shelf(row.name + "-because", because.first) {
                         items(because.second, key = { "b" + it.item.key.encode() }) { r ->
-                            PosterCard(title = r.item.title, subtitle = r.item.year?.toString(), imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
+                            PosterCard(
+                                title = r.item.title, subtitle = r.item.year?.toString(), imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef(),
+                                onLongClick = { onActions(row.name + "-because", r.item) }, modifier = Modifier.titleMenu(row.name + "-because", r.item),
+                            )
                         }
                     }
                     val rest = if (because == null) state.forYouMedia else state.forYouMedia - because.second.toSet()
                     if (rest.isNotEmpty()) shelf(row.name, row.title) {
                         items(rest, key = { it.item.key.encode() }) { r ->
-                            PosterCard(title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef())
+                            PosterCard(
+                                title = r.item.title, subtitle = r.reason, imageUrl = r.item.posterUrl, onClick = { onOpenMedia(r.item) }, art = r.item.posterRef(),
+                                onLongClick = { onActions(row.name, r.item) }, modifier = Modifier.titleMenu(row.name, r.item),
+                            )
                         }
                     }
                 }
@@ -291,6 +367,46 @@ private fun HomeContent(
 
 private const val HERO = "hero"
 
+/** Which card's quick menu is (or was last) open, so closing the menu puts the cursor back on that card. */
+@androidx.compose.runtime.Stable
+internal class CardMenu {
+    var from by mutableStateOf<String?>(null)
+    var closed by mutableIntStateOf(0)
+    /** The card under the cursor (by [id]), or null when the cursor is on something else. */
+    var focused: String? = null
+    val back = FocusRequester()
+    /** The last action takes the card off its row (off My list in the My list row, off Continue watching). */
+    var removing = false
+    /** Each shown row's focus, by row key. */
+    val rows = HashMap<String, FocusRequester>()
+
+    fun id(rowId: String, item: MediaItem) = "$rowId|${item.key.encode()}"
+
+    /** The row key of a menu row id (Continue watching's menu id is shared with the Movies page). */
+    fun rowKey(rowId: String) = if (rowId == TitleActions.CONTINUE_ROW) HomeRow.RESUME_MEDIA.name else rowId
+}
+
+private val LocalCardMenu = androidx.compose.runtime.staticCompositionLocalOf<CardMenu?> { null }
+
+/** Whether the card [id] ("row|key") is still in its row, for the rows a quick menu can take a card off. */
+private fun HomeUiState.holds(id: String): Boolean = when (id.substringBefore('|')) {
+    TitleActions.CONTINUE_ROW -> resume.any { "${TitleActions.CONTINUE_ROW}|${it.key.encode()}" == id }
+    HomeRow.MY_LIST.name -> myList.any { "${HomeRow.MY_LIST.name}|${it.key.encode()}" == id }
+    else -> true
+}
+
+/** Holds [menu]'s way back to this card, notes when it has the cursor, and opens its quick menu on the Menu key. */
+private fun Modifier.cardMenu(menu: CardMenu, id: String, open: () -> Unit): Modifier =
+    (if (menu.from == id) focusRequester(menu.back) else this)
+        .onFocusChanged { if (it.hasFocus) menu.focused = id else if (menu.focused == id) menu.focused = null }
+        .onPreviewKeyEvent { if (it.key == Key.Menu && it.type == KeyEventType.KeyDown) { open(); true } else false }
+
+/** A Continue watching entry as a title, for its quick menu (an episode reads "Show  Episode", as on the Movies page). */
+private fun ResumeEntry.asItem() = MediaItem(
+    key, type, seriesTitle?.let { "$it\u2003$title" } ?: title, posterUrl = posterUrl, backdropUrl = backdropUrl, progress = progress,
+    seasonNumber = seasonNumber, episodeNumber = episodeNumber, seriesTitle = seriesTitle, runtimeMs = progress.durationMs.takeIf { it > 0 },
+)
+
 private fun LazyListScope.channelShelf(key: String, title: String, list: List<Channel>, state: HomeUiState, now: Long, onPlay: (Long) -> Unit) =
     shelf(key, title) {
         items(list, key = { key + it.id }) { ch ->
@@ -308,6 +424,12 @@ private fun LazyListScope.channelShelf(key: String, title: String, list: List<Ch
 private fun LazyListScope.shelf(key: String, title: String, note: String? = null, content: LazyListScope.() -> Unit) = item(key = key, contentType = "shelf") {
     val memory = com.magstrem.core.designsystem.LocalFocusMemory.current
     val rowFocus = remember { FocusRequester() }
+    // A card's quick menu can take the card off this row; the cursor then comes back to the row through this.
+    val cardMenu = LocalCardMenu.current
+    if (cardMenu != null) DisposableEffect(key) {
+        cardMenu.rows[key] = rowFocus
+        onDispose { if (cardMenu.rows[key] === rowFocus) cardMenu.rows.remove(key) }
+    }
     val density = com.magstrem.core.designsystem.LocalHomeRowDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints {
     // Cards are sized so exactly the chosen number fits between the safe-area paddings (4 or 6 per row, or posters).

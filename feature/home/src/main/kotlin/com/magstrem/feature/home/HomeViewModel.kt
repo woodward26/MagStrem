@@ -12,7 +12,11 @@ import com.magstrem.core.data.RecommendedMedia
 import com.magstrem.core.data.ReminderRepository
 import com.magstrem.core.data.media.LibraryRepository
 import com.magstrem.core.data.media.MediaSourceRepository
+import com.magstrem.core.data.media.MyListRepository
 import com.magstrem.core.data.media.ProgressRepository
+import com.magstrem.core.data.media.TitleAction
+import com.magstrem.core.data.media.TitleActions
+import com.magstrem.core.data.media.TitleMenu
 import com.magstrem.core.model.MediaItem
 import com.magstrem.core.player.LivePlayerController
 import com.magstrem.core.player.LivePlayerFactory
@@ -107,6 +111,8 @@ data class HomeUiState(
     /** Newest films and series across the viewer's media sources, for the "Recently added" rows. */
     val newMovies: List<MediaItem> = emptyList(),
     val newSeries: List<MediaItem> = emptyList(),
+    /** The profile's My list, last added first. */
+    val myList: List<MediaItem> = emptyList(),
     val livePreviews: Boolean = true,
     /** Channel currently playing behind the billboard (null when nothing is tuned). */
     val previewChannelId: Long? = null,
@@ -143,7 +149,28 @@ class HomeViewModel @Inject constructor(
     mediaSources: MediaSourceRepository,
     private val playerFactory: LivePlayerFactory,
     private val handoff: com.magstrem.core.player.PlayerHandoff,
+    myList: MyListRepository,
+    private val titleMenu: TitleMenu,
 ) : ViewModel() {
+    /** The quick menu of a title card (hold OK or the Menu key), or null when closed. */
+    private val _actions = MutableStateFlow<TitleActions?>(null)
+    val actions: StateFlow<TitleActions?> = _actions.asStateFlow()
+
+    fun openActions(rowId: String, item: MediaItem) {
+        viewModelScope.launch { _actions.value = titleMenu.open(rowId, item) }
+    }
+
+    fun closeActions() { _actions.value = null }
+
+    /** Does [action]; the rows follow on their own (My list and Continue watching are observed). */
+    fun act(action: TitleAction) {
+        val a = _actions.value ?: return
+        _actions.value = null
+        viewModelScope.launch { titleMenu.act(a, action) }
+    }
+
+    private val saved = myList.observe()
+
     private val newTitles = MutableStateFlow<List<MediaItem>>(emptyList())
     private val newByType = MutableStateFlow<Pair<List<MediaItem>, List<MediaItem>>>(emptyList<MediaItem>() to emptyList())
 
@@ -270,6 +297,7 @@ class HomeViewModel @Inject constructor(
         .combine(sportsState) { s, sp -> s.copy(liveSports = sp.first, teamGames = sp.second) }
         .combine(newTitles) { s, t -> s.copy(newTitles = t) }
         .combine(newByType) { s, n -> s.copy(newMovies = n.first, newSeries = n.second) }
+        .combine(saved) { s, m -> s.copy(myList = m) }
         .combine(previewChannel) { s, c -> s.copy(previewChannelId = c) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
