@@ -7,6 +7,37 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.97.0 (2026-12-20): the quick menu on Home, My list on Home, and My list in backups
+
+From the owner, after 0.96.0: yes to the next ideas from that list. Two were built:
+
+- **Quick menu on Home:** hold OK, or press the Menu key, on a title in Home's Continue watching, My list, Recently
+  added movies and series, and Recommended for you rows (the same menu as in Movies and TV Shows: My list, Mark
+  watched / unwatched, Remove from Continue watching in that row, Details). Afterwards the cursor goes back to the
+  card; when the action took the card off its row (Remove from My list in the My list row, Remove from Continue
+  watching), it goes to the title that took its place in that row instead of jumping to another row. The Movies and
+  TV Shows pages now do the same, and Details from their Continue watching row now opens the title page (it used to
+  start playing).
+- **My list on Home:** a "My list" row after Continue watching, on by default; it can be hidden or moved in Home's
+  row settings. Saved home layouts get it in that place too.
+- **My list in backups and transfers:** a backup, and a transfer to another TV, now carry each profile's list, matched
+  on restore to this TV's sources by type and name. A playlist's films and series come back at once (its on-demand
+  source is made during the restore); titles from a media server, share or add-on not on this TV yet are counted and
+  come back once that source is added and the backup is restored (or received) again, which adds nothing twice. No
+  artwork addresses are stored: a media server's image address can carry its access token. The artwork returns
+  from the source once the title is on the new TV's shelves.
+- The menu itself is now one shared component, so Home and the Movies and TV Shows pages cannot drift apart.
+- Not checked on a TV.
+- Gate (local): backup tests 5/5 (new: list travels by source name, a server's title waits for its server, restoring
+  again adds the rest and nothing twice, no token in the payload), core data 217 (1 skipped); restore message tests
+  2/2, settings 9/9; Home layout test (My list placed after Continue watching in an older saved layout), core model
+  51; library 15/15, database 23/23, details 14/14; core common with the design and security guards 38/38 (fresh);
+  lint home, library, settings, design system, core data: no new warnings (one from 0.96.0 fixed: Android version
+  check annotated). New screenshot tests: Home's My list row and quick menu (Menu key, Mark watched recorded, the
+  cursor back on the card, hold OK, Back, Remove from My list leaves the cursor on the title left in the row), and the
+  Movies page keeping the cursor in My list after a removal, both pass. Full app suite 124: 123 passed, 1 skipped.
+  Screenshots looked at: Home's menu in all six themes, Home's row after a removal.
+
 ## 0.96.0 (2026-12-19): My list, a quick menu on title cards, and how the app last closed
 
 From the owner: see whether anything in another open-source IPTV player's latest release (v1.5.8, GPL-3.0) could
