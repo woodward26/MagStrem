@@ -76,7 +76,7 @@ class CompanionBackendTest {
         playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(http), PlaylistParser { Xml.newPullParser() }, xtream, Dispatchers.IO)
         val epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, HttpFetcher(http), XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
         val channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
-        backend = CompanionBackend(playlists, epg, channels, profiles, settings, RefreshScheduler(context), keys)
+        backend = CompanionBackend(playlists, epg, channels, profiles, settings, RefreshScheduler(context), keys, PhoneWatch(RepositoryLessWatch, PhonePicks()))
     }
 
     @After fun tearDown() = runBlocking { settings.setFrameRateMode(FrameRateMode.SEAMLESS); db.close(); xtreamServer.close() }
@@ -169,4 +169,16 @@ class CompanionBackendTest {
         assertThat(fails("keys.setWeTrakr", buildJsonObject { put("appKey", "") })?.message).isEqualTo("Enter the WeTrakr app key")
         assertThat(fails("keys.setWeTrakr", buildJsonObject { put("appKey", "nope") })?.message).isEqualTo("WeTrakr does not know this app key")
     }
+}
+
+/** The phone's Watch tab is covered in PhoneWatchTest; here nothing is on the lists. */
+private object RepositoryLessWatch : WatchSource {
+    override suspend fun continueWatching() = emptyList<com.magstrem.core.model.ResumeEntry>()
+    override suspend fun myList() = emptyList<com.magstrem.core.model.MediaItem>()
+    override suspend fun favorites() = emptyList<com.magstrem.core.model.Channel>()
+    override suspend fun recent() = emptyList<com.magstrem.core.model.Channel>()
+    override suspend fun onNow(channels: List<com.magstrem.core.model.Channel>) = emptyMap<Long, String>()
+    override suspend fun searchChannels(query: String) = emptyList<com.magstrem.core.model.Channel>()
+    override suspend fun searchProgrammes(query: String) = emptyList<com.magstrem.core.model.ProgrammeHit>()
+    override suspend fun searchTitles(query: String) = emptyList<com.magstrem.core.model.MediaItem>()
 }

@@ -21,7 +21,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * What the paired phone may do: add/remove playlists and guide sources, manage profiles and favourites (and
+ * What the paired phone may do: choose what the TV shows (lists and search, see [PhoneWatch]); add/remove playlists and guide sources, manage profiles and favourites (and
  * their order), hide and show channels and whole groups, link channels to guide channels, change a short list
  * of settings. Deliberately no way to read back stored passwords, playlist URLs or
  * tokens: the dashboard can write credentials, never retrieve them.
@@ -35,9 +35,16 @@ class CompanionBackend @Inject constructor(
     private val settings: SettingsRepository,
     private val scheduler: RefreshScheduler,
     private val keys: CompanionKeyActions,
+    private val watch: PhoneWatch,
 ) : CompanionApi {
 
-    override suspend fun call(method: String, params: JsonObject): JsonElement = when (method) {
+    override suspend fun call(method: String, params: JsonObject): JsonElement = when {
+        // Choose on the phone: lists, search, and what to open on the TV (see PhoneWatch).
+        method.startsWith("watch.") -> watch.call(method, params)
+        else -> manage(method, params)
+    }
+
+    private suspend fun manage(method: String, params: JsonObject): JsonElement = when (method) {
         "status" -> status()
         "playlist.addM3u" -> {
             val url = httpUrl(params.s("url"), "Playlist URL")

@@ -116,6 +116,7 @@ object BuiltInRows {
             "recent" to if (movies) "New releases" else "New episodes",
             "top" to "Top rated",
             "picks" to "Picks for you",
+            "mood" to "Discover by mood",
             "uhd" to "In 4K",
             "random" to if (movies) "Random movies" else "Random shows",
         )

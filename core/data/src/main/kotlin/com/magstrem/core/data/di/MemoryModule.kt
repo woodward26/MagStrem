@@ -17,6 +17,7 @@ import dagger.multibindings.IntoSet
 @InstallIn(SingletonComponent::class)
 abstract class MemoryModule {
     @Binds abstract fun http1Hosts(h: com.magstrem.core.data.StoredHttp1Hosts): com.magstrem.core.data.Http1Hosts
+    @Binds abstract fun watchSource(s: com.magstrem.core.data.RepositoryWatchSource): com.magstrem.core.data.WatchSource
     @Binds @IntoSet abstract fun epg(r: EpgRepository): Trimmable
     @Binds @IntoSet abstract fun library(r: LibraryRepository): Trimmable
     @Binds @IntoSet abstract fun skips(r: SkipSegmentsRepository): Trimmable
