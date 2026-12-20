@@ -64,13 +64,7 @@ class MediaSourceRepository @Inject constructor(
     }
 
     /** Every Xtream playlist also offers movies/series; create its media source on first use. */
-    suspend fun ensureXtreamSources() = withContext(io) {
-        playlistDao.getAll().filter { it.type == PlaylistSourceType.XTREAM.name }.forEach { pl ->
-            if (dao.forPlaylist(pl.id) == null) {
-                dao.insert(MediaSourceEntity(type = MediaSourceType.XTREAM.name, name = "${pl.name} on demand", baseUrl = null, userId = null, playlistId = pl.id, createdAt = System.currentTimeMillis()))
-            }
-        }
-    }
+    suspend fun ensureXtreamSources() = withContext(io) { createXtreamSources(dao, playlistDao) }
 
     suspend fun all(): List<MediaSourceInfo> = withContext(io) {
         dao.getAll().map { MediaSourceInfo(it.id, MediaSourceType.valueOf(it.type), it.name, it.baseUrl?.let(Redaction::url), it.lastError, it.playlistId) }
@@ -240,4 +234,13 @@ data class AddonAbilities(val movieCatalogs: Int, val seriesCatalogs: Int, val l
             "Finds links".takeIf { links },
             "Subtitles".takeIf { subtitles },
         ).metaLine().ifEmpty { "Titles and details only" }
+}
+
+/** Gives every Xtream playlist its on-demand media source (shared with a backup restore, which needs them at once). */
+internal suspend fun createXtreamSources(dao: MediaSourceDao, playlistDao: PlaylistDao) {
+    playlistDao.getAll().filter { it.type == PlaylistSourceType.XTREAM.name }.forEach { pl ->
+        if (dao.forPlaylist(pl.id) == null) {
+            dao.insert(MediaSourceEntity(type = MediaSourceType.XTREAM.name, name = "${pl.name} on demand", baseUrl = null, userId = null, playlistId = pl.id, createdAt = System.currentTimeMillis()))
+        }
+    }
 }

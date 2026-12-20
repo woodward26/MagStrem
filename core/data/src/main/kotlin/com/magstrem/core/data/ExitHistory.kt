@@ -3,6 +3,7 @@ package com.magstrem.core.data
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.ZoneId
@@ -51,6 +52,7 @@ object ExitReasons {
 /** How the app ended the last few times (Android 11 and later record this; earlier versions do not). */
 @Singleton
 class ExitHistory @Inject constructor(@param:ApplicationContext private val context: Context) {
+    @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.R)
     val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     /** Newest first; empty before Android 11 or when nothing was recorded. */

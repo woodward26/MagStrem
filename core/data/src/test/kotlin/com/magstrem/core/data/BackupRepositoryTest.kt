@@ -9,6 +9,8 @@ import com.google.common.truth.Truth.assertThat
 import com.magstrem.core.data.work.RefreshScheduler
 import com.magstrem.core.database.ChannelPrefEntity
 import com.magstrem.core.database.MagStremDatabase
+import com.magstrem.core.database.MediaSourceEntity
+import com.magstrem.core.database.SavedTitleEntity
 import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.data.playlists.PlaylistParser
@@ -42,7 +44,7 @@ class BackupRepositoryTest {
         val secrets = Secrets()
         val vault = ByokCredentialStore(secrets, CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.IO)
         val playlists = PlaylistRepository(db.playlistDao(), db.channelDao(), db.epgDao(), secrets, HttpFetcher(OkHttpClient()), PlaylistParser { Xml.newPullParser() }, XtreamClient(OkHttpClient()), Dispatchers.IO)
-        val backups = BackupRepository(context, settings, db.playlistDao(), db.channelDao(), db.epgDao(), db.profileDao(), secrets, vault, playlists, RefreshScheduler(context), Dispatchers.IO)
+        val backups = BackupRepository(context, settings, db.playlistDao(), db.channelDao(), db.epgDao(), db.profileDao(), db.mediaSourceDao(), db.savedTitleDao(), secrets, vault, playlists, RefreshScheduler(context), Dispatchers.IO)
     }
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -155,5 +157,37 @@ class BackupRepositoryTest {
         val again = fresh.backups.restore(file.name, "long passphrase".toCharArray())
         assertThat(again.playlists).isEqualTo(0)
         assertThat(fresh.db.playlistDao().getAll()).hasSize(2)
+    }
+
+    @Test fun `My list travels in a backup, matched to sources by name, with no artwork addresses`() = runBlocking<Unit> {
+        val old = tv()
+        old.playlists.restoreXtream("Provider", "http://panel.example:8080", "user1", "pass1")
+        old.db.mediaSourceDao().insert(MediaSourceEntity(type = "XTREAM", name = "Provider on demand", baseUrl = null, userId = null, playlistId = old.db.playlistDao().getAll().single().id, createdAt = 1))
+        val den = old.db.mediaSourceDao().insert(MediaSourceEntity(type = "JELLYFIN", name = "Den", baseUrl = "http://den.local:8096", userId = "u", playlistId = null, createdAt = 2))
+        val vod = old.db.mediaSourceDao().getAll().single { it.type == "XTREAM" }.id
+        old.db.savedTitleDao().upsert(SavedTitleEntity(1, vod, "movie:42", "MOVIE", "Sintel", 2010, "http://panel.example:8080/img/42.jpg", null, 100))
+        old.db.savedTitleDao().upsert(SavedTitleEntity(1, den, "abc", "SERIES", "Planet", 2006, "http://den.local:8096/Items/abc/Images/Primary?api_key=servertoken", null, 200))
+        old.vault.awaitLoaded()
+
+        val payload = String(old.backups.transferPayload())
+        assertThat(payload).contains("Sintel")
+        assertThat(payload).doesNotContain("servertoken")
+        val file = old.backups.export("long passphrase".toCharArray())
+
+        val fresh = tv()
+        fresh.vault.awaitLoaded()
+        val first = fresh.backups.restore(file.name, "long passphrase".toCharArray())
+        // The playlist's films come back at once; the media server's title waits for that server.
+        assertThat(first.saved to first.savedWaiting).isEqualTo(1 to 1)
+        val back = fresh.db.savedTitleDao().all().single()
+        assertThat(back.title to back.itemId).isEqualTo("Sintel" to "movie:42")
+        assertThat(back.savedAt).isEqualTo(100)
+        assertThat(back.posterUrl).isNull()
+
+        // Once the server is added here, restoring again brings the rest and adds nothing twice.
+        fresh.db.mediaSourceDao().insert(MediaSourceEntity(type = "JELLYFIN", name = "Den", baseUrl = "http://den.local:8096", userId = "u", playlistId = null, createdAt = 3))
+        val second = fresh.backups.restore(file.name, "long passphrase".toCharArray())
+        assertThat(second.saved to second.savedWaiting).isEqualTo(1 to 0)
+        assertThat(fresh.db.savedTitleDao().all().map { it.title }).containsExactly("Sintel", "Planet")
     }
 }
