@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.magstrem.core.data.EpgRepository
 import com.magstrem.core.data.PlaylistRepository
+import com.magstrem.core.data.RestoreSummary
 import com.magstrem.core.data.work.RefreshScheduler
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.model.AppSettings
@@ -390,7 +391,8 @@ class SettingsViewModel @Inject constructor(
     fun restoreBackup(name: String) = backupTask {
         val r = backups.restore(name, _backup.value.passphrase.toCharArray())
         "Restored: ${r.playlists} playlists, ${r.guides} guides, ${r.profiles} profiles, ${r.marks} favourite/hidden channels" +
-            (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Settings and keys updated; playlists are loading."
+            (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Settings and keys updated; playlists are loading." +
+            myListLine(r, "restore the backup again")
     }
 
     // ---------- Transfer to another TV ----------
@@ -420,7 +422,8 @@ class SettingsViewModel @Inject constructor(
         val msg = try {
             val r = transfer.receive(t.address, t.code)
             "Received: ${r.playlists} playlists, ${r.guides} guides, ${r.profiles} profiles, ${r.marks} favourite/hidden channels" +
-                (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Playlists are loading. API keys are not transferred."
+                (if (r.skippedExisting > 0) " (${r.skippedExisting} already here, kept)" else "") + ". Playlists are loading. API keys are not transferred." +
+                myListLine(r, "receive again")
         } catch (e: Exception) { e.message ?: "That did not work" }
         _transfer.value = _transfer.value.copy(busy = false, message = msg, code = "")
     }
@@ -465,3 +468,14 @@ data class BackupUi(
 
 /** A host that always exists (reserved for examples by IANA): nothing about the viewer's providers is sent. */
 private const val DNS_TEST_HOST = "example.com"
+
+/** What a restore or transfer did to My list, as a sentence (empty when the backup had no list). */
+internal fun myListLine(r: RestoreSummary, again: String): String {
+    fun titles(n: Int) = if (n == 1) "1 title" else "$n titles"
+    return when {
+        r.saved == 0 && r.savedWaiting == 0 -> ""
+        r.savedWaiting == 0 -> " ${titles(r.saved)} back on My list."
+        else -> " ${titles(r.saved)} back on My list; ${titles(r.savedWaiting)} more come back once their media server, share or " +
+            "add-on is added here and you $again."
+    }
+}
