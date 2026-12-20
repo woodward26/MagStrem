@@ -51,6 +51,16 @@ class PairingManager(
 
     val activeSessions: List<Session> get() { prune(); return sessions.values.sortedBy { it.createdAt } }
 
+    /**
+     * Whether a new phone may pair now. False while the TV is not showing its pairing code (the phone remote keeps
+     * already-paired phones connected after the setup screen closes, but nobody new can join then).
+     */
+    @Volatile var pairingOpen: Boolean = true
+
+    private fun requireOpen() {
+        if (!pairingOpen) throw PairingException("Open Phone & web setup on the TV to connect this device", 403)
+    }
+
     @Synchronized fun currentOffer(): PairingOffer {
         if (clock() >= offer.expiresAt) rotate()
         return offer
@@ -71,6 +81,7 @@ class PairingManager(
     /** Step 1: the page sends its DH public value; the TV answers with its own and a handshake id. */
     fun start(clientPublicHex: String, client: String): Pair<String, String> {
         // Key exchanges cost CPU (2048-bit modPow): limited separately and more loosely than code guesses.
+        requireOpen()
         rateLimit(startLog, client, perClientPerMinute * 2, globalPerMinute * 2)
         val a = runCatching { BigInteger(clientPublicHex, 16) }.getOrNull() ?: throw PairingException("Bad request", 400)
         if (!CompanionCrypto.validPublic(a)) throw PairingException("Bad request", 400)
@@ -87,6 +98,7 @@ class PairingManager(
      * and the code is replaced so it cannot pair a second device.
      */
     @Synchronized fun finish(handshakeId: String, proofHex: String, usedQr: Boolean, client: String): Pair<Session, String> {
+        requireOpen()
         rateLimit(proofLog, client, perClientPerMinute, globalPerMinute)
         val h = handshakes.remove(handshakeId) ?: throw PairingException("Pairing expired; reload the page", 410)
         val o = currentOffer()

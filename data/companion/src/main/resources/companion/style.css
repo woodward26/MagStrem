@@ -20,3 +20,5 @@ button.danger { background: #3a1c22; color: var(--danger); }
 .tabs button { background: #1a2335; color: var(--text); margin: 0; }
 .tabs button.on { background: var(--accent); color: #031026; }
 .code { font-size: 2rem; letter-spacing: .4em; text-align: center; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.actions button { margin: 4px 0 4px 8px; }

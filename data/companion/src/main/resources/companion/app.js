@@ -41,7 +41,7 @@
     session = { sid: done.sid, keys: keys, n: 0 };
     history.replaceState(null, '', '/'); // drop the one-time QR secret from the address bar
     status('Connected to your TV');
-    showDashboard('playlists');
+    showDashboard('watch');
   }
 
   async function rpc(method, params) {
@@ -69,7 +69,7 @@
     ]));
   }
 
-  var tabs = [['playlists', 'Playlists'], ['guide', 'TV guide'], ['channels', 'Channels'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['keys', 'API keys'], ['settings', 'Settings']];
+  var tabs = [['watch', 'Watch'], ['playlists', 'Playlists'], ['guide', 'TV guide'], ['channels', 'Channels'], ['favourites', 'Favourites'], ['profiles', 'Profiles'], ['keys', 'API keys'], ['settings', 'Settings']];
 
   async function showDashboard(tab) {
     main.textContent = '';
@@ -78,10 +78,66 @@
     })));
     var body = el('div', {});
     main.appendChild(body);
-    try { await views[tab](body, await rpc('status')); } catch (e) { status(e.message, true); }
+    try { await views[tab](body, tab === 'watch' ? null : await rpc('status')); } catch (e) { status(e.message, true); }
+  }
+
+  // While this page is on screen, a light call every few minutes keeps the TV from ending the session as unused.
+  // A hidden tab sends nothing, so a phone put away is disconnected after 30 minutes as usual.
+  setInterval(function () {
+    if (session && document.visibilityState === 'visible') rpc('watch.ping').catch(function () {});
+  }, 4 * 60 * 1000);
+
+  /** One row from the TV: what it is, and Play / Open buttons that act on the TV (a random handle, nothing else). */
+  function watchRow(item) {
+    var buttons = [];
+    if (item.play) buttons.push(el('button', { text: 'Play', onclick: function () { act(function () { return rpc('watch.pick', { h: item.h, action: 'play' }); }); } }));
+    if (item.open) buttons.push(el('button', { class: 'secondary', text: 'Open', onclick: function () { act(function () { return rpc('watch.pick', { h: item.h, action: 'open' }); }); } }));
+    return el('div', { class: 'row' }, [
+      el('div', {}, [el('div', { text: item.title }), item.sub ? el('div', { class: 'muted', text: item.sub }) : null]),
+      el('div', { class: 'actions' }, buttons),
+    ]);
+  }
+  function watchSection(parent, heading, items, empty) {
+    if (!items.length && !empty) return;
+    parent.appendChild(el('h2', { text: heading }));
+    parent.appendChild(el('div', { class: 'panel' }, items.length ? items.map(watchRow) : [el('p', { class: 'muted', text: empty })]));
   }
 
   var views = {
+    watch: async function (body) {
+      var results = el('div', {});
+      var lists = el('div', {});
+      async function search() {
+        var q = val('watchQ');
+        var r = await rpc('watch.search', { query: q });
+        results.textContent = '';
+        watchSection(results, 'On now', r.onNow);
+        watchSection(results, 'Channels', r.channels);
+        watchSection(results, 'Films and series', r.titles);
+        if (!r.onNow.length && !r.channels.length && !r.titles.length) results.appendChild(el('p', { class: 'muted', text: 'Nothing found for ' + q }));
+        return ' ';
+      }
+      async function loadLists() {
+        var l = await rpc('watch.lists');
+        lists.textContent = '';
+        watchSection(lists, 'Continue watching', l['continue']);
+        watchSection(lists, 'My list', l.myList);
+        watchSection(lists, 'Favourite channels', l.favorites);
+        watchSection(lists, 'Recent channels', l.recent);
+        if (!l['continue'].length && !l.myList.length && !l.favorites.length && !l.recent.length) lists.appendChild(el('p', { class: 'muted', text: 'Search above to find something to watch.' }));
+        return ' ';
+      }
+      var form = el('form', { class: 'panel' }, [
+        field('Search channels, programmes, films and series', 'watchQ', 'search', 'e.g. news'),
+        el('button', { type: 'submit', text: 'Search' }),
+        el('button', { type: 'button', class: 'secondary', text: 'Refresh lists', onclick: function () { act(loadLists, ' '); } }),
+      ]);
+      form.addEventListener('submit', function (e) { e.preventDefault(); act(search, ' '); });
+      body.appendChild(form);
+      body.appendChild(results);
+      body.appendChild(lists);
+      await loadLists();
+    },
     playlists: function (body, s) {
       body.appendChild(el('h2', { text: 'Your playlists' }));
       body.appendChild(el('div', { class: 'panel' }, s.playlists.length ? s.playlists.map(function (p) {

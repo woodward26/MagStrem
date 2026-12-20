@@ -93,7 +93,7 @@ class CompanionServerTest {
     @Test fun `page is served with strict headers and only on this TV's address`() {
         val page = http("GET", "/")
         assertThat(page.code).isEqualTo(200)
-        assertThat(page.body).contains("MagStrem setup")
+        assertThat(page.body).contains("<h1>MagStrem</h1>")
         assertThat(page.headers["Content-Security-Policy"]!!.single()).contains("script-src 'self'")
         assertThat(http("GET", "/app.js").body).contains("textContent")
         assertThat(http("GET", "/../build.gradle.kts").code).isEqualTo(404)
@@ -121,6 +121,26 @@ class CompanionServerTest {
 
         // The code pairs one device only: it was replaced after success.
         assertThat(Client(c.code, null).pair().code).isEqualTo(403)
+    }
+
+    @Test fun `with pairing closed nobody new can pair, a paired phone carries on, and a restart keeps its session`() {
+        val c = Client(pairing.currentOffer().code, null)
+        assertThat(c.pair().code).isEqualTo(200)
+        // The TV left its setup screen with the phone remote on: pairing closes, the session stays.
+        pairing.pairingOpen = false
+        val refused = http("POST", "/api/pair/start", buildJsonObject { put("a", CompanionCrypto.dhKeyPair().public.toString(16)) }.toString())
+        assertThat(refused.code).isEqualTo(403)
+        assertThat(refused.body).contains("Phone & web setup")
+        assertThat(c.call("echo", buildJsonObject { put("x", 1) })["ok"]!!.jsonPrimitive.content).isEqualTo("true")
+        // The app went to the background and came back: the server stops and starts again, sessions kept.
+        server.close(keepSessions = true)
+        assertThat(server.isRunning).isFalse()
+        server = CompanionServer(pairing, { _, p -> p }, bind = java.net.InetAddress.getLoopbackAddress()).start()
+        server.allowHosts(listOf("127.0.0.1"))
+        assertThat(c.call("echo", buildJsonObject { put("x", 2) })["ok"]!!.jsonPrimitive.content).isEqualTo("true")
+        // A plain close (the phone remote off) ends every session.
+        server.close()
+        assertThat(pairing.activeSessions).isEmpty()
     }
 
     @Test fun `wrong codes rotate the code and are rate limited`() {

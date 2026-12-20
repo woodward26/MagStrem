@@ -67,11 +67,16 @@ class CompanionServer(
         return this
     }
 
-    override fun close() {
+    override fun close() = close(keepSessions = false)
+
+    /** Stops listening. With [keepSessions], paired phones carry on once the server starts again (app back in front). */
+    fun close(keepSessions: Boolean) {
         runCatching { socket?.close() }
         pool?.shutdownNow()
-        pairing.revokeAll()
+        if (!keepSessions) pairing.revokeAll()
     }
+
+    val isRunning: Boolean get() = socket?.isClosed == false
 
     private class Request(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray)
     private class Response(val status: Int, val type: String, val body: ByteArray)
