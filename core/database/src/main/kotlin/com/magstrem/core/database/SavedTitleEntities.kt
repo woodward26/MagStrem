@@ -46,6 +46,10 @@ interface SavedTitleDao {
     @Query("SELECT EXISTS(SELECT 1 FROM saved_title WHERE profileId = :profileId AND sourceId = :sourceId AND itemId = :itemId)")
     suspend fun isSaved(profileId: Long, sourceId: Long, itemId: String): Boolean
 
+    /** Every profile's list (for a backup). */
+    @Query("SELECT * FROM saved_title ORDER BY profileId, savedAt")
+    suspend fun all(): List<SavedTitleEntity>
+
     @Upsert
     suspend fun upsert(entity: SavedTitleEntity)
 
