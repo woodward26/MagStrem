@@ -7,6 +7,55 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.98.0 (2026-12-20): choose on the phone, and Discover by mood
+
+From the owner, after 0.97.0: yes to both offered ideas, plus "install any of these tools that will make the app
+better" with a link to a public toolkit repository (monokernn/astra-6.3-toolkit). The toolkit was read, not
+installed: it is a set of short prompt files and example projects for a coding assistant (mostly games, 3D and
+video), with no library the app could use and a router file that asks the assistant to advertise the repository.
+Nothing from it ships in the app. One idea from its list was used as a test habit: a focus audit of each overlay
+(open it, move every way, close it, check where the cursor lands), done here for the quick menu opened from the new
+mood row.
+
+- **Choose on the phone:** the phone page (Settings, Phone & web setup) opens on a new Watch tab after pairing:
+  Continue watching, My list, favourite channels, recent channels, and a search over channels, programmes on now and
+  films and series. Play starts it on the TV; Open shows the title page there, with a short note "From your phone:
+  <title>". A player on screen gives way first.
+  - Security model: a phone can pair only while Phone & web setup (or the API keys screen) is open on the TV, as
+    before. A new switch on that screen, "Keep my phone connected" (off by default, kept on this TV only, never in
+    backups), lets a paired phone stay connected after the screen closes, only while MagStrem is in front: the
+    server stops when the app goes to the background and starts again when it comes back, keeping the sessions,
+    which still expire after 30 minutes idle and 8 hours at most. With the switch off, leaving the screen disconnects
+    every phone. The server now listens on the TV's own network address only, not every interface. The page sends a
+    keep-alive every 4 minutes only while it is visible.
+  - The phone never sees media keys, file paths, stream addresses or artwork addresses: each row it is sent carries
+    a random handle (the TV keeps the last 600), so the page cannot ask for anything the TV did not list. A handle
+    from an old list is refused with "That list is out of date; refresh it". A series asked to play is refused (it
+    opens instead).
+- **Discover by mood:** a new row on Movies and TV Shows, after Picks for you: Funny, Edge of your seat, Mind-bending,
+  Scary, Romantic, Family time, Thoughtful, Adventure, and (films only) Short on time. Moving along the moods shows
+  each one's titles below without pressing OK; Down goes into them. A mood is only the sources' own genres (folded
+  together: "Sci-Fi & Fantasy" counts as science fiction and fantasy), or for Short on time the runtime the source
+  gives (95 minutes or less). Nothing is rated or guessed from a title; titles keep the newest-first order and
+  finished ones are left out. A mood appears only with three titles or more; the row is hidden when none has. It is a
+  built-in row, so it can be moved or hidden in Settings, Rows. Coming back from a title or closing the quick menu
+  keeps the mood that was picked.
+- Not checked on a TV, and the phone page was not tried on a real phone (the server and the page's calls are covered
+  by tests on this machine, which has no local network: the screen says so there).
+- Gate (local): companion server 7/7 (new: with pairing closed nobody new can pair, a paired phone carries on, a
+  restart keeps its session, a plain stop ends it); phone watch 3/3 (lists carry no address, path, key or token;
+  search; picks, including a series refused for play and an old handle refused), companion backend 3/3; moods 4/4
+  (genre folding, avoided genres, Short on time needs a runtime and is films only, order and finished titles left
+  out); library 15/15 (row order with the new row); core data 224 (1 skipped), settings 9/9, datastore 6/6; core
+  common with the design and security guards 38/38 (fresh); lint library, settings, core data, datastore, app: no
+  new warnings. New screenshot tests, all pass: Discover by mood (Down lands on the moods, Right changes the titles,
+  the quick menu keeps the cursor in all four directions and gives it back to the card, Up returns to the mood
+  picked, a title and back keeps it), Phone & web setup's switch (off at first, saved when turned on), and a channel
+  then a title chosen on the phone (the player gives way, Back lands on Home). Full app suite 127: 126 passed, 1
+  skipped (8 sports tests failed on the first run because an interrupted local build had left the sports module
+  without its generated Hilt code; after regenerating it they pass). Screenshots looked at: the mood row in all six
+  themes, the setup screen with the switch off and on, the title page opened from the phone.
+
 ## 0.97.0 (2026-12-20): the quick menu on Home, My list on Home, and My list in backups
 
 From the owner, after 0.96.0: yes to the next ideas from that list. Two were built:
