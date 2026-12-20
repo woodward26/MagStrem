@@ -37,6 +37,12 @@ From the owner, after 0.96.0: yes to the next ideas from that list. Two were bui
   cursor back on the card, hold OK, Back, Remove from My list leaves the cursor on the title left in the row), and the
   Movies page keeping the cursor in My list after a removal, both pass. Full app suite 124: 123 passed, 1 skipped.
   Screenshots looked at: Home's menu in all six themes, Home's row after a removal.
+- Seen on CI, not fixed: the first CI run of this version (run 50632522345) failed one older screenshot test twice,
+  in the suite and in its retry, around 14:02 UTC: OK on search's on-now card opened the player, but no stream request
+  came within 20 s (the test takes 9 s in green runs). It passes here, alone and in the full suite, at the same guide
+  state, and a CI run of the same code at 14:35 UTC passed it first time (run 50636524739). The cause is not known;
+  the test now records the main thread every 2.5 s, the busy app threads, the screen's text and the breadcrumbs when
+  it fails, so the next failure says where it waits.
 
 ## 0.96.0 (2026-12-19): My list, a quick menu on title cards, and how the app last closed
 
