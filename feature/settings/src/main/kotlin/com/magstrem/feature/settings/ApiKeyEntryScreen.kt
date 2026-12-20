@@ -21,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import com.magstrem.core.designsystem.requestWhenReady
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -66,6 +69,9 @@ enum class EntryMode(val label: String) { QR("Phone"), PASTE("Paste"), MANUAL("T
 
 /** The reveal toggle shows the typed value for this long, then masks it again. */
 const val REVEAL_MS = 10_000L
+
+/** "1 character", "32 characters". */
+fun characters(n: Int): String = if (n == 1) "1 character" else "$n characters"
 
 /** Whether a revealed value is still shown at [now]. */
 fun revealed(untilMs: Long, now: Long): Boolean = now < untilMs
@@ -148,6 +154,18 @@ class ApiKeyEntryViewModel @Inject constructor(
 
     fun type(v: String) = _state.update { it.copy(value = v.take(SecretSanitizer.MAX_URL), result = null) }
 
+    /**
+     * Text typed from a keyboard or a phone app, or the Paste key, with the cursor anywhere on the screen: it goes into
+     * Type it (the screen switches there), building on the value as it is now, so a burst of characters all count.
+     */
+    fun typed(edit: com.magstrem.core.designsystem.TypedEdit, clipboard: () -> String?) {
+        if (_state.value.showSaved) return
+        _state.update {
+            val next = com.magstrem.core.designsystem.TypedInput.apply(it.value, edit, clipboard, SecretSanitizer.MAX_URL)
+            it.copy(mode = EntryMode.MANUAL, value = next, result = null)
+        }
+    }
+
     fun reveal() = _state.update { it.copy(revealUntil = System.currentTimeMillis() + REVEAL_MS) }
     fun hide() = _state.update { it.copy(revealUntil = 0L) }
 
@@ -197,8 +215,20 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
         if (pairing) viewModel.startPairing()
         onDispose { viewModel.stopPairing() }
     }
-    LaunchedEffect(s.mode) {
-        if (s.mode == EntryMode.PASTE) viewModel.clipboard(context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString())
+    // The Paste tab reads the clipboard as it opens, again whenever something new is copied to it while the tab is
+    // shown (a phone app sending text to the TV's clipboard), on coming back to the app, and on Check again.
+    val readClipboard = { viewModel.clipboard(com.magstrem.core.designsystem.TypedInput.clipboard(context)) }
+    LaunchedEffect(s.mode) { if (s.mode == EntryMode.PASTE) readClipboard() }
+    val pasteTab = s.mode == EntryMode.PASTE && !s.showSaved
+    DisposableEffect(pasteTab) {
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val listener = ClipboardManager.OnPrimaryClipChangedListener { readClipboard() }
+        if (pasteTab) runCatching { cm?.addPrimaryClipChangedListener(listener) }
+        onDispose { runCatching { cm?.removePrimaryClipChangedListener(listener) } }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(pasteTab) {
+        if (pasteTab) readClipboard()
+        onPauseOrDispose { }
     }
     LaunchedEffect(s.revealUntil) { if (s.revealUntil > 0) { delay((s.revealUntil - System.currentTimeMillis()).coerceAtLeast(0)); viewModel.hide() } }
     // The screen takes the remote itself as it arrives: the line that opened it goes away with the old screen, and
@@ -208,7 +238,18 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
     LaunchedEffect(s.showSaved) { first.requestWhenReady() }
     val w = Modifier.width(760.dp)
     AmbientBackground {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            Modifier.fillMaxSize()
+                // Typed text and Paste from a keyboard or a phone app, wherever the cursor is: into Type it.
+                .onPreviewKeyEvent { e ->
+                    if (s.showSaved) return@onPreviewKeyEvent false
+                    val edit = com.magstrem.core.designsystem.TypedInput.of(e) ?: return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) viewModel.typed(edit) { com.magstrem.core.designsystem.TypedInput.clipboard(context) }
+                    true
+                }
+                .verticalScroll(rememberScrollState()).padding(horizontal = 72.dp, vertical = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Text("Add ${s.kind.label}", style = MaterialTheme.typography.displaySmall)
             Text(s.kind.hint, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary, modifier = w)
             if (s.showSaved) {
@@ -238,11 +279,19 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
                     EntryMode.PASTE -> {
                         val clip = s.clipboard
                         if (clip == null) {
-                            Text("The clipboard is empty.", color = MagColors.TextSecondary)
-                            MagButton("Type it instead", { viewModel.setMode(EntryMode.MANUAL) })
+                            Text(
+                                "The TV's clipboard is empty. Copy it on your phone, send it to the TV's clipboard with a phone app, then choose " +
+                                    "Check again. Text that a phone app types on the TV goes straight into Type it.",
+                                color = MagColors.TextSecondary, modifier = w,
+                            )
+                            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                MagButton("Check again", readClipboard)
+                                MagButton("Type it instead", { viewModel.setMode(EntryMode.MANUAL) })
+                            }
                         } else Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             MagButton("Paste and check", viewModel::pasteAndCheck, enabled = !s.busy)
-                            Text("${clip.length} characters on the clipboard", color = MagColors.Mute)
+                            MagButton("Check again", readClipboard)
+                            Text("${characters(clip.length)} on the clipboard", color = MagColors.Mute)
                         }
                     }
                     EntryMode.MANUAL -> {
@@ -255,6 +304,7 @@ fun ApiKeyEntryScreen(onSaved: () -> Unit, onCancelled: () -> Unit, viewModel: A
                             MagButton("Save", { viewModel.submit() }, enabled = s.value.isNotBlank() && !s.busy)
                             MagButton(if (shown) "Hide" else "Show for 10 s", { if (shown) viewModel.hide() else viewModel.reveal() })
                             if (s.kind.isUrl) Text("${s.value.length} / ${SecretSanitizer.MAX_URL}", color = MagColors.Mute)
+                            else if (s.value.isNotEmpty()) Text(characters(s.value.length), color = MagColors.Mute)
                         }
                     }
                 }
