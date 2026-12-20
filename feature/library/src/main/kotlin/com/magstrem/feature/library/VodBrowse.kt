@@ -40,8 +40,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -70,6 +68,10 @@ import com.magstrem.core.data.media.LibraryRepository
 import com.magstrem.core.data.media.VodPool
 import com.magstrem.core.data.media.VodShelves
 import com.magstrem.core.data.media.ProgressRepository
+import com.magstrem.core.data.media.TitleAction
+import com.magstrem.core.data.media.TitleActions
+import com.magstrem.core.data.media.TitleMenu
+import com.magstrem.core.designsystem.QuickMenu
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.FocusSpec
@@ -118,22 +120,6 @@ data class BrowseRow(
 
 /** OK rows show their titles; a failed catalog shows a Retry tile; an empty one says so (it never vanishes silently). */
 enum class RowStatus { OK, FAILED, EMPTY }
-
-/** What the quick menu of a title card can do. */
-enum class TitleAction { MY_LIST, WATCHED, FORGET, DETAILS }
-
-/** The quick menu of one card (hold OK, or the Menu key): what is true of the title when it opened. */
-@Immutable
-data class TitleActions(val rowId: String, val item: MediaItem, val saved: Boolean, val watched: Boolean) {
-    /** The entries, in order, with their labels; pure, so it is unit-tested. */
-    val entries: List<Pair<TitleAction, String>>
-        get() = buildList {
-            if (com.magstrem.core.data.media.MyListRepository.canSave(item)) add(TitleAction.MY_LIST to if (saved) "Remove from My list" else "Add to My list")
-            if (item.isPlayable) add(TitleAction.WATCHED to if (watched) "Mark unwatched" else "Mark watched")
-            if (rowId == "continue") add(TitleAction.FORGET to "Remove from Continue watching")
-            add(TitleAction.DETAILS to "Details")
-        }
-}
 
 /**
  * The rows of one tab, cut from that tab's [VodPool] (so no row can hold the other type); pure, so it is
@@ -224,6 +210,7 @@ class VodBrowseViewModel @Inject constructor(
     private val recommendations: RecommendationRepository,
     private val byok: com.magstrem.core.data.ByokCredentialStore,
     private val myList: com.magstrem.core.data.media.MyListRepository,
+    private val titleMenu: TitleMenu,
 ) : ViewModel() {
     /** Show the TMDB invitation ([TmdbInvite]). */
     val tmdbInvite: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(byok.state, settings.tmdbBannerDismissed, settings.onboardingDone) { k, dismissed, done ->
@@ -242,11 +229,7 @@ class VodBrowseViewModel @Inject constructor(
 
     /** Opens the quick menu with what is true of the title now (on My list, watched). */
     fun openActions(rowId: String, item: MediaItem) {
-        viewModelScope.launch {
-            val saved = myList.isSaved(item.key)
-            val watched = runCatching { progress.resolve(item) }.getOrNull()?.completed ?: (item.progress?.completed == true)
-            _actions.value = TitleActions(rowId, item, saved, watched)
-        }
+        viewModelScope.launch { _actions.value = titleMenu.open(rowId, item) }
     }
 
     fun closeActions() { _actions.value = null }
@@ -255,16 +238,7 @@ class VodBrowseViewModel @Inject constructor(
         val a = _actions.value ?: return
         _actions.value = null
         viewModelScope.launch {
-            when (action) {
-                TitleAction.MY_LIST -> myList.toggle(a.item)
-                TitleAction.WATCHED -> {
-                    progress.markWatched(a.item, watched = !a.watched)
-                    runCatching { progress.resolve(a.item) }.getOrNull()?.let { marks[a.item.key] = it }
-                    publishNow()
-                }
-                TitleAction.FORGET -> progress.remove(a.item.key)
-                TitleAction.DETAILS -> Unit
-            }
+            titleMenu.act(a, action)?.let { marks[a.item.key] = it; publishNow() }
         }
     }
 
@@ -417,8 +391,26 @@ fun VodBrowse(
     var menuFrom by remember(kind) { mutableStateOf<String?>(null) }
     var menuClosed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val menuReturn = remember { FocusRequester() }
+    // The last action took the card off its row (off My list in the My list row, off Continue watching).
+    var menuRemoved by remember { mutableStateOf(false) }
+    val rowReturn = remember { FocusRequester() }
     LaunchedEffect(menuClosed) {
         val target = menuFrom?.takeIf { menuClosed > 0 } ?: return@LaunchedEffect
+        val rowId = target.substringBefore('|')
+        if (menuRemoved) {
+            // The card leaves its row a moment later, once the change is saved: wait for that, then put the cursor on
+            // the title that takes its place, so it stays in the row instead of jumping to another one.
+            fun row() = viewModel.state.value.rows.firstOrNull { it.id == rowId }
+            kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                snapshotFlow { row()?.items?.any { target.endsWith("|" + it.key.encode()) } == true }.first { !it }
+            }
+            repeat(10) {
+                if (!rowReturn.requestWhenReady(frames = 10)) return@LaunchedEffect
+                repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                if (focused.value?.let { f -> row()?.items?.any { it.key == f.key } } == true) return@LaunchedEffect
+            }
+            return@LaunchedEffect
+        }
         // As on coming back from a title: the rule that focus is never lost can enter the page at its first poster in
         // the same frames, so ask again until the card is the one under the cursor (it may be gone: then let it be).
         repeat(10) {
@@ -431,7 +423,7 @@ fun VodBrowse(
     val open: (String, MediaItem) -> Unit = { rowId, item ->
         viewModel.leaving()
         viewModel.lastOpened = "$rowId|${item.key.encode()}"
-        if (rowId == "continue") onPlay(item) else onOpen(item)
+        if (rowId == TitleActions.CONTINUE_ROW) onPlay(item) else onOpen(item)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -459,50 +451,29 @@ fun VodBrowse(
                     Shelf(
                         row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) },
                         onActions = { openMenu(row.id, it) }, menuFrom = menuFrom, menuReturn = menuReturn,
+                        rowReturn = rowReturn.takeIf { menuFrom?.startsWith(row.id + "|") == true },
                     )
                 }
             }
         }
         actions?.let { a ->
-            TitleActionsMenu(
-                a,
-                onPick = { action ->
-                    if (action == TitleAction.DETAILS) { viewModel.closeActions(); open(a.rowId, a.item) }
-                    else { viewModel.act(action); menuClosed++ }
-                },
-                onDismiss = { viewModel.closeActions(); menuClosed++ },
-            )
-        }
-    }
-}
-
-/**
- * A title card's quick menu, over a dimmed page: My list, watched, Continue watching and Details, whichever apply.
- * The cursor stays inside it; Back closes it.
- */
-@Composable
-private fun TitleActionsMenu(a: TitleActions, onPick: (TitleAction) -> Unit, onDismiss: () -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(a) { first.requestWhenReady() }
-    com.magstrem.core.designsystem.BackLayer(onBack = onDismiss)
-    Box(Modifier.fillMaxSize().background(MagColors.scrim(0.55f)), contentAlignment = Alignment.Center) {
-        com.magstrem.core.designsystem.GlassPanel(Modifier.width(400.dp)) {
-            Column(
-                Modifier.focusProperties { onExit = { cancelFocusChange() } }.focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(a.item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
-                a.entries.forEachIndexed { i, (action, label) ->
-                    MagFocusSurface(
-                        onClick = { onPick(action) }, shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f, container = MagColors.overlay(0.06f),
-                        modifier = Modifier.fillMaxWidth().height(44.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                    ) {
-                        Box(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
-                            Text(label, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextPrimary)
-                        }
+            val entries = a.entries
+            QuickMenu(
+                a.item.title, entries.map { it.second }, openedFor = a,
+                onPick = { i ->
+                    val action = entries[i].first
+                    // Details opens the title page, from Continue watching too (where OK resumes instead).
+                    if (action == TitleAction.DETAILS) {
+                        viewModel.closeActions(); viewModel.leaving()
+                        viewModel.lastOpened = "${a.rowId}|${a.item.key.encode()}"
+                        onOpen(a.item)
+                    } else {
+                        menuRemoved = action == TitleAction.FORGET || (action == TitleAction.MY_LIST && a.saved && a.rowId == "mylist")
+                        viewModel.act(action); menuClosed++
                     }
-                }
-            }
+                },
+                onDismiss = { viewModel.closeActions(); menuRemoved = false; menuClosed++ },
+            )
         }
     }
 }
@@ -562,12 +533,15 @@ private fun Hero(item: MediaItem?, modifier: Modifier, drawArt: Boolean = true, 
 private fun Shelf(
     row: BrowseRow, focused: MutableState<MediaItem?>, restoreTarget: String?, restore: FocusRequester, onClick: (MediaItem) -> Unit, onRetry: () -> Unit = {}, onNearEnd: () -> Unit = {},
     onActions: (MediaItem) -> Unit = {}, menuFrom: String? = null, menuReturn: FocusRequester? = null,
+    /** The way back into this row after its card's quick menu took the card off it. */
+    rowReturn: FocusRequester? = null,
 ) {
     val rowHasFocus = remember { mutableStateOf(false) }
     Column {
         com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = row.note)
         TvLazyRow(
             Modifier.onFocusChanged { rowHasFocus.value = it.hasFocus },
+            focusRequester = rowReturn,
             // Room above and below for the focused poster to grow without being cut by the row.
             contentPadding = PaddingValues(start = 6.dp, end = Spacing.SafeHorizontal, top = 12.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
