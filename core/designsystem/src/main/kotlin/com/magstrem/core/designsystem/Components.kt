@@ -716,7 +716,9 @@ fun TvTextField(
             keyboardType == KeyboardType.Uri -> KeyboardLayout.URL
             else -> KeyboardLayout.TEXT
         }
-        Column(modifier) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        // Typed text and Paste from a keyboard or a phone app land here too, with the cursor on the field or its keys.
+        Column(modifier.typedInput(value, onValueChange)) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = MagColors.Mute, modifier = Modifier.padding(bottom = 5.dp))
             DpadFieldBox(
                 value, onValueChange, label, placeholder, masked = isPassword && !revealed, open = open,
@@ -729,6 +731,10 @@ fun TvTextField(
                 onSystemKeyboard = { open = false; useSystemKeyboard = true },
                 // Secret entry screens have their own timed reveal; the keyboard does not add a second one.
                 onReveal = if (secretInput) null else ({ revealed = !revealed }), revealed = revealed,
+                // Checked as the keyboard opens without reading the clipboard; it is read only when Paste is pressed.
+                onPaste = if (remember { TypedInput.hasClipText(context) }) ({
+                    onValueChange(TypedInput.apply(value, TypedEdit.Paste, { TypedInput.clipboard(context) }))
+                }) else null,
             )
         }
         return

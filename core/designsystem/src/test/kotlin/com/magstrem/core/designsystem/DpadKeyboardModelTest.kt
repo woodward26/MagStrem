@@ -41,4 +41,13 @@ class DpadKeyboardModelTest {
         assertThat(DpadKeyboardModel.apply("abc", DpadKey.Shift)).isEqualTo("abc")
         assertThat(DpadKeyboardModel.apply("abcd", DpadKey.Char('e'), maxLength = 4)).isEqualTo("abcd")
     }
+
+    @Test fun `Paste is on the bottom row only while the clipboard holds text`() {
+        assertThat(DpadKeyboardModel.rows(KeyboardLayout.PASSWORD, shifted = false, symbols = false).last()).doesNotContain(DpadKey.Paste)
+        val bottom = DpadKeyboardModel.rows(KeyboardLayout.PASSWORD, shifted = false, symbols = false, canPaste = true).last()
+        assertThat(bottom).contains(DpadKey.Paste)
+        assertThat(bottom.indexOf(DpadKey.Paste)).isLessThan(bottom.indexOf(DpadKey.SystemKeyboard))
+        // The key itself changes nothing: the field reads the clipboard when it is pressed.
+        assertThat(DpadKeyboardModel.apply("ab", DpadKey.Paste)).isEqualTo("ab")
+    }
 }

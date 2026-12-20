@@ -65,6 +65,8 @@ sealed interface DpadKey {
     data object Clear : DpadKey { override val label = "Clear" }
     data object Reveal : DpadKey { override val label = "Show"; override val spoken = "Show or hide" }
     data object SystemKeyboard : DpadKey { override val label = "TV keyboard" }
+    /** Adds the TV's clipboard (shown only while it holds text). */
+    data object Paste : DpadKey { override val label = "Paste" }
     data object Done : DpadKey { override val label = "Done" }
 }
 
@@ -77,7 +79,7 @@ object DpadKeyboardModel {
     private const val SYMBOLS_3 = "'\",.<>/?\\|"
     private const val SYMBOLS_4 = "~`"
 
-    fun rows(layout: KeyboardLayout, shifted: Boolean, symbols: Boolean, canReveal: Boolean = layout == KeyboardLayout.PASSWORD): List<List<DpadKey>> {
+    fun rows(layout: KeyboardLayout, shifted: Boolean, symbols: Boolean, canReveal: Boolean = layout == KeyboardLayout.PASSWORD, canPaste: Boolean = false): List<List<DpadKey>> {
         fun chars(s: String) = s.map { DpadKey.Char(if (shifted) it.uppercaseChar() else it) }
         val main: List<List<DpadKey>> = if (symbols) {
             listOf(DIGITS.map { DpadKey.Char(it) }, SYMBOLS_1.map { DpadKey.Char(it) }, SYMBOLS_2.map { DpadKey.Char(it) }, (SYMBOLS_3 + SYMBOLS_4).map { DpadKey.Char(it) })
@@ -99,6 +101,7 @@ object DpadKeyboardModel {
             add(DpadKey.Backspace)
             add(DpadKey.Clear)
             if (canReveal) add(DpadKey.Reveal)
+            if (canPaste) add(DpadKey.Paste)
             add(DpadKey.SystemKeyboard)
             add(DpadKey.Done)
         }
@@ -119,7 +122,8 @@ object DpadKeyboardModel {
 /**
  * A keyboard for the remote: a grid of keys moved through with the D-pad, OK types. Shift applies to the next
  * letter; Symbols swaps the letters for punctuation; the URL layout adds a row of address pieces; the password layout
- * adds Show/Hide. "TV keyboard" hands the field to the TV's own keyboard (voice, a phone remote app). Back closes.
+ * adds Show/Hide. "TV keyboard" hands the field to the TV's own keyboard (voice, a phone remote app). Paste is there
+ * while the clipboard holds text. Back closes.
  */
 @Composable
 fun DpadKeyboard(
@@ -132,12 +136,13 @@ fun DpadKeyboard(
     onSystemKeyboard: (() -> Unit)? = null,
     onReveal: (() -> Unit)? = null,
     revealed: Boolean = false,
+    onPaste: (() -> Unit)? = null,
 ) {
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestWhenReady() }
-    val rows = DpadKeyboardModel.rows(layout, shifted, symbols, canReveal = onReveal != null && layout == KeyboardLayout.PASSWORD)
+    val rows = DpadKeyboardModel.rows(layout, shifted, symbols, canReveal = onReveal != null && layout == KeyboardLayout.PASSWORD, canPaste = onPaste != null)
     Column(
         modifier
             .clip(RoundedCornerShape(4.dp))
@@ -171,6 +176,7 @@ fun DpadKeyboard(
                             DpadKey.Done -> onDone()
                             DpadKey.Reveal -> onReveal?.invoke()
                             DpadKey.SystemKeyboard -> onSystemKeyboard?.invoke()
+                            DpadKey.Paste -> onPaste?.invoke()
                             else -> {
                                 onValueChange(DpadKeyboardModel.apply(value, key))
                                 if (shifted && key is DpadKey.Char && key.c.isLetter()) shifted = false
@@ -195,7 +201,8 @@ private fun KeyCap(label: String, spoken: String, wide: Boolean, modifier: Modif
 
 /**
  * The field shown in place of a text box when the on-screen keyboard is used: the value (dots for a password unless
- * shown), focusable, OK opens the keyboard. Never a text editor, so the TV's own keyboard does not pop up.
+ * shown), focusable, OK opens the keyboard. Never a text editor, so the TV's own keyboard does not pop up; text typed
+ * from a keyboard or a phone app, and the Paste key, still reach it ([typedInput] on the field around it).
  */
 @Composable
 internal fun DpadFieldBox(
