@@ -21,7 +21,10 @@ class BrowseRowsTest {
         val all = listOf(m("a", 8.1, listOf("Drama")), m("b", 7.0, listOf("Drama"), uhd = true), m("c", 9.0, listOf("Drama", "Crime")), m("d", null, listOf("Crime")), m("s", 8.0, type = MediaType.SERIES))
         val p = pool(LibraryKind.MOVIES, all.take(4), all)
         val rows = BrowseRows.build(LibraryKind.MOVIES, continuing = listOf(m("a")), picks = listOf(m("x"), m("y")), trending = listOf(m("c")), pool = p, random = p.all)
-        assertThat(rows.map { it.id }).containsExactly("continue", "recent", "top", "genre:Drama", "random").inOrder()
+        // Three Drama films make a mood (Thoughtful), so Discover by mood has its place after the picks.
+        assertThat(rows.map { it.id }).containsExactly("continue", "recent", "top", "mood", "genre:Drama", "random").inOrder()
+        assertThat(rows.first { it.id == "mood" }.title).isEqualTo("Discover by mood")
+        assertThat(rows.first { it.id == "mood" }.note).isEqualTo("From your sources' genres")
         assertThat(rows.first { it.id == "recent" }.title).isEqualTo("New releases")
         assertThat(rows.first { it.id == "random" }.title).isEqualTo("Random movies")
         assertThat(rows.first { it.id == "top" }.items.map { it.title }).containsExactly("c", "a", "b").inOrder()

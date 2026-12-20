@@ -37,7 +37,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -65,6 +67,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.magstrem.core.data.RecommendationRepository
 import com.magstrem.core.data.media.LibraryRepository
+import com.magstrem.core.data.media.Moods
 import com.magstrem.core.data.media.VodPool
 import com.magstrem.core.data.media.VodShelves
 import com.magstrem.core.data.media.ProgressRepository
@@ -126,6 +129,9 @@ enum class RowStatus { OK, FAILED, EMPTY }
  * unit-tested. Rows with too few titles to browse are left out; a title appears once per row.
  */
 object BrowseRows {
+    /** The row id of Discover by mood (a built-in row: it can be moved or hidden in Settings → Rows). */
+    const val MOOD_ROW = "mood"
+
     fun build(
         kind: LibraryKind,
         continuing: List<MediaItem>,
@@ -158,6 +164,8 @@ object BrowseRows {
             row("recent", if (movies) "Newest on your sources" else "Shows added or updated on your sources", VodShelves.newReleases(pool))
             row("top", "By your sources' ratings", VodShelves.topRated(pool))
             row("picks", "From what you watch on this TV", picks)
+            // Discover by mood: one place in the page for every mood; the moods themselves are in [BrowseUiState.moods].
+            Moods.shelves(pool).firstOrNull()?.let { add(BrowseRow(MOOD_ROW, title(MOOD_ROW), it.mood.note, it.items)) }
             VodShelves.genres(pool).forEach { genre -> row("genre:$genre", null, VodShelves.byGenre(pool, genre)) }
             // 4K only where a server analysed the file (verified), never from a title.
             row("uhd", "Verified by your media server", pool.all.filter { it.quality?.uhd == true })
@@ -192,7 +200,13 @@ object BrowseRows {
     }
 }
 
-data class BrowseUiState(val kind: LibraryKind? = null, val rows: List<BrowseRow> = emptyList(), val loading: Boolean = true)
+data class BrowseUiState(
+    val kind: LibraryKind? = null,
+    val rows: List<BrowseRow> = emptyList(),
+    val loading: Boolean = true,
+    /** Discover by mood: the moods with enough titles, each with its titles ([Moods.shelves]). */
+    val moods: List<Moods.Shelf> = emptyList(),
+)
 
 /**
  * The TMDB invitation on Movies and TV Shows: only once setup is finished, only while no TMDB key is saved (checked
@@ -251,6 +265,9 @@ class VodBrowseViewModel @Inject constructor(
     /** The card opened last ("row|key"), so coming back from its page lands on it. */
     var lastOpened: String? = null
 
+    /** The mood picked in Discover by mood (kept while the page is in the back stack, so coming back shows the same titles). */
+    var mood by androidx.compose.runtime.mutableStateOf<String?>(null)
+
     private var catalogs: List<com.magstrem.core.data.media.CatalogShelf> = emptyList()
     private var layout = com.magstrem.core.model.RowLayout()
     private var hidden: Set<String> = emptySet()
@@ -306,7 +323,9 @@ class VodBrowseViewModel @Inject constructor(
             var saved = emptyList<MediaItem>()
             fun publish(done: Boolean) = _state.update {
                 val rows = BrowseRows.build(kind, continuing, picks, trending, pool, random, catalogs, layout, hidden, saved)
-                it.copy(rows = if (marks.isEmpty()) rows else rows.map { r -> r.copy(items = r.items.map { i -> marks[i.key]?.let { p -> i.copy(progress = p) } ?: i }) }, loading = !done)
+                fun marked(items: List<MediaItem>) = if (marks.isEmpty()) items else items.map { i -> marks[i.key]?.let { p -> i.copy(progress = p) } ?: i }
+                val moods = if (rows.any { r -> r.id == BrowseRows.MOOD_ROW }) Moods.shelves(pool).map { m -> m.copy(items = marked(m.items.filter { i -> kind.holds(i) })) } else emptyList()
+                it.copy(rows = rows.map { r -> r.copy(items = marked(r.items)) }, loading = !done, moods = moods)
             }
             publishNow = { publish(true) }
             launch {
@@ -447,12 +466,16 @@ fun VodBrowse(
             val split = minOf(2, s.rows.size)
             listOf(s.rows.take(split), s.rows.drop(split)).forEachIndexed { part, rows ->
                 if (part == 1 && invite && s.rows.isNotEmpty()) item(key = "tmdb-invite") { TmdbInviteBanner(onAdd = onAddTmdbKey, onDismiss = viewModel::dismissTmdbInvite) }
-                items(rows, key = { it.id }, contentType = { "shelf" }) { row ->
-                    Shelf(
-                        row, focused, restoreTarget, restore, onClick = { open(row.id, it) }, onRetry = { viewModel.retryCatalog(row.id) }, onNearEnd = { viewModel.loadMore(row.id) },
-                        onActions = { openMenu(row.id, it) }, menuFrom = menuFrom, menuReturn = menuReturn,
-                        rowReturn = rowReturn.takeIf { menuFrom?.startsWith(row.id + "|") == true },
-                    )
+                items(rows, key = { it.id }, contentType = { if (it.id == BrowseRows.MOOD_ROW) "mood" else "shelf" }) { row ->
+                    val shelf: @Composable (BrowseRow, Boolean) -> Unit = { r, titled ->
+                        Shelf(
+                            r, focused, restoreTarget, restore, onClick = { open(r.id, it) }, onRetry = { viewModel.retryCatalog(r.id) }, onNearEnd = { viewModel.loadMore(r.id) },
+                            onActions = { openMenu(r.id, it) }, menuFrom = menuFrom, menuReturn = menuReturn,
+                            rowReturn = rowReturn.takeIf { menuFrom?.startsWith(r.id + "|") == true }, titled = titled,
+                        )
+                    }
+                    if (row.id == BrowseRows.MOOD_ROW && s.moods.isNotEmpty()) MoodShelf(row, s.moods, viewModel.mood, onSelect = { viewModel.mood = it }) { shelf(it, false) }
+                    else shelf(row, true)
                 }
             }
         }
@@ -535,10 +558,12 @@ private fun Shelf(
     onActions: (MediaItem) -> Unit = {}, menuFrom: String? = null, menuReturn: FocusRequester? = null,
     /** The way back into this row after its card's quick menu took the card off it. */
     rowReturn: FocusRequester? = null,
+    /** False under a heading of its own (Discover by mood puts its chips between the heading and the posters). */
+    titled: Boolean = true,
 ) {
     val rowHasFocus = remember { mutableStateOf(false) }
     Column {
-        com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = row.note)
+        if (titled) com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = row.note)
         TvLazyRow(
             Modifier.onFocusChanged { rowHasFocus.value = it.hasFocus },
             focusRequester = rowReturn,
@@ -567,6 +592,39 @@ private fun Shelf(
                 )
             }
         }
+    }
+}
+
+/**
+ * Discover by mood: the heading, a row of moods, and the picked mood's titles. Moving along the moods shows each
+ * one's titles below (no OK needed); Down goes into them. Only moods with enough titles are offered ([Moods.shelves]).
+ */
+@Composable
+private fun MoodShelf(row: BrowseRow, moods: List<Moods.Shelf>, selected: String?, onSelect: (String) -> Unit, posters: @Composable (BrowseRow) -> Unit) {
+    val current = moods.firstOrNull { it.mood.id == selected } ?: moods.first()
+    val chips = remember { FocusRequester() }
+    // Down from the row above always lands on the moods (the wide poster row below them would otherwise win the
+    // move from anything right of the chips); Up from below comes back to the posters.
+    Column(
+        Modifier.focusProperties {
+            onEnter = { if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down) runCatching { chips.requestFocus() } }
+        }.focusGroup(),
+    ) {
+        com.magstrem.core.designsystem.ProfileSectionTitle(row.title, Modifier.padding(start = 2.dp, top = 6.dp), note = current.mood.note)
+        TvLazyRow(
+            focusRequester = chips,
+            contentPadding = PaddingValues(start = 6.dp, end = Spacing.SafeHorizontal, top = 10.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            atScreenEdge = false,
+        ) {
+            items(moods, key = { it.mood.id }) { m ->
+                com.magstrem.core.designsystem.MagChip(
+                    m.mood.label, selected = m.mood.id == current.mood.id, onClick = { onSelect(m.mood.id) },
+                    modifier = Modifier.onFocusChanged { if (it.hasFocus && m.mood.id != current.mood.id) onSelect(m.mood.id) },
+                )
+            }
+        }
+        posters(row.copy(items = current.items, note = current.mood.note))
     }
 }
 
