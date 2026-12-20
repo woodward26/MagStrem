@@ -43,6 +43,9 @@ From the owner, after 0.96.0: yes to the next ideas from that list. Two were bui
   state, and a CI run of the same code at 14:35 UTC passed it first time (run 50636524739). The cause is not known;
   the test now records the main thread every 2.5 s, the busy app threads, the screen's text and the breadcrumbs when
   it fails, so the next failure says where it waits.
+- Gate (GitHub workflow, run 139): success (tests passed first time, search test included; the build step was re-run
+  once after Maven Central answered 429). Release APK versionCode 118 / 0.97.0, checksum OK, signed v2 + v3
+  (CN=Mag Stream). Not tested on a TV.
 
 ## 0.96.0 (2026-12-19): My list, a quick menu on title cards, and how the app last closed
 
