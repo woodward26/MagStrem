@@ -3586,6 +3586,87 @@ class ScreenshotTest {
         shot("40b-title-page-on-my-list")
     }
 
+    @Test fun `movies - taking a title off My list from its own row keeps the cursor in that row`() {
+        seed()
+        val addon = runBlocking { mediaSources.all() }.first { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
+        fun film(id: String, title: String) = com.magstrem.core.model.MediaItem(com.magstrem.core.model.MediaKey(addon.id, id), com.magstrem.core.model.MediaType.MOVIE, title)
+        runBlocking { myListRepo.toggle(film("tt2285752", "Tears of Steel"), now = 1); myListRepo.toggle(film("tt1727587", "Sintel"), now = 2) }
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("My list", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // the hero's buttons
+        step(Key.DirectionDown) // the first shelf: My list, the title saved last first
+        compose.waitUntil(5_000) { focused().contains("Sintel") }
+        press(Key.Menu)
+        waitFor("Remove from My list", 10_000)
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { runBlocking { myListRepo.observe().first() }.map { it.title } == listOf("Tears of Steel") }
+        runCatching { compose.waitUntil(10_000) { focused().contains("Tears of Steel") } }.onFailure {
+            System.err.println("MOVIES REMOVE focused=${focused()}"); shot("zz-movies-remove-after"); throw it
+        }
+    }
+
+    @Test fun `home - My list is a Home row, and Menu or hold OK on its titles opens the quick menu, the cursor coming back to the card`() {
+        fun shown(t: String, sub: Boolean = false) = compose.onAllNodesWithText(t, substring = sub).fetchSemanticsNodes().isNotEmpty()
+        seed()
+        val addon = runBlocking { mediaSources.all() }.first { it.type == com.magstrem.core.model.MediaSourceType.ADDON }
+        fun film(id: String, title: String, year: Int, art: Int) = com.magstrem.core.model.MediaItem(
+            com.magstrem.core.model.MediaKey(addon.id, id), com.magstrem.core.model.MediaType.MOVIE, title, year = year,
+            posterUrl = server.url("/art/poster-$art.jpg").toString(),
+        )
+        val sintel = film("tt1727587", "Sintel", 2010, 0)
+        val tears = film("tt2285752", "Tears of Steel", 2012, 1)
+        runBlocking { myListRepo.toggle(tears, now = 1); myListRepo.toggle(sintel, now = 2) }
+        waitFor("Live now", 20_000)
+        waitFor("My list", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        // Down from the billboard until the cursor is on the list's first title (the one saved last).
+        var downs = 0
+        while (!focused().contains("Sintel") && downs++ < 8) { press(Key.DirectionDown); Thread.sleep(150); compose.waitForIdle() }
+        assertThat(focused()).contains("Sintel")
+        // Right to the second title, so landing back on it means something.
+        press(Key.DirectionRight)
+        compose.waitUntil(5_000) { focused().contains("Tears of Steel") }
+        val card = focused().substringBefore("@")
+        // The Menu key opens its menu on the first entry.
+        press(Key.Menu)
+        waitFor("Remove from My list", 10_000)
+        compose.waitUntil(5_000) { focused().startsWith("Remove from My list") }
+        assertThat(shown("Mark watched")).isTrue()
+        assertThat(shown("Details")).isTrue()
+        shot("41a-home-title-menu")
+        for (id in listOf("midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            shot("41a-home-title-menu-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        assertThat(focused()).startsWith("Remove from My list")
+        // Mark watched: the menu closes, the film is recorded as watched, and the cursor is back on its card.
+        press(Key.DirectionDown)
+        press(Key.DirectionCenter)
+        runCatching { compose.waitUntil(10_000) { !shown("Mark watched") && focused().substringBefore("@") == card } }.onFailure {
+            System.err.println("HOME MENU closed? focused=${focused()} card=$card"); shot("zz-home-menu-after"); throw it
+        }
+        compose.waitUntil(10_000) { runBlocking { progressRepo.resolve(tears)?.completed } == true }
+        // Holding OK opens the same menu; Back closes it without doing anything, the cursor still on the card.
+        compose.onAllNodes(androidx.compose.ui.test.isFocused()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitFor("Mark unwatched", 10_000)
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { !shown("Mark unwatched") && focused().substringBefore("@") == card }
+        // Remove from My list: the title leaves the row, and the cursor stays in the row, on the title left there.
+        press(Key.Menu)
+        waitFor("Remove from My list", 10_000)
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { runBlocking { myListRepo.observe().first() }.map { it.title } == listOf("Sintel") }
+        runCatching { compose.waitUntil(10_000) { !shown("Remove from My list") && focused().contains("Sintel") } }.onFailure {
+            System.err.println("HOME REMOVE focused=${focused()}"); shot("zz-home-remove-after"); throw it
+        }
+        shot("41b-home-my-list-after-remove")
+    }
+
     @Test fun `movies and tv shows - each tab keeps its own back stack and the poster it left`() {
         seed()
         waitFor("Live now", 20_000)
