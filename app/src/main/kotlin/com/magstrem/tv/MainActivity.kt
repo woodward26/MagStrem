@@ -150,6 +150,8 @@ class MainActivity : ComponentActivity() {
     @Inject @com.magstrem.core.common.ApplicationScope lateinit var appScope: kotlinx.coroutines.CoroutineScope
     @Inject lateinit var updates: com.magstrem.core.data.UpdateChecker
     @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
+    @Inject lateinit var companion: com.magstrem.feature.settings.CompanionHost
+    @Inject lateinit var phonePicks: com.magstrem.core.data.PhonePicks
 
     private val pendingLink = MutableStateFlow<ChannelLink?>(null)
     private val pendingFixture = MutableStateFlow<String?>(null)
@@ -194,6 +196,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         scoreAlerts.start()
+        // The phone remote listens only while the app is in front.
+        companion.onForeground(true)
         // In the foreground Android always allows the recording service: start anything the alarm could not.
         lifecycleScope.launch { runCatching { recordingScheduler.sync() } }
         // A TV app can stay open for days: the release feed is asked again after half a day.
@@ -210,6 +214,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         scoreAlerts.stop()
+        if (!isChangingConfigurations) companion.onForeground(false)
         super.onStop()
         if (!isChangingConfigurations) appScope.launch { installQuietlyWhenIdle() }
     }
@@ -288,7 +293,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
-                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope, updater = appUpdater)
+                    MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope, updater = appUpdater, phonePicks = phonePicks)
                 }
             }
         }
@@ -349,6 +354,8 @@ private fun MagStremApp(
     appScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     /** Installs a downloaded update (offered on Home). */
     updater: com.magstrem.core.data.AppUpdater? = null,
+    /** What a paired phone chose to watch (Phone & web setup, with the phone kept connected). */
+    phonePicks: com.magstrem.core.data.PhonePicks? = null,
 ) {
     var crashResume by remember { mutableStateOf(resumeOffer) }
     var scoreAlert by remember { mutableStateOf<ScoreAlert?>(null) }
@@ -568,6 +575,19 @@ private fun MagStremApp(
         }
     }
     LaunchedEffect(sleepNote) { if (sleepNote != null) { kotlinx.coroutines.delay(3_000); sleepNote = null } }
+    // Chosen on the phone: opened here, wherever the viewer is, with a short note saying where it came from.
+    if (phonePicks != null) LaunchedEffect(phonePicks) {
+        phonePicks.picks.collect { p ->
+            // A player on screen gives way (it reads its channel or title once, when it opens).
+            val top = nav.currentBackStackEntry?.destination
+            if (top?.hasRoute<PlayerRoute>() == true || top?.hasRoute<VodPlayerRoute>() == true) nav.popBackStack()
+            when (p) {
+                is com.magstrem.core.data.PhonePick.Channel -> nav.navigate(PlayerRoute(p.channelId))
+                is com.magstrem.core.data.PhonePick.Title -> nav.navigate(if (p.play) VodPlayerRoute(p.key.encode()) else DetailsRoute(p.key.encode()))
+            }
+            sleepNote = "From your phone: ${p.label}"
+        }
+    }
     val remoteScope = rememberCoroutineScope()
     fun runRemote(action: com.magstrem.core.model.RemoteAction) {
         when {

@@ -122,6 +122,7 @@ class ScreenshotTest {
     @Inject lateinit var myListRepo: com.magstrem.core.data.media.MyListRepository
     @Inject lateinit var updateChecker: com.magstrem.core.data.UpdateChecker
     @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
+    @Inject lateinit var phonePicks: com.magstrem.core.data.PhonePicks
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -4479,5 +4480,110 @@ class ScreenshotTest {
         Thread.sleep(400); compose.waitForIdle()
         compose.onNodeWithTag("spatial-status").assertExists()
         shot("12c-spatial-posters")
+    }
+
+    @Test fun `movies - Discover by mood - moving along the moods changes the titles below, the quick menu gives the cursor back, a title and back keeps the mood, in every theme`() {
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val moods = listOf("Mind-bending", "Short on time")
+        seed()
+        waitFor("Live now", 20_000)
+        open("Movies")
+        waitFor("Sintel", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        step(Key.DirectionRight) // the hero's buttons
+        // Down, shelf by shelf, to the moods (the demo films make two: Mind-bending from their genres, Short on time from their runtimes).
+        var guard = 0
+        while (moods.none { focusedNode().label() == it } && guard++ < 12) step(Key.DirectionDown)
+        assertThat(focusedNode().label()).isEqualTo("Mind-bending")
+        waitFor("Discover by mood")
+        assertThat(shown("From your sources' genres")).isTrue()
+        // Mind-bending: Sintel (fantasy), Tears of Steel and Metropolis (science fiction), Charade (mystery); never Nosferatu.
+        fun row() = compose.onAllNodes(androidx.compose.ui.test.hasText("Charade", substring = true)).fetchSemanticsNodes().size
+        assertThat(row()).isAtLeast(1)
+        // Right moves to the next mood and shows its titles at once, no OK needed.
+        assertThat(step(Key.DirectionRight).label()).isEqualTo("Short on time")
+        waitFor("95 minutes or less, from your sources", 5_000)
+        shot("70a-mood")
+        for (id in listOf("midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            shot("70a-mood-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        // Down into the mood's titles: films of 95 minutes or less (Nosferatu, 94, is one; Metropolis, 153, is not).
+        val poster = step(Key.DirectionDown).label()
+        assertThat(listOf("Sintel", "Tears of Steel", "Big Buck Bunny", "Nosferatu").any { poster.contains(it) }).isTrue()
+        // Focus audit of the quick menu opened here: it keeps the cursor in all four directions, Back gives it back to the card.
+        press(Key.Menu)
+        waitFor("Add to My list", 10_000)
+        compose.waitUntil(5_000) { focused().startsWith("Add to My list") }
+        press(Key.DirectionLeft); press(Key.DirectionRight); press(Key.DirectionUp)
+        assertThat(focused()).startsWith("Add to My list")
+        press(Key.DirectionDown, 5)
+        assertThat(focused()).startsWith("Details")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { !shown("Add to My list") && runCatching { focusedNode().label() == poster }.getOrDefault(false) }
+        assertThat(shown("95 minutes or less, from your sources")).isTrue()
+        // Up goes back to the mood picked, not the first one; Down returns to the poster.
+        assertThat(step(Key.DirectionUp).label()).isEqualTo("Short on time")
+        assertThat(step(Key.DirectionDown).label()).isEqualTo(poster)
+        // A title and back: the same mood, the cursor on the poster opened.
+        press(Key.DirectionCenter)
+        waitFor("Play", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        runCatching { compose.waitUntil(15_000) { runCatching { focusedNode().label() == poster }.getOrDefault(false) } }.onFailure {
+            System.err.println("MOOD BACK focused=${focused()} poster=$poster"); shot("zz-mood-back"); throw it
+        }
+        assertThat(shown("95 minutes or less, from your sources")).isTrue()
+    }
+
+    @Test fun `phone - Phone and web setup offers Keep my phone connected, off by first, in every theme, and it is saved`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Sources & settings")
+        Thread.sleep(600); compose.waitForIdle()
+        step(Key.DirectionRight)
+        scrollToText("Phone & web setup")
+        activate("Phone & web setup")
+        waitFor("Keep my phone connected", 10_000)
+        waitFor("Phones disconnect when you leave this screen", 5_000)
+        assertThat(runBlocking { settings.settings.first() }.phoneRemote).isFalse()
+        Thread.sleep(600); compose.waitForIdle()
+        shot("71a-phone-setup")
+        for (id in listOf("midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(500); compose.waitForIdle()
+            shot("71a-phone-setup-$id")
+        }
+        setThemeWhileRunning("lumen")
+        Thread.sleep(300); compose.waitForIdle()
+        activate("Keep my phone connected")
+        compose.waitUntil(10_000) { runBlocking { settings.settings.first() }.phoneRemote }
+        waitFor("a connected phone can still choose what the TV shows", 5_000)
+        shot("71b-phone-setup-on")
+    }
+
+    @Test fun `phone - a title or channel chosen on the phone opens on the TV with a note, a player on screen gives way`() {
+        seed()
+        waitFor("Live now", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        val sintel = runBlocking { libraryRepo.vodPool(com.magstrem.core.model.VodContentType.MOVIE) }.all.first { it.title == "Sintel" }
+        val channel = runBlocking { channelRepo.search("BBC One", 5) }.first()
+        // A channel: the live player opens over Home.
+        assertThat(phonePicks.send(com.magstrem.core.data.PhonePick.Channel(channel.id, channel.name))).isTrue()
+        waitFor("From your phone: ${channel.name}", 10_000)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Live now").fetchSemanticsNodes().isEmpty() }
+        shot("72a-phone-channel")
+        // A title while the player is on screen: the player closes and the title page opens.
+        assertThat(phonePicks.send(com.magstrem.core.data.PhonePick.Title(sintel.key, "Sintel", play = false))).isTrue()
+        waitFor("From your phone: Sintel", 10_000)
+        waitFor("A wandering warrior", 20_000)
+        Thread.sleep(800); compose.waitForIdle()
+        shot("72b-phone-title")
+        // Back from the title page lands where the viewer was before the player: Home.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Live now", 15_000)
     }
 }
