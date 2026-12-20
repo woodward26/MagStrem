@@ -2615,13 +2615,39 @@ class ScreenshotTest {
         }
         setThemeWhileRunning("lumen")
         Thread.sleep(300); compose.waitForIdle()
-        System.err.println("SEARCH before OK focused=" + focused())
+        val beforeOk = focused()
+        com.magstrem.core.common.Breadcrumbs.clear()
+        // Seen only on the CI machine: no tune-in request within 20 s of OK. Samples what the main thread is doing
+        // meanwhile, so a failure says where it waits.
+        val main = Thread.currentThread()
+        val samples = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val watch = Thread {
+            try {
+                while (true) {
+                    Thread.sleep(2_500)
+                    samples += main.stackTrace.take(14).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                }
+            } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
         press(Key.DirectionCenter)
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes().isEmpty() }
-        runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it == "/live/disney.us.ts" } } }.onFailure {
-            shot("zz-search-after-ok")
-            throw AssertionError("focused=${focused()} requests=${DemoContent.requested.toList().takeLast(15)}", it)
-        }
+        try {
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes().isEmpty() }
+            runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it == "/live/disney.us.ts" } } }.onFailure {
+                watch.interrupt()
+                val busy = Thread.getAllStackTraces().filter { (t, s) ->
+                    t.state != Thread.State.WAITING && t.state != Thread.State.TIMED_WAITING && s.any { f -> f.className.startsWith("com.magstrem") }
+                }.map { (t, s) -> "${t.name}[${t.state}]: " + s.take(12).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } }
+                val texts = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("text") { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text) }, useUnmergedTree = true)
+                    .fetchSemanticsNodes().take(25).map { n -> n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString() }
+                val crumbs = com.magstrem.core.common.Breadcrumbs.snapshot()
+                shot("zz-search-after-ok")
+                throw AssertionError(
+                    "before OK focused=$beforeOk; now focused=${focused()}\nrequests=${DemoContent.requested.toList().takeLast(15)}\n" +
+                        "breadcrumbs=$crumbs\nscreen=$texts\nmain thread every 2.5 s:\n${samples.joinToString("\n")}\nbusy app threads:\n${busy.joinToString("\n")}",
+                    it,
+                )
+            }
+        } finally { watch.interrupt() }
     }
 
     @Test fun `search - programmes in three lists, on now, catch-up and upcoming, in every theme - OK on catch-up plays it from the archive`() {
