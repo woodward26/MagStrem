@@ -21,6 +21,12 @@ object MagMotion {
     /** Focus lift and press: quicker, and settles without visible overshoot (no bounce on every move). */
     fun <T> lift(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 520f)
 
+    /**
+     * A big move without overshoot that can change its aim on the way (the channel's picture growing from the guide's
+     * window to full screen while the player screen settles in).
+     */
+    fun <T> glide(): SpringSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 380f)
+
     fun <T> quick(): TweenSpec<T> = tween(durationMillis = 140, easing = Ease)
     fun <T> standard(): TweenSpec<T> = tween(durationMillis = 260, easing = Ease)
     fun <T> slow(): TweenSpec<T> = tween(durationMillis = 420, easing = Ease)
