@@ -226,7 +226,7 @@ fun SportsHubScreen(
                             Row(Modifier.fillMaxWidth().height(TOP_HEIGHT), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 GameWindow(
                                     game = featured, channel = playing,
-                                    video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                                    video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.StageVideo(c.player, Modifier.fillMaxSize()) } },
                                     note = s.windowNote,
                                     onClick = { s.windowChannelId?.let(fullScreen) ?: onOpenFixture(featured.id) },
                                     modifier = Modifier.fillMaxHeight().aspectRatio(16f / 9f).focusRequester(first).focusProperties { down = downTo }
@@ -416,7 +416,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                         Column(Modifier.width(column).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (live) GameWindow(
                                 game = f, channel = playing,
-                                video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } },
+                                video = window?.takeIf { s.windowChannelId != null && s.windowNote == null }?.let { c -> { com.magstrem.core.player.StageVideo(c.player, Modifier.fillMaxSize()) } },
                                 note = s.windowNote ?: when {
                                     s.where == null -> "Finding the channel showing it"
                                     s.windowChannelId == null && s.where.isNullOrEmpty() -> "None of your channels shows this game: pick one under Other channels"
