@@ -7,6 +7,37 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.98.2 (2026-12-21): full screen from the guide's window always plays
+
+From the owner: picking a channel in the guide plays it in the small window, and going full screen from there now
+plays nothing. Going full screen takes the window's player over so the picture carries on without a new
+connection. That take-over accepted any window that had not failed outright, including one whose stream had
+ended (the provider closed the connection, while its last picture was still showing) or was paused (sound focus
+lost). Full screen then kept that dead player and, seeing the same channel and address, never opened the stream
+again: a black screen with nothing happening. Reproduced in the app test on the host, where the window's stream
+always stops at once: full screen kept the stopped player and made no request.
+
+- Full screen takes the window's player over only while it is playing or on its way to (opening, buffering,
+  reconnecting). Anything else (ended, paused, stopped, failed) is let go and full screen opens the channel itself.
+  It checks again when it tunes, in case the stream stopped in between.
+- A live channel whose stream ends is opened again at once; if it keeps ending within 30 seconds, the usual
+  countdown between tries applies. Before, a provider closing the connection left any live player (full screen,
+  guide window, MultiView) on a dead picture for good. Films, episodes and catch-up still end normally.
+- After the picture moves between screens (window to full screen, or back), the player waits for its first frame
+  on the new screen. If none arrives within 4 seconds of that screen being ready, the channel is opened again
+  instead of staying black. This covers TVs whose decoders do not move to a new screen cleanly.
+- Each take-over, refusal, ended stream and re-open is noted in the diagnostics log (channel number only, no
+  addresses), so a report from the TV can say which case it was.
+- Not tested on a TV. The exact cause on the owner's TV is not confirmed: these are the three ways found in the
+  code for full screen to end up with nothing playing, and each now recovers by itself.
+
+Gate (local): new core:player HandoffRecoveryTest 4/4 (which states are taken over; the picture check; a live
+stream that played and ended is opened again, which failed before the change with the stream left ended; a film
+that ends stays ended). The app's guide hand-off test now checks that a stopped window is let go, full screen opens
+the channel itself and draws into its own view; it fails on the old code (full screen kept the stopped player) and
+passes now. core:player 81/81, feature:livetv 44/44, feature:epg 22/22, security guards 38/38, full app suite 128
+tests, 0 failed, 1 skipped. Lint on core:player and feature:livetv: no new warnings.
+
 ## 0.98.1 (2026-12-20): pasting a key from the phone
 
 From the owner: people type API keys from their phones with apps that paste from the phone to the TV, and pasting a
