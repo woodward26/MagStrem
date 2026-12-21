@@ -496,7 +496,7 @@ private fun Billboard(
     Box(Modifier.fillMaxWidth().height(350.dp)) {
         Crossfade(slide, animationSpec = tween(600), label = "backdrop") { s -> Backdrop(s) }
         if (preview != null && slide.channelId != null && state.previewChannelId == slide.channelId) {
-            com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
+            com.magstrem.core.player.StageVideo(preview.player, Modifier.fillMaxSize())
         }
         // Full-bleed picture, darkened only where the words sit: the left third and the foot, into the rows below.
         Box(Modifier.bleedStart().fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 0.82f to MagColors.Night.copy(alpha = 0.7f), 1f to MagColors.Night)))
