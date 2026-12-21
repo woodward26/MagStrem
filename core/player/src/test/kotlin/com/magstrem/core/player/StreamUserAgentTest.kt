@@ -36,7 +36,10 @@ class StreamUserAgentTest {
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
 
     private val clip = javaClass.getResource("/ts/gop1s.ts")!!.readBytes()
-    private val agents = CopyOnWriteArrayList<String?>()
+    /** Path and user agent of every request; each opening asks for its own path, so a late retry from the
+     *  player released before it (still in flight on the server thread) is never counted for the next one. */
+    private val requests = CopyOnWriteArrayList<Pair<String, String?>>()
+    private var openings = 0
     private lateinit var server: MockWebServer
     private lateinit var scope: CoroutineScope
 
@@ -44,7 +47,7 @@ class StreamUserAgentTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                agents += request.headers["User-Agent"]
+                requests += request.url.encodedPath to request.headers["User-Agent"]
                 return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(clip)).build()
             }
         }
@@ -59,17 +62,18 @@ class StreamUserAgentTest {
     }
 
     private fun agentsWhenOpening(own: String?): List<String?> {
-        agents.clear()
+        val path = "/live/${++openings}.ts"
+        fun agents() = requests.filter { it.first == path }.map { it.second }
         val c = LivePlayerController(ApplicationProvider.getApplicationContext<Context>(), OkHttpClient(), scope, BufferProfile.BALANCED)
         try {
-            c.play(PlaybackRequest(1, server.url("/live/1.ts").toString(), emptyMap(), own))
+            c.play(PlaybackRequest(1, server.url(path).toString(), emptyMap(), own))
             val end = System.currentTimeMillis() + 20_000
-            while (agents.isEmpty() && System.currentTimeMillis() < end) {
+            while (agents().isEmpty() && System.currentTimeMillis() < end) {
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10))
                 Thread.sleep(10)
             }
         } finally { c.release() }
-        return agents.toList()
+        return agents()
     }
 
     @Test fun `the stream is opened with the picked user agent, or the channel's own`() {
