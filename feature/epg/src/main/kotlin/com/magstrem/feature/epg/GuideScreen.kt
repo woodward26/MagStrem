@@ -124,7 +124,6 @@ import com.magstrem.core.model.LogicalChannel
 import com.magstrem.core.model.Recording
 import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.StreamQuality
-import com.magstrem.core.player.PlayerVideoSurface
 import java.text.DateFormat
 import java.util.Date
 import com.magstrem.core.model.metaLine
@@ -304,7 +303,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         else if (wasPip[0]) { wasPip[0] = false; if (s.rows.isNotEmpty() && !categoriesFocused) gridFocus.requestWhenReady() }
     }
     if (inPip) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { preview?.let { c -> PlayerVideoSurface(c.player, Modifier.fillMaxSize()) } }
+        Box(Modifier.fillMaxSize().background(Color.Black)) { preview?.let { c -> com.magstrem.core.player.StageVideo(c.player, Modifier.fillMaxSize()) } }
         return
     }
     fun focusCategories() {
@@ -423,7 +422,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     row, headerProgramme, previewing = handedOff != null || preview != null && s.previewChannelId == row?.primary?.id,
                     video = {
                         (preview ?: handedOff)?.let { c ->
-                            PlayerVideoSurface(c.player, Modifier.fillMaxSize())
+                            com.magstrem.core.player.StageVideo(c.player, Modifier.fillMaxSize())
                             PreviewStatus(c)
                         }
                     },
