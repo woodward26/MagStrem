@@ -38,6 +38,9 @@ the channel itself and draws into its own view; it fails on the old code (full s
 passes now. core:player 81/81, feature:livetv 44/44, feature:epg 22/22, security guards 38/38, full app suite 128
 tests, 0 failed, 1 skipped. Lint on core:player and feature:livetv: no new warnings.
 
+Gate (CI): run 143 passed and published v0.98.2. APK checked: SHA256SUMS match, versionCode 121 / 0.98.2, signed
+CN=Mag Stream with v2 and v3.
+
 ## 0.98.1 (2026-12-20): pasting a key from the phone
 
 From the owner: people type API keys from their phones with apps that paste from the phone to the TV, and pasting a
