@@ -82,10 +82,24 @@ fun StageVideo(
 fun SharedVideoLayer(stage: VideoStage, animationSpec: FiniteAnimationSpec<Rect>, modifier: Modifier = Modifier) {
     val shown = stage.active ?: return
     val target = shown.bounds?.toRect() ?: return
-    // Starts at the first place (no animation when the picture first appears); any later place, another screen's
-    // or Fan View's, is animated to.
+    // Starts at the first place (no animation when the picture first appears).
     val place = remember { Animatable(target, Rect.VectorConverter) }
-    LaunchedEffect(target) { if (place.targetValue != target) place.animateTo(target, animationSpec) }
+    val move = remember { MoveState(shown.owner) }
+    LaunchedEffect(target, shown.owner) {
+        // Another screen took the picture: grow or shrink to its place. The screen arriving settles into position
+        // while that runs (its entry transition), and those steps carry the same movement on. Otherwise the picture
+        // follows its screen at once (Home's preview scrolling with the page, Fan View).
+        if (shown.owner !== move.owner) {
+            move.owner = shown.owner
+            move.changingScreens = true
+        }
+        if (move.changingScreens) {
+            place.animateTo(target, animationSpec)
+            move.changingScreens = false // not reached when a newer place interrupts the movement: that one carries it on
+        } else if (place.targetValue != target) {
+            place.snapTo(target)
+        }
+    }
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
         AndroidView(
@@ -107,4 +121,9 @@ fun SharedVideoLayer(stage: VideoStage, animationSpec: FiniteAnimationSpec<Rect>
             onRelease = { it.player = null },
         )
     }
+}
+
+/** Which screen the picture was last placed for, and whether it is on its way from one screen's place to another's. */
+private class MoveState(var owner: Any) {
+    var changingScreens = false
 }
