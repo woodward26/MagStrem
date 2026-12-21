@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import mockwebserver3.MockWebServer
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -130,7 +131,7 @@ class ScreenshotTest {
         // The title page hero test turns add-on links first on; settings outlive the test, so a failure there must not
         // leave it on for the next tests.
         if (DemoContent.sintelImdb) runCatching { runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) } }
-        DemoContent.serveLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close()
+        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close()
     }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
@@ -939,6 +940,13 @@ class ScreenshotTest {
         else -> emptyList()
     }
 
+    /** Every video view on screen with the player it shows. */
+    private fun players(): List<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>> {
+        var out = emptyList<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>>()
+        compose.activityRule.scenario.onActivity { a -> out = playerViews(a.window.decorView).map { it to it.player } }
+        return out
+    }
+
     /** The SurfaceHolder a player draws into (ExoPlayerImpl's own field), to tell which screen has the picture. */
     private fun boundHolder(p: Any?): Any? {
         var c: Class<*>? = p?.javaClass
@@ -965,28 +973,69 @@ class ScreenshotTest {
         compose.waitUntil(5_000) { focused().startsWith("|@") }
         fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
         fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
-        fun players(): List<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>> {
-            var out = emptyList<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>>()
-            compose.activityRule.scenario.onActivity { a -> out = playerViews(a.window.decorView).map { it to it.player } }
-            return out
-        }
         press(Key.DirectionCenter)
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
         repeat(40) { Thread.sleep(100); compose.waitForIdle() }
         val before = live()
         check(before.isNotEmpty()) { "the window should have opened the stream" }
-        val window = players().single().second
+        val (windowView, window) = players().single()
         check(window?.playbackState == androidx.media3.common.Player.STATE_ENDED) { "on the host the window's stream stops at once (state ${window?.playbackState})" }
+        val windowHolder = (windowView.videoSurfaceView as android.view.SurfaceView).holder
+        val frame = compose.onNodeWithTag("guide-picture").fetchSemanticsNode().boundsInWindow
+        assertWithMessage("the picture sits in the guide's window").that(windowView.width).isWithin(2).of(frame.width.roundToInt())
+        var screen = 0 to 0
+        compose.activityRule.scenario.onActivity { a -> screen = a.window.decorView.width to a.window.decorView.height }
         press(Key.DirectionCenter)
         compose.waitUntil(15_000) { !shown("Live TV") }
         repeat(20) { Thread.sleep(100); compose.waitForIdle() }
         val after = live()
         val (view, full) = players().single()
-        System.err.println("HANDOFF before=$before after=$after")
         assertWithMessage("full screen's player").that(full).isNotSameInstanceAs(window)
         assertWithMessage("the stopped window's player is let go").that((window as androidx.media3.exoplayer.ExoPlayer).isReleased).isTrue()
         assertWithMessage("full screen opens the channel itself (requests before: $before)").that(after.size).isEqualTo(before.size + 1)
-        assertWithMessage("full screen draws into its own view").that(boundHolder(full)).isSameInstanceAs((view.videoSurfaceView as android.view.SurfaceView).holder)
+        assertWithMessage("full screen draws into the picture").that(boundHolder(full)).isSameInstanceAs((view.videoSurfaceView as android.view.SurfaceView).holder)
+        assertWithMessage("which fills the screen").that(view.width to view.height).isEqualTo(screen)
+    }
+
+    /**
+     * OK on a window whose channel is still opening (the host has no decoders, so a stream that holds back its picture
+     * is the way to keep a window on its way to playing): full screen takes that very player over, on the same picture.
+     * The app has one video view: it only grows from the window to the screen, so the surface the decoder draws into
+     * never changes and nothing is opened again.
+     */
+    @Test fun `guide hand-off - OK on the window grows the same picture to full screen, same player, same surface`() {
+        DemoContent.stallLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
+        repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        val before = live()
+        check(before.isNotEmpty()) { "the window should have opened the stream" }
+        val (windowView, window) = players().single()
+        val state = window?.playbackState
+        check(state == androidx.media3.common.Player.STATE_BUFFERING) { "the window's channel should still be opening (state $state)" }
+        val windowHolder = (windowView.videoSurfaceView as android.view.SurfaceView).holder
+        val frame = compose.onNodeWithTag("guide-picture").fetchSemanticsNode().boundsInWindow
+        assertWithMessage("the picture sits in the guide's window").that(windowView.width).isWithin(2).of(frame.width.roundToInt())
+        var screen = 0 to 0
+        compose.activityRule.scenario.onActivity { a -> screen = a.window.decorView.width to a.window.decorView.height }
+        press(Key.DirectionCenter)
+        compose.waitUntil(15_000) { !shown("Live TV") }
+        repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        val (view, full) = players().single()
+        assertWithMessage("full screen keeps the window's player").that(full).isSameInstanceAs(window)
+        assertWithMessage("nothing is opened again (requests before: $before)").that(live()).isEqualTo(before)
+        assertWithMessage("the same video view").that(view).isSameInstanceAs(windowView)
+        assertWithMessage("the same surface").that((view.videoSurfaceView as android.view.SurfaceView).holder).isSameInstanceAs(windowHolder)
+        assertWithMessage("the player still draws into it").that(boundHolder(full)).isSameInstanceAs(windowHolder)
+        assertWithMessage("it fills the screen").that(view.width to view.height).isEqualTo(screen)
     }
 
     @Test fun `guide - Back from full screen keeps the picture in the window, holding Back stops it`() {
@@ -1009,10 +1058,16 @@ class ScreenshotTest {
         }
         // A press of Back: back in the guide with the channel still playing in its window.
         fullScreen()
+        val fullView = players().single().first
         press(Key.Back)
         compose.waitUntil(15_000) { shown("Live TV") }
         settle(1200)
         assertWithMessage("a press of Back keeps the channel in the window").that(previewPlaying()).isTrue()
+        // The same picture, only smaller: the very view full screen had, now the size of the guide's window.
+        val backView = players().single().first
+        assertWithMessage("Back keeps the same video view").that(backView).isSameInstanceAs(fullView)
+        val frame = compose.onNodeWithTag("guide-picture").fetchSemanticsNode().boundsInWindow
+        assertWithMessage("and it is back in the window").that(backView.width).isWithin(2).of(frame.width.roundToInt())
         // Held: back in the guide, nothing playing.
         fullScreen()
         compose.onRoot().performKeyInput { keyDown(Key.Back); advanceEventTime(1_200); keyUp(Key.Back) }

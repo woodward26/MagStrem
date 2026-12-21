@@ -392,6 +392,12 @@ object DemoContent {
      */
     @Volatile var serveLive = false
 
+    /**
+     * When set, the main playlist's live streams answer at once but hold back the picture (a channel still opening),
+     * so a window keeps a player on its way to playing on a host without video decoders.
+     */
+    @Volatile var stallLive = false
+
     /** When set, TMDB gives Sintel an IMDb id, so link add-ons are asked for it (the title page hero test). */
     @Volatile var sintelImdb = false
     private val liveStream: ByteArray by lazy {
@@ -415,6 +421,8 @@ object DemoContent {
                 path == "/playlist.m3u" -> ok(m3u(baseUrl()), "audio/x-mpegurl")
                 // A backup provider with the same channels, whose streams answer (the main playlist's all answer 404).
                 path == "/backup/playlist.m3u" -> ok(m3u(baseUrl() + "backup/"), "audio/x-mpegurl")
+                stallLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
+                    .body(Buffer().write(ByteArray(188))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
                 serveLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
                     .chunkedBody(Buffer().write(liveStream), 16 * 1024).throttleBody(24 * 1024L, 100, java.util.concurrent.TimeUnit.MILLISECONDS).build()
                 path.startsWith("/backup/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")

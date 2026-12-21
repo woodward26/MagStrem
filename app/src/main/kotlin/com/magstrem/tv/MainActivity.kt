@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var recordingScheduler: com.magstrem.core.data.recording.RecordingScheduler
     @Inject lateinit var playlists: com.magstrem.core.data.PlaylistRepository
     @Inject lateinit var remoteCommands: com.magstrem.core.data.RemoteCommands
+    @Inject lateinit var handoff: com.magstrem.core.player.PlayerHandoff
     @Inject lateinit var spatialPosters: com.magstrem.core.data.artwork.SpatialPosters
     @Inject lateinit var sleepTimer: com.magstrem.core.data.SleepTimerState
     @Inject lateinit var watchNext: com.magstrem.core.data.homescreen.WatchNextPublisher
@@ -239,6 +240,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Previews and full screen share one picture (SharedVideoLayer): handing a player over never changes its surface.
+        handoff.sharedSurface = true
         if (savedInstanceState == null) consumeLink(intent)
         addOnNewIntentListener { consumeLink(it) }
         watchNext.start() // the TV's Play Next row follows the active profile from here on
@@ -407,6 +410,8 @@ private fun MagStremApp(
     // Over a live channel played full screen too, when the viewer asked for it (not films, series, catch-up, multi-view
     // or the guide's corner window). It steps aside while the player's own controls, lists or banner are up.
     val playerOverlay = remember { com.magstrem.core.designsystem.PlayerOverlayState() }
+    // The app's one video picture: screens claim it with StageVideo, the layer beneath them draws it.
+    val videoStage = remember { com.magstrem.core.player.VideoStage() }
     val tickerOverChannel = tickerLook.overChannels && destination?.hasRoute<PlayerRoute>() == true && !inPip
     val tickerWanted = tickerEnabled && ((tickerScreen && !fullScreen) || tickerOverChannel)
     LaunchedEffect(tickerWanted) { ticker.setActive(tickerWanted) }
@@ -678,6 +683,8 @@ private fun MagStremApp(
             }
         },
     ) {
+        // Beneath every screen, so their controls and panels draw over the picture.
+        com.magstrem.core.player.SharedVideoLayer(videoStage, MagMotion.glide())
         Box(
             Modifier
                 .fillMaxSize()
@@ -692,6 +699,7 @@ private fun MagStremApp(
                 com.magstrem.core.designsystem.LocalRailFocus provides railRequester.takeIf { !fullScreen },
                 com.magstrem.core.designsystem.LocalScreenBleed provides if (fullScreen) 0.dp else ContentStart,
                 com.magstrem.core.designsystem.LocalPlayerOverlay provides playerOverlay,
+                com.magstrem.core.player.LocalVideoStage provides videoStage,
             ) {
             NavHost(
                 navController = nav, startDestination = HomeRoute,
