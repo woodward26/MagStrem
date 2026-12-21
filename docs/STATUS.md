@@ -38,6 +38,9 @@ guards 38/38, feature:livetv 44/44, feature:epg 22/22, full app suite 129 tests,
 screenshots show the picture's place as see-through (no real surface behind it on the host); nothing else changed.
 Lint on core:player, core:designsystem and the four feature modules: no new warnings.
 
+Gate (CI): run 144 passed and published v0.99.0. APK checked: SHA256SUMS match, versionCode 122 / 0.99.0, signed
+CN=Mag Stream with v2 and v3.
+
 From the owner: picking a channel in the guide plays it in the small window, and going full screen from there now
 plays nothing. Going full screen takes the window's player over so the picture carries on without a new
 connection. That take-over accepted any window that had not failed outright, including one whose stream had
