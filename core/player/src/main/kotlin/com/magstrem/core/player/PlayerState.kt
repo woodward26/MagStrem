@@ -137,3 +137,21 @@ object AutoReconnect {
     /** Whole seconds left before the next try, for the countdown ("Trying again in 3 s"). */
     fun secondsLeft(msLeft: Long): Int = ((msLeft + 999) / 1000).toInt().coerceAtLeast(0)
 }
+
+/**
+ * After a playing preview moves to the full-screen surface (or back), the decoder must draw into the new surface. Some
+ * TVs' decoders do not take the new surface cleanly and the screen stays black while the stream carries on. Media3
+ * reports a first frame again for each new surface, so a move with no frame drawn after [FRAME_WAIT_MS] of having the
+ * surface is re-opened (a second's restart instead of a dead screen).
+ */
+object HandoverCheck {
+    const val FRAME_WAIT_MS = 4_000L
+
+    /**
+     * [armed]: a move happened and no re-open since; [framed]: a frame reached the new surface; [surfaceForMs]: how long
+     * the new surface has existed (0 while it is not there); [video]: a video track is playing (not radio); [wanted]: the
+     * viewer has not paused; [failed]: the player reported an error (it has its own reconnect).
+     */
+    fun shouldReopen(armed: Boolean, framed: Boolean, surfaceForMs: Long, video: Boolean, wanted: Boolean, failed: Boolean): Boolean =
+        armed && !framed && video && wanted && !failed && surfaceForMs >= FRAME_WAIT_MS
+}

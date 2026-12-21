@@ -37,7 +37,9 @@ class PlayerHandoff @Inject constructor() {
         main.removeCallbacks(expire)
         val c = parked ?: return null
         parked = null
-        val usable = c.request?.channelId == channelId && c.state.value.phase.let { it != PlaybackPhase.ERROR && it != PlaybackPhase.IDLE }
+        val phase = c.state.value.phase
+        val usable = c.request?.channelId == channelId && adoptable(phase)
+        com.magstrem.core.common.Breadcrumbs.add("handoff channel=$channelId phase=$phase ${if (usable) "taken" else "refused"}")
         if (!usable) { c.release(); return null }
         return c
     }
@@ -48,6 +50,8 @@ class PlayerHandoff @Inject constructor() {
         val c = parked ?: return null
         parked = null
         if (c.state.value.phase.let { it == PlaybackPhase.ERROR || it == PlaybackPhase.IDLE }) { c.release(); return null }
+        // Its picture moves back into a small window: re-opened if it does not draw there.
+        c.expectPictureOnNewSurface()
         return c
     }
 
@@ -65,5 +69,17 @@ class PlayerHandoff @Inject constructor() {
         parked = null
     }
 
-    companion object { const val TIMEOUT_MS = 10_000L }
+    companion object {
+        const val TIMEOUT_MS = 10_000L
+
+        /**
+         * A preview worth taking over: playing, or on its way to (opening, buffering, reconnecting). One that ended (the
+         * provider closed the stream), is paused (the audio focus was lost), stopped or failed would leave full screen
+         * on a dead picture, so full screen opens the channel afresh instead.
+         */
+        fun adoptable(phase: PlaybackPhase): Boolean = when (phase) {
+            PlaybackPhase.PLAYING, PlaybackPhase.LOADING, PlaybackPhase.BUFFERING, PlaybackPhase.RECOVERING -> true
+            PlaybackPhase.ENDED, PlaybackPhase.PAUSED, PlaybackPhase.IDLE, PlaybackPhase.ERROR -> false
+        }
+    }
 }

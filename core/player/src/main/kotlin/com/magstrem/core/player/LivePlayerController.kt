@@ -240,6 +240,15 @@ class LivePlayerController internal constructor(
     private var qualityCapped = false
     private val startupSamples = ArrayDeque<Long>()
     private var hadFirstFrame = false
+    /** The stream reached PLAYING since it was last opened: a live stream that ends after that was dropped by the provider. */
+    private var playedSinceOpen = false
+    /** When a live stream that ended was last opened again at once (see [onStreamEnded]). */
+    private var endedReopenAtMs = 0L
+    /** The picture moved to another screen's surface and has not drawn a frame there yet (see [HandoverCheck]). */
+    private var handoverArmed = false
+    @Volatile private var handoverFramed = false
+    /** Since when the surface the picture moved to has existed (0 while it is not there). */
+    private var handoverSurfaceSince = 0L
     /** The frame rate measured from the frames shown, for streams that do not declare one (most live MPEG-TS). */
     private val frameRates = com.magstrem.core.playback.FrameRateEstimator()
     @Volatile private var measuredFps: Float? = null
@@ -279,11 +288,16 @@ class LivePlayerController internal constructor(
     }
 
     private val listener = object : Player.Listener {
-        override fun onPlaybackStateChanged(playbackState: Int) = refreshPhase()
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            refreshPhase()
+            if (playbackState == Player.STATE_ENDED) onStreamEnded()
+        }
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPhase()
 
         override fun onRenderedFirstFrame() {
             frameSinceOpen = true
+            // Media3 reports a first frame again for each new surface: the picture reached the screen it moved to.
+            handoverFramed = true
             if (tuneStartedAt == 0L) return
             val ms = SystemClock.elapsedRealtime() - tuneStartedAt
             tuneStartedAt = 0L
@@ -433,6 +447,7 @@ class LivePlayerController internal constructor(
                 player.isPlaying -> if (current?.isLive == true) watchdog.onPlayingAt(now, player.currentPosition) else watchdog.onPlaying()
                 else -> watchdog.onIdle()
             }
+            if (checkHandover(now)) continue
             // Sound but no picture (a live stream with a video track that never draws): opened again once.
             val live = current?.takeIf { it.isLive }
             if (live != null && noPicture.sample(
@@ -543,10 +558,67 @@ class LivePlayerController internal constructor(
     val request: PlaybackRequest? get() = current
 
     /**
+     * This player's picture is moving to another screen's surface (a preview going full screen, or full screen going
+     * back to the guide's window): if no frame reaches the new surface soon after it exists, the stream is re-opened
+     * ([HandoverCheck]), so the move never leaves a black screen.
+     */
+    fun expectPictureOnNewSurface() {
+        handoverArmed = true
+        handoverFramed = false
+        handoverSurfaceSince = 0L
+    }
+
+    /** One watchdog tick of [HandoverCheck]; true when it re-opened the stream. */
+    private fun checkHandover(now: Long): Boolean {
+        if (!handoverArmed) return false
+        if (handoverFramed) { handoverArmed = false; return false }
+        // A real surface (a SurfaceView reports its size); ZERO is none, UNKNOWN is a bare surface this app never uses.
+        if (player.surfaceSize.width > 0) { if (handoverSurfaceSince == 0L) handoverSurfaceSince = now } else handoverSurfaceSince = 0L
+        val c = current ?: return false
+        val reopen = HandoverCheck.shouldReopen(
+            armed = true, framed = false,
+            surfaceForMs = if (handoverSurfaceSince == 0L) 0L else now - handoverSurfaceSince,
+            video = player.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && g.isSelected },
+            wanted = player.playWhenReady, failed = player.playerError != null,
+        )
+        if (!reopen) return false
+        handoverArmed = false
+        Log.i(TAG, "no picture on the new surface after the move; re-opening")
+        com.magstrem.core.common.Breadcrumbs.add("handover: no frame on the new surface, channel=${c.channelId}; re-opened")
+        _state.update { it.copy(recoveryNote = "No picture after the move: opening the channel again") }
+        prepare(here(c), keepSubtitles = true)
+        return true
+    }
+
+    /**
+     * A live channel never ends by itself: STATE_ENDED on one means the provider closed the connection (dropped,
+     * kicked by another connection, a server restart), and the player would otherwise sit on a dead picture. Opened
+     * again at once; if it keeps ending within [ENDED_QUICK_REOPEN_MS], the usual countdown between tries. Not for a
+     * stream that never played (nothing to get back) or films, episodes and catch-up, which do end.
+     */
+    private fun onStreamEnded() {
+        val request = current?.takeIf { it.isLive && !it.archive } ?: return
+        if (!playedSinceOpen) return
+        playedSinceOpen = false
+        val now = SystemClock.elapsedRealtime()
+        Log.i(TAG, "live stream ended; re-opening")
+        com.magstrem.core.common.Breadcrumbs.add("live stream ended, channel=${request.channelId}; re-opening")
+        if (endedReopenAtMs == 0L || now - endedReopenAtMs > ENDED_QUICK_REOPEN_MS) {
+            endedReopenAtMs = now
+            _state.update { it.copy(phase = PlaybackPhase.RECOVERING, recoveryNote = "The stream stopped: opening it again") }
+            prepare(here(request), keepSubtitles = true)
+        } else {
+            _state.update { it.copy(phase = PlaybackPhase.ERROR, error = "The stream keeps stopping", errorKind = PlaybackErrorKind.NETWORK, reconnectInSec = null) }
+            scheduleReconnect(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        }
+    }
+
+    /**
      * A preview taken over by the full-screen player: lift the preview's size cap (HLS and DASH move up to a
      * full-size variant at their next segment; nothing is re-opened) and use the viewer's frame-rate setting.
      */
     fun useFullScreen(frameRateMode: FrameRateMode) {
+        expectPictureOnNewSurface()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearVideoSizeConstraints().build()
         applyFrameRateMode(frameRateMode)
         setMuted(false)
@@ -676,6 +748,9 @@ class LivePlayerController internal constructor(
     private fun prepare(request: PlaybackRequest, keepSubtitles: Boolean = false) {
         tuneStartedAt = SystemClock.elapsedRealtime()
         frameSinceOpen = false
+        playedSinceOpen = false
+        // A re-open starts the usual first-frame checks over; a move's own check no longer applies.
+        handoverArmed = false
         noPicture.onReopen()
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
@@ -975,6 +1050,7 @@ class LivePlayerController internal constructor(
             player.playbackState == Player.STATE_IDLE && _state.value.phase == PlaybackPhase.RECOVERING -> PlaybackPhase.RECOVERING
             else -> _state.value.phase
         }
+        if (phase == PlaybackPhase.PLAYING) playedSinceOpen = true
         _state.update {
             val rebuffered = phase == PlaybackPhase.BUFFERING && it.phase == PlaybackPhase.PLAYING && hadFirstFrame
             it.copy(
@@ -1021,6 +1097,8 @@ class LivePlayerController internal constructor(
         /** Subtitles move at most this far either way. */
         const val MAX_SUBTITLE_OFFSET_MS = 60_000L
         private const val TAG = "MagPlayer"
+        /** A live stream that ends again within this long of being re-opened waits out the countdown instead. */
+        const val ENDED_QUICK_REOPEN_MS = 30_000L
         private const val LIVE_MIN_SPEED = 0.97f
         private const val LIVE_MAX_SPEED = 1.03f
         private val MEDIA_AUDIO = androidx.media3.common.AudioAttributes.Builder()
