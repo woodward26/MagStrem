@@ -1,6 +1,6 @@
 # Shared video layer: one picture from the guide window to full screen
 
-Date: 2026-12-21. Status: proposed.
+Date: 2026-12-21. Status: approved.
 
 ## Problem
 
@@ -41,8 +41,9 @@ shows black. Proven by a test that checks the very same SurfaceView and holder b
   - No Android types besides `Player`, so the ordering rules are unit-tested on the JVM.
 - **`StageVideo(player, modifier, look)`** (core:player composable), a drop-in for `PlayerVideoSurface`.
   - With a `LocalVideoStage` present: claims the stage with its own bounds (`onGloballyPositioned`, window
-    coordinates) and, while it is the active claim, clears its area to transparent so the layer beneath shows
-    through. While another claim is active it draws plain black instead (no hole onto nothing).
+    coordinates) and clears its area to transparent so the layer beneath shows through. A screen keeps clearing
+    while it fades out under the next one, so the moving picture shows through it rather than a black box; where
+    the layer is not (its place has moved on) the hole shows the dark window beneath.
   - Without a stage (isolated previews, tests that render one screen): falls back to `PlayerVideoSurface`, exactly as
     today.
   - Releases its claim when it leaves the composition.
@@ -84,7 +85,8 @@ window while the player screen fades out. Screen fades are the existing navigati
 
 ### Error handling
 
-- Two claims visible at once: only the top one has a hole; the other shows black, never a hole onto an empty window.
+- Two claims visible at once (only during a screen change): the top one decides where the picture is; the other's
+  hole shows the dark window until it is gone.
 - No claim: the layer is removed and frees its view.
 - A claim whose bounds are not known yet (first frame): the layer waits for bounds before showing.
 - Hand-back refused (timeshift, an error): the guide has no player, so it makes no claim; the layer goes when the
