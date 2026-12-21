@@ -199,8 +199,8 @@ class PlayerViewModel @Inject constructor(
         gate.acquire()
         val channelId = savedState.get<Long>("channelId") ?: -1L
         // OK on the channel already in a preview: keep that player and its connection instead of tuning again. Taken
-        // here, before the first frame of this screen, so its video view is attached while the guide's is still on
-        // screen: the decoder moves straight from one surface to the other and the picture never stops.
+        // here, before the first frame of this screen, so full screen claims the app's one picture with the very player
+        // the window shows: the picture only grows, its surface stays, and it never stops.
         val taken = handoff.take(channelId)
         if (taken != null) { adopted = true; _controller.value = taken }
         // Dispatched, not run in place: when every read below answers at once (settings cached, the database quick) the
@@ -215,7 +215,7 @@ class PlayerViewModel @Inject constructor(
             _ui.update { it.copy(subtitleStyle = prefs.subtitleStyle, afr = prefs.frameRate(live = true), pictureMode = prefs.pictureMode, hideScores = prefs.hideScores) }
             captionDelay = prefs.captions.delaySeconds * 1_000L
             _controller.value = (
-                taken?.also { it.useFullScreen(prefs.frameRateMode) }
+                taken?.also { it.useFullScreen(prefs.frameRateMode, newSurface = !handoff.sharedSurface) }
                     ?: factory.createDetached(prefs.bufferProfile, com.magstrem.core.player.PlayerOptions(prefs.frameRateMode, vodDiskCache = false, tunneling = prefs.tunneledPlayback, softwareAudio = prefs.softwareAudioDecoder))
                 ).also {
                     it.setAudioDelayMs(prefs.audioDelayMs)

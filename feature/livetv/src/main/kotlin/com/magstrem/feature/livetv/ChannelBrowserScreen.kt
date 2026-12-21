@@ -138,7 +138,7 @@ private fun LiveTv(state: BrowserUiState, preview: com.magstrem.core.player.Live
     Box(Modifier.fillMaxSize()) {
         // Background: the live picture when it is tuned, otherwise a soft stage with the channel's logo.
         if (preview != null && focused != null && state.previewChannelId == focused.primary.id) {
-            com.magstrem.core.player.PlayerVideoSurface(preview.player, Modifier.fillMaxSize())
+            com.magstrem.core.player.StageVideo(preview.player, Modifier.fillMaxSize())
         } else if (focused != null) {
             Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(MagColors.AmbientA, MagColors.Night), radius = 900f))) {
                 ChannelLogo(focused.primary.logoUrl, focused.primary.name, Modifier.align(Alignment.TopEnd).padding(top = 70.dp, end = 110.dp), size = 96.dp, alternates = focused.logoAlternates)
