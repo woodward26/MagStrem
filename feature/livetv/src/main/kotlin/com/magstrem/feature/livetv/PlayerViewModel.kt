@@ -400,7 +400,10 @@ class PlayerViewModel @Inject constructor(
                 _controller.value?.play(shared)
             } else {
                 val running = _controller.value?.request
-                if (adopted && running?.channelId == request.channelId && running.url == request.url) adopted = false
+                // The preview taken over keeps its stream only while it is still playing (or about to): one that has
+                // ended or stopped since it was taken is opened again here, never left on a dead picture.
+                val stillGoing = _controller.value?.state?.value?.phase?.let(com.magstrem.core.player.PlayerHandoff::adoptable) == true
+                if (adopted && stillGoing && running?.channelId == request.channelId && running.url == request.url) adopted = false
                 else { adopted = false; _controller.value?.play(request) }
                 startTimeshift(request)
             }
