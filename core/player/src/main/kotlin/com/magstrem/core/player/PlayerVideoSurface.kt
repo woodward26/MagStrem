@@ -41,34 +41,39 @@ fun PlayerVideoSurface(
 ) {
     AndroidView(
         modifier = modifier,
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
-                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                keepScreenOn = true
-                // Zapping: the last picture of the old channel stays up until the new one draws its first frame,
-                // instead of PlayerView closing its black shutter while the next stream prepares. (The video is
-                // on a SurfaceView, PlayerView's default, so it stays on the hardware overlay plane.)
-                setKeepContentOnPlayerReset(true)
-                isFocusable = false
-                isFocusableInTouchMode = false
-                // A picture-in-picture window's surface must sit above the main one.
-                if (overlay) (videoSurfaceView as? android.view.SurfaceView)?.setZOrderMediaOverlay(true)
-                this.player = player
-            }
-        },
+        factory = { ctx -> newPlayerView(ctx, overlay).apply { this.player = player } },
         update = { view ->
             view.player = player
-            view.resizeMode = when (pictureMode) {
-                com.magstrem.core.model.PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                com.magstrem.core.model.PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                com.magstrem.core.model.PictureMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            }
-            applySubtitleStyle(view, subtitleStyle)
+            view.applyLook(VideoLook(subtitleStyle, pictureMode))
         },
         onRelease = { it.player = null },
     )
+}
+
+/** A video view with Media3's own controls off (MagStrem draws its HUD in Compose); keeps the screen on while attached. */
+internal fun newPlayerView(ctx: Context, overlay: Boolean = false): PlayerView = PlayerView(ctx).apply {
+    useController = false
+    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+    keepScreenOn = true
+    // Zapping: the last picture of the old channel stays up until the new one draws its first frame,
+    // instead of PlayerView closing its black shutter while the next stream prepares. (The video is
+    // on a SurfaceView, PlayerView's default, so it stays on the hardware overlay plane.)
+    setKeepContentOnPlayerReset(true)
+    isFocusable = false
+    isFocusableInTouchMode = false
+    // A picture-in-picture window's surface must sit above the main one.
+    if (overlay) (videoSurfaceView as? android.view.SurfaceView)?.setZOrderMediaOverlay(true)
+}
+
+/** Picture mode and the viewer's subtitle style. */
+internal fun PlayerView.applyLook(look: VideoLook) {
+    resizeMode = when (look.pictureMode) {
+        com.magstrem.core.model.PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        com.magstrem.core.model.PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        com.magstrem.core.model.PictureMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    }
+    applySubtitleStyle(this, look.subtitleStyle)
 }
 
 private fun applySubtitleStyle(view: PlayerView, style: SubtitleStyle) {

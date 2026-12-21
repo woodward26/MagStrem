@@ -19,6 +19,13 @@ import javax.inject.Singleton
 class PlayerHandoff @Inject constructor() {
     private val main = Handler(Looper.getMainLooper())
     private var parked: LivePlayerController? = null
+
+    /**
+     * The app shows every preview and full screen in one shared picture ([VideoStage]): a player handed over keeps
+     * drawing into the same surface, so the first-picture check after a move ([LivePlayerController.expectPictureOnNewSurface])
+     * is not armed (it would wait for a first frame that never comes again and re-open a healthy channel).
+     */
+    var sharedSurface = false
     private val expire = Runnable { drop() }
 
     /** Hands over [controller], which must be a preview made by [LivePlayerFactory.createPreview]. */
@@ -50,8 +57,9 @@ class PlayerHandoff @Inject constructor() {
         val c = parked ?: return null
         parked = null
         if (c.state.value.phase.let { it == PlaybackPhase.ERROR || it == PlaybackPhase.IDLE }) { c.release(); return null }
-        // Its picture moves back into a small window: re-opened if it does not draw there.
-        c.expectPictureOnNewSurface()
+        // Its picture moves back into a small window: re-opened if it does not draw there (only a new surface draws a
+        // first frame again).
+        if (!sharedSurface) c.expectPictureOnNewSurface()
         return c
     }
 

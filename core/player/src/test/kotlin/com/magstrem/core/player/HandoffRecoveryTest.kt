@@ -120,4 +120,25 @@ class HandoffRecoveryTest {
             assertThat(requests.size).isEqualTo(atEnd)
         } finally { c.release() }
     }
+
+    @Test fun `with one shared surface a hand-over does not wait for a new first picture`() {
+        val handoff = PlayerHandoff()
+        val c = LivePlayerController(ApplicationProvider.getApplicationContext<Context>(), OkHttpClient(), scope, BufferProfile.BALANCED)
+        try {
+            c.play(PlaybackRequest(1, server.url("/ch1.ts").toString(), emptyMap(), null))
+            step()
+            // The player goes to the shared picture's next place: the same surface, so no first frame comes again.
+            handoff.sharedSurface = true
+            handoff.park(c)
+            assertThat(handoff.takeAny()).isSameInstanceAs(c)
+            assertWithMessage("back into the window on the shared surface").that(c.pictureCheckArmed).isFalse()
+            c.useFullScreen(com.magstrem.core.model.FrameRateMode.OFF, newSurface = false)
+            assertWithMessage("full screen on the shared surface").that(c.pictureCheckArmed).isFalse()
+            // Separate views (no stage): the move is a new surface, and the check waits for its first picture.
+            handoff.sharedSurface = false
+            handoff.park(c)
+            assertThat(handoff.takeAny()).isSameInstanceAs(c)
+            assertWithMessage("back into the window on a new surface").that(c.pictureCheckArmed).isTrue()
+        } finally { c.release() }
+    }
 }

@@ -613,12 +613,17 @@ class LivePlayerController internal constructor(
         }
     }
 
+    /** The first-picture check after a move is waiting (tests). */
+    val pictureCheckArmed: Boolean get() = handoverArmed
+
     /**
      * A preview taken over by the full-screen player: lift the preview's size cap (HLS and DASH move up to a
      * full-size variant at their next segment; nothing is re-opened) and use the viewer's frame-rate setting.
+     * [newSurface] when the picture moves into another view (no shared video layer): the first-picture check then
+     * waits for it there.
      */
-    fun useFullScreen(frameRateMode: FrameRateMode) {
-        expectPictureOnNewSurface()
+    fun useFullScreen(frameRateMode: FrameRateMode, newSurface: Boolean = true) {
+        if (newSurface) expectPictureOnNewSurface()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearVideoSizeConstraints().build()
         applyFrameRateMode(frameRateMode)
         setMuted(false)
