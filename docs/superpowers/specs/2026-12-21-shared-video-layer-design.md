@@ -52,8 +52,9 @@ shows black. Proven by a test that checks the very same SurfaceView and holder b
   - One `PlayerView`, created once and kept while any claim exists. `player` is set to the active claim's player; the
     same player handed between screens is the same object, so the view does nothing and the surface stays.
   - Its offset and size follow the active claim's bounds. When the active owner changes (window to full screen and
-    back), the bounds animate with `MagMotion.standard()`; the first claim snaps into place. Same-owner bound changes
-    (Fan View narrowing the picture) also animate.
+    back), the bounds animate with `MagMotion.glide()` (a spring without overshoot, so the arriving screen settling
+    into place during its entry transition carries the same movement on); the first claim snaps into place.
+    Same-owner bound changes (Home's preview scrolling with the page, Fan View) follow at once, never lagging behind.
   - Never focusable, never takes input. Keeps the screen on while it shows a picture.
 
 ### Screens
@@ -61,8 +62,8 @@ shows black. Proven by a test that checks the very same SurfaceView and holder b
 - **Guide window** (`GuideScreen`): `PlayerVideoSurface` in the window becomes `StageVideo`. Its rounded window frame
   stays; the hole is clipped to the same shape, so the corners stay rounded (the backdrop covers the video's square
   corners). In picture-in-picture the guide claims the whole window.
-- **Live player** (`PlayerScreen`): `StageVideo` replaces `PlayerVideoSurface`; the root's black background is drawn
-  only when there is no stage. Fan View passes its narrowed box, so the stage animates into the corner.
+- **Live player** (`PlayerScreen`): `StageVideo` replaces `PlayerVideoSurface`; its hole clears the root's black
+  background where the picture is. Fan View passes its narrowed box, so the picture moves into the corner.
 - **Same drop-in at the other windows that hand off to full screen:** Home's preview, the Live TV channel browser's
   preview and the sports hub's corner window. Each is a one-line change.
 - Unchanged: MultiView (several surfaces at once), the film/series player, catch-up and mpv. They keep their own views.

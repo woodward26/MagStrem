@@ -7,7 +7,36 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
-## 0.98.2 (2026-12-21): full screen from the guide's window always plays
+## 0.99.0 (2026-12-21): one picture from the guide's window to full screen
+
+Follow-up to 0.98.2, agreed with the owner: instead of making the hand-over from the guide's window to full screen
+recover when it goes wrong, take the hand-over out. Until now each screen had its own video view, so going full
+screen moved the decoder from the window's surface to a new one at the moment the screens swapped, the riskiest
+part of the take-over. Now the app has one video view, beneath every screen, and the window and full screen are two
+sizes of it.
+
+- OK on the channel in the guide's window grows the picture to full screen while the guide fades away; Back shrinks
+  it into the window again. Same player, same connection, same surface: nothing is re-opened and the decoder never
+  moves. The same applies to Home's preview, the Live TV channel list and the sports hub's game window.
+- Screens say where the picture goes (`StageVideo`, a drop-in for the old view) and leave a see-through hole there;
+  the shared layer (`SharedVideoLayer`) moves under it. The picture glides from one screen's place to the next
+  (a spring without overshoot) and follows at once when its own screen moves (Home's page scrolling, Fan View).
+- The 0.98.2 first-picture check after a move is kept for views outside the shared layer but no longer armed for
+  these hand-overs: on the same surface no new first frame comes, so it would have re-opened a healthy channel after
+  4 seconds.
+- Unchanged: MultiView, films and series, catch-up and the mpv player keep their own views.
+- Not tested on a TV (the host has no video decoders or hardware overlay). The tests check the views and surfaces,
+  not the picture itself.
+
+Gate (local): new core:player VideoStageTest 5/5 (the newest screen gets the picture, a screen leaving underneath
+never takes it back, one not laid out yet leaves it where it is, leaving hands it back) and a HandoffRecoveryTest
+case (no first-picture wait on the shared surface; still armed with separate views). New app test: OK on a guide
+window still opening, full screen keeps the window's player, makes no new request, and shows it in the very same
+PlayerView and SurfaceHolder, now the size of the screen; it fails without the stage (a second view). The Back test
+now checks the same view comes back at the window's size. core:player 87/87, core:designsystem 44/44, security
+guards 38/38, feature:livetv 44/44, feature:epg 22/22, full app suite 129 tests, 0 failed, 1 skipped. Host
+screenshots show the picture's place as see-through (no real surface behind it on the host); nothing else changed.
+Lint on core:player, core:designsystem and the four feature modules: no new warnings.
 
 From the owner: picking a channel in the guide plays it in the small window, and going full screen from there now
 plays nothing. Going full screen takes the window's player over so the picture carries on without a new
