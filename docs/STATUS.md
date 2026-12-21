@@ -40,6 +40,9 @@ player's user agent check): a late retry from the player it had just released re
 next opening started and was counted for it. Each opening now asks for its own address and only its own requests
 are counted; core:player 77/77.
 
+Gate (CI): run 142 passed and published v0.98.1. APK checked: SHA256SUMS match, versionCode 120 / 0.98.1,
+signed CN=Mag Stream with v2 and v3.
+
 ## 0.98.0 (2026-12-20): choose on the phone, and Discover by mood
 
 From the owner, after 0.97.0: yes to both offered ideas, plus "install any of these tools that will make the app
