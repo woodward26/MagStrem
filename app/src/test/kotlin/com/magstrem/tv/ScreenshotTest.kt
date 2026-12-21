@@ -933,7 +933,29 @@ class ScreenshotTest {
      * for the stream (a re-tune would show black and a spinner while it starts again; many accounts allow one
      * connection), and no loading spinner on the way.
      */
-    @Test fun `guide hand-off - OK on the channel in the window goes full screen on the same connection, without a spinner`() {
+    private fun playerViews(v: android.view.View): List<androidx.media3.ui.PlayerView> = when (v) {
+        is androidx.media3.ui.PlayerView -> listOf(v)
+        is android.view.ViewGroup -> (0 until v.childCount).flatMap { playerViews(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    /** The SurfaceHolder a player draws into (ExoPlayerImpl's own field), to tell which screen has the picture. */
+    private fun boundHolder(p: Any?): Any? {
+        var c: Class<*>? = p?.javaClass
+        while (c != null) {
+            runCatching { return c.getDeclaredField("surfaceHolder").apply { isAccessible = true }.get(p) }
+            c = c.superclass
+        }
+        return null
+    }
+
+    /**
+     * The host has no video decoders, so the window's stream stops at once: the case of a preview the provider has
+     * closed (or that lost its sound focus) while its last picture is still on screen. OK on it must not take that
+     * dead player over: before this, full screen kept it and nothing played. Taking over a preview that plays, on
+     * the same connection, is covered with real playback in core:player (PlaybackStressTest).
+     */
+    @Test fun `guide hand-off - OK on the channel in the window plays full screen, and a window that stopped is opened again, not taken over`() {
         DemoContent.serveLive = true
         seed()
         waitFor("Live now", 20_000)
@@ -943,23 +965,28 @@ class ScreenshotTest {
         compose.waitUntil(5_000) { focused().startsWith("|@") }
         fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
         fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
+        fun players(): List<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>> {
+            var out = emptyList<Pair<androidx.media3.ui.PlayerView, androidx.media3.common.Player?>>()
+            compose.activityRule.scenario.onActivity { a -> out = playerViews(a.window.decorView).map { it to it.player } }
+            return out
+        }
         press(Key.DirectionCenter)
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
-        // Let the window's stream get going (the demo server sends it a little at a time).
         repeat(40) { Thread.sleep(100); compose.waitForIdle() }
         val before = live()
         check(before.isNotEmpty()) { "the window should have opened the stream" }
+        val window = players().single().second
+        check(window?.playbackState == androidx.media3.common.Player.STATE_ENDED) { "on the host the window's stream stops at once (state ${window?.playbackState})" }
         press(Key.DirectionCenter)
         compose.waitUntil(15_000) { !shown("Live TV") }
-        var spinner = 0
-        repeat(30) {
-            if (compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Loading")).fetchSemanticsNodes().isNotEmpty()) spinner++
-            Thread.sleep(100); compose.waitForIdle()
-        }
+        repeat(20) { Thread.sleep(100); compose.waitForIdle() }
         val after = live()
-        System.err.println("HANDOFF before=$before after=$after spinnerSamples=$spinner")
-        assertWithMessage("stream requests after OK (before: $before)").that(after).isEqualTo(before)
-        assertWithMessage("samples with the loading spinner in full screen").that(spinner).isEqualTo(0)
+        val (view, full) = players().single()
+        System.err.println("HANDOFF before=$before after=$after")
+        assertWithMessage("full screen's player").that(full).isNotSameInstanceAs(window)
+        assertWithMessage("the stopped window's player is let go").that((window as androidx.media3.exoplayer.ExoPlayer).isReleased).isTrue()
+        assertWithMessage("full screen opens the channel itself (requests before: $before)").that(after.size).isEqualTo(before.size + 1)
+        assertWithMessage("full screen draws into its own view").that(boundHolder(full)).isSameInstanceAs((view.videoSurfaceView as android.view.SurfaceView).holder)
     }
 
     @Test fun `guide - Back from full screen keeps the picture in the window, holding Back stops it`() {
