@@ -35,7 +35,10 @@ security guards 38/38; lint on both modules, no new warnings. New end-to-end tes
 typed from outside the field, Delete, the Paste key with a padded multi-line clip, the keyboard's Paste key, the
 Paste tab empty then ready) passes, and fails at the first typed burst with the fix taken out. Full app suite: 128
 tests, 1 failed, 1 skipped; the failure was the older add-on key test waiting for the Paste tab's old empty message,
-updated to the new one and passing on re-run.
+updated to the new one and passing on re-run. The first CI run for this release failed in an untouched test (the
+player's user agent check): a late retry from the player it had just released reached the test server after the
+next opening started and was counted for it. Each opening now asks for its own address and only its own requests
+are counted; core:player 77/77.
 
 ## 0.98.0 (2026-12-20): choose on the phone, and Discover by mood
 
