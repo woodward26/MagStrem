@@ -60,4 +60,8 @@ object MagIcons {
     val Bell = outline("bell", "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0")
     /** This window has the sound (MultiView). */
     val Speaker = outline("speaker", "M4 9.5h3.5L12 5.5v13l-4.5-4H4z", "M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11")
+    /** The next episode. */
+    val Next = outline("next", "M18.5 5.5v13", filled = listOf("M5 5v14l10.5-7z"))
+    val Subtitles = outline("subtitles", rect(3f, 5f, 18f, 14f, 2.5f), "M10.7 10.4a2.2 2.2 0 1 0 0 3.2", "M17.2 10.4a2.2 2.2 0 1 0 0 3.2")
+    val ChevronRight = outline("chevron_right", "M9.5 5.5l6.5 6.5-6.5 6.5")
 }
