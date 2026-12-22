@@ -96,6 +96,7 @@ class PlayerViewModel @Inject constructor(
     private val recordingEngine: com.magstrem.core.data.recording.RecordingEngine,
     private val liveScoreboard: com.magstrem.core.data.sports.LiveScoreboard,
     private val streamChoice: com.magstrem.core.data.StreamChoice,
+    private val failedVersions: com.magstrem.core.data.FailedVersions,
     private val watchHistory: com.magstrem.core.data.WatchHistoryRepository,
     private val captionProviders: com.magstrem.core.data.CaptionProviders,
     private val playlists: com.magstrem.core.data.PlaylistRepository,
@@ -191,6 +192,9 @@ class PlayerViewModel @Inject constructor(
     /** Variants already tried for the current logical channel (failover never loops). */
     private val triedVariants = mutableSetOf<Long>()
 
+    /** Versions that failed since the viewer last picked a channel; remembered once another one plays ([failedVersions]). */
+    private val failedHere = mutableSetOf<Long>()
+
     /** Moves to another of the playlist's servers since the viewer last picked a channel (each server tried once). */
     private var serverSwitches = 0
     private val prefetched = HashMap<Long, Pair<Long, PlaybackRequest>>()
@@ -260,6 +264,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             playerState.distinctUntilChangedBy { it.lastStartupMs to it.video?.shortLabel }.collect { s ->
                 val ch = _ui.value.channel ?: return@collect
+                if (s.channelId == ch.id && s.lastStartupMs != null) failedVersions.worked(ch.id, failedHere.toSet())
                 if (s.channelId == ch.id && s.lastStartupMs != null) runCatching { health.recordPlayback(ch, s.video?.shortLabel, s.lastStartupMs) }
             }
         }
@@ -370,7 +375,7 @@ class PlayerViewModel @Inject constructor(
         tuneJob?.cancel()
         flushSession()
         session = channel to System.currentTimeMillis()
-        if (userInitiated) { triedVariants.clear(); serverSwitches = 0 }
+        if (userInitiated) { triedVariants.clear(); failedHere.clear(); serverSwitches = 0 }
         triedVariants += channel.id
         _ui.update { it.copy(channel = channel, nowNext = NowNext(null, null), message = null, notice = notice, tuneCount = it.tuneCount + 1) }
         tuneJob = viewModelScope.launch {
@@ -618,11 +623,13 @@ class PlayerViewModel @Inject constructor(
             serverSwitches++
             prefetched.clear() // made on the previous server
             triedVariants.clear()
+            failedHere.clear() // failed on the other server: says nothing about this one
             Log.i(TAG, "failover: channel ${current.id} on the playlist's next server")
             tune(current, userInitiated = false, notice = "Switched to the playlist's backup server")
             return
         }
         Log.i(TAG, "failover from channel ${current.id} to ${next.id}")
+        failedHere += current.id
         tune(next, userInitiated = false, notice = "Switched to backup source")
     }
 
@@ -993,7 +1000,7 @@ class PlayerViewModel @Inject constructor(
         channels.channel(id)?.let { tune(it, userInitiated = true) }
     }
 
-    fun selectVariant(variant: Channel) = tune(variant, userInitiated = true)
+    fun selectVariant(variant: Channel) { failedVersions.forget(variant.id); tune(variant, userInitiated = true) }
 
     private suspend fun playlistNames(): Map<Long, String> = playlists.observe().first().associate { it.id to it.name }
 

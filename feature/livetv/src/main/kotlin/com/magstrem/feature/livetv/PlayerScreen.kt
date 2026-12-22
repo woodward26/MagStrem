@@ -462,9 +462,9 @@ fun PlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Can't play this channel", style = MaterialTheme.typography.headlineSmall)
                     Text(error, style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary)
-                    // A live channel is opened again by itself every few seconds (core/player AutoReconnect).
+                    // A live channel is opened again by itself, less often the longer it is away (core/player AutoReconnect).
                     player.reconnectInSec?.takeIf { ui.message == null }?.let { s ->
-                        Text("Trying again in $s s…", Modifier.testTag("player-reconnect-countdown"), style = MaterialTheme.typography.bodyLarge, color = MagColors.Text)
+                        Text("Trying again in ${com.magstrem.core.player.AutoReconnect.waitLabel(s)}…", Modifier.testTag("player-reconnect-countdown"), style = MaterialTheme.typography.bodyLarge, color = MagColors.Text)
                     }
                     Text("Right shows the controls (Retry). Up/Down changes channel, OK opens the channel list.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
                 }
