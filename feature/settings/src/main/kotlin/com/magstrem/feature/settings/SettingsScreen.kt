@@ -344,6 +344,14 @@ private fun LazyListScope.sourcesPane(state: SettingsUiState, viewModel: Setting
 private fun LazyListScope.guidePane(state: SettingsUiState, viewModel: SettingsViewModel, a: SettingsActions) {
     val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
     item { SettingRow("Guide appearance", null, a.guideLook, subtitle = "Channel numbers, logos and names, row height, hours on screen, text size, the groups column and more.") }
+    item {
+        SwitchRow("Channel names in normal case", state.settings.normalCaseNames, { viewModel.toggleNormalCaseNames() },
+            subtitle = "For playlists that write every name in capitals: \"SKY SPORTS NEWS HD\" shows as \"Sky Sports News HD\" everywhere in the app. BBC, HD and other initials keep their capitals.")
+    }
+    item {
+        SwitchRow("Reminders switch the channel", state.settings.reminderSwitches, { viewModel.toggleReminderSwitches() },
+            subtitle = "When a programme you set a reminder for starts, its channel opens by itself while MagStrem is on screen. A notice counts down first; Back stops it.")
+    }
     item { SectionTitle("Guide sources", Modifier.padding(top = 10.dp)) }
     items(state.epgSources, key = { "e${it.id}" }) { s ->
         val armed = state.pendingDelete == "e:${s.id}"
@@ -566,6 +574,18 @@ private fun LazyListScope.interfacePane(state: SettingsUiState, viewModel: Setti
     item {
         SettingRow("Up / Down while watching", s.watchingUpDown.label, viewModel::cycleWatchingUpDown,
             subtitle = "With nothing on screen: switch to the next or previous channel (or the other way round), or open the channel list. CH+ and CH− always switch.")
+    }
+    item {
+        com.magstrem.core.designsystem.ChoiceRow(
+            "Left / Right skip", com.magstrem.core.model.SkipSteps.SHORT, s.skip.shortSeconds, com.magstrem.core.model.SkipSteps::label, viewModel::setSkipShort,
+            subtitle = "How far one press moves in films, episodes, catch-up and rewound live TV. Hold the button to go further.",
+        )
+    }
+    item {
+        com.magstrem.core.designsystem.ChoiceRow(
+            "Rewind / Fast forward skip", com.magstrem.core.model.SkipSteps.LONG, s.skip.longSeconds, com.magstrem.core.model.SkipSteps::label, viewModel::setSkipLong,
+            subtitle = "The remote's Rewind and Fast forward buttons, and the skips on screen in live TV and catch-up.",
+        )
     }
     item {
         SettingRow("OK in the player's channel list", s.channelListOk.label, viewModel::cycleChannelListOk,

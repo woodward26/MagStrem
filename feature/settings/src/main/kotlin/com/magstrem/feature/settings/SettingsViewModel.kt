@@ -296,6 +296,10 @@ class SettingsViewModel @Inject constructor(
     fun resetAudioDelay() = viewModelScope.launch { settingsRepo.setAudioDelayMs(0) }
     fun setAudioLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredAudioLanguage(code) }
     fun setSubtitleLanguage(code: String?) = viewModelScope.launch { settingsRepo.setPreferredSubtitleLanguage(code) }
+    fun setSkipShort(seconds: Int) = viewModelScope.launch { settingsRepo.setSkipShort(seconds) }
+    fun setSkipLong(seconds: Int) = viewModelScope.launch { settingsRepo.setSkipLong(seconds) }
+    fun toggleReminderSwitches() = viewModelScope.launch { settingsRepo.setReminderSwitches(!state.value.settings.reminderSwitches) }
+    fun toggleNormalCaseNames() = viewModelScope.launch { settingsRepo.setNormalCaseNames(!state.value.settings.normalCaseNames) }
     fun toggleHideScores() = viewModelScope.launch { settingsRepo.setHideScores(!state.value.settings.hideScores) }
     fun togglePassthrough(format: com.magstrem.core.model.PassthroughFormat) = viewModelScope.launch {
         val off = state.value.settings.passthroughOff
