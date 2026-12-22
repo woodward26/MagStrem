@@ -120,6 +120,8 @@ data class PlaybackRequest(
     val lowLatency: Boolean = false,
     /** A live channel that should show a picture (not radio): one that starts with only sound is opened again once. */
     val expectsPicture: Boolean = false,
+    /** What the film's file was made from ("WEB-DL", "BluRay"), when whoever offered it says so. */
+    val release: String? = null,
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys}, drm=${drm?.scheme})"
 }
