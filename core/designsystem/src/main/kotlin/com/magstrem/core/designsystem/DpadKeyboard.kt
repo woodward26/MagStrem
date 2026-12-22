@@ -138,6 +138,8 @@ fun DpadKeyboard(
     revealed: Boolean = false,
     onPaste: (() -> Unit)? = null,
 ) {
+    // On a screen that keeps its open layers (LocalBackLayers), Back closes the keys before what they belong to.
+    BackLayer(onBack = onClose)
     var shifted by remember { mutableStateOf(false) }
     var symbols by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
@@ -232,8 +234,9 @@ internal fun DpadFieldBox(
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             val shown = if (masked) "•".repeat(value.length) else value
-            if (value.isEmpty()) Text(placeholder ?: "Press OK to type", style = MaterialTheme.typography.bodyLarge, color = MagColors.Mute.copy(alpha = 0.7f))
-            else Text(shown + if (open) "▏" else "", style = MaterialTheme.typography.bodyLarge, color = MagColors.Text, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder ?: "Press OK to type", style = MaterialTheme.typography.bodyLarge, color = if (focused) MagColors.TextSecondary else MagColors.Mute.copy(alpha = 0.7f))
+            // TextPrimary turns dark on the light focus fill; the plain text colour would vanish on it.
+            else Text(shown + if (open) "▏" else "", style = MaterialTheme.typography.bodyLarge, color = MagColors.TextPrimary, maxLines = 1)
         }
     }
 }
