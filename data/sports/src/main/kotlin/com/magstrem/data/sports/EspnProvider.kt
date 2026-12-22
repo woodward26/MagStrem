@@ -389,6 +389,10 @@ class EspnProvider(
             EspnLeague("soccer/usa.1", "MLS", Sport.SOCCER),
             EspnLeague("soccer/uefa.champions", "UEFA Champions League", Sport.SOCCER),
             EspnLeague("soccer/uefa.europa", "UEFA Europa League", Sport.SOCCER),
+            // The name used in Brazil, so its first division is never taken for Italy's Serie A in a guide.
+            EspnLeague("soccer/bra.1", "Brasileirão", Sport.SOCCER),
+            EspnLeague("soccer/bra.2", "Brasileirão Série B", Sport.SOCCER),
+            EspnLeague("soccer/bra.copa_do_brazil", "Copa do Brasil", Sport.SOCCER),
         )
     }
 }

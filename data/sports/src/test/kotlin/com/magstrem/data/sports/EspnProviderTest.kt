@@ -135,4 +135,10 @@ class EspnProviderTest {
                            {"homeAway":"away","score":"10","team":{"id":"7","displayName":"Denver Broncos","abbreviation":"DEN"}}]}]},
             "boxscore":{"teams":[]}}"""
     }
+
+    @Test fun `Brazilian football is followed, under names that cannot be taken for Italy's Serie A`() {
+        val names = EspnProvider.DEFAULT_LEAGUES.associate { it.path to it.name }
+        assertThat(names).containsAtLeast("soccer/bra.1", "Brasileirão", "soccer/bra.2", "Brasileirão Série B", "soccer/bra.copa_do_brazil", "Copa do Brasil")
+        assertThat(names["soccer/ita.1"]).isEqualTo("Serie A")
+    }
 }
