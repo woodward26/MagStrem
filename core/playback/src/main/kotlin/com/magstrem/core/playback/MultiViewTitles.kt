@@ -9,9 +9,6 @@ enum class WindowKind { LIVE, TITLE }
  * that and is the only kind "Refresh live" reopens.
  */
 object MultiViewTitles {
-    /** One press of −10 s / +10 s in the window menu, or Rewind / Fast-forward on the remote. */
-    const val SEEK_STEP_MS = 10_000L
-
     /** A playing title's place is saved this often (and on pause, change, close and exit). */
     const val SAVE_EVERY_MS = 10_000L
 
