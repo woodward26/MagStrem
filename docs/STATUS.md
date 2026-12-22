@@ -53,6 +53,9 @@ tests, 0 failed, 1 skipped (the promo pictures); lint on every module clean. The
 sound drop, the overlapping updates and the failing source were seen failing without their fixes. The paused note was
 looked at in all six themes. Migrations from every older database version pass.
 
+Gate (CI): run 149 passed and published v0.102.1. APK checked: SHA256SUMS match, versionCode 126 / 0.102.1, signed CN=Mag
+Stream with v2 and v3.
+
 ## 0.102.0 (2026-12-22): a new look for the film player
 
 From the owner, with a picture of another player: "Can you make the player look like this". The arrangement follows the
