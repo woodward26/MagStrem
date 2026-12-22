@@ -7,6 +7,60 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.100.0 (2026-12-22): recordings by word and by the clock, live TV that recovers from more
+
+From the owner: "Yes, build all three" (three groups picked from another open-source player's 1.3 release notes;
+ideas only, our own code).
+
+Recordings:
+- A series recording no longer skips another show's episode that carries the same episode tag or start time, records
+  an episode once however often it is repeated, and leaves an airing the viewer cancelled alone (Record by hand
+  still records it).
+- **Record by word** (Recordings): every programme whose title has the word, whole words only, on any channel of the
+  playlist. The matches are listed before it is saved. Where programmes overlap, only as many as the account allows
+  at once are recorded.
+- **Record at a set time** (the guide's hold-OK menu): day, start and length by hand, up to 14 days ahead, 5 minutes
+  to 12 hours, exactly those times.
+- Database version 17 (a column on the series rules; existing rules are kept).
+- Text typed with the remote is readable while its field has the cursor, and Back closes the keys before the panel.
+
+Live TV:
+- A picture that freezes while the sound carries on is reopened (at most twice until it has moved for a minute). A
+  still picture that never moved is not taken for a frozen one.
+- A channel that starts with sound only is reopened once for its picture. Radio is left alone.
+- A long outage is retried every 5 seconds for 10 minutes, then every minute, after an hour every 5 minutes, for up
+  to 12 hours. The countdown shows minutes when the wait is long.
+- Versions of a channel: 50 or 60 fps comes first at the same resolution; a version that failed while another one
+  played is passed over for 30 minutes. A version chosen by hand still wins.
+- The sports hub never picks a radio station for a game.
+
+Options:
+- Settings, EPG & guide: **Reminders switch the channel** (off by default). When the programme is about to start a
+  notice counts down 15 seconds; OK goes now, Back stays. Only while the app is on screen.
+- Settings, EPG & guide: **Channel names in normal case** (off by default). "SKY SPORTS NEWS HD" shows as "Sky Sports
+  News HD"; BBC, HD and other initials keep their capitals. The playlist's own names are kept underneath.
+- Settings, UI & on-screen display: **Left / Right skip** (5 s to 1 min) and **Rewind / Fast forward skip** (10 s to
+  5 min), for films, episodes, catch-up and rewound live TV. In MultiView the remote's Rewind and Fast forward now
+  use the second length, so 30 seconds instead of 10 until it is changed.
+- Sports: Brasileirão, Brasileirão Série B and Copa do Brasil (all three answered with games on 2026-12-22).
+
+Also fixed, found by this release's own tests: coming back to a title page while its details were still loading could
+turn Resume back into Play, because the older answer arrived last. An older answer no longer replaces a newer one.
+
+Known, not fixed here: an HLS channel whose link does not end in .m3u8 does not open ("Unsupported stream
+container"). Reproduced on the host while comparing with another player's notes; first in line for the next release.
+
+Not tested on a TV. The frozen-picture and sound-only checks ran against the real player with made-up streams on the
+host, which has no hardware video decoder.
+
+Gate (local): every module's tests, 0 failed: core:player 92, core:playback 101, core:data 232 (1 skipped), core:model
+55, core:designsystem 44, core:common 38 (security guards and design rules), core:matching 36, data:sports 46 (1
+skipped), data:recording 26, core:database 24, feature:livetv 45, feature:epg 27, feature:library 15, feature:details
+14, feature:settings 9; full app suite 132 tests, 0 failed, 1 skipped (the promo pictures). The first full run had two
+app failures: the Resume bug above, which now has its own test (it failed before the fix), and a test that waited for
+a stream request without letting the main thread run. Lint on every module: no errors. Record by word and Record at a
+set time looked at in all six themes; the reminder notice and the new Settings rows in the default theme only.
+
 ## 0.99.0 (2026-12-21): one picture from the guide's window to full screen
 
 Follow-up to 0.98.2, agreed with the owner: instead of making the hand-over from the guide's window to full screen
@@ -40,6 +94,8 @@ Lint on core:player, core:designsystem and the four feature modules: no new warn
 
 Gate (CI): run 144 passed and published v0.99.0. APK checked: SHA256SUMS match, versionCode 122 / 0.99.0, signed
 CN=Mag Stream with v2 and v3.
+
+## 0.98.2 (2026-12-21): full screen from the guide's window always plays
 
 From the owner: picking a channel in the guide plays it in the small window, and going full screen from there now
 plays nothing. Going full screen takes the window's player over so the picture carries on without a new
