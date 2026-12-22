@@ -78,6 +78,9 @@ locally (the fault the new check looks for); regenerated, it passed. The new tes
 Lint on every module: no errors. Match centre and its Other channels panel looked at in the default theme; no colours
 changed.
 
+Gate (CI): run 147 passed and published v0.101.0. APK checked: SHA256SUMS match, versionCode 124 / 0.101.0, signed CN=Mag
+Stream with v2 and v3. The run's own check found the generated code of every view model in the release APK's build.
+
 ## 0.100.0 (2026-12-22): recordings by word and by the clock, live TV that recovers from more
 
 From the owner: "Yes, build all three" (three groups picked from another open-source player's 1.3 release notes;
