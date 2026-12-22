@@ -206,7 +206,10 @@ class SourceResolver @Inject constructor(
         val resume = if (fromStart) null else (item.progress ?: runCatching { progress.resolve(item) }.getOrNull())
         val start = resume?.takeIf { !it.completed && it.positionMs >= WatchProgress.MIN_RESUME_MS }?.positionMs ?: 0
         val headers = if (s.playability == com.magstrem.core.model.StreamPlayability.DIRECT) s.headers else emptyMap()
-        return PlaybackRequest(channelId = -1, url = url, headers = headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles)
+        return PlaybackRequest(
+            channelId = -1, url = url, headers = headers, userAgent = null, isLive = false, startPositionMs = start, subtitles = s.subtitles,
+            release = com.magstrem.core.playback.ReleaseName.of(listOfNotNull(s.name, s.description, s.fileName).joinToString("\n"), url),
+        )
     }
 
     private suspend fun stremioId(item: MediaItem, imdbOverride: String?, overrideFrom: ImdbFrom, addons: List<com.magstrem.data.addons.StremioAddonClient>): Triple<String, String, ImdbFrom>? = when (item.type) {
