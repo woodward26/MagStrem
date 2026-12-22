@@ -400,6 +400,9 @@ object DemoContent {
 
     /** When set, TMDB gives Sintel an IMDb id, so link add-ons are asked for it (the title page hero test). */
     @Volatile var sintelImdb = false
+
+    /** When set, the first answer to TMDB's page for Sintel waits for this to open; later ones come at once. */
+    @Volatile var holdFirstDetails: java.util.concurrent.CountDownLatch? = null
     private val liveStream: ByteArray by lazy {
         val clip = DemoContent::class.java.getResource("/ts/gop1s.ts")!!.readBytes()
         ByteArray(clip.size * 30).also { b -> repeat(30) { i -> clip.copyInto(b, i * clip.size) } }
@@ -415,6 +418,10 @@ object DemoContent {
         override fun dispatch(request: RecordedRequest): MockResponse {
             val path = request.url.encodedPath
             requested += path
+            if (path == "/tmdb/3/movie/${tmdbId(0)}") {
+                val hold = synchronized(this) { holdFirstDetails.also { holdFirstDetails = null } }
+                hold?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+            }
             if (path.startsWith("/tmdb/3/") && request.url.queryParameter("api_key") != null) tmdbKeyed += path.removePrefix("/tmdb/3/")
             fun ok(body: String, type: String = "application/json") = MockResponse.Builder().body(Buffer().writeUtf8(body)).addHeader("Content-Type", type).build()
             return when {

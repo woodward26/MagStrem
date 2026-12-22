@@ -134,7 +134,7 @@ class ScreenshotTest {
         // The title page hero test turns add-on links first on; settings outlive the test, so a failure there must not
         // leave it on for the next tests.
         if (DemoContent.sintelImdb) runCatching { runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) } }
-        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; server.close()
+        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; DemoContent.holdFirstDetails = null; server.close()
     }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
@@ -1962,7 +1962,7 @@ class ScreenshotTest {
         // The game is live: the window plays the first (best) of the channels showing it, marked in the list.
         compose.waitUntil(30_000) { shown("In the window") }
         assertThat(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Game window")).fetchSemanticsNodes()).isNotEmpty()
-        compose.waitUntil(20_000) { DemoContent.requested.drop(before).any { it == "/live/espn.us.ts" } }
+        compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.drop(before).any { it == "/live/espn.us.ts" } }
         // Three columns of one width: team stats on the left; the window in the middle with the broadcasts right under
         // it; recent plays at the top of the right column, above win probability.
         fun at(t: String) = compose.onAllNodesWithText(t).onFirst().fetchSemanticsNode().boundsInRoot
@@ -2006,7 +2006,7 @@ class ScreenshotTest {
         val beforePick = DemoContent.requested.size
         press(Key.DirectionCenter)
         compose.waitUntil(10_000) { !shown("Plays in the window") }
-        compose.waitUntil(20_000) { DemoContent.requested.drop(beforePick).any { it == "/live/bbcone.uk.ts" } }
+        compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.drop(beforePick).any { it == "/live/bbcone.uk.ts" } }
         assertThat(shown("Your choice (Fix channel)")).isFalse()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
 
@@ -2491,7 +2491,7 @@ class ScreenshotTest {
                 Thread.sleep(300); compose.waitForIdle()
             }
         }
-        runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it.startsWith("/backup/live/") } } }.onFailure {
+        runCatching { compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.any { it.startsWith("/backup/live/") } } }.onFailure {
             throw AssertionError("no backup stream opened; requests: ${DemoContent.requested.filter { r -> r.contains("live") }}; texts: ${compose.onAllNodes(androidx.compose.ui.test.hasText("", substring = true)).fetchSemanticsNodes().take(15).map { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString() }}", it)
         }
         val opened = DemoContent.requested.toList().filter { it.contains("/live/") }
@@ -2516,7 +2516,7 @@ class ScreenshotTest {
         compose.waitUntil(5_000) { focused().startsWith("|@") } // the grid (no text of its own) has the cursor
         okFullScreen()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("All channels").fetchSemanticsNodes().isEmpty() }
-        compose.waitUntil(15_000) { DemoContent.requested.any { it.startsWith("/live/") } }
+        compose.waitUntil(15_000) { compose.waitForIdle(); DemoContent.requested.any { it.startsWith("/live/") } }
         Thread.sleep(2500); compose.waitForIdle()
         val streamsBefore = DemoContent.requested.filter { it.startsWith("/live/") }
         assertThat(streamsBefore).isNotEmpty()
@@ -2639,6 +2639,35 @@ class ScreenshotTest {
         setThemeWhileRunning("lumen")
         // Settings outlive a test's database here: put the link order back for the tests after this one.
         runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) }
+    }
+
+    @Test fun `title page - details that arrive late, from before the film was watched, do not put Play back over Resume`() {
+        seed()
+        val late = java.util.concurrent.CountDownLatch(1)
+        runBlocking { vault.setTmdb("3f1e2d4c5b6a7980a8f9", null) }
+        try {
+            waitFor("Live now", 20_000)
+            open("Movies")
+            waitFor("Sintel", 20_000)
+            DemoContent.holdFirstDetails = late
+            compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sintel") and androidx.compose.ui.test.hasClickAction()).onFirst()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            waitFor("Mark watched", 20_000)
+            compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.holdFirstDetails == null } // its details are on their way
+            // Watched to 9 of 14 minutes, then back on the page: it reads the film again, and that answer comes first.
+            runBlocking {
+                val films = mediaSources.all().first { it.name == "Demo Films" }
+                val sintel = libraryRepo.item(com.magstrem.core.model.MediaKey(films.id, "movie|demo0"))
+                progressRepo.save(sintel, 9 * 60_000L, 14 * 60_000L, com.magstrem.data.mediaservers.PlaybackState.PROGRESS)
+            }
+            compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            waitFor("On Lumen Plus", 20_000)
+            waitFor("5 min left", 20_000)
+            late.countDown()
+            Thread.sleep(1_500); compose.waitForIdle(); Thread.sleep(500); compose.waitForIdle()
+            assertThat(compose.onAllNodesWithText("5 min left", substring = true).fetchSemanticsNodes()).isNotEmpty()
+        } finally { late.countDown() }
     }
 
     @Test fun `profiles - an actor from the cast, filmography with library badges and filters, a title and back, the studio and a genre`() {
@@ -2836,7 +2865,7 @@ class ScreenshotTest {
         press(Key.DirectionCenter)
         try {
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Search channels and programmes").fetchSemanticsNodes().isEmpty() }
-            runCatching { compose.waitUntil(20_000) { DemoContent.requested.any { it == "/live/disney.us.ts" } } }.onFailure {
+            runCatching { compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.any { it == "/live/disney.us.ts" } } }.onFailure {
                 watch.interrupt()
                 val busy = Thread.getAllStackTraces().filter { (t, s) ->
                     t.state != Thread.State.WAITING && t.state != Thread.State.TIMED_WAITING && s.any { f -> f.className.startsWith("com.magstrem") }
