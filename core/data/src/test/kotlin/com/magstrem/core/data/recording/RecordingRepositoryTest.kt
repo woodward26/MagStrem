@@ -208,6 +208,44 @@ ${server.url("/hls/index.m3u8")}
         assertThat(dao.pending().map { it.episode }).containsExactly("S1 E1")
     }
 
+    @Test fun `a word records every programme with it, shows what that is first, and stops with its rule`() = runBlocking<Unit> {
+        val (one) = load()
+        val dao = db.recordingDao()
+        // Space Patrol S1 E1 (+1h; its repeat at +3h left out), S1 E2 (+5h). "Space Patrolling Today" is another word,
+        // and Quiz Night has none.
+        val preview = repo.wordMatches(one.playlistId, "patrol")
+        assertThat(preview.map { it.title to it.channelName }).containsExactly("Space Patrol" to "One HD", "Space Patrol" to "Two HD").inOrder()
+        assertThat(dao.pending()).isEmpty()
+
+        val rule = repo.addWordRule(one.playlistId, "  patrol ")!!
+        assertThat(rule.byWord).isTrue()
+        assertThat(rule.title).isEqualTo("patrol")
+        assertThat(dao.pending().map { it.episode }).containsExactly("S1 E1", "S1 E2")
+        assertThat(repo.applySeriesRules()).isEqualTo(0)
+        // The same word again is the same rule; a series of that name is another one.
+        assertThat(repo.addWordRule(one.playlistId, "Patrol")!!.id).isEqualTo(rule.id)
+        assertThat(repo.addSeriesRule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "patrol"), anyChannel = true, newOnly = false).id).isNotEqualTo(rule.id)
+        repo.removeSeriesRule(rule.id)
+        assertThat(dao.pending().filter { it.seriesRuleId == rule.id }).isEmpty()
+    }
+
+    @Test fun `a word too short to mean anything makes no rule`() = runBlocking<Unit> {
+        val (one) = load()
+        assertThat(repo.wordMatches(one.playlistId, "a")).isEmpty()
+        assertThat(repo.addWordRule(one.playlistId, " - ")).isNull()
+        assertThat(repo.observeRules().first()).isEmpty()
+    }
+
+    @Test fun `a recording at a set time runs exactly then, named after the channel`() = runBlocking<Unit> {
+        val (one) = load()
+        val start = now + 4 * HOUR
+        val r = repo.scheduleAt(one, start, minutes = 90) as ScheduleResult.Scheduled
+        assertThat(r.recording.title).isEqualTo("One HD")
+        assertThat(r.recording.recordFrom).isEqualTo(start)
+        assertThat(r.recording.recordUntil).isEqualTo(start + 90 * 60_000L)
+        assertThat(repo.scheduleAt(one, now - 3 * HOUR, minutes = 60)).isInstanceOf(ScheduleResult.Rejected::class.java)
+    }
+
     @Test fun `engine records the stream to a file, reconnecting until the window ends`() = runBlocking {
         val (one) = load()
         val result = repo.recordNow(one, "Live test", minutes = 1) as ScheduleResult.Scheduled

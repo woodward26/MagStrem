@@ -6,6 +6,7 @@ import com.magstrem.core.common.Dispatcher
 import com.magstrem.core.common.MagDispatcher
 import com.magstrem.core.data.recording.RecordingEngine.Companion.toPlanned
 import com.magstrem.core.database.EpgDao
+import com.magstrem.core.database.ProgrammeAroundRow
 import com.magstrem.core.database.RecordingDao
 import com.magstrem.core.database.RecordingEntity
 import com.magstrem.core.database.SeriesRuleEntity
@@ -17,6 +18,8 @@ import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.ScheduleResult
 import com.magstrem.core.model.SeriesRecordingRule
 import com.magstrem.core.model.StorageLocation
+import com.magstrem.core.model.WordMatch
+import com.magstrem.core.matching.StreamVariants
 import com.magstrem.data.recording.AdBreakFinder
 import com.magstrem.data.recording.GuideProgramme
 import com.magstrem.data.recording.RecordingPlanner
@@ -79,6 +82,11 @@ class RecordingRepository @Inject constructor(
         val now = clock()
         val result = scheduleInternal(channel.playlistId, channel.remoteId, channel.name, title ?: channel.name, null, null, now, now + minutes * 60_000L, null, padding = false)
         result
+    }
+
+    /** Records [channel] from [start] for [minutes], exactly then: the viewer chose the times, so no padding is added. */
+    suspend fun scheduleAt(channel: Channel, start: Long, minutes: Int): ScheduleResult = withContext(io) {
+        scheduleInternal(channel.playlistId, channel.remoteId, channel.name, channel.name, null, null, start, start + minutes * 60_000L, null, padding = false)
     }
 
     private suspend fun scheduleInternal(
@@ -227,6 +235,37 @@ class RecordingRepository @Inject constructor(
         rule.toModel()
     }
 
+    /**
+     * Records every programme of [playlistId] with [word] (a word or a few) in its title or episode title, on any
+     * channel. Null when the word is too short to mean anything. The same word again returns the rule there is.
+     */
+    suspend fun addWordRule(playlistId: Long, word: String): SeriesRecordingRule? = withContext(io) {
+        if (!isUsableWord(word)) return@withContext null
+        val rule = dao.findWordRule(playlistId, word.trim()) ?: wordRule(playlistId, word).let { it.copy(id = dao.insertRule(it)) }
+        applyRules(listOf(rule))
+        rule.toModel()
+    }
+
+    /** What [addWordRule] would record from the current guide, soonest first; nothing is saved. */
+    suspend fun wordMatches(playlistId: Long, word: String): List<WordMatch> = withContext(io) {
+        if (!isUsableWord(word)) return@withContext emptyList()
+        airingsFor(wordRule(playlistId, word), clock()).map { (airing, row) ->
+            WordMatch(row.title, row.subTitle, epgDao.channelName(playlistId, airing.channelRemoteId) ?: airing.channelRemoteId, airing.startMillis, airing.stopMillis)
+        }
+    }
+
+    private suspend fun wordRule(playlistId: Long, word: String): SeriesRuleEntity {
+        val s = settings.current()
+        return SeriesRuleEntity(
+            playlistId = playlistId, title = word.trim(), channelRemoteId = null, newOnly = false,
+            prePaddingMs = s.recordingPrePaddingMinutes * 60_000L, postPaddingMs = s.recordingPostPaddingMinutes * 60_000L,
+            storageId = selectedStorage().id, createdAt = clock(), kind = SeriesRuleEntity.KIND_WORD,
+        )
+    }
+
+    /** "F1" is a word; a single letter or only punctuation would match far too much or nothing. */
+    private fun isUsableWord(word: String) = SeriesMatcher.normalize(word).length >= 2
+
     suspend fun removeSeriesRule(id: Long) = withContext(io) {
         dao.deletePlansForRule(id)
         dao.deleteRule(id)
@@ -241,24 +280,7 @@ class RecordingRepository @Inject constructor(
         val now = clock()
         var added = 0
         for (rule in rules) {
-            val fragment = SeriesMatcher.normalize(rule.title).split(' ').maxByOrNull { it.length } ?: continue
-            // Guide times corrected by the viewer (the playlist's or channel's offset), so recordings start on time.
-            val fixes = settings.current().guideFixes
-            val rows = epgDao.upcomingByTitle(rule.playlistId, fragment, now - fixes.widestMillis())
-                .map { it.corrected(fixes) }.filter { it.startMillis > now }
-            val guide = rows.map { row ->
-                val tag = epgDao.programmeTag(row.playlistId, row.remoteId, row.startMillis)
-                GuideProgramme(row.playlistId, row.remoteId, row.title, tag?.episode, row.startMillis, row.stopMillis, tag?.isNew ?: false) to row
-            }
-            val known = dao.settled(rule.playlistId).map { it.toPlanned() }
-            val airings = SeriesMatcher.newAirings(
-                SeriesRule(rule.id, rule.title, rule.playlistId, rule.channelRemoteId, rule.newOnly),
-                guide.map { it.first }, known, now,
-            )
-            for (airing in airings) {
-                val row = guide.first { it.first === airing }.second
-                val existing = dao.find(rule.playlistId, airing.channelRemoteId, airing.startMillis)
-                if (existing != null) continue
+            for ((airing, row) in airingsFor(rule, now)) {
                 dao.insert(
                     RecordingEntity(
                         playlistId = rule.playlistId, channelRemoteId = airing.channelRemoteId,
@@ -277,12 +299,37 @@ class RecordingRepository @Inject constructor(
         return added
     }
 
+    /** The airings in the guide that [rule] has still to schedule, with their guide rows. */
+    private suspend fun airingsFor(rule: SeriesRuleEntity, now: Long): List<Pair<GuideProgramme, ProgrammeAroundRow>> {
+        val byWord = rule.kind == SeriesRuleEntity.KIND_WORD
+        val fragment = SeriesMatcher.normalize(rule.title).split(' ').maxByOrNull { it.length } ?: return emptyList()
+        // Guide times corrected by the viewer (the playlist's or channel's offset), so recordings start on time.
+        val fixes = settings.current().guideFixes
+        val rows = epgDao.upcomingByTitle(rule.playlistId, fragment, now - fixes.widestMillis())
+            .map { it.corrected(fixes) }.filter { it.startMillis > now }
+        val guide = rows.map { row ->
+            val tag = epgDao.programmeTag(row.playlistId, row.remoteId, row.startMillis)
+            GuideProgramme(row.playlistId, row.remoteId, row.title, tag?.episode, row.startMillis, row.stopMillis, tag?.isNew ?: false, row.subTitle) to row
+        }
+        // The same programme on several versions of a channel is recorded once: from the best one by name.
+        val quality = if (byWord) rows.map { it.remoteId }.distinct().associateWith { StreamVariants.traits(epgDao.channelName(rule.playlistId, it).orEmpty()).quality.rank } else emptyMap()
+        val ordered = if (byWord) guide.sortedByDescending { quality[it.first.channelRemoteId] ?: 0 } else guide
+        val airings = SeriesMatcher.newAirings(
+            SeriesRule(rule.id, rule.title, rule.playlistId, rule.channelRemoteId, rule.newOnly, byWord, rule.prePaddingMs, rule.postPaddingMs),
+            ordered.map { it.first }, dao.settled(rule.playlistId).map { it.toPlanned() }, now,
+            busy = if (byWord) dao.pending().map { it.toPlanned() } else emptyList(),
+            maxAtOnce = if (byWord) maxConcurrentPerPlaylist(rule.playlistId) else Int.MAX_VALUE,
+        )
+        return airings.map { a -> ordered.first { it.first === a } }
+            .filter { (a, _) -> dao.find(rule.playlistId, a.channelRemoteId, a.startMillis) == null }
+    }
+
     private fun RecordingEntity.toModel() = Recording(
         id, playlistId, channelRemoteId, channelName, title, episode, description, startMillis, stopMillis,
         prePaddingMs, postPaddingMs, RecordingState.valueOf(state), filePath, storageId, bytes, recordedMs, error, seriesRuleId,
     )
 
-    private fun SeriesRuleEntity.toModel() = SeriesRecordingRule(id, playlistId, title, channelRemoteId, newOnly)
+    private fun SeriesRuleEntity.toModel() = SeriesRecordingRule(id, playlistId, title, channelRemoteId, newOnly, kind == SeriesRuleEntity.KIND_WORD)
 
     companion object {
         private const val MIN_FREE_BYTES = 200L * 1024 * 1024

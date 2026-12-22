@@ -212,9 +212,19 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v16 validates`() {
+    @Test fun `v16 to v17 keeps series rules as title rules`() {
+        helper.createDatabase(DB17, 16).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (1, 'P', 'M3U_URL', 24, 1, 0)")
+            db.execSQL("INSERT INTO series_rule (playlistId, title, channelRemoteId, newOnly, prePaddingMs, postPaddingMs, storageId, createdAt) VALUES (1, 'Space Patrol', NULL, 0, 0, 0, 'internal', 1)")
+        }
+        helper.runMigrationsAndValidate(DB17, 17, true, MIGRATION_16_17).use { db ->
+            db.query("SELECT title, kind FROM series_rule").use { c -> c.moveToFirst(); assertThat(c.getString(0)).isEqualTo("Space Patrol"); assertThat(c.getString(1)).isEqualTo("TITLE") }
+        }
+    }
+
+    @Test fun `full chain v1 to v17 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 16, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 17, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).close()
     }
 
     private companion object {
@@ -224,6 +234,7 @@ class MigrationTest {
         const val DB14 = "migration-test-14"
         const val DB15 = "migration-test-15"
         const val DB16 = "migration-test-16"
+        const val DB17 = "migration-test-17"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"

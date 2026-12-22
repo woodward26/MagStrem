@@ -67,7 +67,14 @@ data class SeriesRuleEntity(
     val postPaddingMs: Long,
     val storageId: String,
     val createdAt: Long,
-)
+    /** TITLE: every airing of the show named [title]. WORD: every programme with [title] in its title. */
+    @ColumnInfo(defaultValue = "TITLE") val kind: String = KIND_TITLE,
+) {
+    companion object {
+        const val KIND_TITLE = "TITLE"
+        const val KIND_WORD = "WORD"
+    }
+}
 
 @Dao
 interface RecordingDao {
@@ -111,6 +118,8 @@ interface RecordingDao {
     @Query("DELETE FROM series_rule WHERE id = :id") suspend fun deleteRule(id: Long)
     @Query("SELECT * FROM series_rule ORDER BY title") suspend fun rules(): List<SeriesRuleEntity>
     @Query("SELECT * FROM series_rule ORDER BY title") fun observeRules(): Flow<List<SeriesRuleEntity>>
-    @Query("SELECT * FROM series_rule WHERE playlistId = :playlistId AND title = :title AND (channelRemoteId IS :remoteId OR channelRemoteId IS NULL) LIMIT 1")
+    @Query("SELECT * FROM series_rule WHERE playlistId = :playlistId AND kind = 'TITLE' AND title = :title AND (channelRemoteId IS :remoteId OR channelRemoteId IS NULL) LIMIT 1")
     suspend fun findRule(playlistId: Long, title: String, remoteId: String?): SeriesRuleEntity?
+    @Query("SELECT * FROM series_rule WHERE playlistId = :playlistId AND kind = 'WORD' AND title = :word COLLATE NOCASE LIMIT 1")
+    suspend fun findWordRule(playlistId: Long, word: String): SeriesRuleEntity?
 }

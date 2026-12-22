@@ -194,3 +194,10 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_title_profileId_savedAt` ON `saved_title` (`profileId`, `savedAt`)")
     }
 }
+
+/** v17: recording rules by a word in the title, next to the series rules. */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `series_rule` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'TITLE'")
+    }
+}
