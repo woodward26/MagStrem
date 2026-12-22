@@ -366,7 +366,7 @@ class SportsRepository @Inject constructor(
             LogicalChannels.group(channels.zapList(pl.id)).onEach { lc -> lc.variants.forEach { v -> primaryOf[v.playlistId to v.remoteId] = lc.primary } }
         }
         if (logical.isEmpty()) return@withContext emptyMap()
-        val sportsChannels = logical.map { SportsChannel(it.primary.id, it.primary.name, it.primary.number, it.primary.logoUrl) }
+        val sportsChannels = logical.map { SportsChannel(it.primary.id, it.primary.name, it.primary.number, it.primary.logoUrl, it.primary.categoryName, it.variants.firstNotNullOfOrNull { v -> v.health?.lastVideo }) }
         val nowMs = System.currentTimeMillis()
         val from = minOf(fixtures.minOf { it.startMillis } - 30 * 60_000, if (fixtures.any { it.status.isLive }) nowMs - 60_000 else Long.MAX_VALUE)
         val to = maxOf(fixtures.maxOf { it.startMillis } + 120 * 60_000, if (fixtures.any { it.status.isLive }) nowMs + 60_000 else Long.MIN_VALUE)
@@ -418,7 +418,7 @@ class SportsRepository @Inject constructor(
         val guide = epgDao.programmesAround(now - 60_000 - fixes.widestMillis(), now + 60_000 + fixes.widestMillis()).correctedWithin(fixes, now - 60_000, now + 60_000)
             .filter { it.playlistId == channel.playlistId && it.remoteId == channel.remoteId }
             .map { SportsGuideEntry(channel.id, it.title, it.subTitle, it.description, it.categories?.split('\n').orEmpty(), it.startMillis, it.stopMillis) }
-        val me = listOf(SportsChannel(channel.id, channel.name, channel.number, channel.logoUrl))
+        val me = listOf(SportsChannel(channel.id, channel.name, channel.number, channel.logoUrl, channel.categoryName, channel.health?.lastVideo))
         // Score every live fixture and keep the best: a channel the provider lists as broadcaster (LIKELY) must
         // not beat the game the channel's own guide names (STRONG), or the overlay shows the wrong match.
         live.mapNotNull { f ->

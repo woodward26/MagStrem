@@ -7,7 +7,15 @@ import com.magstrem.core.model.Team
 import java.text.Normalizer
 
 /** A channel as the fixture matcher sees it. */
-data class SportsChannel(val channelId: Long, val name: String, val number: Int, val logoUrl: String?)
+data class SportsChannel(
+    val channelId: Long,
+    val name: String,
+    val number: Int,
+    val logoUrl: String?,
+    val group: String? = null,
+    /** The picture it really played at here ("1080p50"), when it has. */
+    val played: String? = null,
+)
 
 /** A guide programme on a channel near kick-off. */
 data class SportsGuideEntry(
@@ -43,7 +51,8 @@ data class FixtureChannelMatch(
  *
  * For a game in progress, [now] also counts: whatever the guide has on air now, even when the programme
  * started well before the provider's kick-off time (pre-game shows run into the game).
- * Channels from the viewer's preferred feeds (country/language prefixes) rank first among equals.
+ * Channels from the viewer's preferred feeds (country/language prefixes) rank first among equals. Radio stations are
+ * left out whatever they broadcast: a game is something to watch.
  */
 class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()) {
 
@@ -54,8 +63,10 @@ class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()
         val windowStart = fixture.startMillis - 15 * 60_000
         val windowEnd = fixture.startMillis + 30 * 60_000
         val best = HashMap<Long, FixtureChannelMatch>()
+        val radio = channels.filter { RadioChannels.isRadio(it.name, it.group, it.played) }.mapTo(HashSet()) { it.channelId }
 
         fun offer(m: FixtureChannelMatch) {
+            if (m.channelId in radio) return
             val prev = best[m.channelId]
             if (prev == null || m.confidence > prev.confidence) best[m.channelId] = m
         }

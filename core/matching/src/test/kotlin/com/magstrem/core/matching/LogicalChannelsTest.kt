@@ -45,4 +45,23 @@ class LogicalChannelsTest {
         assertThat(StreamQuality.ofVideoLabel("audio")).isNull()
         assertThat(StreamQuality.ofVideoLabel(null)).isNull()
     }
+
+    @Test fun `at the same resolution the version with 50 pictures a second comes first`() {
+        val grouped = LogicalChannels.group(listOf(
+            ch(1, "Sports FHD", 1, played = "1080p25"), ch(2, "Sports FHD HEVC", 2, played = "1080p25"),
+            ch(3, "Sports HD", 3, played = "1080p50"), ch(4, "Sports SD", 4, played = "720p60"),
+        ))
+        // 50 a second beats 25, a higher resolution still beats both, and HEVC only decides after that.
+        assertThat(grouped.single().variants.map { it.id }).containsExactly(3L, 2L, 1L, 4L).inOrder()
+        // Never played: the name says it.
+        val named = LogicalChannels.group(listOf(ch(1, "Sports FHD", 1), ch(2, "Sports FHD 50fps", 2)))
+        assertThat(named.single().primary.id).isEqualTo(2L)
+    }
+
+    @Test fun `a version that just failed goes last, and stays when there is no other`() {
+        val list = listOf(ch(1, "Movies FHD", 1), ch(2, "Movies HD", 2), ch(3, "Drama HD", 3))
+        val grouped = LogicalChannels.group(list, failed = setOf(1L, 3L))
+        assertThat(grouped.map { it.primary.id }).containsExactly(2L, 3L).inOrder()
+        assertThat(grouped.first().variants.map { it.id }).containsExactly(2L, 1L).inOrder()
+    }
 }

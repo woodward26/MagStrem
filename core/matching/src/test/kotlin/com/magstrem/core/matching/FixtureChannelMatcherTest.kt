@@ -108,4 +108,14 @@ class FixtureChannelMatcherTest {
         val unknown = FixtureChannelMatcher().match(withTv, channels, listOf(g(1, "Live: Man Utd v Arsenal", cats = listOf("Sport"))))
         assertThat(unknown.map { it.channelId to it.fromGuide }).containsExactly(1L to true, 5L to false).inOrder()
     }
+
+    @Test fun `a radio station is never where a game is shown`() {
+        val chans = listOf(
+            SportsChannel(20, "Radio 5 Live", 700, null),
+            SportsChannel(21, "Man Utd v Arsenal commentary", 701, null, group = "Radio"),
+            SportsChannel(22, "UK: Sports Network 1 HD", 101, null, group = "Sports"),
+        )
+        val guide = listOf(g(20, "Live: Man Utd v Arsenal", cats = listOf("Sport")), g(22, "Live: Man Utd v Arsenal", cats = listOf("Sport")))
+        assertThat(FixtureChannelMatcher().match(fixture, chans, guide).map { it.channelId }).containsExactly(22L)
+    }
 }
