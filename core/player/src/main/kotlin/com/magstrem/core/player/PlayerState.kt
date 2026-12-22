@@ -68,6 +68,16 @@ data class VideoInfo(
         ).joinToString(" • ")
 }
 
+/** Who stopped the picture. */
+enum class PauseCause {
+    /** The viewer, with the remote (or another control). */
+    VIEWER,
+    /** Another app took the sound for itself. */
+    SOUND_TAKEN,
+    /** The headphones went away. */
+    HEADPHONES,
+}
+
 data class PlayerState(
     val phase: PlaybackPhase = PlaybackPhase.IDLE,
     val channelId: Long? = null,
@@ -109,7 +119,12 @@ data class PlayerState(
     val reconnectInSec: Int? = null,
     /** The chapters the file lists, in order; empty when it lists none. */
     val chapters: List<Chapter> = emptyList(),
+    /** Why the picture stands still; null while it plays or is on its way to. */
+    val pausedBy: PauseCause? = null,
 ) {
+    /** Standing still although the viewer did not pause it. */
+    val stoppedByOther: Boolean get() = phase == PlaybackPhase.PAUSED && pausedBy != null && pausedBy != PauseCause.VIEWER
+
     /** What the film player's badges say. */
     fun filmFacts() = FilmFacts(
         width = video?.width ?: 0, height = video?.height ?: 0, hdr = video?.hdr, sdr = video?.sdr == true, bitDepth = video?.bitDepth, codec = video?.codec,

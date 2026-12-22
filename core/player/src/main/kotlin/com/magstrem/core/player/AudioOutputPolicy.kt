@@ -107,7 +107,7 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
         }
     }
 
-    private companion object {
+    internal companion object {
         /** A connected Bluetooth sink wins (Android routes media there); then wired headphones, HDMI, speakers. */
         fun pick(types: List<Int>): AudioRoute? = when {
             types.any { it in BLUETOOTH } -> AudioRoute.BLUETOOTH
@@ -120,8 +120,11 @@ class AudioOutputPolicy @Inject constructor(@param:ApplicationContext private va
 
         // Numeric values for types added after this app's minimum Android version (they are plain ints):
         // hearing aid 23 (API 28), BLE headset 26 and speaker 27 (API 31), BLE broadcast 30 (API 33), HDMI eARC 29 (API 31).
-        val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 23, 26, 27, 30)
-        const val HDMI_EARC = 29
+        private val BLUETOOTH = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 23, 26, 27, 30)
+        private const val HDMI_EARC = 29
+
+        /** Whether the sound goes to something the viewer wears (or carries), by the output [types] connected. */
+        fun headphones(types: List<Int>): Boolean = pick(types).let { it == AudioRoute.BLUETOOTH || it == AudioRoute.WIRED }
     }
 }
 

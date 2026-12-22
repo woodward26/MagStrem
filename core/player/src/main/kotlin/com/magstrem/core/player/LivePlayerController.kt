@@ -305,6 +305,20 @@ class LivePlayerController internal constructor(
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPhase()
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            val cause = when {
+                playWhenReady -> null
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> PauseCause.SOUND_TAKEN
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> PauseCause.HEADPHONES
+                else -> PauseCause.VIEWER
+            }
+            if (cause != null && cause != PauseCause.VIEWER) {
+                Log.i(TAG, "paused: $cause")
+                com.magstrem.core.common.Breadcrumbs.add("paused: $cause, channel=${current?.channelId}")
+            }
+            _state.update { it.copy(pausedBy = cause) }
+        }
+
         override fun onRenderedFirstFrame() {
             frameSinceOpen = true
             current?.let { soundOnly -= it.channelId }
@@ -342,7 +356,8 @@ class LivePlayerController internal constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             val request = current ?: return
-            if (tryFfmpeg(error, request)) return
+            val outputLost = soundOutputLost(error.errorCode, soundOutput.changedRecently)
+            if (!outputLost && tryFfmpeg(error, request)) return
             if (shouldIgnoreHint(error.errorCode, answeredAs ?: mimeHint(request.url), ignoreHint)) {
                 Log.i(TAG, "not a playlist (${error.errorCodeName}); opening as a plain stream")
                 ignoreHint = true
@@ -371,20 +386,20 @@ class LivePlayerController internal constructor(
                 }
                 return
             }
-            when (error.errorCode) {
-                PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+            when {
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                     Log.i(TAG, "behind live window, re-syncing")
                     // Live: back to the live edge. Archive: to the oldest part still available, never to live.
                     if (request.isLive) player.seekToDefaultPosition() else player.seekTo(0)
                     player.prepare()
                 }
-                in RETRYABLE -> {
+                outputLost || error.errorCode in RETRYABLE -> {
                     val attempt = _state.value.retryAttempt + 1
                     if (attempt > MAX_RETRIES) {
                         fail(error)
                         return
                     }
-                    _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = attempt, error = null, recoveryNote = "Connection lost: reconnecting (attempt $attempt of $MAX_RETRIES)") }
+                    _state.update { it.copy(phase = PlaybackPhase.RECOVERING, retryAttempt = attempt, error = null, recoveryNote = "${if (outputLost) "The TV's sound was interrupted: opening again" else "Connection lost: reconnecting"} (attempt $attempt of $MAX_RETRIES)") }
                     retryJob = scope.launch {
                         delay(com.magstrem.core.playback.RetryBackoff.delayMs(attempt)) // about 0.5 s, 1 s, 2 s, 4 s
                         if (current?.channelId == request.channelId) prepare(here(request), keepSubtitles = true)
@@ -397,6 +412,7 @@ class LivePlayerController internal constructor(
 
     private var duckJob: Job? = null
     private var mutedByApp = false
+    private val soundOutput = SoundOutputWatch(context) { player.setHandleAudioBecomingNoisy(it) }
 
     /**
      * Network back (Wi-Fi or Ethernet reconnects, the TV wakes from standby onto a network): a stream that is
@@ -437,7 +453,8 @@ class LivePlayerController internal constructor(
                 // Media3 enables tunnelling only when the selected audio and video renderers both support it.
                 if (options.tunneling) ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(true))
             })
-            .setHandleAudioBecomingNoisy(true)
+            // Only while headphones are connected: see [SoundOutputWatch].
+            .setHandleAudioBecomingNoisy(false)
             .setAudioAttributes(MEDIA_AUDIO, options.audioFocus)
             .build()
         applyFrameRateMode(options.frameRateMode)
@@ -445,6 +462,7 @@ class LivePlayerController internal constructor(
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         player.setVideoFrameMetadataListener(frameTimes)
+        soundOutput.start()
         session = MediaSession.Builder(context, player).setId("magstrem-live-${sessionIds.incrementAndGet()}").build()
         watchdogJob = scope.launch { watchStalls() }
         // A trailer with sound lowers this player (it keeps playing); restored when the trailer collapses.
@@ -666,6 +684,32 @@ class LivePlayerController internal constructor(
         applyFrameRateMode(frameRateMode)
         setMuted(false)
         player.setAudioAttributes(MEDIA_AUDIO, true)
+        checkFullScreen()
+    }
+
+    private var fullScreenCheck: Job? = null
+
+    /**
+     * The viewer just asked to watch this channel full screen. Whatever paused or stopped the player on the way there,
+     * other than the viewer, it goes on: a pause is lifted (which takes the sound back) and a stopped stream is opened
+     * again. Watched for the first seconds only, so a pause for a good reason later on stays one.
+     */
+    private fun checkFullScreen() {
+        fullScreenCheck?.cancel()
+        fullScreenCheck = scope.launch {
+            val until = SystemClock.elapsedRealtime() + FULL_SCREEN_CHECK_MS
+            while (SystemClock.elapsedRealtime() < until) {
+                delay(250)
+                val c = current ?: continue
+                val s = _state.value
+                if (retryJob?.isActive == true || s.phase == PlaybackPhase.ERROR || s.pausedBy == PauseCause.VIEWER) continue
+                val stopped = player.playbackState == Player.STATE_IDLE
+                if (!stopped && player.playWhenReady) continue
+                Log.i(TAG, "full screen found the player ${if (stopped) "stopped" else "paused"}; carrying on")
+                com.magstrem.core.common.Breadcrumbs.add("full screen: player ${if (stopped) "stopped" else "paused (${s.pausedBy})"}, channel=${c.channelId}; carrying on")
+                if (stopped) prepare(here(c), keepSubtitles = true) else player.play()
+            }
+        }
     }
 
     /** MultiView: cap the video rendition (HLS/DASH pick a smaller variant; decoders get a hint). */
@@ -915,6 +959,7 @@ class LivePlayerController internal constructor(
     /** Lifecycle ON_STOP: release network and decoders (TV apps must not play in the background). */
     fun suspendPlayback() {
         retryJob?.cancel()
+        fullScreenCheck?.cancel()
         _state.update { it.copy(reconnectInSec = null) }
         stoppedAtMs = player.currentPosition.takeIf { current?.isLive == false }
         player.stop()
@@ -1039,8 +1084,10 @@ class LivePlayerController internal constructor(
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         captions.stop()
         retryJob?.cancel()
+        fullScreenCheck?.cancel()
         watchdogJob?.cancel()
         duckJob?.cancel()
+        soundOutput.stop()
         runCatching { decoders.detach() }
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)
@@ -1185,6 +1232,16 @@ class LivePlayerController internal constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
         )
+
+        /** How long after going full screen a pause or stop the viewer did not ask for is undone. */
+        internal const val FULL_SCREEN_CHECK_MS = 5_000L
+
+        /**
+         * The sound output went away under the player rather than refusing the format: writing to it failed, or it could
+         * not be opened while the TV's outputs were changing ([outputChanged]). Opening again a moment later is the cure.
+         */
+        internal fun soundOutputLost(code: Int, outputChanged: Boolean): Boolean =
+            code == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED || code == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED && outputChanged
 
         internal fun errorKind(code: Int): PlaybackErrorKind = when (code) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
