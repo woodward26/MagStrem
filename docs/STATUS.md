@@ -7,6 +7,33 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.102.0 (2026-12-22): a new look for the film player
+
+From the owner, with a picture of another player: "Can you make the player look like this". The arrangement follows the
+picture; type, colours, icons and focus are ours, so it follows the theme.
+
+- **What the file is, in badges under the title**: picture size and source bright (4K, WEB-DL with a globe), then quieter
+  SDR or HDR, bit depth, codec, sound (Dolby Digital+, TrueHD Atmos and so on) and channels (5.1). Each badge comes from
+  the file being played, not from its name; only the source (WEB-DL, BluRay...) is read from the add-on's or the file's
+  name, because the file does not say. What is not known gets no badge.
+- **Chapters**: the bar is cut where chapters begin, the present one is named over it, and a Chapters button lists them to
+  jump to. A film without chapters has one plain bar and no button. The standard player finds them in MKV files, mpv in
+  whatever it can read.
+- **Round icon buttons**: play, back, ahead, next episode, subtitles, audio, chapters, MultiView, more. The name of the one
+  under the cursor is written beside the row. More holds Start over, Speed, Volume boost, Picture, Audio sync and Decoder
+  (in mpv: Speed, Timing, Deband, Scaling and the way back to the standard player), each with its present value.
+- Closing a panel puts the cursor back on the button that opened it.
+- Both film players (standard and mpv) use the same overlay. The live player is unchanged.
+- **Sound badge fixed**: it could show the previous film's sound, or none, because it was read before the new track was
+  in use. It now comes from the selected track itself.
+
+Limits: "Dolby Digital+" is written out; the double-D symbol is a trademark that needs a licence. The picture's cloud and
+people buttons have no counterpart here.
+
+Not tested on a TV. The screen test plays a small real MKV (4K HEVC 10 bit, E-AC-3 5.1, five chapters) through the real
+player on the host, checks each badge, walks the row, jumps to a chapter, uses More, and is looked at in all six themes.
+The host draws no video, so the pictures show the overlay on black. mpv's side is tested as far as reading its properties.
+
 ## 0.101.0 (2026-12-22): HLS at any address, one entry per title, games that remember their channel
 
 From the owner: "Yes, build all four, starting with the HLS fix" (four picks from another player's release notes; ideas
