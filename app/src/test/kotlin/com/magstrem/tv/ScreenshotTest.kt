@@ -196,6 +196,8 @@ class ScreenshotTest {
             }.build()
         }
         hilt.inject()
+        // Settings outlive a test: the one that chooses mpv must not leave it on for a later one that plays a film.
+        settings.setVodEngine(com.magstrem.core.model.VodEngine.STANDARD)
         val id = playlists.addM3u("Demo IPTV", server.url("/playlist.m3u").toString(), server.url(guidePath).toString(), null)
         System.err.println("SEED playlist refresh: " + playlists.refresh(id))
         System.err.println("SEED guide refresh: " + epg.refreshAll())
