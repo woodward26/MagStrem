@@ -130,24 +130,30 @@ class FixtureChannelMatcher(private val preferredFeeds: Set<String> = emptySet()
 
 /** Normalised name forms used for whole-phrase matching in free text. */
 internal object TeamForms {
-    private val generic = setOf("fc", "afc", "cf", "sc", "ac", "club", "calcio", "the", "sv", "fk", "bk", "if", "cd", "ud", "ssc", "as", "vfl", "vfb", "1")
+    private val generic = setOf("fc", "afc", "cf", "sc", "ac", "club", "calcio", "the", "sv", "fk", "bk", "if", "cd", "ud", "ssc", "ss", "as", "vfl", "vfb", "1")
     private val countryAdjectives = setOf("english", "spanish", "german", "italian", "french", "dutch", "portuguese", "scottish", "american", "uefa", "fifa")
     private val separators = Regex("""[^\p{L}\p{N}]+""")
     private val marks = Regex("""\p{Mn}+""")
 
+    /** "N.E.C.", "A.C. Milan", "A.C.Milan": single letters, each with a dot (the last one may go without). */
+    private val initials = Regex("""(?<![\p{L}\p{N}])(?:\p{L}\.){2,}(?:\p{L}(?![\p{L}\p{N}]))?""")
+
+    /** Lower-case words without accents; dotted initials are one word ("N.E.C." and "NEC" are the same). */
     fun tokens(text: String): List<String> =
-        Normalizer.normalize(text, Normalizer.Form.NFKD).replace(marks, "").lowercase().split(separators).filter { it.isNotEmpty() }
+        initials.replace(Normalizer.normalize(text, Normalizer.Form.NFKD).replace(marks, "")) { it.value.replace(".", "") + " " }
+            .lowercase().split(separators).filter { it.isNotEmpty() }
+
+    /** A whole name written as initials ("N.E.C."): short, but no accident, unlike a three-letter code. */
+    private fun isInitials(name: String) = name.trim().let { n -> n.length >= 5 && initials.matchEntire(n) != null }
 
     fun of(team: Team): Set<List<String>> {
         val names = listOf(team.name) + listOfNotNull(team.shortName) + team.alternates
         return names.flatMap { n ->
             val t = tokens(n)
             val core = t.filter { it !in generic }
-            listOf(t, core)
-        }
             // Single short tokens ("ARS", "Inter") are too ambiguous on their own unless 4+ letters.
-            .filter { it.isNotEmpty() && (it.size > 1 || it.first().length >= 4) }
-            .toSet()
+            listOf(t, core).filter { it.isNotEmpty() && (it.size > 1 || it.first().length >= 4 || isInitials(n)) }
+        }.toSet()
     }
 
     fun league(league: League): Set<List<String>> {

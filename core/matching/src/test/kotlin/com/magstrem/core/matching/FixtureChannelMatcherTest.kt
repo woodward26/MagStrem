@@ -118,4 +118,23 @@ class FixtureChannelMatcherTest {
         val guide = listOf(g(20, "Live: Man Utd v Arsenal", cats = listOf("Sport")), g(22, "Live: Man Utd v Arsenal", cats = listOf("Sport")))
         assertThat(FixtureChannelMatcher().match(fixture, chans, guide).map { it.channelId }).containsExactly(22L)
     }
+
+    @Test fun `initials with dots and without are the same name`() {
+        fun game(home: String, away: String) = fixture.copy(home = Team("h", home), away = Team("a", away))
+        fun found(f: Fixture, channel: String) = FixtureChannelMatcher().match(f, listOf(SportsChannel(9, channel, 9, null)), emptyList()).map { it.channelId }
+        // The data writes the dots, the channel does not, and the other way round.
+        assertThat(found(game("N.E.C.", "Ajax"), "NED 04: NEC vs Ajax")).containsExactly(9L)
+        assertThat(found(game("NEC Nijmegen", "Ajax"), "NED 04: N.E.C. Nijmegen vs Ajax")).containsExactly(9L)
+        assertThat(found(game("A.C. Milan", "S.S. Lazio"), "ITA 02: AC Milan - Lazio")).containsExactly(9L)
+        assertThat(found(game("AC Milan", "SS Lazio"), "ITA 02: A.C.Milan - S.S. Lazio")).containsExactly(9L)
+        // Written alike they still match, and a different club does not.
+        assertThat(found(game("N.E.C.", "Ajax"), "NED 04: N.E.C. vs Ajax")).containsExactly(9L)
+        assertThat(found(game("N.E.C.", "Ajax"), "NED 05: PEC vs Ajax")).isEmpty()
+    }
+
+    @Test fun `only single letters with dots are joined`() {
+        assertThat(TeamForms.tokens("N.E.C. v St. Pauli")).containsExactly("nec", "v", "st", "pauli").inOrder()
+        assertThat(TeamForms.tokens("U.S. Open")).containsExactly("us", "open").inOrder()
+        assertThat(TeamForms.tokens("Match 1.2 on ch.4")).containsExactly("match", "1", "2", "on", "ch", "4").inOrder()
+    }
 }
