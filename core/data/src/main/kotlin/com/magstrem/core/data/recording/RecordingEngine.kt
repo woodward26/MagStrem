@@ -345,7 +345,8 @@ class SharedWatch internal constructor(val recordingId: Long, val playlist: File
 /** An HLS or DASH playlist whose address and content type do not say so. Reads ahead without consuming. */
 internal fun okhttp3.Response.isPlaylist(): Boolean {
     val source = body.source()
-    source.request(1)
+    // Text may arrive in pieces and ends by itself, so it can be waited for; a stream of video starts with neither.
+    if (source.request(1) && (source.buffer[0].toInt() and 0xFF).toChar() in "#<\u00EF \r\n") source.request(com.magstrem.core.playback.StreamHead.BYTES.toLong())
     val head = source.peek().readByteArray(minOf(source.buffer.size, com.magstrem.core.playback.StreamHead.BYTES.toLong()))
     return com.magstrem.core.playback.StreamHead.kindOf(head) != null
 }

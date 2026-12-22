@@ -81,7 +81,8 @@ class RecordingRepositoryTest {
                 "/guide.xml" -> MockResponse.Builder().body(guide()).build()
                 "/live.ts" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build() }
                 // HLS at an address that does not say so, with a type that does not either.
-                "/live/5" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "application/octet-stream").body("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6,\nseg1.ts\n").build() }
+                // In small pieces, as some servers send it: the first one holds only "#EXTM3U".
+                "/live/5" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "application/octet-stream").body("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6,\nseg1.ts\n").throttleBody(8, 30, java.util.concurrent.TimeUnit.MILLISECONDS).build() }
                 else -> MockResponse.Builder().code(404).build()
             }
         }
