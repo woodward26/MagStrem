@@ -127,6 +127,7 @@ class ScreenshotTest {
     @Inject lateinit var phonePicks: com.magstrem.core.data.PhonePicks
     @Inject lateinit var recorder: com.magstrem.core.data.recording.RecordingRepository
     @Inject lateinit var reminderRepo: com.magstrem.core.data.ReminderRepository
+    @Inject lateinit var sportsRepo: com.magstrem.core.data.sports.SportsRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -1992,7 +1993,7 @@ class ScreenshotTest {
         setThemeWhileRunning("lumen")
         Thread.sleep(400); compose.waitForIdle()
 
-        // Other channels: any channel of the viewer's plays in the window; nothing is remembered for the teams.
+        // Other channels: any channel of the viewer's plays in the window; nothing is fixed for the teams.
         repeat(6) { if (!focused().startsWith("Other channels")) { press(Key.DirectionDown); Thread.sleep(150) } }
         check(focused().startsWith("Other channels")) { "Down through the broadcasts should reach Other channels, got ${focused()}" }
         press(Key.DirectionCenter)
@@ -2009,6 +2010,11 @@ class ScreenshotTest {
         compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.drop(beforePick).any { it == "/live/bbcone.uk.ts" } }
         assertThat(shown("Your choice (Fix channel)")).isFalse()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("BBC One").fetchSemanticsNodes().isNotEmpty() }
+        // Its picture is on (no decoder draws one here, so the test says so): this game remembers the channel.
+        runBlocking {
+            val bbc = playlists.observe().first().flatMap { channelRepo.zapList(it.id) }.first { it.name == "BBC One" }
+            sportsRepo.played(bbc.id)
+        }
 
         // Back on the best broadcast: OK plays it in the window again; OK once more goes full screen with that player.
         compose.onAllNodes(androidx.compose.ui.test.hasText("ESPN") and androidx.compose.ui.test.hasClickAction()).onFirst().requestFocus()
@@ -2024,6 +2030,20 @@ class ScreenshotTest {
         waitFor("Team stats", 15_000)
         compose.waitUntil(15_000) { shown("In the window") }
         assertThat(shown("can't be played")).isFalse()
+
+        // Leaving and opening the game again: it starts on the channel that worked last time, above the best guess.
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Hub", 15_000)
+        compose.waitUntil(90_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Scoreboard")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Scoreboard").requestFocus()
+        val beforeAgain = DemoContent.requested.size
+        press(Key.DirectionCenter)
+        waitFor("Team stats", 20_000)
+        compose.waitUntil(30_000) { shown("In the window") }
+        compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.drop(beforeAgain).any { it == "/live/bbcone.uk.ts" } }
+        assertThat(at("BBC One").top).isLessThan(at("ESPN").top)
+        Thread.sleep(600); compose.waitForIdle()
+        shot("05i-match-centre-remembered")
     }
 
     @Test fun `highlights - YouTube and add-on replays in one grid with their badges`() {
