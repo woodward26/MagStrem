@@ -336,8 +336,14 @@ class SportsRepository @Inject constructor(
         )
     }
 
-    /** Forgets the correction for [teamName] (null: the league-wide one) in [fixture]'s league. */
-    suspend fun clearFix(fixture: Fixture, teamName: String?) = withContext(io) { dao.deleteOverride(profiles.activeId(), fixture.league.name, teamName.orEmpty()) }
+    /**
+     * Forgets the correction for [teamName] (null: the league-wide one) in [fixture]'s league, and the channel this
+     * game remembers: back to what the guide and the channel names say.
+     */
+    suspend fun clearFix(fixture: Fixture, teamName: String?) = withContext(io) {
+        dao.deleteOverride(profiles.activeId(), fixture.league.name, teamName.orEmpty())
+        saveRemembered(remembered() - gameKey(fixture))
+    }
 
     /** The channel the viewer fixed for [fixture] (either team's, else its league's); null when none or it is gone. */
     suspend fun fixedChannel(fixture: Fixture): Channel? = withContext(io) {
@@ -347,6 +353,36 @@ class SportsRepository @Inject constructor(
             runCatching { channels.channelByRemoteId(pid, o.channelKey.substringAfter(':')) }.getOrNull()
         }
     }
+
+    /** Channels the viewer just chose for a game, waiting for their picture: channel id to the game and when. */
+    private val chosen = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, Long>>()
+
+    /** The viewer picked [channelId] to watch [fixture]. The game remembers it once its picture is on ([played]). */
+    fun chosenFor(fixture: Fixture, channelId: Long) { chosen[channelId] = gameKey(fixture) to System.currentTimeMillis() }
+
+    /** [channelId] shows a picture: the game it was just chosen for, if any, starts on it from now on. */
+    suspend fun played(channelId: Long) {
+        val (game, at) = chosen.remove(channelId) ?: return
+        if (System.currentTimeMillis() - at > CHOSEN_FOR_MS) return
+        withContext(io) {
+            if (profiles.isPrivateViewing()) return@withContext
+            val c = channels.channel(channelId) ?: return@withContext
+            saveRemembered(remembered() - game + (game to "${c.playlistId}:${c.remoteId}"))
+        }
+    }
+
+    /** One game whichever provider described it: its teams and its start. */
+    private fun gameKey(f: Fixture) = "${norm(f.home.name)}|${norm(f.away.name)}|${f.startMillis / (15 * 60_000)}"
+
+    private suspend fun rememberedKey() = "remembered-channels:${profiles.activeId()}"
+
+    /** Game to channel ("playlistId:remoteId"), oldest first. */
+    private suspend fun remembered(): Map<String, String> =
+        dao.cached(rememberedKey())?.json.orEmpty().lineSequence().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+
+    private suspend fun saveRemembered(games: Map<String, String>) = dao.putCache(
+        SportsCacheEntity(rememberedKey(), games.entries.toList().takeLast(REMEMBERED_GAMES).joinToString("\n") { "${it.key}\t${it.value}" }, System.currentTimeMillis()),
+    )
 
     /**
      * Channels showing [fixture], from guide/channel-name evidence only. Searches every playlist; stream
@@ -381,6 +417,7 @@ class SportsRepository @Inject constructor(
         val now = System.currentTimeMillis()
         // The viewer's own corrections come first and replace the matcher's guesses for that game.
         val fixed = fixtures.associate { f -> f.id to fixedChannel(f) }
+        val remembered = remembered()
         val all = fixtures.associate { fixture ->
             fixed[fixture.id]?.let { c ->
                 val primary = primaryOf[c.playlistId to c.remoteId] ?: c
@@ -390,9 +427,21 @@ class SportsRepository @Inject constructor(
                 (it.stopMillis > fixture.startMillis - 30 * 60_000 && it.startMillis < fixture.startMillis + 120 * 60_000) ||
                     (fixture.status.isLive && it.startMillis <= now && it.stopMillis > now)
             }
-            fixture.id to matcher.match(fixture, sportsChannels, window, now).mapNotNull { m ->
+            val found = matcher.match(fixture, sportsChannels, window, now).mapNotNull { m ->
                 val c = byId[m.channelId]?.primary ?: return@mapNotNull null
                 ChannelSuggestion(c.id, c.name, c.number, c.logoUrl, m.confidence, m.evidence, m.reason, m.fromGuide)
+            }
+            // The channel this very game played on last time comes first, with the evidence there is for it: when the
+            // guide has since put another game there, that game still takes it (below).
+            val last = remembered[gameKey(fixture)]?.let { key ->
+                key.substringBefore(':').toLongOrNull()?.let { pid -> primaryOf[pid to key.substringAfter(':')] }
+            }
+            fixture.id to if (last == null) found else {
+                val known = found.firstOrNull { it.channelId == last.id }
+                listOf(
+                    known?.copy(reason = WORKED, evidence = if (known.evidence == MatchEvidence.POSSIBLE) MatchEvidence.LIKELY else known.evidence)
+                        ?: ChannelSuggestion(last.id, last.name, last.number, last.logoUrl, 0.6, MatchEvidence.LIKELY, WORKED),
+                ) + found.filter { it.channelId != last.id }
             }
         }
         // A channel shows one game at a time: when two simultaneous fixtures claim it, the one with the stronger
@@ -506,6 +555,11 @@ class SportsRepository @Inject constructor(
         const val TSDB_KEY = "sports:thesportsdb"
         const val LEAD_MS = 5 * 60_000L
         private const val LIVE_TTL = 30_000L
+        private const val WORKED = "Worked last time"
+
+        /** A channel chosen for a game has this long to show its picture. */
+        private const val CHOSEN_FOR_MS = 5 * 60_000L
+        private const val REMEMBERED_GAMES = 50
         private val TABLE_TTL = TimeUnit.HOURS.toMillis(6)
         fun workName(id: Long) = "match-reminder-$id"
     }

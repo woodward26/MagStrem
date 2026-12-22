@@ -181,11 +181,7 @@ class SportsRepositoryTest {
         val news = channels.zapList(pid).first { it.name.contains("News") }
         sports.fixChannel(match, match.home.name, news)
         assertThat(db.sportsDao().overrides(com.magstrem.core.database.DEFAULT_PROFILE_ID).single().channelKey).isEqualTo("${news.playlistId}:${news.remoteId}")
-        val again = SportsRepository(
-            context, OkHttpClient(), Secrets(), SettingsRepository(context), db.sportsDao(), db.epgDao(), playlists, channels,
-            ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO),
-            SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/"), server.url("/mlb/"), server.url("/nhl/")), Dispatchers.IO,
-        )
+        val again = newRepository()
         val fixed = again.whereToWatch(match)
         assertThat(fixed.map { it.channelName to it.evidence }).containsExactly(news.name to MatchEvidence.STRONG)
         assertThat(fixed.single().reason).contains("Your choice")
@@ -196,6 +192,62 @@ class SportsRepositoryTest {
     }
 
     /** One game in the shape api-web.nhle.com sends (see data/sports test resources for the real sample it is cut from). */
+    @Test fun `a game remembers the channel that worked for it last time`() = runBlocking<Unit> {
+        sports.setEspnEnabled(true)
+        val pid = playlists.addM3u("P", server.url("/list.m3u").toString(), server.url("/guide.xml").toString(), null)
+        playlists.refresh(pid)
+        epg.refreshAll()
+        val date = Instant.ofEpochMilli(kickoff).atZone(ZoneOffset.UTC).toLocalDate()
+        val match = sports.fixtures(date, ZoneOffset.UTC).first { it.home.name == "Arsenal" }
+        val before = sports.whereToWatch(match).map { it.channelName }
+        val list = channels.zapList(pid)
+        val event = list.first { it.name.startsWith("EPL 02") }
+        val other = list.first { it.name.contains("News") }
+
+        // Chosen but never played: nothing is remembered. A channel that played for no game: neither.
+        sports.chosenFor(match, event.id)
+        sports.played(other.id)
+        assertThat(sports.whereToWatch(match).map { it.channelName }).isEqualTo(before)
+
+        // It played: first from now on, the others after it, also in a new session and under another provider's id.
+        sports.played(event.id)
+        val again = newRepository()
+        val where = again.whereToWatch(match.copy(id = "THESPORTSDB:999"))
+        assertThat(where.map { it.channelName }).containsExactlyElementsIn(listOf(event.name) + before.filter { it != event.name }).inOrder()
+        assertThat(where.first().reason).isEqualTo("Worked last time")
+        assertThat(where.first().evidence).isEqualTo(MatchEvidence.STRONG) // what the channel's name says still counts
+        // Another game of the same teams starts fresh.
+        assertThat(again.whereToWatch(match.copy(startMillis = match.startMillis + 7 * 86_400_000L)).none { it.reason == "Worked last time" }).isTrue()
+
+        // The one that worked last wins. Its guide shows the news, so it is a likely channel, not a certain one.
+        sports.chosenFor(match, other.id)
+        sports.played(other.id)
+        assertThat(sports.whereToWatch(match).first().channelName).isEqualTo(other.name)
+        assertThat(sports.whereToWatch(match).first().evidence).isEqualTo(MatchEvidence.LIKELY)
+
+        // A channel fixed by hand still comes first, and forgetting the fixes forgets this too.
+        sports.fixChannel(match, match.home.name, event)
+        assertThat(sports.whereToWatch(match).map { it.channelName }).containsExactly(event.name)
+        sports.clearFix(match, match.home.name)
+        assertThat(sports.whereToWatch(match).map { it.channelName }).isEqualTo(before)
+
+        // Private viewing leaves no trace.
+        val settings = SettingsRepository(context)
+        settings.setPrivateViewing(true)
+        try {
+            sports.chosenFor(match, event.id)
+            sports.played(event.id)
+        } finally { settings.setPrivateViewing(false) }
+        assertThat(sports.whereToWatch(match).map { it.channelName }).isEqualTo(before)
+    }
+
+    /** The app started again: another repository over the same database. */
+    private fun newRepository() = SportsRepository(
+        context, OkHttpClient(), Secrets(), SettingsRepository(context), db.sportsDao(), db.epgDao(), playlists, channels,
+        ProfileRepository(db.profileDao(), SettingsRepository(context), Dispatchers.IO),
+        SportsEndpoints(server.url("/fd/"), server.url("/v1/"), server.url("/v2/"), server.url("/espn/"), server.url("/mlb/"), server.url("/nhl/")), Dispatchers.IO,
+    )
+
     private fun nhlWeek() = """{"gameWeek":[{"date":"2026-11-17","games":[{"id":2026020333,"season":20262027,"gameType":2,"venue":{"default":"TD Garden"},
         "startTimeUTC":"2026-11-18T00:00:00Z","gameState":"FUT","gameScheduleState":"OK",
         "tvBroadcasts":[{"id":651,"market":"A","countryCode":"US","network":"ABTV ","sequenceNumber":202},{"id":31,"market":"H","countryCode":"US","network":"NESN","sequenceNumber":115}],
