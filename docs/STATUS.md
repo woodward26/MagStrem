@@ -7,6 +7,47 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.102.1 (2026-12-22): guide to full screen, and the guide downloaded at every start
+
+From the owner: "when I'm in the live TV guide and I click a channel and it's playing on the small player and I double
+click it and now it just freezes with the picture and no sound", and that the guide's last three days are not kept but
+downloaded every time the app opens.
+
+**Frozen picture, no sound.** That is what a paused player looks like: since 0.99.0 the picture stays when going full
+screen, and nothing on screen said it was paused. The earlier fixes (0.98.2, 0.99.0) dealt with the picture's surface and
+skipped paused players. Three ways to get there were found, each shown by a test that failed first:
+
+- **A second player behind full screen.** OK on a channel, and OK again before its address was known, put the previous
+  channel's player into full screen's hands and then started another in the guide, which took the sound and one of the
+  provider's connections. Full screen now cancels what the guide was about to open, takes the player over only when it
+  really is on that channel, and the guide ignores OK once it is being left.
+- **The TV's sound output going away for a moment.** Android tells players to pause when headphones are unplugged, and
+  sends the same message when the HDMI sound output drops, which a TV can do while it changes refresh rate or picture mode
+  (Android 12 source, AudioDeviceInventory). The player obeyed and stayed paused. It now pauses for that message only while
+  headphones, wired or Bluetooth, are connected. A sound output that fails during such a change is opened again at once
+  instead of showing an error.
+- **Anything else that stops it on the way.** For the first five seconds in full screen, a pause or stop the viewer did not
+  ask for is undone.
+
+A live picture that something else stopped later on now says so ("Paused. Another app took over the sound. Press OK to go
+on."), and OK resumes it. What stopped it is written to the breadcrumbs in the diagnostics.
+
+**The guide at every start.**
+
+- A guide source that could not be downloaded made every start download all sources again. Each source now has its own
+  turn: about once a day when its server sends the whole file, every six hours when the server can answer "not changed",
+  sooner (at most every two hours) when it runs out, and three hours after a failure. "Update guide now" still updates all.
+- At app start the scheduled update, overdue after a night in standby, and the start's own ran at the same time and deleted
+  each other's half-written programmes (in the test 1,001 of 3,000 were left). Updates now wait for each other, and the
+  second finds nothing left to do.
+- The past days a provider's panel lists for catch-up, and its now and next for channels without a guide, were kept in
+  memory only. They are kept in the database now (version 18, one new table, one new column): a day that is over is asked
+  once, and is still shown when the panel does not answer. Kept for eight days, 400 channels at most, and removed with the
+  playlist.
+
+Limits: not tested on a TV, and which of the three ways the owner's TV took is not known. If it still happens, the note on
+screen or the breadcrumbs name the cause.
+
 ## 0.102.0 (2026-12-22): a new look for the film player
 
 From the owner, with a picture of another player: "Can you make the player look like this". The arrangement follows the
