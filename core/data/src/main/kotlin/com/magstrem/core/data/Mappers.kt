@@ -12,7 +12,8 @@ import com.magstrem.core.model.PlaylistSourceType
 import com.magstrem.core.model.StreamQuality
 
 internal fun ChannelRow.toModel() = Channel(
-    id = id, playlistId = playlistId, remoteId = remoteId, number = number, name = name,
+    id = id, playlistId = playlistId, remoteId = remoteId, number = number,
+    name = if (ChannelNameStyle.normalCase.value) com.magstrem.core.model.ChannelNames.normalCase(name) else name,
     categoryId = categoryId,
     // Group names repeat across thousands of channels; one shared copy each instead of one per row read.
     categoryName = categoryName?.intern(), logoUrl = logoUrl, tvgId = tvgId,

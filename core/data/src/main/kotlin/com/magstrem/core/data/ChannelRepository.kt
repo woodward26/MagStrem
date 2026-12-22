@@ -44,7 +44,8 @@ class ChannelRepository @Inject constructor(
     private val failed: FailedVersions = FailedVersions(),
 ) {
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
-    private val profile = profiles.activeProfileId
+    // Lists are read again when the profile or the way names are shown changes.
+    private val profile = kotlinx.coroutines.flow.combine(profiles.activeProfileId, ChannelNameStyle.normalCase) { id, _ -> id }
 
     /**
      * Channel lists run to thousands of rows: building the models and grouping versions happen on the IO thread, not in

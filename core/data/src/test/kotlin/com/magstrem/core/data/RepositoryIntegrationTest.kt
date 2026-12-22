@@ -765,4 +765,23 @@ class RepositoryIntegrationTest {
         entries.values.forEach { text -> assertThat(text).doesNotContain("secret123"); assertThat(text).doesNotContain("bob") }
         com.magstrem.core.common.Breadcrumbs.clear()
     }
+
+    @Test fun `channel names in capitals show in normal case while the option is on, in lists already open too`() = runBlocking<Unit> {
+        playlistBody = m3u(Triple("sky.uk", "UK: SKY NEWS HD", "http://x/1.ts"), Triple("bbc.uk", "BBC One", "http://x/2.ts"))
+        val id = playlists.addM3u("Home", server.url("/list.m3u").toString(), null, null)
+        playlists.refresh(id)
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+        val job = launch(Dispatchers.IO) { channels.observeAllChannels(id).collect { l -> seen += l.map { it.name } } }
+        suspend fun shown(vararg names: String) = kotlinx.coroutines.withTimeout(10_000) { while (seen.lastOrNull() != names.toList()) kotlinx.coroutines.delay(20) }
+        try {
+            shown("UK: SKY NEWS HD", "BBC One")
+            ChannelNameStyle.normalCase.value = true
+            shown("UK: Sky News HD", "BBC One")
+            assertThat(channels.search("sky news").map { it.name }).containsExactly("UK: Sky News HD")
+        } finally {
+            ChannelNameStyle.normalCase.value = false
+            job.cancel()
+        }
+        assertThat(channels.zapList(id).map { it.name }).containsExactly("UK: SKY NEWS HD", "BBC One")
+    }
 }
