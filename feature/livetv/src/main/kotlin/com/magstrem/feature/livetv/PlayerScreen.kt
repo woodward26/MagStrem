@@ -626,7 +626,7 @@ fun PlayerScreen(
                 onTabsFocused = { sideTabsFocused = it },
                 games = liveGames, recent = recentChannels, thisGame = thisGame,
                 playingId = ui.channel?.id, focus = panelFocus, hideScores = ui.hideScores,
-            ) { id -> viewModel.watchChannel(id); panel = Panel.NONE }
+            ) { id, game -> viewModel.watchChannel(id, game); panel = Panel.NONE }
         }
         AnimatedVisibility(
             visible = panel == Panel.CHANNELS,
@@ -977,7 +977,8 @@ private fun SidePanel(
     playingId: Long?,
     focus: FocusRequester,
     hideScores: Boolean,
-    onWatch: (Long) -> Unit,
+    /** The channel, and the game it was picked for (null from Recent). */
+    onWatch: (Long, com.magstrem.core.model.Fixture?) -> Unit,
 ) {
     val shown = if (tab in tabs) tab else tabs.first()
     // Walking the tabs shows each list without pulling focus down into it; until the viewer presses a key,
@@ -1015,13 +1016,13 @@ private fun SidePanel(
             SideTab.LIVE -> LiveGamesList(games, playingId, focus.takeIf { listFocusable }, hideScores, takeFocus, onWatch)
             SideTab.RECENT -> ChannelList(
                 recent.map { Triple(it.id, it.name, "Ch ${it.number}" + (it.categoryName?.let { c -> "\u2003$c" } ?: "")) to it.logoUrl },
-                empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
+                empty = "Channels you watch appear here.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = { onWatch(it, null) },
             )
             SideTab.GAME -> {
                 thisGame?.let { g -> Tag("Also showing ${g.fixture.shortTitle()}", Modifier.padding(bottom = 6.dp, start = 4.dp)) }
                 ChannelList(
                     thisGame?.others.orEmpty().map { Triple(it.channelId, it.channelName, it.reason) to it.logoUrl },
-                    empty = "None of your other channels shows this game.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = onWatch,
+                    empty = "None of your other channels shows this game.", focus = focus.takeIf { listFocusable }, takeFocus = takeFocus, onWatch = { onWatch(it, thisGame?.fixture) },
                 )
             }
         }
@@ -1055,7 +1056,7 @@ private fun ChannelList(rows: List<Pair<Triple<Long, String, String>, String?>>,
 }
 
 @Composable
-private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: FocusRequester?, hideScores: Boolean, takeFocus: Boolean, onWatch: (Long) -> Unit) {
+private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: FocusRequester?, hideScores: Boolean, takeFocus: Boolean, onWatch: (Long, com.magstrem.core.model.Fixture?) -> Unit) {
     LaunchedEffect(focus != null) { if (takeFocus) focus?.requestWhenReady() }
     Column {
         when {
@@ -1075,7 +1076,7 @@ private fun LiveGamesList(games: List<LiveGame>?, playingId: Long?, focus: Focus
                             val ch = g.channel
                             val playing = ch != null && ch.channelId == playingId
                             MagFocusSurface(
-                                onClick = { ch?.let { onWatch(it.channelId) } }, enabled = ch != null,
+                                onClick = { ch?.let { onWatch(it.channelId, g.fixture) } }, enabled = ch != null,
                                 shape = RoundedCornerShape(3.dp), border = null, focusedScale = 1.02f,
                                 container = if (playing) MagColors.Sky.copy(alpha = 0.14f) else MagColors.overlay(0.06f),
                                 modifier = Modifier.fillMaxWidth().then(if (i == first && focus != null) Modifier.focusRequester(focus) else Modifier),

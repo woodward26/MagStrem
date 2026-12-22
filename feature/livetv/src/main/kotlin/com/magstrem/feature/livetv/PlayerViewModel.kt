@@ -266,6 +266,7 @@ class PlayerViewModel @Inject constructor(
                 val ch = _ui.value.channel ?: return@collect
                 if (s.channelId == ch.id && s.lastStartupMs != null) failedVersions.worked(ch.id, failedHere.toSet())
                 if (s.channelId == ch.id && s.lastStartupMs != null) runCatching { health.recordPlayback(ch, s.video?.shortLabel, s.lastStartupMs) }
+                if (s.channelId == ch.id && s.lastStartupMs != null) runCatching { sports.played(ch.id) }
             }
         }
     }
@@ -994,8 +995,9 @@ class PlayerViewModel @Inject constructor(
             .sortedWith(compareBy({ it.channel == null }, { it.fixture.league.name }, { it.fixture.startMillis }))
     }
 
-    /** Switches to another channel from a list (live games), like a zap. */
-    fun watchChannel(id: Long) = viewModelScope.launch {
+    /** Switches to another channel from a list, like a zap. Picked for a [game], that game remembers it. */
+    fun watchChannel(id: Long, game: com.magstrem.core.model.Fixture? = null) = viewModelScope.launch {
+        game?.let { sports.chosenFor(it, id) }
         if (_ui.value.channel?.id == id) return@launch
         channels.channel(id)?.let { tune(it, userInitiated = true) }
     }
