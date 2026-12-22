@@ -398,6 +398,10 @@ object DemoContent {
      */
     @Volatile var stallLive = false
 
+    /** When set, live streams are a minute of sound without a picture: they really play on a host that draws no video. */
+    @Volatile var radioLive = false
+    private val radio: ByteArray by lazy { DemoContent::class.java.getResource("/ts/radio60s.ts")!!.readBytes() }
+
     /** When set, TMDB gives Sintel an IMDb id, so link add-ons are asked for it (the title page hero test). */
     @Volatile var sintelImdb = false
 
@@ -434,6 +438,8 @@ object DemoContent {
                 path == "/backup/playlist.m3u" -> ok(m3u(baseUrl() + "backup/"), "audio/x-mpegurl")
                 stallLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
                     .body(Buffer().write(ByteArray(188))).bodyDelay(60, java.util.concurrent.TimeUnit.SECONDS).build()
+                radioLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
+                    .chunkedBody(Buffer().write(radio), 16 * 1024).throttleBody(24 * 1024L, 100, java.util.concurrent.TimeUnit.MILLISECONDS).build()
                 serveLive && path.startsWith("/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")
                     .chunkedBody(Buffer().write(liveStream), 16 * 1024).throttleBody(24 * 1024L, 100, java.util.concurrent.TimeUnit.MILLISECONDS).build()
                 path.startsWith("/backup/live/") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp2t")

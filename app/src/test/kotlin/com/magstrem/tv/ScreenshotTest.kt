@@ -135,7 +135,7 @@ class ScreenshotTest {
         // The title page hero test turns add-on links first on; settings outlive the test, so a failure there must not
         // leave it on for the next tests.
         if (DemoContent.sintelImdb) runCatching { runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) } }
-        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.playFilm = false; DemoContent.promo = false; DemoContent.sintelImdb = false; DemoContent.holdFirstDetails = null; server.close()
+        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.radioLive = false; DemoContent.playFilm = false; DemoContent.promo = false; DemoContent.sintelImdb = false; DemoContent.holdFirstDetails = null; server.close()
     }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
@@ -1042,6 +1042,132 @@ class ScreenshotTest {
         assertWithMessage("the same surface").that((view.videoSurfaceView as android.view.SurfaceView).holder).isSameInstanceAs(windowHolder)
         assertWithMessage("the player still draws into it").that(boundHolder(full)).isSameInstanceAs(windowHolder)
         assertWithMessage("it fills the screen").that(view.width to view.height).isEqualTo(screen)
+    }
+
+    /**
+     * A quick double OK on another channel while the window still plays the first one: the second OK arrives before the
+     * new channel's address is known. Full screen opens it, and the guide's window must drop its own attempt: a second
+     * player opened behind full screen takes the provider's connection and the sound, which pauses full screen on a
+     * still picture without sound.
+     */
+    @Test fun `guide - a quick double OK on another channel opens it once, full screen only`() {
+        DemoContent.stallLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
+        repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        val first = live()
+        check(first.isNotEmpty()) { "the window should have opened the first channel" }
+        press(Key.DirectionDown)
+        Thread.sleep(500); compose.waitForIdle()
+        // The screen change takes its time, as on a TV (the test clock would end it before the database can answer).
+        compose.mainClock.autoAdvance = false
+        // Both presses in one go on the main thread, so nothing the first one started can answer in between.
+        compose.activityRule.scenario.onActivity { a ->
+            repeat(2) {
+                for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP))
+                    a.dispatchKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+            }
+        }
+        repeat(15) {
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(50)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(15_000) { !shown("Live TV") }
+        repeat(15) { Thread.sleep(100); compose.waitForIdle() }
+        val opened = live().drop(first.size)
+        assertWithMessage("the second channel is asked for once (first: $first)").that(opened).hasSize(1)
+        assertWithMessage("and it is another channel").that(opened.single()).isNotEqualTo(first.last())
+        assertWithMessage("players running").that(com.magstrem.core.player.LivePlayerController.liveCount.get()).isEqualTo(1)
+        assertWithMessage("full screen wants to play").that(players().single().second?.playWhenReady).isTrue()
+    }
+
+    /**
+     * The guide stays on screen while it changes to full screen. An OK that reaches it then must not start a window again:
+     * a second player behind full screen takes the sound and the provider's connection (full screen stands still, silent).
+     */
+    @Test fun `guide - an OK that still reaches the guide after it handed its picture over starts nothing`() {
+        DemoContent.stallLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun live() = DemoContent.requested.filter { it.startsWith("/live/") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Playing in the preview")).fetchSemanticsNodes().isNotEmpty() }
+        repeat(10) { Thread.sleep(100); compose.waitForIdle() }
+        val before = live()
+        val window = players().single().second
+        compose.mainClock.autoAdvance = false
+        // A quick double OK: the first press hands the picture over, the second lands on the guide on its way out.
+        compose.activityRule.scenario.onActivity { a ->
+            val center = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            repeat(2) { for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) a.dispatchKeyEvent(android.view.KeyEvent(action, center)) }
+        }
+        repeat(15) {
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(50)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(15_000) { !shown("Live TV") }
+        repeat(15) { Thread.sleep(100); compose.waitForIdle() }
+        assertWithMessage("opened again").that(live()).isEqualTo(before)
+        assertWithMessage("players running").that(com.magstrem.core.player.LivePlayerController.liveCount.get()).isEqualTo(1)
+        assertWithMessage("full screen has the window's player").that(players().single().second).isSameInstanceAs(window)
+    }
+
+    @Test fun `player - a picture stopped by something else says why, and OK goes on`() = withDecoders {
+        DemoContent.radioLive = true
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        compose.waitUntil(5_000) { focused().startsWith("|@") }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun note() = compose.onAllNodes(androidx.compose.ui.test.hasTestTag("player-paused-note")).fetchSemanticsNodes().isNotEmpty()
+        fun playing(): Boolean { var p = false; val l = players(); compose.activityRule.scenario.onActivity { p = l.singleOrNull()?.second?.isPlaying == true }; return p }
+        fun until(what: String, ok: () -> Boolean) {
+            repeat(150) { if (ok()) return; org.robolectric.shadows.ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); Thread.sleep(50); compose.waitForIdle() }
+            var state = ""
+            val l = players()
+            compose.activityRule.scenario.onActivity { state = l.joinToString { (_, p) -> "state ${p?.playbackState} wanted ${p?.playWhenReady} at ${p?.currentPosition} of ${p?.bufferedPosition} suppressed ${p?.playbackSuppressionReason} error ${p?.playerError?.errorCodeName}" } }
+            throw AssertionError("not reached: $what ($state; opened ${DemoContent.requested.count { it.startsWith("/live/") }})")
+        }
+        okFullScreen()
+        until("full screen") { !shown("Live TV") }
+        until("it plays") { playing() }
+        // Past the first seconds, in which full screen carries on by itself, and with the controls gone.
+        until("the controls hide") { org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS); compose.mainClock.advanceTimeBy(1_000); android.os.SystemClock.elapsedRealtime() > 0 && !shown("Record") && !shown("Ch ") }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
+        until("it still plays") { playing() }
+        assertThat(note()).isFalse()
+        val audio = org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.media.AudioManager::class.java))
+        compose.runOnIdle { audio.lastAudioFocusRequest.listener.onAudioFocusChange(android.media.AudioManager.AUDIOFOCUS_LOSS) }
+        until("the note") { note() }
+        assertThat(shown("Another app took over the sound.")).isTrue()
+        for (theme in com.magstrem.core.designsystem.ThemePresets.all) {
+            compose.runOnIdle { com.magstrem.core.designsystem.ActiveTheme.tokens = theme }
+            compose.waitForIdle()
+            shot("94-player-paused-note-${theme.id}")
+        }
+        compose.runOnIdle { com.magstrem.core.designsystem.ActiveTheme.tokens = com.magstrem.core.designsystem.ThemePresets.Lumen }
+        press(Key.DirectionCenter)
+        until("it goes on") { playing() && !note() }
+        assertWithMessage("OK did not open the channel list as well").that(shown("All channels")).isFalse()
     }
 
     @Test fun `guide - Back from full screen keeps the picture in the window, holding Back stops it`() {
