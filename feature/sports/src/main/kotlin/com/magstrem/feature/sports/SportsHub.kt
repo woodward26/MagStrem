@@ -450,9 +450,12 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                                     )
                                 }
                             }
-                            // Whatever room is left under the channels: form, head-to-head, the line, the venue.
-                            if (facts.isNotEmpty() && !hide) Panel(Modifier.fillMaxWidth().weight(1f), title = "Match facts") {
-                                FitColumn { facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) } }
+                            // Whatever room is left under the channels: form, head-to-head, the line, the venue. Without
+                            // room for the heading and one line, nothing.
+                            if (facts.isNotEmpty() && !hide) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                                if (maxHeight >= 68.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale) Panel(Modifier.fillMaxSize(), title = "Match facts") {
+                                    FitColumn { facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MagColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp)) } }
+                                }
                             }
                         }
                     }
