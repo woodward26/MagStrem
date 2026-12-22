@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val hideScores by remember { settings.settings.map { it.hideScores } }.collectAsState(initial = false)
+            val skipSteps by remember { settings.settings.map { it.skip }.distinctUntilChanged() }.collectAsState(initial = com.magstrem.core.model.SkipSteps())
             // After a crash during playback: offered once on Home, never tuned by itself.
             val resumeOffer = remember { if (savedInstanceState == null) crashRecorder.takeResumeOffer() else null }
             // Posters on screen are asked again when the poster-server choices change.
@@ -294,6 +295,7 @@ class MainActivity : ComponentActivity() {
                     com.magstrem.core.designsystem.LocalHomeRowDensity provides appearance.homeRows,
                     com.magstrem.core.player.LocalPipHost provides pip,
                     com.magstrem.core.designsystem.LocalHideScores provides hideScores,
+                    com.magstrem.core.designsystem.LocalSkipSteps provides skipSteps,
                     com.magstrem.core.designsystem.LocalPosterArtRevision provides posterArt,
                 ) {
                     MagStremApp(settings, profiles, channels, reminders, scoreAlerts, playlists, pendingLink, pendingFixture, pendingMedia, firstLaunch = savedInstanceState == null, remoteCommands = remoteCommands, sleep = sleepTimer, stepAside = { moveTaskToBack(true) }, resumeOffer = resumeOffer, appScope = appScope, updater = appUpdater, phonePicks = phonePicks)
@@ -455,7 +457,7 @@ private fun MagStremApp(
     LaunchedEffect(notice) { if (notice != null) { kotlinx.coroutines.delay(4_000); notice = null } }
     val visibleRail = if (liveTvOff) railItems.filter { it.route != GuideRoute() && it.route != LiveTvRoute() && it.route != SportsRoute && it.route != com.magstrem.feature.epg.CatchupGuideRoute() } else railItems
 
-    fun openLink(link: ChannelLink) = scope.launch {
+    fun openLink(link: ChannelLink) = scope.launch(kotlinx.coroutines.Dispatchers.Main) {
         val channel = channels.channelByRemoteId(link.playlistId, link.remoteId) ?: return@launch
         nav.navigate(PlayerRoute(channel.id)) { launchSingleTop = true }
     }
@@ -536,7 +538,31 @@ private fun MagStremApp(
     LaunchedEffect(Unit) {
         pendingLink.collect { link -> if (link != null) { pendingLink.value = null; openLink(link) } }
     }
-    LaunchedEffect(Unit) { reminders.alerts.collect { alert = it } }
+    // With "Reminders switch the channel": seconds left before the alert's channel opens by itself (null: only told).
+    var switchIn by remember { mutableStateOf<Int?>(null) }
+    val inPipNow by androidx.compose.runtime.rememberUpdatedState(inPip)
+    val livePlayerNow by androidx.compose.runtime.rememberUpdatedState(destination?.hasRoute<PlayerRoute>() == true)
+    LaunchedEffect(Unit) {
+        reminders.alerts.collect { r ->
+            if (!settings.current().reminderSwitches) { switchIn = null; alert = r; return@collect }
+            scope.launch {
+                kotlinx.coroutines.delay(com.magstrem.core.model.ReminderSwitch.waitMs(System.currentTimeMillis(), r.startMillis))
+                // Away from the app (or shrunk into a corner) nothing starts by itself; the notification stays.
+                fun onScreen() = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && !inPipNow
+                val channel = channels.channelByRemoteId(r.playlistId, r.remoteId)
+                if (!onScreen() || channel == null) return@launch
+                if (livePlayerNow && com.magstrem.core.common.Breadcrumbs.playing?.first == channel.id) return@launch // already watching it
+                alert = r
+                for (left in (com.magstrem.core.model.ReminderSwitch.NOTICE_MS / 1_000).toInt() downTo 1) {
+                    switchIn = left
+                    kotlinx.coroutines.delay(1_000)
+                    if (alert != r) return@launch // Back, or OK already opened it
+                }
+                alert = null
+                if (onScreen()) openLink(ChannelLink(r.playlistId, r.remoteId))
+            }
+        }
+    }
     // No goal or full-time banners in spoiler-free mode.
     LaunchedEffect(Unit) { scoreAlerts.alerts.collect { if (!settings.current().hideScores) scoreAlert = it } }
     LaunchedEffect(scoreAlert) { if (scoreAlert != null) { kotlinx.coroutines.delay(12_000); scoreAlert = null } }
@@ -977,7 +1003,11 @@ private fun MagStremApp(
                     Text("Starting soon", style = MaterialTheme.typography.labelLarge, color = MagColors.Warning)
                     Text(a.title, style = MaterialTheme.typography.titleLarge)
                     Text(a.channelName, style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
-                    Text("Press OK to watch. Back to dismiss", style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary)
+                    val left = switchIn
+                    Text(
+                        if (left == null) "Press OK to watch. Back to dismiss" else "Opens in $left s. OK to watch now, Back to stay here",
+                        style = MaterialTheme.typography.labelMedium, color = MagColors.TextSecondary,
+                    )
                 }
             }
         }

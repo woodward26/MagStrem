@@ -126,6 +126,7 @@ class ScreenshotTest {
     @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
     @Inject lateinit var phonePicks: com.magstrem.core.data.PhonePicks
     @Inject lateinit var recorder: com.magstrem.core.data.recording.RecordingRepository
+    @Inject lateinit var reminderRepo: com.magstrem.core.data.ReminderRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -1182,6 +1183,49 @@ class ScreenshotTest {
         val rule = offMain { recorder.observeRules().first() }.single()
         assertThat(rule.byWord).isTrue()
         assertThat(planned().count { it.seriesRuleId == rule.id }).isGreaterThan(0)
+    }
+
+    @Test fun `a reminder opens its channel by itself only when that is on, counting down first, and Back stops it`() {
+        // The settings store outlives a test.
+        try { reminderSwitches() } finally { offMain { settings.setReminderSwitches(false) }; com.magstrem.core.common.Breadcrumbs.playing = null }
+    }
+
+    private fun reminderSwitches() {
+        seed()
+        waitFor("Live now", 20_000)
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun playing() = com.magstrem.core.common.Breadcrumbs.playing?.first
+        val pid = offMain { playlists.observe().first() }.first().id
+        val channel = offMain { channelRepo.zapList(pid) }.first()
+        // What the reminder job sends when a programme is about to start.
+        @Suppress("UNCHECKED_CAST")
+        val alerts = reminderRepo.javaClass.getDeclaredField("_alerts").apply { isAccessible = true }.get(reminderRepo) as kotlinx.coroutines.flow.MutableSharedFlow<com.magstrem.core.model.Reminder>
+        var id = 1L
+        fun due() = check(alerts.tryEmit(com.magstrem.core.model.Reminder(id++, channel.playlistId, channel.remoteId, channel.name, "Evening News", System.currentTimeMillis() + 5_000, System.currentTimeMillis() + 3_600_000)))
+
+        // Off (the default): only told.
+        due()
+        waitFor("Press OK to watch. Back to dismiss", 5_000)
+        press(Key.Back)
+        compose.waitUntil(5_000) { !shown("Evening News") }
+
+        offMain { settings.setReminderSwitches(true) }
+        due()
+        waitFor("Opens in", 5_000)
+        shot("01r-reminder-switches")
+        press(Key.Back)
+        compose.waitUntil(5_000) { !shown("Opens in") }
+        compose.mainClock.advanceTimeBy(20_000); compose.waitForIdle()
+        assertWithMessage("Back stops the switch").that(playing()).isNull()
+
+        due()
+        waitFor("Opens in", 5_000)
+        compose.waitUntil(waitMs(40_000)) { compose.waitForIdle(); playing() == channel.id }
+        compose.waitUntil(5_000) { !shown("Opens in") }
+        // Already on that channel: nothing to say.
+        due()
+        Thread.sleep(500); compose.waitForIdle()
+        assertThat(shown("Opens in")).isFalse()
     }
 
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {

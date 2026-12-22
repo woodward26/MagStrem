@@ -92,6 +92,7 @@ class MagStremApplication : Application(), Configuration.Provider, SingletonImag
             settings.settings.collect {
                 dnsSwitch.apply(it.dnsProvider)
                 com.magstrem.core.common.HttpIdentity.chosen = it.userAgent.value
+                com.magstrem.core.data.ChannelNameStyle.normalCase.value = it.normalCaseNames
             }
         }
         // One line for field diagnostics; the voice buttons are hidden on such a TV.
