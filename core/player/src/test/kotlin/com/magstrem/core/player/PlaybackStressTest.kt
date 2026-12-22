@@ -40,6 +40,9 @@ class PlaybackStressTest {
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
 
     private val ts = javaClass.getResource("/ts/gop1s.ts")!!.readBytes()
+    private val sound = javaClass.getResource("/ts/sound_only.ts")!!.readBytes()
+    /** The picture ends after four seconds, the sound goes on to sixteen. */
+    private val freeze = javaClass.getResource("/ts/picture_stops.ts")!!.readBytes()
     private lateinit var server: MockWebServer
     private lateinit var scope: CoroutineScope
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
@@ -55,6 +58,8 @@ class PlaybackStressTest {
                 paths.add(request.url.encodedPath)
                 // An archive the server no longer has.
                 if (request.url.encodedPath.startsWith("/gone")) return MockResponse.Builder().code(if (request.url.encodedPath.contains("410")) 410 else 404).build()
+                if (request.url.encodedPath.startsWith("/sound")) return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(sound)).build()
+                if (request.url.encodedPath.startsWith("/freeze")) return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").chunkedBody(Buffer().write(freeze), 16_384).build() // no length, as live streams come
                 if (failuresLeft > 0) { failuresLeft--; return MockResponse.Builder().code(503).build() }
                 return MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build()
             }
@@ -279,6 +284,50 @@ class PlaybackStressTest {
         assertThat(c.state.value.error).isNull()
         assertThat(c.state.value.reconnectInSec).isNull()
         assertThat(c.state.value.recoveryNote).isNull()
+        c.release()
+    }
+
+    private fun surface() = android.view.Surface(android.graphics.SurfaceTexture(1))
+    private fun request(ch: Long, path: String, picture: Boolean) = PlaybackRequest(ch, server.url("/$path$ch.ts").toString(), emptyMap(), null, expectsPicture = picture)
+
+    /** Runs until the sound has played [ms] and says which notes the viewer saw on the way. */
+    private fun notesWhilePlaying(c: LivePlayerController, ms: Long): Set<String> {
+        val notes = linkedSetOf<String>()
+        until(40_000) { c.state.value.recoveryNote?.let(notes::add); c.player.currentPosition > ms }
+        return notes
+    }
+
+    @Test fun `a channel that starts with sound only is opened once more, and never again when it stays that way`() {
+        val c = controller()
+        c.player.setVideoSurface(surface())
+        c.play(request(901, "sound", picture = true))
+        // Opened again after eight seconds; then it plays past that point without another interruption.
+        assertThat(notesWhilePlaying(c, 9_500)).containsExactly("Sound but no picture: opening the channel again")
+        // It is a radio station under a plain name: the next visit is not interrupted at all.
+        c.play(request(902, "ch", picture = true))
+        until { c.state.value.phase == PlaybackPhase.PLAYING }
+        c.play(request(901, "sound", picture = true))
+        assertThat(notesWhilePlaying(c, 9_500)).isEmpty()
+        c.release()
+    }
+
+    @Test fun `radio is left alone`() {
+        val c = controller()
+        c.player.setVideoSurface(surface())
+        c.play(request(903, "sound", picture = false))
+        assertThat(notesWhilePlaying(c, 9_500)).isEmpty()
+        c.release()
+    }
+
+    @Test fun `a picture that stops while the sound goes on opens the channel again`() {
+        val c = controller()
+        c.frozenPicture = com.magstrem.core.playback.FrozenPictureCheck(frozenMs = 4_000, steadyMs = 2_000)
+        c.player.setVideoSurface(surface())
+        c.play(request(904, "freeze", picture = true))
+        until(40_000) { c.state.value.recoveryNote != null }
+        assertThat(c.state.value.recoveryNote).isEqualTo("The picture froze: opening the channel again")
+        assertThat(c.state.value.error).isNull()
+        until { c.state.value.phase == PlaybackPhase.PLAYING && c.player.currentPosition in 500..3_500 } // from the start again
         c.release()
     }
 

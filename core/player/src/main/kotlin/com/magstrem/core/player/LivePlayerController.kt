@@ -153,6 +153,7 @@ class LivePlayerController internal constructor(
     private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
     private val watchdog = StallWatchdog()
     private val noPicture = com.magstrem.core.playback.NoPictureCheck()
+    @androidx.annotation.VisibleForTesting internal var frozenPicture = com.magstrem.core.playback.FrozenPictureCheck()
     /** A frame was drawn since the stream was last opened (any open: tune, retry, re-open). */
     @Volatile private var frameSinceOpen = false
     private var watchdogJob: Job? = null
@@ -296,6 +297,7 @@ class LivePlayerController internal constructor(
 
         override fun onRenderedFirstFrame() {
             frameSinceOpen = true
+            current?.let { soundOnly -= it.channelId }
             // Media3 reports a first frame again for each new surface: the picture reached the screen it moved to.
             handoverFramed = true
             if (tuneStartedAt == 0L) return
@@ -450,16 +452,31 @@ class LivePlayerController internal constructor(
             if (checkHandover(now)) continue
             // Sound but no picture (a live stream with a video track that never draws): opened again once.
             val live = current?.takeIf { it.isLive }
+            val groups = player.currentTracks.groups
+            val hasVideo = groups.any { g -> g.type == C.TRACK_TYPE_VIDEO }
+            val videoSelected = groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && g.isSelected }
+            val canDraw = player.surfaceSize.width != 0 // ZERO: no surface (UNKNOWN, -1: a surface of unknown size)
             if (live != null && noPicture.sample(
                     now, playing = player.isPlaying,
-                    videoSelected = player.currentTracks.groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && g.isSelected },
-                    canDraw = player.surfaceSize.width != 0, // ZERO: no surface (UNKNOWN, -1: a surface of unknown size)
-                    drewFrame = frameSinceOpen,
+                    videoSelected = PictureExpectation.missing(
+                        hasVideo, videoSelected, audioSelected = groups.any { g -> g.type == C.TRACK_TYPE_AUDIO && g.isSelected },
+                        expected = live.expectsPicture && live.channelId !in soundOnly,
+                    ),
+                    canDraw = canDraw, drewFrame = frameSinceOpen,
                 )
             ) {
                 Log.i(TAG, "sound but no picture; re-opening once")
+                // Without a video track at all it may be radio under a plain name: interrupted once, not on every visit.
+                if (!hasVideo) soundOnly += live.channelId
                 _state.update { it.copy(recoveryNote = "Sound but no picture: opening the channel again") }
                 prepare(live)
+                continue
+            }
+            // The picture stopped while the sound goes on (the position moves, so the stall watchdog sees nothing).
+            if (live != null && frozenPicture.sample(now, player.isPlaying, videoSelected && canDraw && frameSinceOpen, videoFrameCounters().first)) {
+                Log.i(TAG, "picture frozen while the sound plays; re-opening")
+                _state.update { it.copy(stallRecoveries = it.stallRecoveries + 1, recoveryNote = "The picture froze: opening the channel again") }
+                prepare(live, keepSubtitles = true)
                 continue
             }
             if (watchdog.shouldRecover(now)) {
@@ -747,6 +764,7 @@ class LivePlayerController internal constructor(
         hadFirstFrame = false
         frameRates.reset(); measuredFps = null
         noPicture.onTune()
+        frozenPicture.onTune()
         prepare(request)
     }
 
@@ -757,6 +775,7 @@ class LivePlayerController internal constructor(
         // A re-open starts the usual first-frame checks over; a move's own check no longer applies.
         handoverArmed = false
         noPicture.onReopen()
+        frozenPicture.onReopen()
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
             .setDefaultRequestProperties(request.headers)
@@ -1014,7 +1033,8 @@ class LivePlayerController internal constructor(
     }
 
     /**
-     * [AutoReconnect]: a live channel that failed is opened again in five seconds, counting down on screen. Another
+     * [AutoReconnect]: a live channel that failed is opened again in five seconds (in minutes, once it has been away for
+     * long), counting down on screen. Another
      * channel, a backup source, Retry, leaving the screen or the network coming back all cancel the wait (they cancel
      * [retryJob]). The quick retries are not repeated on every round: their budget is spent until the channel plays.
      */
@@ -1025,7 +1045,7 @@ class LivePlayerController internal constructor(
         if (!AutoReconnect.shouldTry(request.isLive, request.archive, errorCode, now - failingSinceMs)) return
         retryJob?.cancel()
         retryJob = scope.launch {
-            var left = AutoReconnect.DELAY_MS
+            var left = AutoReconnect.delayMs(now - failingSinceMs)
             while (left > 0) {
                 _state.update { it.copy(reconnectInSec = AutoReconnect.secondsLeft(left)) }
                 val step = minOf(1_000L, left)
@@ -1098,6 +1118,9 @@ class LivePlayerController internal constructor(
     companion object {
         /** Players created and not yet released in this process (for the memory diagnostics). */
         val liveCount = java.util.concurrent.atomic.AtomicInteger()
+
+        /** Channels that had no video track even when opened for a picture: not opened twice again until one shows. */
+        private val soundOnly: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
         /** Subtitles move at most this far either way. */
         const val MAX_SUBTITLE_OFFSET_MS = 60_000L

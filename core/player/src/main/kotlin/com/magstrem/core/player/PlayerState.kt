@@ -116,15 +116,26 @@ object Reconnect {
 }
 
 /**
- * A live channel that fails (after the player's own quick retries and any backup source) is opened again every
- * [DELAY_MS] while it stays on screen, so a provider hiccup or a dropped connection comes back by itself. Not for
- * films, episodes or catch-up, and not for failures another try cannot fix: a format this TV cannot decode, or
- * DRM. After [GIVE_UP_MS] of failing in a row it stops, so a dead channel left on overnight does not keep asking
- * the provider (Retry, another channel, or the network coming back still open it again).
+ * A live channel that fails (after the player's own quick retries and any backup source) is opened again while it
+ * stays on screen, so a provider hiccup or an internet outage comes back by itself: every [DELAY_MS] for the first ten
+ * minutes, then every minute, and after an hour every five minutes ([delayMs]). Not for films, episodes or catch-up,
+ * and not for failures another try cannot fix: a format this TV cannot decode, or DRM. After [GIVE_UP_MS] of failing in
+ * a row it stops, so a dead channel left on does not ask the provider for days (Retry, another channel, or the network
+ * coming back still open it again).
  */
 object AutoReconnect {
     const val DELAY_MS = 5_000L
-    const val GIVE_UP_MS = 10 * 60_000L
+    const val GIVE_UP_MS = 12 * 60 * 60_000L
+
+    /** How long to wait before the next try of a channel that has been failing for [failingForMs]. */
+    fun delayMs(failingForMs: Long): Long = when {
+        failingForMs < 10 * 60_000L -> DELAY_MS
+        failingForMs < 60 * 60_000L -> 60_000L
+        else -> 5 * 60_000L
+    }
+
+    /** The wait in words: "5 s", and "4 min" for a longer one. */
+    fun waitLabel(seconds: Int): String = if (seconds <= 60) "$seconds s" else "${(seconds + 59) / 60} min"
 
     fun shouldTry(live: Boolean, archive: Boolean, errorCode: Int, failingForMs: Long): Boolean =
         live && !archive && failingForMs < GIVE_UP_MS &&
@@ -136,6 +147,17 @@ object AutoReconnect {
 
     /** Whole seconds left before the next try, for the countdown ("Trying again in 3 s"). */
     fun secondsLeft(msLeft: Long): Int = ((msLeft + 999) / 1000).toInt().coerceAtLeast(0)
+}
+
+/**
+ * Whether a channel that plays sound should be showing a picture too. A live stream can start with a programme map that
+ * lists only the sound; the player keeps the tracks it found first, so the channel stays without a picture until it is
+ * opened again.
+ */
+object PictureExpectation {
+    /** [expected]: this channel is known (or likely) to have a picture; false for radio. */
+    fun missing(hasVideo: Boolean, videoSelected: Boolean, audioSelected: Boolean, expected: Boolean): Boolean =
+        videoSelected || (!hasVideo && audioSelected && expected)
 }
 
 /**
