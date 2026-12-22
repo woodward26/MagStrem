@@ -117,6 +117,9 @@ private fun TeamLine(team: Team, score: Int?, dim: Boolean, started: Boolean) {
  */
 val LocalHideScores = androidx.compose.runtime.compositionLocalOf { false }
 
+/** How far Left / Right and Rewind / Fast forward skip in the players (provided by the app shell from the settings). */
+val LocalSkipSteps = androidx.compose.runtime.compositionLocalOf { com.magstrem.core.model.SkipSteps() }
+
 /** The fixture's score line, or null in spoiler-free mode. */
 @androidx.compose.runtime.Composable
 fun Fixture.visibleScoreLine(): String? = if (LocalHideScores.current) null else scoreLine
