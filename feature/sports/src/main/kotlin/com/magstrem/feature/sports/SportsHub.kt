@@ -241,7 +241,7 @@ fun SportsHubScreen(
                         if (featuredChannels.isNotEmpty()) item(key = "channels") {
                             SameGameChannels(featuredChannels, s.windowChannelId, entry = channelsEntry, onPick = { c ->
                                 // The one already playing goes full screen; another starts in the window.
-                                if (c.channelId == s.windowChannelId && window != null) fullScreen(c.channelId) else viewModel.playInWindow(c.channelId)
+                                if (c.channelId == s.windowChannelId && window != null) fullScreen(c.channelId) else viewModel.pick(c.channelId)
                             })
                         }
                     }
@@ -436,9 +436,9 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
                                             b, live = live, inWindow = inWindow,
                                             onClick = {
                                                 when {
-                                                    !live -> onPlayChannel(b.channelId)
+                                                    !live -> { viewModel.chosen(b.channelId); onPlayChannel(b.channelId) }
                                                     inWindow && window != null && s.windowNote == null -> fullScreen(b.channelId)
-                                                    else -> viewModel.playInWindow(b.channelId)
+                                                    else -> viewModel.pick(b.channelId)
                                                 }
                                             },
                                             modifier = if (i == 0) Modifier.focusRequester(focus) else Modifier,
@@ -499,7 +499,7 @@ fun MatchCentreScreen(onPlayChannel: (Long) -> Unit, onOpenTable: (String, Strin
             val all by viewModel.allChannels.collectAsStateWithLifecycle()
             FixChannelPanel(
                 f, all, fixed = false, watchOnly = true, playingId = s.windowChannelId,
-                onPick = { _, ch -> viewModel.playInWindow(ch.id); picking = false },
+                onPick = { _, ch -> viewModel.pick(ch.id); picking = false },
                 onClear = {},
                 onClose = { picking = false },
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -541,7 +541,7 @@ private fun FixChannelPanel(
     onClear: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    /** "Other channels": the pick only plays in the window; nothing is remembered. */
+    /** "Other channels": the pick plays in the window, for this game only. */
     watchOnly: Boolean = false,
     /** The channel in the window, marked in the list. */
     playingId: Long? = null,
@@ -559,7 +559,7 @@ private fun FixChannelPanel(
     ) {
         if (watchOnly) {
             Text("Other channels", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
-            Text("Plays in the window. To keep a channel for these teams, use Fix channel.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
+            Text("Plays in the window, and this game starts on it next time. To keep a channel for these teams, use Fix channel.", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)
         } else {
             Text("Fix channel", style = MaterialTheme.typography.headlineSmall, color = MagColors.TextPrimary)
             Text("Which channel shows ${f.home.name} v ${f.away.name}? Remembered for:", style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary)

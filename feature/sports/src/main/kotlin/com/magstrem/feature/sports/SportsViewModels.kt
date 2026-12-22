@@ -14,6 +14,7 @@ import com.magstrem.core.model.SportsProviderId
 import com.magstrem.core.model.SportsSettings
 import com.magstrem.core.model.StandingRow
 import com.magstrem.core.model.Team
+import com.magstrem.core.player.awaitPicture
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -222,8 +223,13 @@ class SportsHubViewModel @Inject constructor(
         if (first != null) playInWindow(first.channelId) else { windowJob?.cancel(); _window.value?.release(); _window.value = null; base.update { it.copy(windowChannelId = null) } }
     }
 
-    /** Another channel showing the same game, in the window. */
-    fun playInWindow(channelId: Long) {
+    /** The viewer picks another channel showing the featured game: into the window, and the game remembers it. */
+    fun pick(channelId: Long) {
+        featured()?.let { sports.chosenFor(it, channelId) }
+        playInWindow(channelId)
+    }
+
+    private fun playInWindow(channelId: Long) {
         if (!windowActive) return
         if (base.value.windowChannelId == channelId && _window.value != null) return
         base.update { it.copy(windowChannelId = channelId, windowNote = null) }
@@ -237,6 +243,8 @@ class SportsHubViewModel @Inject constructor(
             }
             val player = _window.value ?: playerFactory.createPreview(settingsRepo.current().bufferProfile).also { _window.value = it }
             player.play(request)
+            player.state.awaitPicture(channelId)
+            sports.played(channelId)
         }
     }
 
@@ -252,6 +260,7 @@ class SportsHubViewModel @Inject constructor(
      * it stops, so the two never compete for the provider's connection.
      */
     fun handOffWindow(channelId: Long) {
+        featured()?.let { sports.chosenFor(it, channelId) }
         val p = _window.value
         windowJob?.cancel()
         if (p != null && base.value.windowChannelId == channelId) {
@@ -382,8 +391,16 @@ class FixtureViewModel @Inject constructor(
         base.update { it.copy(windowChannelId = null) }
     }
 
-    /** Plays [channelId] in the window (a listed broadcast, or any channel from "Other channels"). */
-    fun playInWindow(channelId: Long) {
+    /** The viewer picks [channelId] for this game: the game remembers it once its picture is on. */
+    fun chosen(channelId: Long) { base.value.detail?.fixture?.let { sports.chosenFor(it, channelId) } }
+
+    /** Plays the viewer's pick in the window: a listed broadcast, or any channel from "Other channels". */
+    fun pick(channelId: Long) {
+        chosen(channelId)
+        playInWindow(channelId)
+    }
+
+    private fun playInWindow(channelId: Long) {
         if (!windowActive) return
         if (base.value.windowChannelId == channelId && _window.value != null && base.value.windowNote == null) return
         base.update { it.copy(windowChannelId = channelId, windowNote = null) }
@@ -397,6 +414,8 @@ class FixtureViewModel @Inject constructor(
             }
             val player = _window.value ?: playerFactory.createPreview(settingsRepo.current().bufferProfile).also { _window.value = it }
             player.play(request)
+            player.state.awaitPicture(channelId)
+            sports.played(channelId)
         }
     }
 
@@ -413,6 +432,7 @@ class FixtureViewModel @Inject constructor(
      * it stops, so the two never compete for the provider's connection.
      */
     fun handOffWindow(channelId: Long) {
+        chosen(channelId)
         val p = _window.value
         windowJob?.cancel()
         if (p != null && base.value.windowChannelId == channelId && base.value.windowNote == null) {

@@ -195,7 +195,7 @@ internal fun SameGameChannels(
                         Column(Modifier.weight(1f)) {
                             Text(c.channelName, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = MagColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                if (playing) "Playing above" else "${c.channelNumber}" + if (c.fromGuide) "\u2003in your guide" else "\u2003listed broadcaster",
+                                if (playing) "Playing above" else "${c.channelNumber}\u2003${c.shortReason()}",
                                 style = MaterialTheme.typography.bodySmall, color = if (playing) MagColors.Sky else MagColors.TextSecondary, maxLines = 1,
                             )
                         }
@@ -204,4 +204,13 @@ internal fun SameGameChannels(
             }
         }
     }
+}
+
+/** Why the channel is on the list, in a few words. */
+private fun ChannelSuggestion.shortReason(): String = when {
+    reason == com.magstrem.core.data.sports.SportsRepository.WORKED -> "worked last time"
+    reason.startsWith("Your choice") -> "your choice"
+    fromGuide -> "in your guide"
+    reason.startsWith("Event channel") -> "named after the game"
+    else -> "listed broadcaster"
 }
