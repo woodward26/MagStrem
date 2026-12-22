@@ -28,9 +28,12 @@ data class MpvState(
     val error: String? = null,
     val audioTracks: List<MpvTrack> = emptyList(),
     val subtitleTracks: List<MpvTrack> = emptyList(),
-    /** "1920×1080  HEVC  HDR10  hardware" style summary, when known. */
-    val videoSummary: String? = null,
-    val audioSummary: String? = null,
+    /** What the badges say about the picture and the sound. */
+    val facts: com.magstrem.core.model.FilmFacts = com.magstrem.core.model.FilmFacts(),
+    /** The picture is decoded by the TV's own decoder (true) or by the processor (false); null until known. */
+    val hardware: Boolean? = null,
+    /** The chapters the file lists, in order. */
+    val chapters: List<com.magstrem.core.model.Chapter> = emptyList(),
     val speed: Double = 1.0,
     val subtitleDelayMs: Long = 0,
     val audioDelayMs: Long = 0,
@@ -108,7 +111,10 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
     // ---- events (mpv's event thread) ----
 
     override fun eventProperty(property: String) {
-        if (property == "track-list") refreshTracks()
+        when (property) {
+            "track-list" -> { refreshTracks(); refreshFacts() }
+            "chapter-list" -> if (!released) _state.update { it.copy(chapters = MpvFacts.chapters { name -> mpv.getPropertyString(name) }) }
+        }
     }
 
     override fun eventProperty(property: String, value: Long) = Unit
@@ -132,8 +138,7 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
 
     override fun eventProperty(property: String, value: String) {
         when (property) {
-            "video-codec", "hwdec-current", "video-params/gamma" -> _state.update { it.copy(videoSummary = videoSummary()) }
-            "audio-codec-name" -> _state.update { it.copy(audioSummary = value.uppercase()) }
+            "video-codec", "hwdec-current", "video-params/gamma", "video-params/pixelformat", "audio-codec-name" -> refreshFacts()
         }
     }
 
@@ -163,14 +168,11 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
         _state.update { it.copy(audioTracks = tracks.filter { t -> t.type == "audio" }, subtitleTracks = tracks.filter { t -> t.type == "sub" }) }
     }
 
-    private fun videoSummary(): String? {
-        val w = mpv.getPropertyInt("video-params/w") ?: return null
-        val h = mpv.getPropertyInt("video-params/h") ?: return null
-        val codec = mpv.getPropertyString("video-format")?.uppercase()
-        val gamma = mpv.getPropertyString("video-params/gamma")
-        val hdr = when (gamma) { "pq" -> "HDR10"; "hlg" -> "HLG"; else -> null }
-        val hw = mpv.getPropertyString("hwdec-current")?.takeIf { it.isNotBlank() && it != "no" }?.let { "hardware" } ?: "software"
-        return listOfNotNull("${w}×$h", codec, hdr, hw).metaLine()
+    private fun refreshFacts() {
+        if (released) return
+        val facts = MpvFacts.read { name -> mpv.getPropertyString(name) }
+        val hardware = if (facts.height <= 0) null else mpv.getPropertyString("hwdec-current")?.let { it.isNotBlank() && it != "no" } ?: false
+        _state.update { it.copy(facts = facts, hardware = hardware) }
     }
 
     companion object {
@@ -218,6 +220,8 @@ class MpvPlayer private constructor(private val mpv: MPVLib) : MPVLib.EventObser
             "video-codec" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
             "hwdec-current" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
             "video-params/gamma" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
+            "video-params/pixelformat" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
+            "chapter-list" to MPVLib.MpvFormat.MPV_FORMAT_NONE,
             "audio-codec-name" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
         )
     }
