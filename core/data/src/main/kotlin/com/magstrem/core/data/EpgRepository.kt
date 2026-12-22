@@ -30,14 +30,20 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** [unchanged]: the server said the guide had not changed (HTTP 304), so the stored one was kept as is. */
-data class EpgRefreshResult(val sourceId: Long, val programmes: Int, val error: String?, val unchanged: Boolean = false, val retryOverHttp1: Boolean = false)
+/**
+ * [unchanged]: the server said the guide had not changed (HTTP 304), so the stored one was kept as is. [hasWorked]: this
+ * source delivered a guide before, so a failure is likely a passing one.
+ */
+data class EpgRefreshResult(
+    val sourceId: Long, val programmes: Int, val error: String?, val unchanged: Boolean = false, val retryOverHttp1: Boolean = false, val hasWorked: Boolean = false,
+)
 
 /** A guide is downloaded in full at least this often, even when its server keeps answering "not modified". */
 private const val FULL_DOWNLOAD_EVERY_MS = 24 * 3_600_000L
@@ -152,17 +158,33 @@ class EpgRepository @Inject constructor(
         id
     }
 
+    /** Whether any guide source is due for an update by itself (see [dueSources]). */
+    suspend fun needsRefresh(now: Long = System.currentTimeMillis(), aheadMs: Long = AHEAD_MS): Boolean = withContext(io) { dueSources(now, aheadMs).isNotEmpty() }
+
     /**
-     * Whether the guide should be downloaded again now: a source never downloaded, one last updated more than
-     * [maxAgeMs] ago (or that failed since), or a guide that runs out within [aheadMs] (live games and the
-     * guide screen need what is on now and next).
+     * The guide sources to update without being asked, each on its own account: the stored guide is what the app shows,
+     * so a source is left alone until its time has come, however often the app is opened.
+     * - Never downloaded: now.
+     * - Its server can say "not modified" (which costs next to nothing): every [CHECK_EVERY_MS]. Any other sends the
+     *   whole guide each time: about once a day ([DOWNLOAD_EVERY_MS]).
+     * - Runs out within [aheadMs] (live games and the guide need what is on next): sooner, but not more often than
+     *   [RUNS_OUT_EVERY_MS], for providers that only ever list the next few hours.
+     * - Failed: again after [FAILED_EVERY_MS], or at once when [retry].
      */
-    suspend fun needsRefresh(now: Long = System.currentTimeMillis(), maxAgeMs: Long = 12 * 3_600_000L, aheadMs: Long = 6 * 3_600_000L): Boolean = withContext(io) {
+    private suspend fun dueSources(now: Long, aheadMs: Long = AHEAD_MS, retry: Boolean = false): List<EpgSourceEntity> {
         val sources = epgDao.enabledSources()
-        if (sources.isEmpty()) return@withContext false
-        if (sources.any { s -> s.lastRefreshedAt.let { it == null || now - it > maxAgeMs } }) return@withContext true
-        val end = epgDao.activeGuideEnd() ?: return@withContext true
-        end < now + aheadMs
+        if (sources.isEmpty()) return emptyList()
+        val ends = epgDao.guideEnds().associate { it.sourceId to it.endMillis }
+        return sources.filter { s ->
+            val failedAt = s.lastFailedAt
+            if (s.lastError != null && failedAt != null) {
+                if (retry) return@filter true
+                if (now - failedAt < FAILED_EVERY_MS) return@filter false
+            }
+            val age = now - (s.lastRefreshedAt ?: return@filter true)
+            val every = if (settings.epgValidators(s.id) != null) CHECK_EVERY_MS else DOWNLOAD_EVERY_MS
+            age > every || age > RUNS_OUT_EVERY_MS && (ends[s.id] ?: 0L) < now + aheadMs
+        }
     }
 
     /** Changes whenever a guide refresh finishes (or a source is added or removed). */
@@ -174,14 +196,33 @@ class EpgRepository @Inject constructor(
      */
     private suspend fun keepPastMs(): Long = maxOf(KEEP_PAST_MS, runCatching { channelDao.maxCatchupDays() }.getOrDefault(0).coerceIn(0, 7) * DAY_MS)
 
+    /**
+     * One refresh at a time. Each stores a new copy of the guide and then drops every other copy: two at once (the
+     * scheduled one, overdue after a night in standby, and the one at app start) dropped each other's half-written rows.
+     */
+    private val refreshing = kotlinx.coroutines.sync.Mutex()
+
     /** Refreshes every enabled source. [onProgress] gets a short line for the viewer ("Reading … 40,000 programmes"). */
     suspend fun refreshAll(onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
-        val results = epgDao.enabledSources().map { refresh(it, onProgress) }
+        refreshing.withLock { refresh(epgDao.enabledSources(), onProgress) }
+    }
+
+    /** Refreshes only the sources whose time has come ([dueSources]); empty when there are none. [retry]: also those that just failed. */
+    suspend fun refreshDue(now: Long = System.currentTimeMillis(), retry: Boolean = false, onProgress: suspend (String) -> Unit = {}): List<EpgRefreshResult> = withContext(io) {
+        refreshing.withLock {
+            val due = dueSources(now, retry = retry)
+            if (due.isEmpty()) emptyList() else refresh(due, onProgress)
+        }
+    }
+
+    private suspend fun refresh(sources: List<EpgSourceEntity>, onProgress: suspend (String) -> Unit): List<EpgRefreshResult> {
+        val results = sources.map { s -> refresh(s, onProgress).copy(hasWorked = s.lastRefreshedAt != null) }
         onProgress("Matching channels to the guide…")
         // Housekeeping after the new guide is live: a failure here must not turn a good refresh into a failed one.
         runCatching { epgDao.pruneEndedBefore(System.currentTimeMillis() - keepPastMs()) }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "EPG prune failed: ${it.javaClass.simpleName}") }
+        runCatching { epgDao.prunePanelListings(System.currentTimeMillis() - KEEP_LISTINGS_MS, KEEP_LISTINGS) }.onFailure { if (it is CancellationException) throw it }
         runCatching { rematchAll() }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "EPG rematch failed: ${it.javaClass.simpleName}") }
-        results
+        return results
     }
 
     /** A guide whose server broke the download over HTTP/2 is fetched again at once, over HTTP/1.1. */
@@ -249,7 +290,7 @@ class EpgRepository @Inject constructor(
             epgDao.discardGeneration(source.id, generation)
             val msg = Redaction.text(e.message ?: e.javaClass.simpleName)
             Log.w(TAG, "EPG source ${source.id} failed: $msg")
-            epgDao.setSourceError(source.id, msg)
+            epgDao.setSourceError(source.id, msg, System.currentTimeMillis())
             EpgRefreshResult(source.id, 0, msg, retryOverHttp1 = e is Http2FallbackException)
         }
     }
@@ -312,7 +353,7 @@ class EpgRepository @Inject constructor(
     suspend fun nowNext(playlistId: Long, remoteId: String, now: Long = System.currentTimeMillis()): NowNext = withContext(io) {
         val off = fixes().offsetMillis(playlistId, remoteId)
         val list = epgDao.upcoming(playlistId, remoteId, now - off, 2).map { it.toModel().shifted(off) }
-            .ifEmpty { panelListing(playlistId, listOf(remoteId))[remoteId].orEmpty().map { it.shifted(off) }.filter { it.stopMillis > now }.take(2) }
+            .ifEmpty { panelListing(playlistId, listOf(remoteId)) { now + 3_600_000L }[remoteId].orEmpty().map { it.shifted(off) }.filter { it.stopMillis > now }.take(2) }
         val current = list.firstOrNull()?.takeIf { it.isAiringAt(now) }
         NowNext(current, if (current != null) list.getOrNull(1) else list.firstOrNull())
     }
@@ -350,19 +391,18 @@ class EpgRepository @Inject constructor(
      */
     suspend fun panelGuide(playlistId: Long, remoteIds: List<String>, from: Long, to: Long): Map<String, List<EpgProgramme>> = withContext(io) {
         val f = fixes()
-        panelListing(playlistId, remoteIds).mapValues { (rid, l) ->
+        panelListing(playlistId, remoteIds) { rid -> to - f.offsetMillis(playlistId, rid) }.mapValues { (rid, l) ->
             val off = f.offsetMillis(playlistId, rid)
             l.map { it.shifted(off) }.filter { it.stopMillis > from && it.startMillis < to }
         }.filterValues { it.isNotEmpty() }
     }
 
-    /** Side-panel guide answers by channel; bounded (a long session visits many channels) and dropped on trim. */
-    private val panelCache = com.magstrem.core.common.BoundedMap<String, Pair<Long, List<EpgProgramme>>>(300)
-    /** Panels' archive listings by channel, for the catch-up guide; bounded and dropped on trim. */
-    private val archiveCache = com.magstrem.core.common.BoundedMap<String, Pair<Long, List<EpgProgramme>>>(40)
+    /** Panels' now and next by channel, and their archive listings for the catch-up guide; both kept over a restart. */
+    private val nowListings = PanelListings(epgDao, PanelListings.NOW, memoryEntries = 300)
+    private val archiveListings = PanelListings(epgDao, PanelListings.ARCHIVE, memoryEntries = 40)
 
     override val trimName = "Guide side-panel answers"
-    override fun trim(level: com.magstrem.core.common.TrimLevel) { panelCache.clear(); archiveCache.clear() }
+    override fun trim(level: com.magstrem.core.common.TrimLevel) { nowListings.trim(); archiveListings.trim() }
 
     /**
      * The catch-up guide's programmes for channel [remoteId] in [from, to): the stored guide, and, when it does not
@@ -375,7 +415,7 @@ class EpgRepository @Inject constructor(
         val firstStored = stored.minOfOrNull { it.startMillis } ?: Long.MAX_VALUE
         if (!panel || !needsArchive(stored, from, to)) return@withContext stored
         val off = fixes().offsetMillis(playlistId, archiveRemoteId)
-        val archive = panelArchive(playlistId, archiveRemoteId).map { it.shifted(off) }
+        val archive = panelArchive(playlistId, archiveRemoteId, from - off, to - off).map { it.shifted(off) }
             .filter { it.stopMillis > from && it.startMillis < to && it.stopMillis <= firstStored }
         (archive + stored).sortedBy { it.startMillis }
     }
@@ -390,31 +430,46 @@ class EpgRepository @Inject constructor(
         return from < minOf(to, now) && firstStored > from + ARCHIVE_GAP_MS
     }
 
-    /** An Xtream panel's archive listing for one channel, remembered for half an hour; empty for other playlists or on failure. */
-    private suspend fun panelArchive(playlistId: Long, remoteId: String): List<EpgProgramme> {
-        val key = "$playlistId:$remoteId"
+    /**
+     * An Xtream panel's archive listing for one channel, for the window from [from] to [to]; empty for other playlists.
+     * It is kept: a day that was over when the panel answered does not change, so it is not asked again. Hours aired since
+     * then are, at most every half hour. When the panel does not answer, what is kept still does.
+     */
+    private suspend fun panelArchive(playlistId: Long, remoteId: String, from: Long, to: Long): List<EpgProgramme> {
         val now = System.currentTimeMillis()
-        archiveCache[key]?.let { (at, list) -> if (now - at < PANEL_TTL_MS) return list }
-        val streamId = remoteId.toLongOrNull() ?: return emptyList()
-        val creds = runCatching { secrets.xtreamCredentials(playlistId) }.getOrNull() ?: return emptyList()
-        val list = runCatching { xtream.archiveEpg(creds, streamId) }.getOrNull() ?: return emptyList()
-        val programmes = list.map { e -> EpgProgramme(channelId = remoteId, startMillis = e.startMillis, stopMillis = e.stopMillis, title = e.title, description = e.description) }
-        archiveCache[key] = now to programmes
-        return programmes
+        val kept = archiveListings.get(playlistId, listOf(remoteId))[remoteId]
+        val known = kept?.programmes.orEmpty()
+        if (kept != null && (now - kept.at < PANEL_TTL_MS || kept.at >= to && known.any { it.stopMillis > from && it.startMillis < to })) return known
+        val streamId = remoteId.toLongOrNull() ?: return known
+        val creds = runCatching { secrets.xtreamCredentials(playlistId) }.getOrNull() ?: return known
+        val answer = runCatching { xtream.archiveEpg(creds, streamId) }.getOrNull() ?: return known
+        val fresh = answer.map { e -> EpgProgramme(channelId = remoteId, startMillis = e.startMillis, stopMillis = e.stopMillis, title = e.title, description = e.description) }
+        // Days the panel has stopped listing stay as long as any archive reaches back.
+        val first = fresh.minOfOrNull { it.startMillis } ?: Long.MAX_VALUE
+        val all = (known.filter { it.stopMillis <= first } + fresh).filter { it.stopMillis > now - KEEP_LISTINGS_MS && it.startMillis < now + DAY_MS }
+        archiveListings.put(playlistId, remoteId, now, all)
+        return all
     }
 
     /**
      * Now and next from an Xtream panel's `get_short_epg`, for channels without downloaded guide data. Only for
      * Xtream playlists (empty otherwise); at most [MAX_PANEL_CHANNELS] channels per call, four requests at a
-     * time; each channel remembered for half an hour.
+     * time. An answer is kept, also over a restart: used as it is for half an hour, and up to [LISTING_REUSE_MS] while it
+     * covers the time asked for ([until], by channel). When the panel does not answer, one that still runs is shown.
      */
-    private suspend fun panelListing(playlistId: Long, remoteIds: List<String>): Map<String, List<EpgProgramme>> {
+    private suspend fun panelListing(playlistId: Long, remoteIds: List<String>, until: (String) -> Long): Map<String, List<EpgProgramme>> {
         val creds = runCatching { secrets.xtreamCredentials(playlistId) }.getOrNull() ?: return emptyMap()
         val now = System.currentTimeMillis()
         val result = HashMap<String, List<EpgProgramme>>()
+        val kept = nowListings.get(playlistId, remoteIds)
         val toFetch = remoteIds.mapNotNull { id ->
-            val cached = panelCache["$playlistId:$id"]
-            if (cached != null && now - cached.first < PANEL_TTL_MS) { result[id] = cached.second; null } else id.toLongOrNull()?.let { id to it }
+            val k = kept[id]
+            val end = k?.programmes?.maxOfOrNull { it.stopMillis } ?: 0L
+            if (k != null && (now - k.at < PANEL_TTL_MS || now - k.at < LISTING_REUSE_MS && end >= until(id))) { result[id] = k.programmes; null }
+            else {
+                if (k != null && end > now) result[id] = k.programmes // until the panel says otherwise
+                id.toLongOrNull()?.let { id to it }
+            }
         }.take(MAX_PANEL_CHANNELS)
         if (toFetch.isNotEmpty()) kotlinx.coroutines.coroutineScope {
             val gate = kotlinx.coroutines.sync.Semaphore(4)
@@ -424,7 +479,7 @@ class EpgRepository @Inject constructor(
                     try {
                         val list = runCatching { xtream.shortEpg(creds, streamId) }.getOrNull() ?: return@async
                         val programmes = list.map { e -> EpgProgramme(channelId = id, startMillis = e.startMillis, stopMillis = e.stopMillis, title = e.title, description = e.description) }
-                        panelCache["$playlistId:$id"] = now to programmes
+                        nowListings.put(playlistId, id, now, programmes)
                         synchronized(result) { result[id] = programmes }
                     } finally { gate.release() }
                 }
@@ -509,6 +564,16 @@ class EpgRepository @Inject constructor(
         /** The catch-up guide asks a panel's archive listing when the stored guide starts this long after the day does. */
         const val ARCHIVE_GAP_MS = 30 * 60_000L
         const val PANEL_TTL_MS = 30 * 60_000L
+        const val LISTING_REUSE_MS = 6 * 3_600_000L
+        /** Kept panel answers: as far back as any archive reaches (a week), and no more channels than this. */
+        const val KEEP_LISTINGS_MS = 8 * DAY_MS
+        const val KEEP_LISTINGS = 400
+        // When a source is updated by itself (see dueSources).
+        const val AHEAD_MS = 6 * 3_600_000L
+        const val CHECK_EVERY_MS = 6 * 3_600_000L
+        const val DOWNLOAD_EVERY_MS = 20 * 3_600_000L // opened every evening: once a day, not every other day
+        const val RUNS_OUT_EVERY_MS = 2 * 3_600_000L
+        const val FAILED_EVERY_MS = 3 * 3_600_000L
         const val MAX_PANEL_CHANNELS = 60
         val KEEP = setOf(EpgMappingStatus.CONFIRMED.name, EpgMappingStatus.MANUAL.name)
     }

@@ -14,6 +14,7 @@ import com.magstrem.data.playlists.PlaylistParser
 import com.magstrem.data.xmltv.XmltvParser
 import com.magstrem.data.xtream.XtreamClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -74,6 +75,7 @@ class RepositoryIntegrationTest {
     /** The panel's full listing for a channel (`get_simple_data_table`): two days ago, yesterday and now, archive flags set. */
     private fun archiveEpg(streamId: String?): MockResponse {
         archiveCalls.incrementAndGet()
+        if (!archiveUp) return MockResponse.Builder().code(500).build()
         val now = System.currentTimeMillis() / 1000
         fun b64(t: String) = java.util.Base64.getEncoder().encodeToString(t.toByteArray())
         fun entry(title: String, start: Long, stop: Long) =
@@ -84,6 +86,10 @@ class RepositoryIntegrationTest {
         ).build()
     }
 
+    private val guideCalls = java.util.concurrent.atomic.AtomicInteger()
+    /** The first download of /guide.xml comes slowly, as a big guide does. */
+    @Volatile private var firstGuideSlow = false
+    @Volatile private var archiveUp = true
     private val taggedFull = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var taggedDown = false
 
@@ -97,7 +103,10 @@ class RepositoryIntegrationTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
                 "/list.m3u" -> MockResponse.Builder().code(playlistCode).body(playlistBody).build()
-                "/guide.xml" -> MockResponse.Builder().body(xmltvBody).build()
+                "/guide.xml" -> {
+                    val slow = guideCalls.incrementAndGet() == 1 && firstGuideSlow
+                    MockResponse.Builder().body(xmltvBody).apply { if (slow) throttleBody(32 * 1024L, 100, java.util.concurrent.TimeUnit.MILLISECONDS) }.build()
+                }
                 "/tagged.xml" -> when {
                     taggedDown -> MockResponse.Builder().code(500).build()
                     request.headers["If-None-Match"] == "\"v1\"" -> MockResponse.Builder().code(304).build()
@@ -125,8 +134,12 @@ class RepositoryIntegrationTest {
         settings = SettingsRepository(context)
         profiles = ProfileRepository(db.profileDao(), settings, Dispatchers.IO)
         channels = ChannelRepository(db.channelDao(), db.playlistDao(), secrets, xtream, profiles, Dispatchers.IO)
-        epg = EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, fetcher, XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO)
+        newEpg = { EpgRepository(db.epgDao(), db.playlistDao(), db.channelDao(), secrets, settings, fetcher, XmltvParser { Xml.newPullParser() }, xtream, profiles, Dispatchers.IO) }
+        epg = newEpg()
     }
+
+    /** The guide as the next start of the app has it: same database and settings, nothing in memory. */
+    private lateinit var newEpg: () -> EpgRepository
 
     @After fun tearDown() {
         db.close()
@@ -247,10 +260,13 @@ class RepositoryIntegrationTest {
         assertThat(source.programmes).isGreaterThan(0)
         assertThat(source.matchedChannels).isEqualTo(2)
         assertThat(source.playlistChannels).isEqualTo(2)
-        // Just downloaded and covering now: nothing to do. Old, or running out soon: update.
+        // Just downloaded and covering now: nothing to do. Run out: update.
         assertThat(epg.needsRefresh(aheadMs = 0)).isFalse()
         assertThat(epg.needsRefresh(now = System.currentTimeMillis() + 13 * 3_600_000L, aheadMs = 0)).isTrue()
-        assertThat(epg.needsRefresh(aheadMs = 30L * 86_400_000L)).isTrue()
+        // A guide about to run out is asked again, but not at every start: a provider that lists only the next hours
+        // would be downloaded each time.
+        assertThat(epg.needsRefresh(aheadMs = 30L * 86_400_000L)).isFalse()
+        assertThat(epg.needsRefresh(now = System.currentTimeMillis() + 3 * 3_600_000L, aheadMs = 30L * 86_400_000L)).isTrue()
         val cnn = channels.zapList(id).first { it.name == "CNN HD" }
         val bbcAfter = channels.zapList(id).first { it.name.contains("BBC") }
         assertThat(cnn.epgChannelId).isEqualTo("CNN.us")
@@ -550,6 +566,133 @@ class RepositoryIntegrationTest {
         val cnn = channels.zapList(m3u).single()
         assertThat(epg.catchupListing(m3u, cnn.remoteId, cnn.remoteId, now - 26 * 3_600_000, now - 20 * 3_600_000)).isEmpty()
         assertThat(archiveCalls.get()).isEqualTo(1)
+    }
+
+    @Test fun `past days asked of the panel are still there after a restart, without asking again`() = runBlocking<Unit> {
+        xmltvBody = guide() // nothing before now
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        playlists.refresh(id)
+        epg.refreshAll()
+        val now = System.currentTimeMillis()
+        suspend fun EpgRepository.yesterday() = catchupListing(id, "11", "11", now - 26 * 3_600_000, now - 20 * 3_600_000).map { it.title }
+        suspend fun EpgRepository.dayBefore() = catchupListing(id, "11", "11", now - 50 * 3_600_000, now - 44 * 3_600_000).map { it.title }
+        archiveCalls.set(0)
+        assertThat(epg.yesterday()).containsExactly("Yesterday 11")
+        assertThat(archiveCalls.get()).isEqualTo(1)
+
+        val restarted = newEpg()
+        assertThat(restarted.yesterday()).containsExactly("Yesterday 11")
+        assertThat(restarted.dayBefore()).containsExactly("Two Days Ago 11")
+        assertThat(archiveCalls.get()).isEqualTo(1)
+        // Freeing memory does not cost the provider another question either.
+        restarted.trim(com.magstrem.core.common.TrimLevel.CRITICAL)
+        assertThat(restarted.yesterday()).containsExactly("Yesterday 11")
+        assertThat(archiveCalls.get()).isEqualTo(1)
+
+        // Hours later: a past day does not change, so it is still not asked again; the hours aired since then are.
+        db.openHelper.writableDatabase.execSQL("UPDATE panel_listing SET fetchedAt = fetchedAt - ${5 * 3_600_000}")
+        assertThat(newEpg().yesterday()).containsExactly("Yesterday 11")
+        assertThat(archiveCalls.get()).isEqualTo(1)
+        newEpg().catchupListing(id, "11", "11", now - 4 * 3_600_000, now - 3_600_000)
+        assertThat(archiveCalls.get()).isEqualTo(2)
+        // The panel is down: what is kept still answers.
+        db.openHelper.writableDatabase.execSQL("UPDATE panel_listing SET fetchedAt = fetchedAt - ${40 * 3_600_000}")
+        archiveUp = false
+        assertThat(newEpg().yesterday()).containsExactly("Yesterday 11")
+        // Removing the playlist removes them.
+        playlists.delete(id)
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM panel_listing").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(0) }
+    }
+
+    @Test fun `the panel's now and next survive a restart while they cover the time asked for`() = runBlocking<Unit> {
+        xmltvBody = guide()
+        val id = playlists.addXtream("IPTV", server.url("/").toString(), "alice", "pw")
+        playlists.refresh(id)
+        epg.refreshAll()
+        val now = System.currentTimeMillis()
+        shortEpgCalls.set(0)
+        assertThat(epg.panelGuide(id, listOf("12"), now, now + 600_000)["12"]?.single()?.title).isEqualTo("Match Night 12")
+        assertThat(shortEpgCalls.get()).isEqualTo(1)
+        db.openHelper.writableDatabase.execSQL("UPDATE panel_listing SET fetchedAt = fetchedAt - ${40 * 60_000}")
+        assertThat(newEpg().panelGuide(id, listOf("12"), now, now + 600_000)["12"]?.single()?.title).isEqualTo("Match Night 12")
+        assertThat(shortEpgCalls.get()).isEqualTo(1)
+        // Further ahead than what is kept: asked again.
+        newEpg().panelGuide(id, listOf("12"), now, now + 6 * 3_600_000)
+        assertThat(shortEpgCalls.get()).isEqualTo(2)
+    }
+
+    /** A guide whose one channel has [n] programmes of a minute each from now on. */
+    private fun longGuide(n: Int): String {
+        val now = System.currentTimeMillis()
+        return (0 until n).joinToString("", """<tv><channel id="CNN.us"><display-name>CNN</display-name></channel>""", "</tv>") { i ->
+            """<programme start="${xmltvTime(now + i * 60_000L)}" stop="${xmltvTime(now + (i + 1) * 60_000L)}" channel="CNN.us"><title>Show $i</title></programme>"""
+        }
+    }
+
+    @Test fun `two guide refreshes at once do not eat each other's programmes`() = runBlocking<Unit> {
+        // At app start the scheduled refresh (overdue after a night in standby) and the one for a stale guide both ran.
+        xmltvBody = longGuide(3_000)
+        firstGuideSlow = true
+        val id = epg.addSource("Big", server.url("/guide.xml").toString())
+        val first = async(Dispatchers.IO) { epg.refreshAll() }
+        while (guideCalls.get() == 0) kotlinx.coroutines.delay(10)
+        kotlinx.coroutines.delay(700)
+        epg.refreshAll()
+        first.await()
+        assertThat(epg.observeSourcesWithStats().first().single { it.id == id }.programmes).isEqualTo(3_000)
+    }
+
+    @Test fun `a guide that cannot be had does not make the app download the others at every start`() = runBlocking<Unit> {
+        xmltvBody = longGuide(2_000) // covers a day and a half
+        val good = epg.addSource("Good", server.url("/guide.xml").toString())
+        val bad = epg.addSource("Gone", server.url("/nothing.xml").toString())
+        assertThat(epg.needsRefresh()).isTrue()
+        val first = epg.refreshAll()
+        assertThat(first.single { it.sourceId == good }.error).isNull()
+        assertThat(first.single { it.sourceId == bad }.error).isNotNull()
+        assertThat(guideCalls.get()).isEqualTo(1)
+        // The next start: nothing to do. (It used to download every guide again, each time.)
+        assertThat(newEpg().needsRefresh()).isFalse()
+        assertThat(newEpg().refreshDue()).isEmpty()
+        // Hours later the missing one is tried again, by itself.
+        val later = System.currentTimeMillis() + 5 * 3_600_000L
+        assertThat(newEpg().refreshDue(now = later).map { it.sourceId }).containsExactly(bad)
+        assertThat(guideCalls.get()).isEqualTo(1)
+        // The next day the good one has its turn.
+        assertThat(newEpg().refreshDue(now = System.currentTimeMillis() + 21 * 3_600_000L).map { it.sourceId }).contains(good)
+        assertThat(guideCalls.get()).isEqualTo(2)
+    }
+
+    @Test fun `an address that never worked is not tried again within minutes, a guide that has is`() {
+        fun failed(hasWorked: Boolean) = EpgRefreshResult(1, 0, "404", hasWorked = hasWorked)
+        val ok = EpgRefreshResult(2, 10, null, hasWorked = true)
+        fun retry(dueOnly: Boolean, vararg r: EpgRefreshResult) = com.magstrem.core.data.work.EpgRefreshWorker.worthRetrying(r.toList(), dueOnly)
+        assertThat(retry(true, failed(false))).isFalse()
+        assertThat(retry(true, failed(true))).isTrue()
+        assertThat(retry(false, failed(false))).isTrue() // the viewer pressed the button
+        assertThat(retry(true, failed(true), ok)).isFalse()
+        assertThat(retry(true)).isFalse() // nothing was due
+    }
+
+    @Test fun `a refresh that waited for another finds nothing left to do`() = runBlocking<Unit> {
+        xmltvBody = longGuide(3_000)
+        firstGuideSlow = true
+        epg.addSource("Big", server.url("/guide.xml").toString())
+        val first = async(Dispatchers.IO) { epg.refreshDue() }
+        while (guideCalls.get() == 0) kotlinx.coroutines.delay(10)
+        assertThat(epg.refreshDue()).isEmpty()
+        assertThat(first.await()).hasSize(1)
+        assertThat(guideCalls.get()).isEqualTo(1)
+    }
+
+    @Test fun `a server that can say unchanged is asked more often than one that sends the whole guide`() = runBlocking<Unit> {
+        xmltvBody = longGuide(4_000)
+        val whole = epg.addSource("Whole", server.url("/guide.xml").toString())
+        val tagged = epg.addSource("Tagged", server.url("/tagged.xml").toString())
+        epg.refreshAll()
+        assertThat(epg.refreshDue(now = System.currentTimeMillis() + 7 * 3_600_000L).map { it.sourceId to it.unchanged }).containsExactly(tagged to true)
+        assertThat(guideCalls.get()).isEqualTo(1)
+        assertThat(whole).isNotEqualTo(tagged)
     }
 
     @Test fun `channel lists are built and grouped on the io dispatcher, not in the collector, and equal lists are not sent again`() = runBlocking<Unit> {

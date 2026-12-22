@@ -79,11 +79,13 @@ class EpgRefreshWorker @AssistedInject constructor(
         var last = 0L
         // The guide already stored keeps showing while this runs (and if it fails): a refresh only replaces it once
         // a new copy is completely written. Anything unexpected is retried with backoff rather than dropped.
+        val dueOnly = inputData.getBoolean(KEY_DUE_ONLY, false)
+        val show: suspend (String) -> Unit = { line ->
+            val now = System.currentTimeMillis()
+            if (now - last >= 700) { last = now; runCatching { setProgress(workDataOf(KEY_STATUS to line)) } }
+        }
         val results = try {
-            epg.refreshAll { line ->
-                val now = System.currentTimeMillis()
-                if (now - last >= 700) { last = now; runCatching { setProgress(workDataOf(KEY_STATUS to line)) } }
-            }
+            if (dueOnly) epg.refreshDue(retry = runAttemptCount > 0, onProgress = show) else epg.refreshAll(show)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -91,13 +93,22 @@ class EpgRefreshWorker @AssistedInject constructor(
             return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
         // New guide data may contain new airings for series recordings.
-        runCatching { recordings.applySeriesRules() }
-        return if (results.isNotEmpty() && results.all { it.error != null } && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
+        if (results.isNotEmpty()) runCatching { recordings.applySeriesRules() }
+        return if (worthRetrying(results, dueOnly) && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
     }
 
     companion object {
         const val KEY_STATUS = "status"
+        /** Runs nobody asked for (scheduled, at app start) update only the sources whose time has come. */
+        const val KEY_DUE_ONLY = "dueOnly"
         private const val MAX_ATTEMPTS = 4
+
+        /**
+         * Whether to try again within minutes: nothing came in, and the viewer asked for it or a guide failed that has worked
+         * before. An address that never worked waits for its next turn instead of "trying again" at every start.
+         */
+        internal fun worthRetrying(results: List<com.magstrem.core.data.EpgRefreshResult>, dueOnly: Boolean): Boolean =
+            results.isNotEmpty() && results.all { it.error != null } && (!dueOnly || results.any { it.hasWorked })
     }
 }
 
@@ -164,9 +175,10 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
                 .build(),
         )
         wm.enqueueUniquePeriodicWork(
-            // Every 6 hours: cheap now, as an unchanged guide is answered "not modified" without a download.
+            // Looks every 6 hours; which guides are then downloaded is up to EpgRepository.refreshDue.
             PERIODIC_EPG, ExistingPeriodicWorkPolicy.UPDATE,
             PeriodicWorkRequestBuilder<EpgRefreshWorker>(6, TimeUnit.HOURS).setConstraints(network)
+                .setInputData(workDataOf(EpgRefreshWorker.KEY_DUE_ONLY to true))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
         )
     }
@@ -184,19 +196,22 @@ class RefreshScheduler @Inject constructor(@ApplicationContext context: Context)
     }
 
     /**
-     * When the app opens: downloads the guide again if it is missing, old, or about to run out, so live games
-     * can be matched to the channels actually showing them. Nothing happens when it is fresh.
+     * When the app opens: updates the guides that are missing, old, or about to run out, so live games can be
+     * matched to the channels actually showing them. Nothing happens when they are fresh: the stored guide is used.
      */
     fun refreshEpgIfStale(epg: EpgRepository) {
-        background.launch { if (runCatching { epg.needsRefresh() }.getOrDefault(false)) refreshEpgNow() }
+        background.launch { if (runCatching { epg.needsRefresh() }.getOrDefault(false)) updateEpg(dueOnly = true) }
     }
 
     /**
      * Updates the guide now. A refresh that is already running carries on; one that is only waiting (for a
      * retry after a failure, say) is replaced, so pressing the button always starts something.
      */
-    fun refreshEpgNow() {
+    fun refreshEpgNow() = updateEpg(dueOnly = false)
+
+    private fun updateEpg(dueOnly: Boolean) {
         val request = OneTimeWorkRequestBuilder<EpgRefreshWorker>()
+            .setInputData(workDataOf(EpgRefreshWorker.KEY_DUE_ONLY to dueOnly))
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
