@@ -28,7 +28,10 @@ class AppearancePersistenceTest {
         assertThat(settings.current().appearance).isEqualTo(chosen)
         assertThat(settings.current().osdTimeoutSeconds).isEqualTo(0) // stays until dismissed
         // On disk, not only in memory: the preferences file holds the encoded value a restarted process decodes.
-        val file = File(context.filesDir, "datastore").walkTopDown().first { it.isFile && it.name.endsWith(".preferences_pb") }
+        // One store serves the whole process, so its file is in the folder of whichever test opened it first: the one
+        // written last is it.
+        val file = File(System.getProperty("java.io.tmpdir")!!).listFiles { f -> f.name.startsWith("robolectric") }!!.asSequence()
+            .flatMap { it.walkTopDown() }.filter { it.isFile && it.name.endsWith(".preferences_pb") }.maxBy { it.lastModified() }
         val raw = String(file.readBytes(), Charsets.ISO_8859_1)
         val stored = Regex("theme=[^\\u0000-\\u001f]*").find(raw)!!.value
         assertThat(AppearanceSettings.decode(stored)).isEqualTo(chosen)
