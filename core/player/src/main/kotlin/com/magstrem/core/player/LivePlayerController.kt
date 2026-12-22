@@ -150,6 +150,13 @@ class LivePlayerController internal constructor(
      * raw MPEG-TS stream itself: this request is then opened as a plain stream and its content decides the format.
      */
     private var ignoreHint = false
+
+    /**
+     * The other way round: the address said nothing, and the answer turned out to be an HLS or DASH playlist (its
+     * type). [head] holds the start of the last answer read as a plain stream, null when the format was known.
+     */
+    private var answeredAs: String? = null
+    private var head: HeadRecorder? = null
     private val subtitleLoader = SubtitleLoader(http, openers, java.io.File(context.cacheDir, "subtitles"))
     private val watchdog = StallWatchdog()
     private val noPicture = com.magstrem.core.playback.NoPictureCheck()
@@ -331,9 +338,18 @@ class LivePlayerController internal constructor(
         override fun onPlayerError(error: PlaybackException) {
             val request = current ?: return
             if (tryFfmpeg(error, request)) return
-            if (shouldIgnoreHint(error.errorCode, mimeHint(request.url), ignoreHint)) {
+            if (shouldIgnoreHint(error.errorCode, answeredAs ?: mimeHint(request.url), ignoreHint)) {
                 Log.i(TAG, "not a playlist (${error.errorCodeName}); opening as a plain stream")
                 ignoreHint = true
+                answeredAs = null
+                playlistChannels -= request.channelId
+                prepare(request, keepSubtitles = true)
+                return
+            }
+            if (!ignoreHint && answeredAs == null && error.errorCode in NOT_A_STREAM) head?.kind()?.let { kind ->
+                Log.i(TAG, "a ${kind.name} playlist behind a plain address; opening it as one")
+                answeredAs = if (kind == com.magstrem.core.playback.StreamHead.Kind.HLS) MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD
+                if (request.isLive) answeredAs?.let { playlistChannels[request.channelId] = it }
                 prepare(request, keepSubtitles = true)
                 return
             }
@@ -746,6 +762,7 @@ class LivePlayerController internal constructor(
         if (synchronized(tapLock) { tapSink != null && tapChannelId != request.channelId }) endTapIfAny()
         ffmpegRetried = false
         ignoreHint = false
+        answeredAs = if (request.isLive && request.drm == null && mimeHint(request.url) == null) playlistChannels[request.channelId] else null
         // A quality step-down belongs to the stream that needed it, not to the next channel.
         if (qualityCapped && current?.channelId != request.channelId) {
             qualityCapped = false
@@ -779,11 +796,11 @@ class LivePlayerController internal constructor(
         val http = OkHttpDataSource.Factory(okHttp)
             .setUserAgent(com.magstrem.core.common.HttpIdentity.forRequest(request.userAgent))
             .setDefaultRequestProperties(request.headers)
-        val cache = vodCache?.cache?.takeIf { !request.isLive && !request.archive && isProgressiveHttp(request.url) }
+        val hint = if (ignoreHint) null else answeredAs ?: mimeHint(request.url)
+        val cache = vodCache?.cache?.takeIf { !request.isLive && !request.archive && hint == null && isProgressiveHttp(request.url) }
         // Local (file:) subtitles and videos go through DefaultDataSource; custom schemes through the openers.
         // A progressive live stream is read through the tap, so a recording can share this connection. HLS and DASH
         // (playlists, segments, keys, renditions), DRM and archives are not tapped.
-        val hint = if (ignoreHint) null else mimeHint(request.url)
         val tappable = request.isLive && !request.archive && request.drm == null && hint == null &&
             cache == null && openers.none { it.canOpen(request.url) }
         tapCapable = tappable
@@ -796,7 +813,8 @@ class LivePlayerController internal constructor(
             tappable -> TapDataSource.Factory(http, streamTap)
             else -> http
         }
-        val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(appContext, upstream)
+        head = if (hint == null && request.drm == null && !ignoreHint) HeadRecorder() else null
+        val dataSource = androidx.media3.datasource.DefaultDataSource.Factory(appContext, head?.let { HeadDataSource.Factory(upstream, it) } ?: upstream)
         if (!keepSubtitles) { sideloaded = request.subtitles.filter { !it.embeddedCopy }; chosenSideload = null }
         val item = MediaItem.Builder()
             .setUri(request.url)
@@ -1178,6 +1196,15 @@ class LivePlayerController internal constructor(
          */
         internal fun shouldIgnoreHint(errorCode: Int, hint: String?, alreadyIgnored: Boolean): Boolean =
             !alreadyIgnored && hint == MimeTypes.APPLICATION_M3U8 && errorCode in NOT_A_PLAYLIST
+
+        /** What reading a playlist as a plain stream ends in. */
+        private val NOT_A_STREAM = setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        )
+
+        /** Live channels whose plain address answered with a playlist, and its type: opened as one straight away. */
+        private val playlistChannels = java.util.concurrent.ConcurrentHashMap<Long, String>()
 
         private val NOT_A_PLAYLIST = setOf(
             PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
