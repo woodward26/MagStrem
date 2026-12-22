@@ -406,7 +406,11 @@ fun PlayerScreen(
                     }
                     PlayerKeyAction.OpenChannelList -> openChannelList()
                     // The OK that opens the list must not also press the channel the cursor lands on with its key-up.
-                    PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; openChannelList() }
+                    // On a picture something else stopped, OK is the way on (the note on screen says so).
+                    PlayerKeyAction.ConfirmOrOpenList -> if (!viewModel.confirmNumeric()) {
+                        swallowOkUp = true
+                        if (player.stoppedByOther) viewModel.togglePause() else openChannelList()
+                    }
                     // Pause or play at once, without waking the controls (the viewer's choice for OK).
                     PlayerKeyAction.ConfirmOrTogglePause -> if (!viewModel.confirmNumeric()) { swallowOkUp = true; viewModel.togglePause() }
                     is PlayerKeyAction.Seek -> { viewModel.seekBy(action.deltaMs); hudVisible = true }
@@ -453,6 +457,20 @@ fun PlayerScreen(
                         com.magstrem.core.designsystem.MagButton(c.name, { voicePick = emptyList(); viewModel.tuneById(c.id) },
                             modifier = if (i == 0) Modifier.focusRequester(firstPick) else Modifier)
                     }
+                }
+            }
+        }
+
+        // A picture that stands still always says why: a pause the viewer did not ask for would look like a frozen app.
+        if (player.stoppedByOther && !hudVisible && panel == Panel.NONE) {
+            GlassPanel(Modifier.align(Alignment.Center).width(480.dp).testTag("player-paused-note")) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Paused", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        if (player.pausedBy == com.magstrem.core.player.PauseCause.HEADPHONES) "The headphones disconnected." else "Another app took over the sound.",
+                        style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+                    )
+                    Text("Press OK to go on.", style = MaterialTheme.typography.bodyLarge, color = MagColors.Text)
                 }
             }
         }
