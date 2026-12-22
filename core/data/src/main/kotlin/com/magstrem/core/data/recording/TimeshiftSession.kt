@@ -74,7 +74,7 @@ class TimeshiftSession @Inject constructor(
                 http.newCall(req).execute().use { response ->
                     if (!response.isSuccessful) { _state.value = TimeshiftState.Failed("HTTP ${response.code}"); return@launch }
                     val type = response.header("Content-Type").orEmpty().lowercase()
-                    if (type.contains("mpegurl") || type.contains("dash+xml")) { _state.value = TimeshiftState.Unavailable("Timeshift needs a direct MPEG-TS stream"); return@launch }
+                    if (type.contains("mpegurl") || type.contains("dash+xml") || response.isPlaylist()) { _state.value = TimeshiftState.Unavailable("Timeshift needs a direct MPEG-TS stream"); return@launch }
                     val segmenter = TsSegmenter(2_000) { seg ->
                         r.add(seg)
                         _state.value = TimeshiftState.Buffering(r.playlist, r.durationMs, r.bytes)

@@ -231,7 +231,7 @@ class RecordingEngine @Inject constructor(
                             call.execute().use { response ->
                                 if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
                                 val type = response.header("Content-Type").orEmpty().lowercase()
-                                if (type.contains("mpegurl") || type.contains("dash+xml")) {
+                                if (type.contains("mpegurl") || type.contains("dash+xml") || response.isPlaylist()) {
                                     lastError = UNSUPPORTED
                                     return@use
                                 }
@@ -340,4 +340,12 @@ sealed interface SharedWatchState {
 class SharedWatch internal constructor(val recordingId: Long, val playlist: File) {
     internal val state = MutableStateFlow<SharedWatchState>(SharedWatchState.Starting)
     val status: StateFlow<SharedWatchState> = state.asStateFlow()
+}
+
+/** An HLS or DASH playlist whose address and content type do not say so. Reads ahead without consuming. */
+internal fun okhttp3.Response.isPlaylist(): Boolean {
+    val source = body.source()
+    source.request(1)
+    val head = source.peek().readByteArray(minOf(source.buffer.size, com.magstrem.core.playback.StreamHead.BYTES.toLong()))
+    return com.magstrem.core.playback.StreamHead.kindOf(head) != null
 }

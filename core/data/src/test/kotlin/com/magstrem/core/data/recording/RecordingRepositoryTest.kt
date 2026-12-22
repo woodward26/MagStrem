@@ -80,6 +80,8 @@ class RecordingRepositoryTest {
                 "/list.m3u" -> MockResponse.Builder().body(playlist()).build()
                 "/guide.xml" -> MockResponse.Builder().body(guide()).build()
                 "/live.ts" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "video/mp2t").body(Buffer().write(ts)).build() }
+                // HLS at an address that does not say so, with a type that does not either.
+                "/live/5" -> { liveRequests++; MockResponse.Builder().addHeader("Content-Type", "application/octet-stream").body("#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6,\nseg1.ts\n").build() }
                 else -> MockResponse.Builder().code(404).build()
             }
         }
@@ -111,6 +113,8 @@ ${server.url("/live.ts")}
 ${server.url("/live.ts")}
 #EXTINF:-1 tvg-id="Hls.uk" group-title="UK",Hls Channel
 ${server.url("/hls/index.m3u8")}
+#EXTINF:-1 tvg-id="Plain.uk" group-title="UK",Hls Without Ending
+${server.url("/live/5")}
 """
 
     private fun xt(ms: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
@@ -348,6 +352,36 @@ ${server.url("/hls/index.m3u8")}
         val row = db.recordingDao().get(id)!!
         assertThat(row.state).isEqualTo(RecordingState.FAILED.name)
         assertThat(row.error).isEqualTo(RecordingEngine.UNSUPPORTED)
+    }
+
+    @Test fun `HLS at an address that does not say so fails with the same reason, asked once`() = runBlocking<Unit> {
+        val hls = load().first { it.name == "Hls Without Ending" }
+        val id = (repo.recordNow(hls, null, minutes = 1) as ScheduleResult.Scheduled).recording.id
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            engine.tick(scope)
+            withTimeout(10_000) { while (engine.active.value.isNotEmpty()) delay(10) }
+        } finally {
+            scope.cancel()
+        }
+        val row = db.recordingDao().get(id)!!
+        assertThat(row.state).isEqualTo(RecordingState.FAILED.name)
+        assertThat(row.error).isEqualTo(RecordingEngine.UNSUPPORTED)
+        assertThat(liveRequests).isEqualTo(1)
+    }
+
+    @Test fun `rewind says why it cannot work on HLS at an address that does not say so`() = runBlocking<Unit> {
+        val hls = load().first { it.name == "Hls Without Ending" }
+        val session = TimeshiftSession(OkHttpClient(), StorageLocations(context), Dispatchers.IO)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            session.start(scope, channels.playbackRequest(hls.id), minutes = 5)
+            val s = withTimeout(10_000) { session.state.first { it !is TimeshiftState.Off } }
+            assertThat(s).isEqualTo(TimeshiftState.Unavailable("Timeshift needs a direct MPEG-TS stream"))
+        } finally {
+            session.stop()
+            scope.cancel()
+        }
     }
 
     @Test fun `a recording from the player's connection opens no request and measures the stream`() = runBlocking {
