@@ -1,5 +1,8 @@
 package com.magstrem.core.player
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+
 enum class PlaybackPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, RECOVERING, ERROR, ENDED }
 
 /**
@@ -176,4 +179,9 @@ object HandoverCheck {
      */
     fun shouldReopen(armed: Boolean, framed: Boolean, surfaceForMs: Long, video: Boolean, wanted: Boolean, failed: Boolean): Boolean =
         armed && !framed && video && wanted && !failed && surfaceForMs >= FRAME_WAIT_MS
+}
+
+/** Returns once [channelId] has a picture on screen. */
+suspend fun StateFlow<PlayerState>.awaitPicture(channelId: Long) {
+    first { it.channelId == channelId && it.lastStartupMs != null }
 }

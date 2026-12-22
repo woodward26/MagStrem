@@ -3,6 +3,7 @@ package com.magstrem.core.player
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.async
 import org.junit.Test
 
 class PlayerHelpersTest {
@@ -36,5 +37,18 @@ class PlayerHelpersTest {
         assertThat(VideoInfo(1920, 1080, 50f, "HEVC", null, "HDR10").summary).isEqualTo("1920×1080 • 50fps • HEVC • HDR10")
         assertThat(VideoInfo(1920, 1080, 59.94f, "H.264", null, null).summary).isEqualTo("1920×1080 • 59.940fps • H.264")
         assertThat(LivePlayerController.codecName(MimeTypes.VIDEO_AV1)).isEqualTo("AV1")
+    }
+
+    @Test fun `a picture counts for the channel it belongs to`() = kotlinx.coroutines.test.runTest {
+        val state = kotlinx.coroutines.flow.MutableStateFlow(PlayerState(phase = PlaybackPhase.PLAYING, channelId = 1, lastStartupMs = 700))
+        val seen = async { state.awaitPicture(2) }
+        testScheduler.runCurrent()
+        assertThat(seen.isCompleted).isFalse() // the channel before it
+        state.value = PlayerState(phase = PlaybackPhase.LOADING, channelId = 2)
+        testScheduler.runCurrent()
+        assertThat(seen.isCompleted).isFalse() // still opening
+        state.value = PlayerState(phase = PlaybackPhase.PLAYING, channelId = 2, lastStartupMs = 900)
+        testScheduler.runCurrent()
+        assertThat(seen.isCompleted).isTrue()
     }
 }
