@@ -222,9 +222,23 @@ class MigrationTest {
         }
     }
 
-    @Test fun `full chain v1 to v17 validates`() {
+    @Test fun `v17 to v18 adds the kept panel listings, which go with their playlist`() {
+        helper.createDatabase(DB18, 17).use { db ->
+            db.execSQL("INSERT INTO playlist (id, name, type, autoRefreshHours, activeGeneration, createdAt) VALUES (1, 'P', 'XTREAM', 24, 1, 0)")
+            db.execSQL("INSERT INTO epg_source (id, name, url, playlistId, enabled, lastRefreshedAt, lastError, activeGeneration) VALUES (3, 'G', NULL, 1, 1, 77, NULL, 5)")
+        }
+        helper.runMigrationsAndValidate(DB18, 18, true, MIGRATION_17_18).use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            db.query("SELECT lastRefreshedAt FROM epg_source WHERE id = 3").use { c -> c.moveToFirst(); assertThat(c.getLong(0)).isEqualTo(77) }
+            db.execSQL("INSERT INTO panel_listing (playlistId, remoteId, kind, fetchedAt, entries) VALUES (1, '11', 'ARCHIVE', 5, '[]')")
+            db.execSQL("DELETE FROM playlist WHERE id = 1")
+            db.query("SELECT COUNT(*) FROM panel_listing").use { c -> c.moveToFirst(); assertThat(c.getInt(0)).isEqualTo(0) }
+        }
+    }
+
+    @Test fun `full chain v1 to v18 validates`() {
         helper.createDatabase(DB_CHAIN, 1).close()
-        helper.runMigrationsAndValidate(DB_CHAIN, 17, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).close()
+        helper.runMigrationsAndValidate(DB_CHAIN, 18, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18).close()
     }
 
     private companion object {
@@ -235,6 +249,7 @@ class MigrationTest {
         const val DB15 = "migration-test-15"
         const val DB16 = "migration-test-16"
         const val DB17 = "migration-test-17"
+        const val DB18 = "migration-test-18"
         const val DB3 = "migration-test-3"
         const val DB_CHAIN = "migration-test-chain"
         const val DB9 = "migration-test-9"

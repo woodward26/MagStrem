@@ -167,6 +167,26 @@ data class EpgSourceEntity(
     val lastRefreshedAt: Long? = null,
     val lastError: String? = null,
     val activeGeneration: Long = 0,
+    /** When an update last failed; with [lastError] it keeps a guide that cannot be had from being asked at every start. */
+    val lastFailedAt: Long? = null,
+)
+
+/**
+ * What an Xtream panel answered for one channel's programmes ([kind]: its archive listing, or now and next), kept so a
+ * restart does not ask again. [entries] is JSON (core/data PanelListings).
+ */
+@Entity(
+    tableName = "panel_listing",
+    primaryKeys = ["playlistId", "remoteId", "kind"],
+    foreignKeys = [ForeignKey(PlaylistEntity::class, ["id"], ["playlistId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("fetchedAt")],
+)
+data class PanelListingEntity(
+    val playlistId: Long,
+    val remoteId: String,
+    val kind: String,
+    val fetchedAt: Long,
+    val entries: String,
 )
 
 @Entity(tableName = "epg_channel", primaryKeys = ["sourceId", "xmltvId", "generation"])

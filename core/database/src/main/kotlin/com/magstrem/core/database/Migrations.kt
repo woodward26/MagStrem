@@ -201,3 +201,16 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
         db.execSQL("ALTER TABLE `series_rule` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'TITLE'")
     }
 }
+
+/** v18: what a panel answered about channels' programmes is kept over a restart; a guide's last failure has a time. */
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `epg_source` ADD COLUMN `lastFailedAt` INTEGER")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `panel_listing` (`playlistId` INTEGER NOT NULL, `remoteId` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                "`fetchedAt` INTEGER NOT NULL, `entries` TEXT NOT NULL, PRIMARY KEY(`playlistId`, `remoteId`, `kind`), " +
+                "FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_panel_listing_fetchedAt` ON `panel_listing` (`fetchedAt`)")
+    }
+}

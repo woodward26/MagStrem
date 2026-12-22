@@ -290,9 +290,19 @@ interface EpgDao {
     @Query("SELECT * FROM epg_source WHERE enabled = 1 ORDER BY id")
     suspend fun enabledSources(): List<EpgSourceEntity>
 
-    /** Where the active guide of the enabled sources ends; null when there is none. */
-    @Query("SELECT MAX(p.stopMillis) FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration WHERE s.enabled = 1")
-    suspend fun activeGuideEnd(): Long?
+    /** Where each enabled source's active guide ends; a source without programmes is missing. */
+    @Query("SELECT p.sourceId AS sourceId, MAX(p.stopMillis) AS endMillis FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration WHERE s.enabled = 1 GROUP BY p.sourceId")
+    suspend fun guideEnds(): List<SourceEnd>
+
+    @Upsert
+    suspend fun keepPanelListing(listing: PanelListingEntity)
+
+    @Query("SELECT * FROM panel_listing WHERE playlistId = :playlistId AND kind = :kind AND remoteId IN (:remoteIds)")
+    suspend fun panelListings(playlistId: Long, kind: String, remoteIds: List<String>): List<PanelListingEntity>
+
+    /** Drops kept panel answers older than [before], and all but the [keep] newest. */
+    @Query("DELETE FROM panel_listing WHERE fetchedAt < :before OR fetchedAt < (SELECT fetchedAt FROM panel_listing ORDER BY fetchedAt DESC LIMIT 1 OFFSET :keep)")
+    suspend fun prunePanelListings(before: Long, keep: Int)
 
     /** Programmes in each source's active guide (what the guide screen can show). */
     @Query("SELECT p.sourceId AS sourceId, COUNT(*) AS n FROM programme p JOIN epg_source s ON s.id = p.sourceId AND p.generation = s.activeGeneration GROUP BY p.sourceId")
@@ -317,8 +327,8 @@ interface EpgDao {
     @Query("DELETE FROM epg_source WHERE playlistId = :playlistId")
     suspend fun deleteSourcesForPlaylist(playlistId: Long)
 
-    @Query("UPDATE epg_source SET lastError = :error WHERE id = :id")
-    suspend fun setSourceError(id: Long, error: String?)
+    @Query("UPDATE epg_source SET lastError = :error, lastFailedAt = :at WHERE id = :id")
+    suspend fun setSourceError(id: Long, error: String?, at: Long)
 
     /** The server said the guide has not changed (HTTP 304): the stored one is current as of [at]. */
     @Query("UPDATE epg_source SET lastRefreshedAt = :at, lastError = NULL WHERE id = :id")
@@ -624,6 +634,8 @@ interface StreamHealthDao {
 
 /** A count per id (source or playlist), for guide status lines. */
 data class SourceCount(val sourceId: Long, val n: Int)
+
+data class SourceEnd(val sourceId: Long, val endMillis: Long)
 
 /** A group with its channel count and how many the profile hid. */
 data class GroupCount(val id: Long, val name: String, val total: Int, val hidden: Int)
