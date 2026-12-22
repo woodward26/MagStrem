@@ -88,6 +88,49 @@ class NoPictureCheck(private val graceMs: Long = 8_000) {
 }
 
 /**
+ * The picture of a live channel stops while its sound goes on, so the position keeps moving and [StallWatchdog] sees
+ * nothing: a decoder that gave up quietly, or a feed that lost its video. After [frozenMs] without a new frame the
+ * channel is opened again, at most [maxRecoveries] times until the picture has moved for a minute.
+ *
+ * Only a picture that had moved for [steadyMs] can freeze: a radio channel that shows a cover sends a frame now and then.
+ */
+class FrozenPictureCheck(private val frozenMs: Long = 10_000, private val steadyMs: Long = 10_000, private val maxRecoveries: Int = 2) {
+    private var lastFrames = -1
+    private var movingSince: Long? = null
+    private var lastMoveAt = 0L
+    private var recoveries = 0
+
+    /** A new channel: all tries available again. */
+    fun onTune() { onReopen(); recoveries = 0 }
+
+    /** The stream was opened again (for any reason): the picture has to move steadily again first. */
+    fun onReopen() { movingSince = null; lastFrames = -1 }
+
+    /** One sample a second with the [frames] drawn so far; true when the channel should be opened again. */
+    fun sample(now: Long, playing: Boolean, canDraw: Boolean, frames: Int): Boolean {
+        if (!playing || !canDraw) { onReopen(); return false }
+        if (frames != lastFrames) {
+            // A gap in between: the picture was not moving steadily, the count starts here.
+            if (movingSince == null || now - lastMoveAt > GAP_MS) movingSince = now
+            lastFrames = frames
+            lastMoveAt = now
+            if (now - (movingSince ?: now) >= SETTLED_MS) recoveries = 0
+            return false
+        }
+        val since = movingSince ?: return false
+        if (lastMoveAt - since < steadyMs || now - lastMoveAt < frozenMs || recoveries >= maxRecoveries) return false
+        recoveries++
+        onReopen()
+        return true
+    }
+
+    private companion object {
+        const val GAP_MS = 2_500L
+        const val SETTLED_MS = 60_000L
+    }
+}
+
+/**
  * Detects playback that is stuck although nothing failed: buffering that never ends (a stalled CDN connection, a
  * server that stopped sending), or a live stream whose picture and sound freeze while the player still says it
  * plays (its position stands still). After [stallMs] buffering, or [frozenMs] frozen, the player should re-open

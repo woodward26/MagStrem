@@ -159,6 +159,39 @@ class PlaybackLogicTest {
         assertThat(w.shouldRecover(70_000)).isTrue()
     }
 
+    @Test fun `a picture that stops while the sound goes on is reopened, twice at most`() {
+        val c = FrozenPictureCheck(frozenMs = 10_000, steadyMs = 10_000, maxRecoveries = 2)
+        var frames = 0
+        fun moving(from: Long, to: Long) = (from..to).map { s -> frames += 50; c.sample(s * 1_000, true, true, frames) }
+        fun still(from: Long, to: Long, playing: Boolean = true, draw: Boolean = true) = (from..to).map { s -> c.sample(s * 1_000, playing, draw, frames) }
+        assertThat(moving(0, 30)).doesNotContain(true)
+        assertThat(still(31, 39)).doesNotContain(true)
+        assertThat(still(40, 40)).containsExactly(true)
+        // Opened again and frozen again: once more, then left alone.
+        c.onReopen(); frames = 0
+        moving(42, 60)
+        assertThat(still(61, 70)).contains(true)
+        c.onReopen(); frames = 0
+        moving(72, 90)
+        assertThat(still(91, 200)).doesNotContain(true)
+        // A minute of moving picture, or another channel, gives the tries back.
+        moving(201, 265)
+        assertThat(still(266, 275)).contains(true)
+        c.onTune(); frames = 0
+        moving(300, 311)
+        assertThat(still(312, 322)).contains(true)
+    }
+
+    @Test fun `a still picture channel, a pause, or no screen to draw on is not a frozen picture`() {
+        val c = FrozenPictureCheck(frozenMs = 10_000, steadyMs = 10_000)
+        // One frame every eight seconds (a radio channel with a cover): never.
+        assertThat((0L..120L).map { s -> c.sample(s * 1_000, true, true, (s / 8).toInt()) }).doesNotContain(true)
+        c.onTune()
+        (0L..30L).forEach { s -> c.sample(s * 1_000, true, true, s.toInt() * 50) }
+        assertThat((31L..60L).map { s -> c.sample(s * 1_000, false, true, 1_500) }).doesNotContain(true)
+        assertThat((61L..90L).map { s -> c.sample(s * 1_000, true, false, 1_500) }).doesNotContain(true)
+    }
+
     @Test fun `pausing or buffering clears a freeze in progress`() {
         val w = StallWatchdog(frozenMs = 8_000, stallMs = 12_000)
         (0L..5L).forEach { s -> w.onPlayingAt(s * 1_000, 1_000) }
