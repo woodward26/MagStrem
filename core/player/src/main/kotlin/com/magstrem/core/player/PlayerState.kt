@@ -1,5 +1,7 @@
 package com.magstrem.core.player
 
+import com.magstrem.core.model.Chapter
+import com.magstrem.core.model.FilmFacts
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 
@@ -34,6 +36,10 @@ data class VideoInfo(
     val hdr: String?,
     /** [frameRate] was measured from the frames shown (the stream did not declare it). */
     val frameRateMeasured: Boolean = false,
+    /** Bits per colour, when the file says. */
+    val bitDepth: Int? = null,
+    /** The file says its picture is standard range (false: it is HDR, or it does not say). */
+    val sdr: Boolean = false,
 ) {
     /** Compact "1080p50" form stored as the channel's last-seen video format. */
     val shortLabel: String?
@@ -41,14 +47,7 @@ data class VideoInfo(
 
     /** "4K", "1080p", "720p", "SD": the usual name for the picture height. */
     val resolutionLabel: String?
-        get() = when {
-            height <= 0 -> null
-            height >= 2000 || width >= 3800 -> "4K"
-            height >= 1300 -> "1440p"
-            height >= 1000 || width >= 1900 -> "1080p"
-            height >= 700 -> "720p"
-            else -> "SD"
-        }
+        get() = FilmFacts.resolutionLabel(width, height)
 
     /** Short facts for badges, most telling first: resolution, HDR format, frame rate, codec. */
     val badges: List<String>
@@ -75,6 +74,8 @@ data class PlayerState(
     val error: String? = null,
     val video: VideoInfo? = null,
     val audioSummary: String? = null,
+    /** The sound being played, as the file describes it. */
+    val sound: SoundInfo? = null,
     /** How the sound leaves the box: "PCM 5.1 (decoded)  HDMI" or "Dolby Digital+ bitstream  HDMI"; null until audio starts. */
     val audioOutput: String? = null,
     val audioTracks: List<TrackOption> = emptyList(),
@@ -106,7 +107,20 @@ data class PlayerState(
     val qualityLowered: Boolean = false,
     /** A live channel that failed is opened again in this many seconds ([AutoReconnect]); null when no new try is due. */
     val reconnectInSec: Int? = null,
-)
+    /** The chapters the file lists, in order; empty when it lists none. */
+    val chapters: List<Chapter> = emptyList(),
+) {
+    /** What the film player's badges say. */
+    fun filmFacts() = FilmFacts(
+        width = video?.width ?: 0, height = video?.height ?: 0, hdr = video?.hdr, sdr = video?.sdr == true, bitDepth = video?.bitDepth, codec = video?.codec,
+        sound = sound?.name, channels = sound?.channels,
+    )
+}
+
+/** A sound format in words: "Dolby Digital+" and "5.1". */
+data class SoundInfo(val name: String?, val channels: String?) {
+    val summary: String get() = listOfNotNull(name, channels).joinToString(" ")
+}
 
 /** Where a stream comes from and what kind it is, for the statistics panel. Never includes the path or query. */
 data class StreamFacts(val host: String?, val kind: String?)

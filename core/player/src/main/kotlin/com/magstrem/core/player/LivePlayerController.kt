@@ -290,6 +290,9 @@ class LivePlayerController internal constructor(
             _state.update { it.copy(audioOutput = out) }
         }
 
+        // The sound as the decoder gets it: more exact than what a playlist announced for the track.
+        override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) = showSound(format)
+
         override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
             _state.update { it.copy(audioOutput = null) }
         }
@@ -324,13 +327,15 @@ class LivePlayerController internal constructor(
 
         override fun onTracksChanged(tracks: Tracks) {
             refreshVideo()
+            // The track chosen now, not player.audioFormat: that is still the previous track's (or none) at this point.
+            showSound(selected(tracks, C.TRACK_TYPE_AUDIO))
             _state.update {
                 it.copy(
                     audioTracks = options(tracks, C.TRACK_TYPE_AUDIO),
                     textTracks = options(tracks, C.TRACK_TYPE_TEXT),
                     // What is really shown: a preferred subtitle language can switch subtitles on by itself.
                     subtitlesEnabled = tracks.groups.any { g -> g.type == C.TRACK_TYPE_TEXT && g.isSelected },
-                    audioSummary = player.audioFormat?.let(::describeAudio),
+                    chapters = chaptersOf(tracks),
                 )
             }
         }
@@ -1104,8 +1109,14 @@ class LivePlayerController internal constructor(
         }
     }
 
+    private fun showSound(f: Format?) {
+        val sound = f?.let(::soundOf)
+        _state.update { it.copy(sound = sound, audioSummary = sound?.summary) }
+    }
+
     private fun refreshVideo() {
-        val f = player.videoFormat ?: return
+        // Until its decoder starts, the chosen track says the same; of several to switch between, none is certain yet.
+        val f = player.videoFormat ?: selected(player.currentTracks, C.TRACK_TYPE_VIDEO, onlyOne = true) ?: return
         val size = player.videoSize
         val declared = f.frameRate.takeIf { r -> r > 0 }
         _state.update {
@@ -1118,6 +1129,8 @@ class LivePlayerController internal constructor(
                     codec = codecName(f.sampleMimeType),
                     bitrate = f.bitrate.takeIf { b -> b > 0 },
                     hdr = hdrName(f),
+                    bitDepth = bitDepth(f),
+                    sdr = hdrName(f) == null && f.colorInfo?.colorTransfer in STANDARD_RANGE,
                 ),
             )
         }
@@ -1238,8 +1251,37 @@ class LivePlayerController internal constructor(
             else -> null
         }
 
-        internal fun describeAudio(f: Format): String = listOfNotNull(
-            when (f.sampleMimeType) {
+        private val STANDARD_RANGE = setOf(C.COLOR_TRANSFER_SDR, C.COLOR_TRANSFER_SRGB, C.COLOR_TRANSFER_GAMMA_2_2)
+
+        /** Bits per colour: as the file's colour description says, else as its codec string does ("hvc1.2" is Main 10). */
+        internal fun bitDepth(f: Format): Int? {
+            f.colorInfo?.lumaBitdepth?.takeIf { it > 0 }?.let { return it }
+            val parts = f.codecs?.substringBefore(',')?.trim()?.split('.') ?: return null
+            val profile = parts.getOrNull(1) ?: return null
+            return when (parts[0]) {
+                "hvc1", "hev1" -> when (profile.trimStart('A', 'B', 'C')) { "1" -> 8; "2" -> 10; else -> null }
+                "avc1", "avc3" -> when (profile.take(2).uppercase(Locale.ROOT)) { "42", "4D", "58", "64" -> 8; "6E" -> 10; else -> null }
+                "av01", "vp09" -> parts.getOrNull(3)?.toIntOrNull()?.takeIf { it in 8..12 }
+                else -> null
+            }
+        }
+
+        /** The track chosen; with [onlyOne], null when the player may switch between several (an adaptive stream). */
+        private fun selected(tracks: Tracks, type: Int, onlyOne: Boolean = false): Format? = tracks.groups.firstOrNull { it.type == type && it.isSelected }
+            ?.let { g -> (0 until g.length).filter(g::isTrackSelected).takeIf { !onlyOne || it.size == 1 }?.firstOrNull()?.let(g::getTrackFormat) }
+
+        /** The chapters a file lists; the extractor puts them on its tracks, the same list on each. */
+        internal fun chaptersOf(tracks: Tracks): List<com.magstrem.core.model.Chapter> {
+            for (g in tracks.groups) for (i in 0 until g.length) {
+                val m = g.getTrackFormat(i).metadata ?: continue
+                val found = (0 until m.length()).mapNotNull { m.get(it) as? androidx.media3.extractor.metadata.Chapter }.filterNot { it.isHidden }
+                if (found.isNotEmpty()) return com.magstrem.core.model.Chapters.of(found.map { com.magstrem.core.model.Chapter(it.startTimeMs, it.title?.value) })
+            }
+            return emptyList()
+        }
+
+        internal fun soundOf(f: Format) = SoundInfo(
+            name = when (f.sampleMimeType) {
                 MimeTypes.AUDIO_AC3 -> "Dolby Digital"
                 MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
                 MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos (DD+)"
@@ -1251,12 +1293,14 @@ class LivePlayerController internal constructor(
                 MimeTypes.AUDIO_OPUS -> "Opus"
                 else -> f.sampleMimeType?.substringAfter('/')?.uppercase(Locale.ROOT)
             },
-            when (f.channelCount) {
+            channels = when (f.channelCount) {
                 Format.NO_VALUE, 0 -> null
                 1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"
                 else -> "${f.channelCount}ch"
             },
-        ).joinToString(" ")
+        )
+
+        internal fun describeAudio(f: Format): String = soundOf(f).summary
 
         private fun trackLabel(f: Format, type: Int, ordinal: Int): String {
             val lang = f.language?.takeIf { it != C.LANGUAGE_UNDETERMINED }?.let { Locale.forLanguageTag(it).displayLanguage.ifEmpty { it } }
