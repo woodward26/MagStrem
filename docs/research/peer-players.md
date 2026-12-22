@@ -245,3 +245,44 @@ New backlog items:
 Not taken: its new looks (one imitates a satellite TV box's interface, one a teletext screen), MAC/Stalker portal
 fixes (portals are not supported), recordings from other boxes on a network share (MagStrem does not record to
 network shares).
+
+### IMD TV 1.3 release notes (read 2026-12-21)
+
+Same rule: ideas only, our own code. Checked against MagStrem 0.99.0. The owner approved three groups, all in 0.100.0:
+series recording fixes, live TV recovery, and small options (record by word and at a set time, reminders that switch
+the channel, skip lengths, channel names in normal case, Brazilian football).
+
+Left for later: films listed in plain M3U playlists shown under Movies. Not taken: MAC portals, its themes,
+controls for a self-hosted playlist server.
+
+## Nuvio + IPTV 1.2.0 (github.com/homelessbrian/NuvioPlusIPTV; release notes shared by the owner 2026-12-21)
+
+A fork of a Stremio-style player with live TV added. Ideas only, our own code, never its name or looks. Read from the
+release notes; its source was not read. Checked against MagStrem 0.100.0.
+
+Already in MagStrem: backup addresses per playlist, highlights and replays, a channel fixed by hand for a team or
+league, win chance, form and tables, the score ticker, the calendar, the old guide kept when a download fails, one
+ESPN league failing without stopping the others, seek previews, subtitle sync, programme search with what is on now,
+catch-up day by day, a live picture on Home.
+
+New backlog items (none approved yet):
+
+51. [ ] **HLS links that do not end in .m3u8.** Confirmed missing on 2026-12-22: the same playlist plays at
+    "/live/1.m3u8" and fails at "/live/1", "/play?type=m3u8" and "/live/1.php?extension=m3u8" with "Unsupported stream
+    container". The other way round (a plain stream behind .m3u8) already works.
+52. [ ] **The same title from two sources once in Continue watching.** Progress is kept per source and item, so a film
+    started from the playlist and then from an add-on shows twice.
+53. [ ] **A game remembers the channel that worked last time** (today only a channel fixed by hand is remembered).
+54. [ ] **Team names with dots** (N.E.C., A.C. Milan): the matcher splits them into single letters, so a channel
+    or programme that writes "NEC" is not matched by that name.
+55. [ ] **Fix match**: choose the right film or series by hand when the poster or details are wrong.
+56. [ ] **Sports from hidden channels, and a playlist only for sports**: hidden groups stay out of the guide but
+    the sports hub may use them.
+57. [ ] **Stable and beta updates**: a choice in Settings, About; needs a second kind of release.
+58. [ ] **Channel list from an M3U while playing through Xtream.**
+59. [ ] **Playback webhooks** for home automation (play, pause, credits), to an address the viewer enters.
+60. [ ] **Trakt** (watched history and statuses such as Watching and Dropped).
+
+Not planned: a YouTube section and a music section (each an app of its own; the YouTube one would lean on unofficial
+access), a VPN client.
+
