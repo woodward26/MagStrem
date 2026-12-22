@@ -34,6 +34,12 @@ Not tested on a TV. The screen test plays a small real MKV (4K HEVC 10 bit, E-AC
 player on the host, checks each badge, walks the row, jumps to a chapter, uses More, and is looked at in all six themes.
 The host draws no video, so the pictures show the overlay on black. mpv's side is tested as far as reading its properties.
 
+Gate (local): every module's tests, 957 in all, 0 failed, 4 skipped (they need a live server or address); full app suite
+133 tests, 0 failed, 1 skipped (the promo pictures). A first app run had one failure, the new screen test: an earlier test
+had left mpv chosen as the player and it carried over. Reproduced with the two tests alone, then every test made to start
+on the standard player. The badge, chapter and overlay tests were seen failing without their code. Lint on every module:
+no errors.
+
 ## 0.101.0 (2026-12-22): HLS at any address, one entry per title, games that remember their channel
 
 From the owner: "Yes, build all four, starting with the HLS fix" (four picks from another player's release notes; ideas
