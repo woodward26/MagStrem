@@ -62,13 +62,33 @@ object RecordingPlanner {
 }
 
 /** A guide programme as the series matcher sees it. */
-data class GuideProgramme(val playlistId: Long, val channelRemoteId: String, val title: String, val episode: String?, val startMillis: Long, val stopMillis: Long, val isNew: Boolean)
+data class GuideProgramme(
+    val playlistId: Long,
+    val channelRemoteId: String,
+    val title: String,
+    val episode: String?,
+    val startMillis: Long,
+    val stopMillis: Long,
+    val isNew: Boolean,
+    /** The episode's own title, or what the guide adds to the title ("Harbour City v Riverside"). */
+    val subTitle: String? = null,
+)
 
 /**
  * Series rule: record every airing of a title. Matches on normalised title (case, punctuation and
- * "(1)"-style suffixes ignored); optionally only on the original channel and only new episodes.
+ * "(1)"-style suffixes ignored); optionally only on the original channel and only new episodes. [byWord]: [title] is a
+ * word (or a few) that the programme's title or episode title has to contain instead.
  */
-data class SeriesRule(val id: Long, val title: String, val playlistId: Long, val channelRemoteId: String?, val newOnly: Boolean)
+data class SeriesRule(
+    val id: Long,
+    val title: String,
+    val playlistId: Long,
+    val channelRemoteId: String?,
+    val newOnly: Boolean,
+    val byWord: Boolean = false,
+    val prePaddingMs: Long = 0,
+    val postPaddingMs: Long = 0,
+)
 
 object SeriesMatcher {
     fun normalize(title: String): String = title.lowercase()
@@ -79,21 +99,38 @@ object SeriesMatcher {
         p.playlistId == rule.playlistId &&
             (rule.channelRemoteId == null || rule.channelRemoteId == p.channelRemoteId) &&
             (!rule.newOnly || p.isNew) &&
-            normalize(p.title) == normalize(rule.title)
+            (if (rule.byWord) hasWord(p.title, rule.title) || p.subTitle?.let { hasWord(it, rule.title) } == true else normalize(p.title) == normalize(rule.title))
+
+    /** [word] as whole words, in this order, somewhere in [text]. A blank word is in nothing. */
+    private fun hasWord(text: String, word: String): Boolean {
+        val w = normalize(word)
+        return w.isNotEmpty() && " ${normalize(text)} ".contains(" $w ")
+    }
 
     /**
      * Airings the rule should record. An airing is left out when [known] (scheduled, recorded, or cancelled by the
      * viewer) already holds the same show with the same episode tag, or the same show starting at the same time (one
      * show on an HD and an SD channel). Another show with the same tag or start time is no reason to leave one out.
+     *
+     * A word can match many programmes at once, so a word rule is held to [maxAtOnce] recordings running together,
+     * counting what is planned already ([busy]). An airing left out for that is not used up: a later repeat is taken.
      */
-    fun newAirings(rule: SeriesRule, guide: List<GuideProgramme>, known: List<PlannedRecording>, now: Long): List<GuideProgramme> {
+    fun newAirings(
+        rule: SeriesRule, guide: List<GuideProgramme>, known: List<PlannedRecording>, now: Long,
+        busy: List<PlannedRecording> = emptyList(), maxAtOnce: Int = Int.MAX_VALUE,
+    ): List<GuideProgramme> {
         val seen = HashSet<String>()
         for (k in known) if (k.playlistId == rule.playlistId) seen += keys(k.title, k.episode, k.startMillis)
+        val windows = busy.filter { it.playlistId == rule.playlistId }.mapTo(ArrayList()) { it.recordFrom to it.recordUntil }
         return guide.filter { it.startMillis > now && matches(rule, it) }
             .sortedBy { it.startMillis }
             .filter { p ->
                 val keys = keys(p.title, p.episode, p.startMillis)
                 if (keys.any { it in seen }) return@filter false
+                val from = p.startMillis - rule.prePaddingMs
+                val until = p.stopMillis + rule.postPaddingMs
+                if (windows.count { (a, b) -> a < until && b > from } >= maxAtOnce) return@filter false
+                windows += from to until
                 seen.addAll(keys)
             }
     }

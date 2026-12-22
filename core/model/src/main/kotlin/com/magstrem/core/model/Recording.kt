@@ -30,11 +30,16 @@ data class Recording(
 data class SeriesRecordingRule(
     val id: Long,
     val playlistId: Long,
+    /** The show, or with [byWord] the word every matching programme has in its title. */
     val title: String,
     /** Null = any channel on the playlist. */
     val channelRemoteId: String?,
     val newOnly: Boolean,
+    val byWord: Boolean = false,
 )
+
+/** A programme a word rule would record, to show before it is saved. */
+data class WordMatch(val title: String, val subTitle: String?, val channelName: String, val startMillis: Long, val stopMillis: Long)
 
 sealed interface ScheduleResult {
     /** Saved. [conflicts] lists overlapping recordings that exceed the connection limit (saved anyway, flagged). */

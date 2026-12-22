@@ -71,4 +71,30 @@ class RecordingPlannerTest {
         val picked = listOf(PlannedRecording(9, 1, "hd", 10 * h, 11 * h, 0, 0, episode = "S1 E5", title = "Harbour Lights"))
         assertThat(SeriesMatcher.newAirings(rule, listOf(sd), picked, now = 0)).isEmpty()
     }
+
+    @Test fun `a word rule matches whole words in the title or episode title`() {
+        val rule = SeriesRule(1, "grand prix", 1, null, newOnly = false, byWord = true)
+        fun p(title: String, sub: String?, at: Long) = GuideProgramme(1, "a", title, null, at * h, (at + 1) * h, false, subTitle = sub)
+        val guide = listOf(
+            p("Motor racing: Grand Prix, live", null, 1), p("Motor Racing", "The Grand Prix of Harbour City", 3),
+            p("The Grand Prixes", null, 5), p("Grand Designs of Prix Street", null, 7),
+        )
+        assertThat(SeriesMatcher.newAirings(rule, guide, emptyList(), 0).map { it.startMillis / h }).containsExactly(1L, 3L).inOrder()
+        // A blank word matches nothing rather than everything.
+        assertThat(SeriesMatcher.newAirings(rule.copy(title = " - "), guide, emptyList(), 0)).isEmpty()
+    }
+
+    @Test fun `a word rule never plans more at once than the account allows, and takes the repeat instead`() {
+        val rule = SeriesRule(1, "football", 1, null, newOnly = false, byWord = true, prePaddingMs = m, postPaddingMs = 5 * m)
+        fun p(title: String, ep: String?, at: Long) = GuideProgramme(1, "a$at$title", title, ep, at, at + h, false)
+        val first = p("Football: Reds", "S1 E1", 10 * h)
+        val clash = p("Football: Blues", "S1 E2", 10 * h + 30 * m)
+        val clashRepeat = p("Football: Blues", "S1 E2", 20 * h)
+        val guide = listOf(first, clash, clashRepeat)
+        assertThat(SeriesMatcher.newAirings(rule, guide, emptyList(), 0, busy = emptyList(), maxAtOnce = 1)).containsExactly(first, clashRepeat).inOrder()
+        assertThat(SeriesMatcher.newAirings(rule, guide, emptyList(), 0, busy = emptyList(), maxAtOnce = 2)).containsExactly(first, clash).inOrder()
+        // Something else already planned then counts too.
+        val busy = listOf(PlannedRecording(7, 1, "z", 9 * h, 10 * h, 0, 0, title = "Film"))
+        assertThat(SeriesMatcher.newAirings(rule, listOf(first), busy, 0, busy = busy, maxAtOnce = 1)).isEmpty()
+    }
 }
