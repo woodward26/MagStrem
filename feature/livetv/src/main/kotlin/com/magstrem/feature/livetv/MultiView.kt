@@ -545,6 +545,7 @@ private fun rememberPlayhead(controller: LivePlayerController?, listedMs: Long? 
 
 @Composable
 fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltViewModel()) {
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     val s by viewModel.state.collectAsStateWithLifecycle()
     val titles by viewModel.titles.collectAsStateWithLifecycle()
     val recentIds by viewModel.recentIds.collectAsStateWithLifecycle()
@@ -618,8 +619,8 @@ fun MultiViewScreen(onExit: () -> Unit, viewModel: MultiViewViewModel = hiltView
                                 else if (e.type != KeyEventType.KeyDown || w.item == null) false
                                 else when (e.key) {
                                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> { viewModel.togglePause(i); true }
-                                    Key.MediaFastForward -> { viewModel.seekBy(i, MultiViewTitles.SEEK_STEP_MS); true }
-                                    Key.MediaRewind -> { viewModel.seekBy(i, -MultiViewTitles.SEEK_STEP_MS); true }
+                                    Key.MediaFastForward -> { viewModel.seekBy(i, skip.longMs); true }
+                                    Key.MediaRewind -> { viewModel.seekBy(i, -skip.longMs); true }
                                     else -> false
                                 }
                             }
@@ -746,10 +747,11 @@ private const val BAR_HINT = "Up: layout, refresh, exit"
 /** How long the bar shows by itself when MultiView opens, so the viewer sees it exists. */
 private const val BAR_PEEK_MS = 6_000L
 
-/** A film or episode in the window menu: how far through it is, then −10 s, Pause / Play and +10 s. */
+/** A film or episode in the window menu: how far through it is, then the short skip back, Pause / Play and the short skip forward. */
 @Composable
 private fun TitleControls(controller: LivePlayerController?, listedMs: Long?, playFocus: FocusRequester, onSeek: (Long) -> Unit, onToggle: () -> Unit) {
     val head = rememberPlayhead(controller, listedMs)
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ProgressLine(MultiViewTitles.fraction(head.positionMs, head.durationMs), height = 5.dp)
         Row(Modifier.fillMaxWidth()) {
@@ -759,9 +761,9 @@ private fun TitleControls(controller: LivePlayerController?, listedMs: Long?, pl
         }
         // A plain row (no focus restorer): the menu opens on Pause / Play, not on the row's first button.
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MagButton("−10 s", { onSeek(-MultiViewTitles.SEEK_STEP_MS) })
+            MagButton("−" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { onSeek(-skip.shortMs) })
             MagButton(if (head.playing) "Pause" else "Play", onToggle, Modifier.focusRequester(playFocus))
-            MagButton("+10 s", { onSeek(MultiViewTitles.SEEK_STEP_MS) })
+            MagButton("+" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { onSeek(skip.shortMs) })
         }
     }
 }

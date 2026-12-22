@@ -74,4 +74,12 @@ class PlayerKeyMapTest {
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_CHANNEL_UP, overlayOpen = false, upDown = list)).isEqualTo(PlayerKeyAction.ChannelUp)
         assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_CHANNEL_UP, overlayOpen = false, upDown = reversed)).isEqualTo(PlayerKeyAction.ChannelUp)
     }
+
+    @Test fun `left, right, rewind and fast forward skip as far as the viewer chose`() {
+        val skip = com.magstrem.core.model.SkipSteps(shortSeconds = 15, longSeconds = 120)
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_LEFT, overlayOpen = false, timeshift = true, skip = skip)).isEqualTo(PlayerKeyAction.Seek(-15_000))
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_DPAD_RIGHT, overlayOpen = false, timeshift = true, skip = skip)).isEqualTo(PlayerKeyAction.Seek(15_000))
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_MEDIA_REWIND, overlayOpen = true, skip = skip)).isEqualTo(PlayerKeyAction.Seek(-120_000))
+        assertThat(PlayerKeyMap.map(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, overlayOpen = true, skip = skip)).isEqualTo(PlayerKeyAction.Seek(120_000))
+    }
 }

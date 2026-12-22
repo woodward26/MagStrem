@@ -371,9 +371,9 @@ class CatchupPlayerViewModel @Inject constructor(
 
 /**
  * Catch-up: a past (or the current) programme from the channel's archive, with its own scrubber on the
- * programme's clock: −30 s / +30 s, start over, and Watch live to go back to the channel as it airs.
+ * programme's clock: the long skip back and forward, start over, and Watch live to go back to the channel as it airs.
  *
- * Remote: Left/Right jump 10 s (held: keeps going, the jump happens when released), Rewind/Fast-forward 30 s,
+ * Remote: Left/Right jump the short skip (held: keeps going, the jump happens when released), Rewind/Fast-forward the long one,
  * OK or Play/Pause pauses, Up/Down show the controls. Back cancels a pending jump, hides the controls, then
  * leaves.
  */
@@ -382,6 +382,7 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     var controls by remember { mutableStateOf(true) }
     var lastKey by remember { mutableLongStateOf(0L) }
     var barFocused by remember { mutableStateOf(false) }
@@ -422,11 +423,11 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
                 lastKey = System.nanoTime()
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-30_000); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(30_000); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-skip.longMs); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(skip.longMs); controls = true; true }
                     // Left/Right jump while the picture is clean or the cursor is on the bar; on the buttons they move between them.
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || barFocused) { viewModel.scrub(-10_000); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || barFocused) { viewModel.scrub(10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || barFocused) { viewModel.scrub(-skip.shortMs); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || barFocused) { viewModel.scrub(skip.shortMs); controls = true; true } else false
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
                         !controls -> { controls = true; true }
                         barFocused -> { viewModel.togglePause(); true }
@@ -488,7 +489,7 @@ fun CatchupPlayerScreen(onExit: () -> Unit, onWatchLive: (Long) -> Unit, viewMod
             ArchiveHud(
                 ui = ui, clock = viewModel.clockMs, paused = player.phase == PlaybackPhase.PAUSED,
                 barFocus = barFocus, onBarFocus = { barFocused = it },
-                onBack30 = { viewModel.scrub(-30_000) }, onForward30 = { viewModel.scrub(30_000) },
+                onSkipBack = { viewModel.scrub(-skip.longMs) }, onSkipForward = { viewModel.scrub(skip.longMs) },
                 onPlayPause = viewModel::togglePause, onStartOver = viewModel::startOver,
                 onWatchLive = { ui.channelId?.let(onWatchLive) },
             )
@@ -503,12 +504,13 @@ private fun ArchiveHud(
     paused: Boolean,
     barFocus: FocusRequester,
     onBarFocus: (Boolean) -> Unit,
-    onBack30: () -> Unit,
-    onForward30: () -> Unit,
+    onSkipBack: () -> Unit,
+    onSkipForward: () -> Unit,
     onPlayPause: () -> Unit,
     onStartOver: () -> Unit,
     onWatchLive: () -> Unit,
 ) {
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     val t = ui.timeline
     // The clock is read by the labels that show it; the rest of the HUD recomposes only when these two flip.
@@ -568,11 +570,11 @@ private fun ArchiveHud(
         }
         Row(Modifier.fillMaxWidth().tvRowGroup(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { MagButton("Start over", onStartOver, icon = MagIcons.Restart) }
-            // The transport in the middle: back 30 s, play/pause, forward 30 s.
+            // The transport in the middle: back, play/pause, forward.
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                MagIconButton(MagIcons.Back10, "Back 30 seconds", onBack30)
+                MagIconButton(MagIcons.Back10, "Back " + com.magstrem.core.model.SkipSteps.spoken(skip.longSeconds), onSkipBack)
                 MagIconButton(if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onPlayPause)
-                MagIconButton(MagIcons.Forward10, "Forward 30 seconds", onForward30)
+                MagIconButton(MagIcons.Forward10, "Forward " + com.magstrem.core.model.SkipSteps.spoken(skip.longSeconds), onSkipForward)
             }
             // "Jump to live" on the far right; hidden while the picture is already at the live edge of a programme still on air.
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {

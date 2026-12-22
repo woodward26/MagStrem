@@ -26,7 +26,7 @@ sealed interface PlayerKeyAction {
  * unit-testable. While just watching: Up/Down (as the viewer set them) and CH± change channel, OK and Left open the channel list,
  * Right and Info show the controls. When something is open over the picture, D-pad and OK keys are left
  * to normal focus navigation and only "global" keys (digits, CH±, media, menu, guide) are mapped.
- * While rewound in the timeshift buffer, Left/Right seek 10 s instead.
+ * While rewound in the timeshift buffer, Left/Right seek the short skip instead (Settings: 10 s unless changed).
  */
 object PlayerKeyMap {
     fun map(
@@ -35,6 +35,7 @@ object PlayerKeyMap {
         timeshift: Boolean = false,
         okPauses: Boolean = false,
         upDown: com.magstrem.core.model.WatchingUpDown = com.magstrem.core.model.WatchingUpDown.SWITCH,
+        skip: com.magstrem.core.model.SkipSteps = com.magstrem.core.model.SkipSteps(),
     ): PlayerKeyAction? {
         digit(keyCode)?.let { return PlayerKeyAction.Digit(it) }
         when (keyCode) {
@@ -42,8 +43,8 @@ object PlayerKeyMap {
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> return PlayerKeyAction.ChannelDown
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> return PlayerKeyAction.TogglePause
             KeyEvent.KEYCODE_MENU -> return PlayerKeyAction.OpenAudio
-            KeyEvent.KEYCODE_MEDIA_REWIND -> return PlayerKeyAction.Seek(-30_000)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return PlayerKeyAction.Seek(30_000)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> return PlayerKeyAction.Seek(-skip.longMs)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return PlayerKeyAction.Seek(skip.longMs)
             KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_TV_INPUT -> return PlayerKeyAction.OpenGuide
             KeyEvent.KEYCODE_PROG_GREEN -> return PlayerKeyAction.ToggleFanView
         }
@@ -52,8 +53,8 @@ object PlayerKeyMap {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> upOrDown(keyCode == KeyEvent.KEYCODE_DPAD_UP, upDown)
             // OK pauses or plays when the viewer chose that (a number being typed still takes OK first, in the screen).
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (okPauses) PlayerKeyAction.ConfirmOrTogglePause else PlayerKeyAction.ConfirmOrOpenList
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-10_000) else PlayerKeyAction.OpenChannelList
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (timeshift) PlayerKeyAction.Seek(10_000) else PlayerKeyAction.ShowHud
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (timeshift) PlayerKeyAction.Seek(-skip.shortMs) else PlayerKeyAction.OpenChannelList
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (timeshift) PlayerKeyAction.Seek(skip.shortMs) else PlayerKeyAction.ShowHud
             KeyEvent.KEYCODE_INFO -> PlayerKeyAction.ShowHud
             else -> null
         }

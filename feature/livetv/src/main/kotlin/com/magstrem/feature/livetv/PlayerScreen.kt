@@ -172,6 +172,7 @@ fun PlayerScreen(
     val browsePage by viewModel.browsePage.collectAsStateWithLifecycle()
     val browseNow by viewModel.browseNow.collectAsStateWithLifecycle()
     val okPauses by viewModel.okPauses.collectAsStateWithLifecycle()
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     val upDown by viewModel.upDown.collectAsStateWithLifecycle()
     val listFocusNow by viewModel.listFocusNow.collectAsStateWithLifecycle()
     val listPrefs by viewModel.listPrefs.collectAsStateWithLifecycle()
@@ -384,7 +385,7 @@ fun PlayerScreen(
                 }
                 // Right closes it, except on the tabs, where it moves to the next tab.
                 if (panel == Panel.GAMES && event.key == androidx.compose.ui.input.key.Key.DirectionRight && !sideTabsFocused) { panel = Panel.NONE; return@onPreviewKeyEvent true }
-                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive, okPauses = okPauses, upDown = upDown)
+                val action = PlayerKeyMap.map(event.key.nativeKeyCode, overlayOpen = hudVisible || panel != Panel.NONE || (fanOpen && fanPanelFocused.value), timeshift = viewModel.timeshiftActive, okPauses = okPauses, upDown = upDown, skip = skip)
                     ?: return@onPreviewKeyEvent false
                 // In the channel list, CH± and Page keys page through the list instead of changing channel.
                 if (panel == Panel.CHANNELS && (action == PlayerKeyAction.ChannelUp || action == PlayerKeyAction.ChannelDown)) return@onPreviewKeyEvent false
@@ -576,7 +577,7 @@ fun PlayerScreen(
             )
         }
 
-        // ---- Zone 1: play/pause in the middle, the 30 s skips either side (Left / Right on it) ----
+        // ---- Zone 1: play/pause in the middle, the long skips either side (Left / Right on it) ----
         // Fades out after 3 s without a key while playing (it keeps focus: OK still pauses at once); any key brings it
         // back. Shown and hidden by alpha and a small slide in the graphics layer (150 ms), never by recomposing the video.
         var centerShown by remember { mutableStateOf(true) }
@@ -1460,8 +1461,8 @@ private fun RecentCard(onClick: () -> Unit, modifier: Modifier = Modifier, onLon
 }
 
 /**
- * Zone 1 of the player controls: one large play/pause button in the middle, with the 30 s skips drawn either side.
- * OK toggles; Left / Right on it skip 30 s back / forward (when the timeshift buffer allows); Down goes to the row
+ * Zone 1 of the player controls: one large play/pause button in the middle, with the long skips (30 s unless changed) drawn either side.
+ * OK toggles; Left / Right on it skip that far back / forward (when the timeshift buffer allows); Down goes to the row
  * of pills (zone 2), and Up from the pills comes back here.
  */
 @Composable
@@ -1469,8 +1470,9 @@ private fun CenterControls(
     paused: Boolean, canSkip: Boolean, focus: FocusRequester, below: FocusRequester,
     onSkip: (Long) -> Unit, onTogglePause: () -> Unit, modifier: Modifier = Modifier,
 ) {
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        SkipHint(MagIcons.Back10, "−30 s", enabled = canSkip)
+        SkipHint(MagIcons.Back10, "−" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), enabled = canSkip)
         MagIconButton(
             if (paused) MagIcons.Play else MagIcons.Pause, if (paused) "Play" else "Pause", onTogglePause,
             Modifier.focusRequester(focus)
@@ -1481,14 +1483,14 @@ private fun CenterControls(
                     if (e.key == Key.DirectionDown) return@onPreviewKeyEvent runCatching { below.requestFocus() }.getOrDefault(false)
                     if (!canSkip) return@onPreviewKeyEvent false
                     when (e.key) {
-                        Key.DirectionLeft -> { onSkip(-30_000); true }
-                        Key.DirectionRight -> { onSkip(30_000); true }
+                        Key.DirectionLeft -> { onSkip(-skip.longMs); true }
+                        Key.DirectionRight -> { onSkip(skip.longMs); true }
                         else -> false
                     }
                 },
             size = 76.dp,
         )
-        SkipHint(MagIcons.Forward10, "+30 s", enabled = canSkip)
+        SkipHint(MagIcons.Forward10, "+" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), enabled = canSkip)
     }
 }
 
