@@ -11,6 +11,8 @@ data class PlannedRecording(
     val postPaddingMs: Long,
     /** Episode tag ("S1 E5") when known, so repeats of an already scheduled episode are skipped. */
     val episode: String? = null,
+    /** The programme's title: which show it belongs to. */
+    val title: String = "",
 ) {
     val recordFrom: Long get() = startMillis - prePaddingMs
     val recordUntil: Long get() = stopMillis + postPaddingMs
@@ -80,18 +82,25 @@ object SeriesMatcher {
             normalize(p.title) == normalize(rule.title)
 
     /**
-     * Airings the rule should record, excluding ones already scheduled and repeats of an episode already
-     * scheduled (same episode tag, or same title+start when untagged).
+     * Airings the rule should record. An airing is left out when [known] (scheduled, recorded, or cancelled by the
+     * viewer) already holds the same show with the same episode tag, or the same show starting at the same time (one
+     * show on an HD and an SD channel). Another show with the same tag or start time is no reason to leave one out.
      */
-    fun newAirings(rule: SeriesRule, guide: List<GuideProgramme>, scheduled: List<PlannedRecording>, now: Long): List<GuideProgramme> {
-        val scheduledStarts = scheduled.map { it.playlistId to it.startMillis }.toSet()
-        val seenEpisodes = HashSet<String>().apply { scheduled.filter { it.playlistId == rule.playlistId }.mapNotNullTo(this) { it.episode?.lowercase() } }
+    fun newAirings(rule: SeriesRule, guide: List<GuideProgramme>, known: List<PlannedRecording>, now: Long): List<GuideProgramme> {
+        val seen = HashSet<String>()
+        for (k in known) if (k.playlistId == rule.playlistId) seen += keys(k.title, k.episode, k.startMillis)
         return guide.filter { it.startMillis > now && matches(rule, it) }
             .sortedBy { it.startMillis }
             .filter { p ->
-                if ((p.playlistId to p.startMillis) in scheduledStarts) return@filter false
-                val key = p.episode?.lowercase() ?: "${p.startMillis}"
-                seenEpisodes.add(key)
+                val keys = keys(p.title, p.episode, p.startMillis)
+                if (keys.any { it in seen }) return@filter false
+                seen.addAll(keys)
             }
+    }
+
+    /** What tells one airing's programme from another: the show with its start, and with its episode tag when it has one. */
+    private fun keys(title: String, episode: String?, start: Long): List<String> {
+        val show = normalize(title)
+        return listOfNotNull("$show@$start", episode?.trim()?.lowercase()?.ifEmpty { null }?.let { "$show#$it" })
     }
 }

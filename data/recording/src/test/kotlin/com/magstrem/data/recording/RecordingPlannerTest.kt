@@ -47,10 +47,28 @@ class RecordingPlannerTest {
             GuideProgramme(2, "a", "The News Hour", "S1 E6", 34 * h, 35 * h, true),    // other playlist
             GuideProgramme(1, "a", "News Hour Special", null, 60 * h, 61 * h, true),   // different title
         )
-        val already = listOf(PlannedRecording(9, 1, "a", 10 * h, 11 * h, 0, 0, episode = "S1 E5"))
+        val already = listOf(PlannedRecording(9, 1, "a", 10 * h, 11 * h, 0, 0, episode = "S1 E5", title = "The News Hour"))
         val due = SeriesMatcher.newAirings(rule, guide, already, now = 0)
         assertThat(due.map { it.startMillis / h }).containsExactly(34L, 58L).inOrder()
         val newOnly = SeriesMatcher.newAirings(rule.copy(newOnly = true, channelRemoteId = "a"), guide, emptyList(), 0)
         assertThat(newOnly.map { it.startMillis / h }).containsExactly(10L, 34L).inOrder()
+    }
+
+    @Test fun `another show with the same episode tag or start time does not stop a recording`() {
+        val rule = SeriesRule(1, "Harbour Lights", 1, null, newOnly = false)
+        val other = listOf(PlannedRecording(9, 1, "a", 5 * h, 6 * h, 0, 0, episode = "S1 E5", title = "Space Patrol"))
+        val sameTag = GuideProgramme(1, "b", "Harbour Lights", "S1 E5", 10 * h, 11 * h, true)
+        val sameStart = GuideProgramme(1, "b", "Harbour Lights", "S1 E6", 5 * h, 6 * h, true)
+        assertThat(SeriesMatcher.newAirings(rule, listOf(sameTag), other, now = 0)).containsExactly(sameTag)
+        assertThat(SeriesMatcher.newAirings(rule, listOf(sameStart), other, now = 0)).containsExactly(sameStart)
+    }
+
+    @Test fun `the same show on two channels at once is recorded once`() {
+        val rule = SeriesRule(1, "Harbour Lights", 1, null, newOnly = false)
+        val hd = GuideProgramme(1, "hd", "Harbour Lights", "S1 E5", 10 * h, 11 * h, true)
+        val sd = GuideProgramme(1, "sd", "Harbour Lights", null, 10 * h, 11 * h, true)
+        assertThat(SeriesMatcher.newAirings(rule, listOf(hd, sd), emptyList(), now = 0)).containsExactly(hd)
+        val picked = listOf(PlannedRecording(9, 1, "hd", 10 * h, 11 * h, 0, 0, episode = "S1 E5", title = "Harbour Lights"))
+        assertThat(SeriesMatcher.newAirings(rule, listOf(sd), picked, now = 0)).isEmpty()
     }
 }
