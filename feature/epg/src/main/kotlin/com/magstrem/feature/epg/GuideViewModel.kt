@@ -606,8 +606,12 @@ class GuideViewModel @Inject constructor(
      * player and keeps running; otherwise it stops so the two never compete for the provider's connection.
      */
     fun handOffPreview(channelId: Long) {
+        // A channel still being looked up for the window must not open there any more: it would be a second player behind
+        // full screen, taking the provider's connection and the sound (full screen then stands still, silent).
+        previewJob?.cancel()
         val p = _preview.value
-        if (p != null && _state.value.previewChannelId == channelId) {
+        // The player may still be on the channel before: the window's channel changes as soon as OK is pressed.
+        if (p != null && _state.value.previewChannelId == channelId && p.request?.channelId == channelId) {
             _handedOff.value = p
             _preview.value = null
             _state.update { it.copy(previewChannelId = null) }
@@ -617,12 +621,12 @@ class GuideViewModel @Inject constructor(
 
     /**
      * OK on [row] airing now, with "play in the guide window first" on: the channel starts in the guide's window
-     * (the viewer stays in the guide). False when it is already the one playing there (the caller then goes full
-     * screen, handing this player over) or it cannot be previewed (a locked channel: full screen asks the PIN).
+     * (the viewer stays in the guide). False when it is already the one playing or opening there (the caller then goes
+     * full screen, also on a quick double OK) or it cannot be previewed (a locked channel: full screen asks the PIN).
      */
     fun previewInWindow(row: LogicalChannel): Boolean {
         val id = row.primary.id
-        if (_state.value.previewChannelId == id && _preview.value != null) return false
+        if (_state.value.previewChannelId == id) return false
         if (_locks.value.isLocked(row.primary)) return false
         _state.update { it.copy(previewChannelId = id) }
         previewJob?.cancel()

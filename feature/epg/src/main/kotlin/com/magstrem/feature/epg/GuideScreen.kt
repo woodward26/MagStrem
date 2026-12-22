@@ -338,7 +338,11 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
     // window shown), the first OK plays it in the window and the viewer stays in the guide; OK on the channel already
     // in the window goes full screen with that player, without reconnecting.
     val okPress = remember { OkPress(scope) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     fun okAction() {
+        // The guide is still on screen while it changes to full screen. A second OK (a quick double press) must not start
+        // its window again: that player would take the sound and the connection, and full screen would stand still, silent.
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
         val row = s.rows.getOrNull(s.focusRow) ?: return
         val slot = viewModel.focusedSlot()
         val now = System.currentTimeMillis()
