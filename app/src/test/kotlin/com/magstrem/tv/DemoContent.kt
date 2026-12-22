@@ -403,6 +403,10 @@ object DemoContent {
 
     /** When set, the first answer to TMDB's page for Sintel waits for this to open; later ones come at once. */
     @Volatile var holdFirstDetails: java.util.concurrent.CountDownLatch? = null
+
+    /** When set, the add-on's links answer with a real film: 4K HEVC in 10 bits, Dolby Digital+ 5.1, five chapters (made with ffmpeg). */
+    @Volatile var playFilm = false
+    private val film: ByteArray by lazy { DemoContent::class.java.getResource("/film/night-train.mkv")!!.readBytes() }
     private val liveStream: ByteArray by lazy {
         val clip = DemoContent::class.java.getResource("/ts/gop1s.ts")!!.readBytes()
         ByteArray(clip.size * 30).also { b -> repeat(30) { i -> clip.copyInto(b, i * clip.size) } }
@@ -466,6 +470,7 @@ object DemoContent {
                 path.startsWith("/links/catalog/movie/links") ->
                     ok("""{"metas":[{"id":"tt7000002","type":"movie","name":"Night Train","releaseInfo":"1959"},{"id":"tt7000001","type":"movie","name":"Night Train","releaseInfo":"2021"}]}""")
                 path == "/links/stream/movie/tt7000001.json" -> ok(linksStreams(baseUrl()))
+                playFilm && path.startsWith("/film/links-") -> MockResponse.Builder().code(200).addHeader("Content-Type", "video/x-matroska").body(Buffer().write(film)).build()
                 // The links and the provider's copy answer slowly (they stay loading), so the window can be looked at.
                 path == "/film/links-1080.mp4" || path == "/film/links-4k.mp4" || path == "/movie/demo/demo/501.mkv" ->
                     MockResponse.Builder().code(200).addHeader("Content-Type", "video/mp4")

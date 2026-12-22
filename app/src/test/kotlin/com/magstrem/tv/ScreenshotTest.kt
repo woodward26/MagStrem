@@ -135,7 +135,7 @@ class ScreenshotTest {
         // The title page hero test turns add-on links first on; settings outlive the test, so a failure there must not
         // leave it on for the next tests.
         if (DemoContent.sintelImdb) runCatching { runBlocking { settings.setVodLinks(com.magstrem.core.model.VodLinks.PROVIDER_FIRST) } }
-        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.promo = false; DemoContent.sintelImdb = false; DemoContent.holdFirstDetails = null; server.close()
+        DemoContent.serveLive = false; DemoContent.stallLive = false; DemoContent.playFilm = false; DemoContent.promo = false; DemoContent.sintelImdb = false; DemoContent.holdFirstDetails = null; server.close()
     }
 
     /** From the guide's grid to its groups: Back (back to now first when the cursor is away from it), only while the grid has focus. */
@@ -3449,6 +3449,98 @@ class ScreenshotTest {
         press(Key.DirectionDown, rail.indexOf(section))
         press(Key.DirectionCenter)
         Thread.sleep(400); compose.waitForIdle()
+    }
+
+    /** Runs [body] on a machine whose decoders take every common format, as a TV's do (the test machine has none). */
+    private fun withDecoders(body: () -> Unit) = androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+        .apply(object : org.junit.runners.model.Statement() { override fun evaluate() = body() }, org.junit.runner.Description.EMPTY).evaluate()
+
+    @Test fun `film player - badges, chapters and round buttons over the picture, all reached with the remote`() = withDecoders {
+        DemoContent.playFilm = true
+        seed()
+        waitFor("Live now", 20_000)
+        offMain {
+            playlists.addXtream("Demo provider", server.url("/").toString(), "demo", "demo")
+            mediaSources.ensureXtreamSources()
+            mediaSources.addAddon(server.url("/links/manifest.json").toString())
+        }
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val film = androidx.compose.ui.test.hasContentDescription("Night Train", substring = true) and androidx.compose.ui.test.hasClickAction()
+        open("Movies")
+        compose.waitUntil(30_000) {
+            val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())
+            lists.fetchSemanticsNodes().indices.any { i -> runCatching { lists[i].performScrollToNode(film) }.isSuccess } ||
+                compose.onAllNodes(film).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(film).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor("Sources", 20_000)
+        compose.waitUntil(30_000) { shown("Night Train 1080p WEB-DL") }
+        compose.onAllNodesWithText("Night Train 1080p WEB-DL", substring = true).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        // The test film runs ten minutes and the title is listed at ninety-five: the player asks first.
+        waitFor("This may be the wrong file", 30_000)
+        press(Key.DirectionCenter)
+
+        // OK brings the controls. What the badges say comes from the file (its name says 1080p; the picture is 4K).
+        fun wake() { if (compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Chapters")).fetchSemanticsNodes().isEmpty()) press(Key.DirectionCenter) }
+        runCatching { compose.waitUntil(15_000) { wake(); shown("10bit") } }.onFailure { shot("zz-film-player-failed"); throw it }
+        for (badge in listOf("4K", "WEB-DL", "SDR", "10bit", "HEVC", "Dolby Digital+", "5.1")) {
+            assertWithMessage("badge $badge").that(compose.onAllNodesWithText(badge).fetchSemanticsNodes()).hasSize(1)
+        }
+        assertThat(shown("Scene 1")).isTrue()
+        shot("70-film-player")
+
+        // The row, from the first button to the last; each says what it does while it has the cursor.
+        fun at(label: String) = focused().contains("|$label")
+        fun walk(vararg labels: String) { for (l in labels) { check(at(l)) { "expected $l, got ${focused()}" }; assertWithMessage("$l is written out").that(shown(l)).isTrue(); press(Key.DirectionRight) } }
+        // Paused, so that the controls do not hide by themselves.
+        compose.waitUntil(5_000) { at("Pause") }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { at("Play") }
+        press(Key.DirectionRight)
+        walk("Back 10 s", "Ahead 30 s", "Subtitles", "Audio", "Chapters", "MultiView", "More")
+        check(at("More")) { "Right stops at the end of the row, got ${focused()}" }
+
+        // Chapters: the list opens on the one playing, OK jumps, and the cursor is back on the button it came from.
+        press(Key.DirectionLeft, 2)
+        press(Key.DirectionCenter)
+        waitFor("Between stations", 5_000)
+        assertThat(shown("Chapter 5")).isTrue()
+        shot("70b-film-player-chapters")
+        compose.waitUntil(5_000) { focused().contains("Scene 1") }
+        press(Key.DirectionDown, 3)
+        check(focused().contains("Daylight")) { "three down from the first chapter, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(10_000) { !shown("Between stations") && shown("Daylight") && shown("5:3") }
+        runCatching { compose.waitUntil(5_000) { at("Chapters") } }.onFailure { throw AssertionError("the cursor should be back on Chapters, it is on ${focused()}", it) }
+
+        // More: everything else, in words with its present value. OK changes it in place; Back returns to the button.
+        press(Key.DirectionRight, 2)
+        press(Key.DirectionCenter)
+        waitFor("Start over", 5_000)
+        for (row in listOf("Speed", "Volume boost", "Picture", "Audio sync", "Decoder")) assertWithMessage(row).that(shown(row)).isTrue()
+        compose.waitUntil(5_000) { focused().contains("Start over") }
+        press(Key.DirectionDown)
+        check(focused().contains("Speed") && focused().contains("1×")) { focused() }
+        press(Key.DirectionCenter)
+        compose.waitUntil(5_000) { focused().contains("Speed") && focused().contains("1.25×") }
+        shot("70c-film-player-more")
+        press(Key.Back)
+        compose.waitUntil(5_000) { !shown("Start over") && at("More") }
+
+        // Every theme: the badges and the times read against the picture, the button under the cursor stands out.
+        for (id in listOf("lumen", "midnight_blue", "classic_teal", "oled_black", "amber_warmth", "matrix_green")) {
+            setThemeWhileRunning(id)
+            Thread.sleep(400); compose.waitForIdle()
+            compose.waitUntil(10_000) { wake(); shown("10bit") }
+            for (badge in listOf("4K", "10bit", "Dolby Digital+")) {
+                val image = compose.onAllNodesWithText(badge).onFirst().captureToImage().asAndroidBitmap()
+                assertWithMessage("$id: $badge should read against the picture").that(textContrast(image)).isGreaterThan(0.4f)
+            }
+            if (id != "lumen") shot("70-film-player-$id")
+        }
+        setThemeWhileRunning("lumen")
+        press(Key.Back)
+        compose.waitUntil(5_000) { !shown("10bit") }
     }
 
     @Test fun `title page sources - an IPTV film with no IMDb id gets add-on links found by title and year, plain torrents point to the add-on's debrid settings`() {
