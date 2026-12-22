@@ -31,6 +31,10 @@ only, our own code).
 - Match centre: no empty Match facts box when two or more channels leave no room for it.
 - Release build: CI now stops when the release APK would lack the generated code of a view model (`scripts/verify-hilt.sh`).
   The tests run on the debug variant and would not notice. The 0.100.0 APK was checked by hand: all 49 are in it.
+- **Generated code no longer goes missing.** That check stopped the first 0.101.0 build (run 146): the Movies screens had
+  lost theirs, and the app would have closed there. Cause: a fault in the code generator, KSP 2.3.13, when it works on
+  several modules at once (google/ksp#3286). Generating all feature modules together five times lost code in 5 of 5 runs
+  here; with KSP 2.3.15, which has the fix, in 0 of 5. Nothing was published from that build.
 
 Limits: which addresses turned out to be playlists is kept in memory only, so after a restart the first tune makes one
 extra request. A film with neither a year nor a length on one side is not merged.
