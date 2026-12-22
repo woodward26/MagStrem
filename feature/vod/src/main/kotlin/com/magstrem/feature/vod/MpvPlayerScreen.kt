@@ -8,19 +8,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,14 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -52,17 +47,17 @@ import com.magstrem.core.designsystem.GlassPanel
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
-import com.magstrem.core.designsystem.OutlineBadge
-import com.magstrem.core.designsystem.ProgressLine
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.model.SkipSteps
+import com.magstrem.core.model.metaLine
 import com.magstrem.core.designsystem.requestWhenReady
-import com.magstrem.core.designsystem.tvRow
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.mpv.MpvTrack
 import com.magstrem.core.mpv.MpvVideo
 import com.magstrem.core.playback.PlaybackSpeeds
 import com.magstrem.core.player.DisplayModeEffect
 
-private enum class MpvPanel { NONE, AUDIO, SUBTITLES, TIMING }
+private enum class MpvPanel { NONE, AUDIO, SUBTITLES, TIMING, CHAPTERS, MORE }
 
 /**
  * Films and episodes played by mpv. Remote: OK shows the controls (and pauses/plays from them), Left/Right
@@ -78,6 +73,8 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
     var controls by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(MpvPanel.NONE) }
     var lastKey by remember { mutableLongStateOf(0L) }
+    // The button the cursor goes back to when its panel closes; Play whenever the controls come up anew.
+    var returnTo by remember { mutableStateOf("play") }
     val rootFocus = remember { FocusRequester() }
     val controlsFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -89,6 +86,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
         if (controls && panel == MpvPanel.NONE && !st.paused && !failed) { kotlinx.coroutines.delay(5_000); controls = false }
     }
     LaunchedEffect(controls, panel, failed) {
+        if (!controls) returnTo = "play"
         when {
             failed -> errorFocus.requestWhenReady()
             panel != MpvPanel.NONE -> panelFocus.requestWhenReady()
@@ -113,6 +111,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
         when {
             failed -> onExit()
             ui.nextCountdown != null -> viewModel.cancelAutoplay()
+            panel == MpvPanel.TIMING -> panel = MpvPanel.MORE
             panel != MpvPanel.NONE -> panel = MpvPanel.NONE
             controls -> controls = false
             else -> onExit()
@@ -158,45 +157,22 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
         }
 
         AnimatedVisibility(controls && !failed, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
-            val item = ui.item
-            val duration = st.durationMs ?: item?.runtimeMs ?: 0
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f)))).padding(horizontal = 56.dp, vertical = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item?.let {
-                    if (it.seriesTitle != null) Text(it.seriesTitle!!, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-                    Text(it.displayTitle, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlineBadge("mpv", color = MagColors.Sky, large = true)
-                    st.videoSummary?.let { OutlineBadge(it, large = true) }
-                    st.audioSummary?.let { OutlineBadge(it, large = true) }
-                }
-                ui.scrubTargetMs?.let { Text("→ ${formatTime(it)}", style = MaterialTheme.typography.titleMedium, color = MagColors.Sky) }
-                ProgressLine(if (duration > 0) ((ui.scrubTargetMs ?: st.positionMs).toFloat() / duration) else 0f)
-                Row(Modifier.fillMaxWidth()) {
-                    Text(formatTime(st.positionMs), style = MaterialTheme.typography.labelLarge)
-                    Box(Modifier.weight(1f))
-                    Text(if (duration > 0) "-" + formatTime((duration - st.positionMs).coerceAtLeast(0)) else "", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
-                }
-                Row(Modifier.tvRow().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MagButton(if (st.paused) "Play" else "Pause", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
-                    MagButton("−" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { viewModel.seekBy(-skip.shortMs) })
-                    MagButton("+" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), { viewModel.seekBy(skip.longMs) })
-                    MagButton("Start over", { viewModel.restart() })
-                    MagButton("Audio (${st.audioTracks.size})", { panel = MpvPanel.AUDIO }, enabled = st.audioTracks.size > 1)
-                    MagButton("Subtitles (${st.subtitleTracks.size})", { panel = MpvPanel.SUBTITLES }, enabled = st.subtitleTracks.isNotEmpty() && viewModel.enhanced)
-                    MagButton("Timing", { panel = MpvPanel.TIMING })
-                    MagButton("Speed ${PlaybackSpeeds.label(st.speed.toFloat())}", { viewModel.cycleSpeed() })
-                    if (viewModel.enhanced) {
-                        MagButton(if (ui.settings.deband) "Deband on" else "Deband off", { viewModel.toggleDeband() })
-                        MagButton("Scaling: ${ui.settings.scaling.label}", { viewModel.cycleScaling() })
-                    }
-                    MagButton("Standard player", onUseStandard)
-                    if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
-                }
-            }
+            fun open(p: MpvPanel, from: String): () -> Unit = { returnTo = from; panel = p }
+            FilmOverlay(
+                ui.item, st.facts.badges(ui.release), st.chapters, st.positionMs, st.durationMs ?: ui.item?.runtimeMs ?: 0,
+                listOfNotNull(
+                    FilmButton("play", if (st.paused) MagIcons.Play else MagIcons.Pause, if (st.paused) "Play" else "Pause") { viewModel.togglePause() },
+                    FilmButton("back", MagIcons.Back10, "Back " + SkipSteps.label(skip.shortSeconds)) { viewModel.seekBy(-skip.shortMs) },
+                    FilmButton("ahead", MagIcons.Forward10, "Ahead " + SkipSteps.label(skip.longSeconds)) { viewModel.seekBy(skip.longMs) },
+                    ui.next?.let { FilmButton("next", MagIcons.Next, "Next episode") { viewModel.playNext() } },
+                    if (st.subtitleTracks.isEmpty() || !viewModel.enhanced) null
+                    else FilmButton("subtitles", MagIcons.Subtitles, "Subtitles (${st.subtitleTracks.size})", open(MpvPanel.SUBTITLES, "subtitles")),
+                    if (st.audioTracks.isEmpty()) null else FilmButton("audio", MagIcons.Speaker, audioLabel(st.audioTracks.size), open(MpvPanel.AUDIO, "audio")),
+                    if (st.chapters.isEmpty()) null else FilmButton("chapters", MagIcons.Channels, "Chapters", open(MpvPanel.CHAPTERS, "chapters")),
+                    FilmButton("more", MagIcons.ChevronRight, "More", open(MpvPanel.MORE, "more")),
+                ),
+                returnTo, controlsFocus, scrubTargetMs = ui.scrubTargetMs,
+            )
         }
 
         when (panel) {
@@ -224,6 +200,19 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
                     }
                 }
             }
+            MpvPanel.CHAPTERS -> ChaptersPanel(st.chapters, st.positionMs, panelFocus, Modifier.align(Alignment.CenterEnd)) { viewModel.seekTo(it.startMs); panel = MpvPanel.NONE }
+            MpvPanel.MORE -> MorePanel(
+                listOf("Playing with mpv", st.hardware?.let { if (it) "decoded by the TV" else "decoded in software" }).metaLine(),
+                listOfNotNull(
+                    FilmOption("Start over", null) { viewModel.restart(); panel = MpvPanel.NONE },
+                    FilmOption("Speed", PlaybackSpeeds.label(st.speed.toFloat())) { viewModel.cycleSpeed() },
+                    FilmOption("Timing", null) { panel = MpvPanel.TIMING },
+                    if (viewModel.enhanced) FilmOption("Deband", if (ui.settings.deband) "On" else "Off") { viewModel.toggleDeband() } else null,
+                    if (viewModel.enhanced) FilmOption("Scaling", ui.settings.scaling.label) { viewModel.cycleScaling() } else null,
+                    FilmOption("Play with the standard player", null, onUseStandard),
+                ),
+                panelFocus, Modifier.align(Alignment.CenterEnd),
+            )
             MpvPanel.NONE -> Unit
         }
 

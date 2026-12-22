@@ -1,7 +1,5 @@
 package com.magstrem.feature.vod
 
-import androidx.compose.foundation.horizontalScroll
-import com.magstrem.core.designsystem.tvRow
 import com.magstrem.core.designsystem.tvRowGroup
 import com.magstrem.core.designsystem.requestWhenReady
 import android.view.KeyEvent
@@ -18,19 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -41,14 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -63,7 +52,8 @@ import com.magstrem.core.designsystem.GlassPanel
 import com.magstrem.core.designsystem.LoadingSpinner
 import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
-import com.magstrem.core.designsystem.ProgressLine
+import com.magstrem.core.designsystem.MagIcons
+import com.magstrem.core.model.SkipSteps
 import com.magstrem.core.player.PlaybackPhase
 import com.magstrem.core.player.DisplayModeEffect
 import com.magstrem.core.player.PlayerVideoSurface
@@ -107,7 +97,7 @@ fun NavGraphBuilder.vodPlayerScreen(onExit: () -> Unit, onSwitch: (VodPlayerRout
     }
 }
 
-private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC, FIND }
+private enum class VodPanel { NONE, AUDIO, SUBTITLES, TIMING, SYNC, FIND, CHAPTERS, MORE }
 
 fun formatTime(ms: Long): String {
     val s = ms / 1000
@@ -129,6 +119,8 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
     var controls by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(VodPanel.NONE) }
     var lastKey by remember { mutableLongStateOf(0L) }
+    // The button the cursor goes back to when its panel closes; Play whenever the controls come up anew.
+    var returnTo by remember { mutableStateOf("play") }
     val rootFocus = remember { FocusRequester() }
     val controlsFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -144,6 +136,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
         if (controls && panel == VodPanel.NONE && player.phase == PlaybackPhase.PLAYING) { kotlinx.coroutines.delay(5_000); controls = false }
     }
     LaunchedEffect(controls, panel, asking) {
+        if (!controls) returnTo = "play"
         if (asking) { controls = false; panel = VodPanel.NONE; mismatchFocus.requestWhenReady(); return@LaunchedEffect }
         runCatching { when { panel != VodPanel.NONE -> panelFocus.requestFocus(); controls -> controlsFocus.requestFocus(); else -> rootFocus.requestFocus() } }
     }
@@ -167,6 +160,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
             asking -> onExit()
             ui.nextCountdown != null -> viewModel.cancelAutoplay()
             panel == VodPanel.FIND || panel == VodPanel.TIMING -> panel = VodPanel.SUBTITLES
+            panel == VodPanel.SYNC -> panel = VodPanel.MORE
             panel != VodPanel.NONE -> panel = VodPanel.NONE
             controls -> controls = false
             else -> onExit()
@@ -247,62 +241,50 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
 
         AnimatedVisibility(controls && !asking, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             val item = ui.item
-            val duration = ui.durationMs ?: item?.runtimeMs ?: 0
-            Column(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, MagColors.scrim(0.9f)))).padding(horizontal = 56.dp, vertical = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                ui.channelLine?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MagColors.Sky) }
-                item?.let {
-                    if (it.seriesTitle != null) Text(it.seriesTitle!!, style = MaterialTheme.typography.titleMedium, color = MagColors.TextSecondary)
-                    Text(it.displayTitle, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                ui.scrubTargetMs?.let { target ->
-                    val fraction = if (duration > 0) (target.toFloat() / duration).coerceIn(0f, 1f) else 0f
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val x = (maxWidth - 240.dp) * fraction
-                        Column(Modifier.offset(x = x).width(240.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ui.preview?.let { bmp ->
-                                Image(bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.width(240.dp).height(135.dp).clip(RoundedCornerShape(3.dp)))
-                            }
-                            Text(formatTime(target), style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                }
-                ProgressLine(if (duration > 0) ((ui.scrubTargetMs ?: ui.positionMs).toFloat() / duration) else 0f)
-                Row(Modifier.fillMaxWidth()) {
-                    Text(formatTime(ui.positionMs), style = MaterialTheme.typography.labelLarge)
-                    Box(Modifier.weight(1f))
-                    Text(if (duration > 0) "-" + formatTime((duration - ui.positionMs).coerceAtLeast(0)) else "", style = MaterialTheme.typography.labelLarge, color = MagColors.TextSecondary)
-                }
-                Row(Modifier.tvRow().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MagButton(if (player.phase == PlaybackPhase.PLAYING) "Pause" else "Play", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
-                    MagButton("−" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { viewModel.seekBy(-skip.shortMs) })
-                    MagButton("+" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), { viewModel.seekBy(skip.longMs) })
-                    MagButton("Start over", { viewModel.restart() })
-                    MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
+            fun open(p: VodPanel, from: String): () -> Unit = { returnTo = from; panel = p }
+            val playing = player.phase == PlaybackPhase.PLAYING
+            FilmOverlay(
+                item, player.filmFacts().badges(ui.release), player.chapters, ui.positionMs, ui.durationMs ?: item?.runtimeMs ?: 0,
+                listOfNotNull(
+                    FilmButton("play", if (playing) MagIcons.Pause else MagIcons.Play, if (playing) "Pause" else "Play") { viewModel.togglePause() },
+                    FilmButton("back", MagIcons.Back10, "Back " + SkipSteps.label(skip.shortSeconds)) { viewModel.seekBy(-skip.shortMs) },
+                    FilmButton("ahead", MagIcons.Forward10, "Ahead " + SkipSteps.label(skip.longSeconds)) { viewModel.seekBy(skip.longMs) },
+                    ui.next?.let { FilmButton("next", MagIcons.Next, "Next episode") { viewModel.playNext() } },
                     // Tracks, finding more, timing and AI captions all live behind one button.
-                    MagButton(subtitlesLabel(player.textTracks.size, player.subtitlesEnabled, captionsOn), { panel = VodPanel.SUBTITLES })
-                    MagButton("Speed ${PlaybackSpeeds.label(player.speed)}", { viewModel.cycleSpeed() })
-                    MagButton(if (player.volumeBoostDb == 0) "Boost off" else "Boost +${player.volumeBoostDb} dB", { viewModel.cycleBoost() })
-                    MagButton("Picture: ${ui.pictureMode.label}", { viewModel.cyclePictureMode() })
-                    MagButton(if (player.audioDelayMs == 0) "Audio sync" else "Sync ${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms", { panel = VodPanel.SYNC })
-                    MagButton("Decoder: ${player.videoDecoder.label}", { viewModel.cycleVideoDecoder() })
-                    if (ui.next != null) MagButton("Next episode", { viewModel.playNext() })
+                    FilmButton("subtitles", MagIcons.Subtitles, subtitlesLabel(player.textTracks.size, player.subtitlesEnabled, captionsOn), open(VodPanel.SUBTITLES, "subtitles")),
+                    if (player.audioTracks.isEmpty()) null else FilmButton("audio", MagIcons.Speaker, audioLabel(player.audioTracks.size), open(VodPanel.AUDIO, "audio")),
+                    if (player.chapters.isEmpty()) null else FilmButton("chapters", MagIcons.Channels, "Chapters", open(VodPanel.CHAPTERS, "chapters")),
                     // Beside other windows (live channels, more films), from where it is now.
-                    val item = ui.item
-                    if (onMultiView != null && item != null && item.isPlayable) MagButton("MultiView", { onMultiView(item.key.encode(), controller?.positionMs ?: ui.positionMs) }, icon = com.magstrem.core.designsystem.MagIcons.MultiView)
-                }
-                com.magstrem.core.designsystem.StreamBadges(
-                    player.video?.badges.orEmpty(), player.audioSummary, player.audioOutput,
-                    audio = com.magstrem.core.player.AudioBadges.of(player.audioTracks),
-                )
+                    if (onMultiView == null || item == null || !item.isPlayable) null
+                    else FilmButton("multiview", MagIcons.MultiView, "MultiView") { onMultiView(item.key.encode(), controller?.positionMs ?: ui.positionMs) },
+                    FilmButton("more", MagIcons.ChevronRight, "More", open(VodPanel.MORE, "more")),
+                ),
+                returnTo, controlsFocus, channelLine = ui.channelLine, scrubTargetMs = ui.scrubTargetMs, preview = ui.preview?.asImageBitmap(),
+            ) {
+                // Skip intro / recap / credits: a button above the bar, one Up from the row.
+                ui.activeSkip?.takeIf { panel == VodPanel.NONE && ui.nextCountdown == null }?.let { MagButton(it.kind.label, { viewModel.skipSegment() }) }
             }
         }
 
         if (panel == VodPanel.SYNC) {
             com.magstrem.core.designsystem.AudioSyncPanel(
                 player.audioDelayMs, player.audioSummary, panelFocus, viewModel::adjustAudioDelay, Modifier.align(Alignment.CenterEnd),
+            )
+        } else if (panel == VodPanel.CHAPTERS) {
+            ChaptersPanel(player.chapters, ui.positionMs, panelFocus, Modifier.align(Alignment.CenterEnd)) { viewModel.seekTo(it.startMs); panel = VodPanel.NONE }
+        } else if (panel == VodPanel.MORE) {
+            MorePanel(
+                // How it is playing: frame rate, the language heard, and how the sound leaves the box.
+                (listOf(player.video?.frameRate?.takeIf { it > 0 }?.let { "${Math.round(it)} fps" }) + com.magstrem.core.player.AudioBadges.of(player.audioTracks) + player.audioOutput).metaLine(),
+                listOf(
+                    FilmOption("Start over", null) { viewModel.restart(); panel = VodPanel.NONE },
+                    FilmOption("Speed", PlaybackSpeeds.label(player.speed)) { viewModel.cycleSpeed() },
+                    FilmOption("Volume boost", if (player.volumeBoostDb == 0) "Off" else "+${player.volumeBoostDb} dB") { viewModel.cycleBoost() },
+                    FilmOption("Picture", ui.pictureMode.label) { viewModel.cyclePictureMode() },
+                    FilmOption("Audio sync", if (player.audioDelayMs == 0) "In time" else "${if (player.audioDelayMs > 0) "+" else "−"}${kotlin.math.abs(player.audioDelayMs)} ms") { panel = VodPanel.SYNC },
+                    FilmOption("Decoder", player.videoDecoder.label) { viewModel.cycleVideoDecoder() },
+                ),
+                panelFocus, Modifier.align(Alignment.CenterEnd),
             )
         } else if (panel == VodPanel.FIND) {
             val search by viewModel.subtitleSearch.collectAsStateWithLifecycle()
@@ -355,13 +337,10 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
             GlassPanel(Modifier.align(Alignment.TopCenter).padding(32.dp).width(720.dp)) { Text(msg, style = MaterialTheme.typography.bodyLarge) }
         }
 
-        // Skip intro / recap / credits, bottom right, while the playhead is in one (OK skips; with the controls up it
-        // is a button among them).
-        ui.activeSkip?.takeIf { panel == VodPanel.NONE && ui.nextCountdown == null }?.let { seg ->
-            com.magstrem.core.designsystem.MagButton(
-                if (controls) seg.kind.label else "${seg.kind.label} (OK)", { viewModel.skipSegment() },
-                Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controls) 200.dp else 72.dp),
-            )
+        // Skip intro / recap / credits, bottom right, while the playhead is in one: OK skips. With the controls up it is a
+        // button among them (see the overlay).
+        ui.activeSkip?.takeIf { !controls && panel == VodPanel.NONE && ui.nextCountdown == null }?.let { seg ->
+            MagButton("${seg.kind.label} (OK)", { viewModel.skipSegment() }, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 72.dp))
         }
 
         ui.nextCountdown?.let { s ->
@@ -435,6 +414,9 @@ internal fun subtitlesLabel(tracks: Int, enabled: Boolean, captionsOn: Boolean):
         tracks > 0 -> " ($tracks)"
         else -> ""
     }
+
+/** The Audio button's label: how many tracks there are, when there is a choice. */
+internal fun audioLabel(tracks: Int): String = if (tracks > 1) "Audio ($tracks)" else "Audio"
 
 /**
  * Everything about subtitles in one panel: Off and the title's tracks (OK picks one and closes), then Find subtitles,

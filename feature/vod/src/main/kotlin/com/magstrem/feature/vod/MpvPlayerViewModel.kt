@@ -53,6 +53,8 @@ data class MpvUiState(
     val next: MediaItem? = null,
     val nextCountdown: Int? = null,
     val scrubTargetMs: Long? = null,
+    /** What the file was made from ("WEB-DL"), when its name says so. */
+    val release: String? = null,
     val settings: MpvSettings = MpvSettings(),
     val afr: com.magstrem.core.model.FrameRatePrefs = com.magstrem.core.model.FrameRatePrefs(),
 )
@@ -151,7 +153,7 @@ class MpvPlayerViewModel @Inject constructor(
         scrobble = weTrakr.session(item, show)
         sessionStart = System.currentTimeMillis()
         started = false
-        _ui.update { it.copy(item = item, error = null, next = null, nextCountdown = null) }
+        _ui.update { it.copy(item = item, error = null, next = null, nextCountdown = null, release = null) }
         val chosen = pendingSource?.also { pendingSource = null }
         val request = runCatching { chosen?.let { resolver.request(it, item, fromStart) } ?: library.playback(item, fromStart) }.getOrElse { e ->
             _ui.update { it.copy(error = e.message ?: "Cannot open this item") }
@@ -161,6 +163,7 @@ class MpvPlayerViewModel @Inject constructor(
             _ui.update { it.copy(error = "mpv can't open this source (network share or protected stream).", offerStandard = true) }
             return
         }
+        _ui.update { it.copy(release = request.release ?: com.magstrem.core.playback.ReleaseName.of(null, request.url)) }
         _player.value?.play(request)
         if (item.type == MediaType.EPISODE) viewModelScope.launch { _ui.update { it.copy(next = nextEpisode(item)) } }
     }
@@ -227,6 +230,7 @@ class MpvPlayerViewModel @Inject constructor(
 
     fun togglePause() = _player.value?.togglePause()
     fun seekBy(ms: Long) = _player.value?.seekBy(ms)
+    fun seekTo(ms: Long) = _player.value?.seekTo(ms)
     fun restart() = _player.value?.seekTo(0)
     fun selectAudio(id: Int) = _player.value?.selectAudio(id)
     fun selectSubtitle(id: Int?) = _player.value?.selectSubtitle(id)

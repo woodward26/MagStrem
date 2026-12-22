@@ -71,6 +71,8 @@ data class VodUiState(
     /** Intro / recap / credits of this title (TheIntroDB), and the one the playhead is in now. */
     val skips: List<com.magstrem.data.metadata.SkipSegment> = emptyList(),
     val activeSkip: com.magstrem.data.metadata.SkipSegment? = null,
+    /** What the file was made from ("WEB-DL"), when its name says so. */
+    val release: String? = null,
 )
 
 /**
@@ -286,6 +288,7 @@ class VodPlayerViewModel @Inject constructor(
             it.copy(
                 externalSubtitles = request.subtitles.any { s -> !s.embeddedCopy },
                 canAutoSync = request.subtitles.any { s -> s.embeddedCopy } && request.subtitles.any { s -> !s.embeddedCopy },
+                release = request.release ?: com.magstrem.core.playback.ReleaseName.of(null, request.url),
             )
         }
         _controller.value?.play(request)
