@@ -87,6 +87,10 @@ class DetailsViewModel @Inject constructor(
     private val _state = MutableStateFlow(DetailsUiState())
     val state: StateFlow<DetailsUiState> = _state.asStateFlow()
 
+    /** Reads of this title so far, and the newest one shown: an earlier one that arrives late must not undo it. */
+    private var reads = 0
+    private var shownRead = 0
+
     private var sourcesJob: kotlinx.coroutines.Job? = null
     private var drawerJob: kotlinx.coroutines.Job? = null
 
@@ -139,13 +143,17 @@ class DetailsViewModel @Inject constructor(
     /** Called on (re)entry so progress from a playback session shows immediately. */
     fun reload() {
         val k = key ?: run { _state.update { it.copy(error = "Unknown item") }; return }
+        val read = ++reads
         viewModelScope.launch {
             val item = runCatching { library.item(k) }.getOrElse { e -> _state.update { it.copy(error = e.message ?: "Unavailable") }; return@launch }
+            if (read < shownRead) return@launch
+            shownRead = read
             _state.update { it.copy(item = item, error = null, debridSet = resolver.debridService() != null) }
             launch {
                 metadata.refreshKeyState()
                 val details = metadata.details(item)
-                _state.update { it.copy(details = details) }
+                // The details carry the item as it was when this read began, with where it was watched to.
+                if (read == shownRead) _state.update { it.copy(details = details) }
                 // Trailers: the source's own files and the metadata provider's YouTube ones.
                 if (_state.value.trailers.isEmpty()) launch {
                     val found = runCatching { library.trailers(item, details.trailers) }.getOrDefault(details.trailers)
