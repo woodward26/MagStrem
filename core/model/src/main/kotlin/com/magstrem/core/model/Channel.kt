@@ -118,6 +118,8 @@ data class PlaybackRequest(
     val archive: Boolean = false,
     /** The viewer marked this channel "low latency": stay closer to the live edge than the buffer profile would. */
     val lowLatency: Boolean = false,
+    /** A live channel that should show a picture (not radio): one that starts with only sound is opened again once. */
+    val expectsPicture: Boolean = false,
 ) {
     override fun toString(): String = "PlaybackRequest(channelId=$channelId, url=<redacted>, headers=${headers.keys}, drm=${drm?.scheme})"
 }

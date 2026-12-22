@@ -7,6 +7,7 @@ import com.magstrem.core.database.ChannelEntity
 import com.magstrem.core.database.PlaylistDao
 import com.magstrem.core.datastore.SecretStore
 import com.magstrem.core.matching.LogicalChannels
+import com.magstrem.core.matching.RadioChannels
 import com.magstrem.core.model.Channel
 import com.magstrem.core.model.ChannelCategory
 import com.magstrem.core.model.LogicalChannel
@@ -40,6 +41,7 @@ class ChannelRepository @Inject constructor(
     private val parental: ParentalLocks? = null,
     /** Backup server addresses and the server in use per playlist. */
     private val servers: PlaylistServers = PlaylistServers(secrets),
+    private val failed: FailedVersions = FailedVersions(),
 ) {
     private val headerJson = MapSerializer(String.serializer(), String.serializer())
     private val profile = profiles.activeProfileId
@@ -66,7 +68,7 @@ class ChannelRepository @Inject constructor(
     fun observeLogical(playlistId: Long, categoryId: Long?, grouped: Boolean, hideOffline: Boolean = false): Flow<List<LogicalChannel>> =
         observeChannels(playlistId, categoryId).map { all ->
             val list = if (hideOffline) all.filterNot { it.health?.offline == true } else all
-            if (grouped) LogicalChannels.group(list) else list.map { LogicalChannel(it, listOf(it)) }
+            if (grouped) LogicalChannels.group(list, failed.recent()) else list.map { LogicalChannel(it, listOf(it)) }
         }.offMain()
 
     /**
@@ -102,10 +104,10 @@ class ChannelRepository @Inject constructor(
         withContext(io) { channelDao.channelsOf(playlistId, profiles.activeId()).map { it.toModel() } }
 
     /** Zap list collapsed to logical channels (one entry per variant group). */
-    suspend fun logicalZapList(playlistId: Long): List<LogicalChannel> = withContext(io) { LogicalChannels.group(zapList(playlistId)) }
+    suspend fun logicalZapList(playlistId: Long): List<LogicalChannel> = withContext(io) { LogicalChannels.group(zapList(playlistId), failed.recent()) }
 
     suspend fun variants(channel: Channel): List<Channel> = withContext(io) {
-        channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }.sortedWith(LogicalChannels.variantOrder)
+        LogicalChannels.order(channelDao.variants(channel.playlistId, channel.variantKey, profiles.activeId()).map { it.toModel() }, failed.recent())
     }
 
     /**
@@ -212,13 +214,14 @@ class ChannelRepository @Inject constructor(
         return requestOn(ch, playlist, servers.onActive(ch.playlistId, url))
     }
 
-    private fun requestOn(ch: ChannelEntity, playlist: com.magstrem.core.database.PlaylistEntity, url: String): PlaybackRequest {
+    private suspend fun requestOn(ch: ChannelEntity, playlist: com.magstrem.core.database.PlaylistEntity, url: String): PlaybackRequest {
+        val expectsPicture = channelDao.getRow(ch.id, profiles.activeId())?.let { !RadioChannels.isRadio(it.name, it.categoryName, it.lastVideo) } ?: false
         val headers = buildMap {
             ch.headersJson?.let { putAll(Json.decodeFromString(headerJson, it)) }
             ch.referrer?.let { put("Referer", it) }
         }
         val drm = ch.drmJson?.let { runCatching { com.magstrem.core.model.StreamDrm.fromMap(Json.decodeFromString(headerJson, it)) }.getOrNull() }
-        return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent, drm = drm)
+        return PlaybackRequest(ch.id, url, headers, ch.userAgent ?: playlist.userAgent, drm = drm, expectsPicture = expectsPicture)
     }
 
     /** Days of catch-up the longest archive among the viewer's channels covers (0 = none, at most 7 used). */

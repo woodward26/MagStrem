@@ -13,7 +13,8 @@ import javax.inject.Singleton
 
 /**
  * Which version of a logical channel to tune:
- *  1. a version the viewer pinned for this channel (per profile), else
+ *  1. a version the viewer pinned for this channel (per profile), else, leaving out versions that just failed
+ *     ([FailedVersions]),
  *  2. the best version the current connection can carry, from measured throughput per network kind (quality as
  *     each version really played here, else its name's tag), else
  *  3. the grouping's own best-first order.
@@ -27,6 +28,7 @@ class StreamChoice @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val settings: SettingsRepository,
     private val profiles: ProfileRepository,
+    private val failed: FailedVersions = FailedVersions(),
 ) {
     fun networkKind(): String {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return "other"
@@ -57,8 +59,11 @@ class StreamChoice @Inject constructor(
     suspend fun choose(lc: LogicalChannel): Channel {
         if (lc.variants.size <= 1) return lc.primary
         pinnedRemoteId(lc.primary)?.let { rid -> lc.variants.firstOrNull { it.remoteId == rid }?.let { return it } }
-        val estimate = estimateKbps() ?: return lc.primary
-        return lc.variants[ThroughputRanking.order(lc.variants.map { it.knownQuality }, estimate).first()]
+        val skip = failed.recent()
+        val usable = lc.variants.filterNot { it.id in skip }.ifEmpty { lc.variants }
+        val best = usable.first().let { if (it.id == lc.primary.id) lc.primary else it }
+        val estimate = estimateKbps() ?: return best
+        return usable[ThroughputRanking.order(usable.map { it.knownQuality }, estimate).first()]
     }
 
     private companion object { const val MIN_SAMPLE_KBPS = 300L }

@@ -55,4 +55,23 @@ class StreamChoiceTest {
         choice.setPinned(lc.variants[1], false)
         assertThat(choice.choose(lc).id).isEqualTo(3)
     }
+
+    @Test fun `a version that failed while another worked is passed over for half an hour, unless it is pinned`() = runBlocking {
+        var now = 1_000_000L
+        val failed = FailedVersions { now }
+        val choice = StreamChoice(ApplicationProvider.getApplicationContext(), settings, ProfileRepository(db.profileDao(), settings, Dispatchers.IO), failed)
+        failed.worked(2, instead = setOf(1L, 2L))
+        assertThat(failed.recent()).containsExactly(1L)
+        assertThat(choice.choose(lc).id).isEqualTo(2)
+        choice.setPinned(lc.variants[0], true)
+        assertThat(choice.choose(lc).id).isEqualTo(1)
+        choice.setPinned(lc.variants[0], false)
+        // Played after all, or half an hour later: first again.
+        failed.worked(1, instead = emptySet())
+        assertThat(choice.choose(lc).id).isEqualTo(1)
+        failed.worked(2, instead = setOf(1L))
+        now += 30 * 60_000L
+        assertThat(failed.recent()).isEmpty()
+        assertThat(choice.choose(lc).id).isEqualTo(1)
+    }
 }
