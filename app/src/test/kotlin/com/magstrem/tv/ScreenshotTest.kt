@@ -2042,6 +2042,8 @@ class ScreenshotTest {
         compose.waitUntil(30_000) { shown("In the window") }
         compose.waitUntil(20_000) { compose.waitForIdle(); DemoContent.requested.drop(beforeAgain).any { it == "/live/bbcone.uk.ts" } }
         assertThat(at("BBC One").top).isLessThan(at("ESPN").top)
+        // Two channels leave no room for a line of match facts: no empty box with only its heading.
+        assertThat(shown("Match facts")).isFalse()
         Thread.sleep(600); compose.waitForIdle()
         shot("05i-match-centre-remembered")
     }
