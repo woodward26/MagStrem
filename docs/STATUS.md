@@ -48,6 +48,11 @@ on."), and OK resumes it. What stopped it is written to the breadcrumbs in the d
 Limits: not tested on a TV, and which of the three ways the owner's TV took is not known. If it still happens, the note on
 screen or the breadcrumbs name the cause.
 
+Gate (local): every module's tests, 973 in all, 0 failed, 4 skipped (they need a live server or address); full app suite 136
+tests, 0 failed, 1 skipped (the promo pictures); lint on every module clean. The tests for the quick double OK, the HDMI
+sound drop, the overlapping updates and the failing source were seen failing without their fixes. The paused note was
+looked at in all six themes. Migrations from every older database version pass.
+
 ## 0.102.0 (2026-12-22): a new look for the film player
 
 From the owner, with a picture of another player: "Can you make the player look like this". The arrangement follows the
