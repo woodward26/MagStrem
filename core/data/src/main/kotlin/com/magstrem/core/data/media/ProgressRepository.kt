@@ -31,8 +31,9 @@ class ProgressRepository @Inject constructor(
     private val sources: MediaSourceRepository,
     @param:Dispatcher(MagDispatcher.IO) private val io: CoroutineDispatcher,
 ) {
+    /** Started and not finished, most recent first. A title started on several sources is there once, as watched last. */
     fun observeContinueWatching(limit: Int = 20): Flow<List<ResumeEntry>> = profiles.activeProfileId.flatMapLatest { pid ->
-        dao.observeInProgress(pid, WatchProgress.MIN_RESUME_MS, limit).map { list -> list.map { it.toEntry() } }
+        dao.observeInProgress(pid, WatchProgress.MIN_RESUME_MS, limit * COPIES).map { list -> SameTitle.once(list).take(limit).map { it.toEntry() } }
     }
 
     /** What this profile watched on demand (started or finished), most recent first. */
@@ -76,18 +77,34 @@ class ProgressRepository @Inject constructor(
         val completed = duration > 0 && positionMs >= duration * WatchProgress.COMPLETE_AT
         val now = System.currentTimeMillis()
         val progress = WatchProgress(item.key, if (completed) duration else positionMs, duration, now, completed)
-        dao.upsert(entity(pid, item, progress, syncedAt = null))
+        val row = entity(pid, item, progress, syncedAt = null)
+        dao.upsert(row)
+        if (completed) forgetCopies(row)
         push(pid, item, state, positionMs, duration.takeIf { it > 0 })
     }
 
     suspend fun markWatched(item: MediaItem, watched: Boolean) = withContext(io) {
         val pid = profiles.activeId()
         val d = item.runtimeMs ?: 0
-        dao.upsert(entity(pid, item, WatchProgress(item.key, if (watched) d else 0, d, System.currentTimeMillis(), watched), syncedAt = null))
+        val row = entity(pid, item, WatchProgress(item.key, if (watched) d else 0, d, System.currentTimeMillis(), watched), syncedAt = null)
+        dao.upsert(row)
+        if (watched) forgetCopies(row)
         push(pid, item, PlaybackState.STOPPED, if (watched) d else 0, d.takeIf { it > 0 })
     }
 
-    suspend fun remove(key: MediaKey) = withContext(io) { dao.delete(profiles.activeId(), key.sourceId, key.itemId) }
+    suspend fun remove(key: MediaKey) = withContext(io) {
+        val pid = profiles.activeId()
+        dao.get(pid, key.sourceId, key.itemId)?.let { forgetCopies(it) }
+        dao.delete(pid, key.sourceId, key.itemId)
+    }
+
+    /** The same title half watched on another source must not take the place of [row] once that is finished or removed. */
+    private suspend fun forgetCopies(row: WatchProgressEntity) {
+        val title = SameTitle.of(row)
+        dao.unfinished(row.profileId)
+            .filter { (it.sourceId != row.sourceId || it.itemId != row.itemId) && SameTitle.of(it).matches(title) }
+            .forEach { dao.delete(row.profileId, it.sourceId, it.itemId) }
+    }
 
     /**
      * Empties Continue watching for this profile: every started, unfinished title forgets its position here (finished
@@ -127,5 +144,10 @@ class ProgressRepository @Inject constructor(
         MediaKey(sourceId, itemId), MediaType.valueOf(type), title, seriesTitle, seasonNumber, episodeNumber, posterUrl, backdropUrl, toProgress(),
     )
 
-    private companion object { const val TAG = "MagProgress" }
+    private companion object {
+        const val TAG = "MagProgress"
+
+        /** Rows read per title shown, so copies left out do not shorten the list. */
+        const val COPIES = 3
+    }
 }

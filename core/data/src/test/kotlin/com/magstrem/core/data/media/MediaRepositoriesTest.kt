@@ -220,6 +220,67 @@ class MediaRepositoriesTest {
         assertThat(sources.all().map { it.id }).containsExactly(id)
     }
 
+    private fun film(source: Long, id: String, title: String, year: Int? = null) =
+        com.magstrem.core.model.MediaItem(com.magstrem.core.model.MediaKey(source, id), MediaType.MOVIE, title, year = year)
+    private fun episode(source: Long, id: String, show: String, season: Int, number: Int, title: String = "Pilot") =
+        com.magstrem.core.model.MediaItem(com.magstrem.core.model.MediaKey(source, id), MediaType.EPISODE, title, seriesTitle = show, seasonNumber = season, episodeNumber = number)
+    /** Three servers (they answer nothing here), so positions can be kept for ids 1 to 3. */
+    private suspend fun threeSources() = repeat(3) { i ->
+        db.mediaSourceDao().insert(com.magstrem.core.database.MediaSourceEntity(id = i + 1L, type = "JELLYFIN", name = "S$i", baseUrl = server.url("/none/").toString(), userId = "u", playlistId = null, createdAt = i.toLong()))
+    }
+    private suspend fun watching() = progress.observeContinueWatching().first().map { it.key.sourceId to it.title }
+
+    @Test fun `the same film from two sources is once in Continue watching, where it was watched last`() = runBlocking<Unit> {
+        threeSources()
+        val hour = 3_600_000L
+        progress.save(film(1, "m1", "The Matrix"), 20 * 60_000L, 2 * hour + 16 * 60_000, PlaybackState.STOPPED)
+        Thread.sleep(5)
+        progress.save(film(2, "77", "EN - The Matrix (1999) 4K"), 40 * 60_000L, 2 * hour + 15 * 60_000, PlaybackState.STOPPED)
+        assertThat(watching()).containsExactly(2L to "EN - The Matrix (1999) 4K")
+        // Other films stay: another title, another year, or the same name with a clearly different length.
+        Thread.sleep(5)
+        progress.save(film(1, "m2", "The Matrix Reloaded"), 20 * 60_000L, 2 * hour + 18 * 60_000, PlaybackState.STOPPED)
+        progress.save(film(1, "d1", "Dune (1984)"), 20 * 60_000L, 2 * hour + 17 * 60_000, PlaybackState.STOPPED)
+        progress.save(film(2, "d2", "Dune (2021)"), 20 * 60_000L, 2 * hour + 16 * 60_000, PlaybackState.STOPPED)
+        progress.save(film(2, "d3", "Dune"), 20 * 60_000L, 2 * hour + 35 * 60_000, PlaybackState.STOPPED)
+        progress.save(film(1, "r1", "\u041c\u0430\u0442\u0440\u0438\u0446\u0430"), 20 * 60_000L, 2 * hour, PlaybackState.STOPPED)
+        progress.save(film(2, "r2", "\u0421\u0442\u0430\u043b\u043a\u0435\u0440"), 20 * 60_000L, 2 * hour, PlaybackState.STOPPED)
+        assertThat(watching()).hasSize(7)
+        // Asking for fewer still fills the row with different titles.
+        progress.save(film(3, "d2b", "Dune (2021)"), 25 * 60_000L, 2 * hour + 16 * 60_000, PlaybackState.STOPPED)
+        assertThat(progress.observeContinueWatching(3).first()).hasSize(3)
+    }
+
+    @Test fun `episodes are the same by series, season and number`() = runBlocking<Unit> {
+        threeSources()
+        progress.save(episode(1, "e1", "Lost", 1, 2), 5 * 60_000L, 42 * 60_000, PlaybackState.STOPPED)
+        Thread.sleep(5)
+        progress.save(episode(2, "tt1:1:2", "Lost (2004)", 1, 2, "Tabula Rasa"), 9 * 60_000L, 42 * 60_000, PlaybackState.STOPPED)
+        progress.save(episode(2, "tt1:1:3", "Lost (2004)", 1, 3, "Tabula Rasa"), 9 * 60_000L, 42 * 60_000, PlaybackState.STOPPED)
+        assertThat(progress.observeContinueWatching().first().map { it.key.itemId }).containsExactly("tt1:1:2", "tt1:1:3")
+    }
+
+    @Test fun `a film finished or removed does not come back from its other source`() = runBlocking<Unit> {
+        threeSources()
+        val length = 136 * 60_000L
+        val here = film(1, "m1", "The Matrix")
+        val there = film(2, "77", "The Matrix (1999)")
+        suspend fun bothStarted() {
+            progress.save(there, 20 * 60_000L, length, PlaybackState.STOPPED); Thread.sleep(5)
+            progress.save(here, 40 * 60_000L, length, PlaybackState.STOPPED); Thread.sleep(5)
+        }
+        bothStarted()
+        progress.remove(here.key)
+        assertThat(watching()).isEmpty()
+        bothStarted()
+        progress.save(here, length - 60_000, length, PlaybackState.STOPPED) // watched to the end
+        assertThat(watching()).isEmpty()
+        assertThat(progress.resolve(here)?.completed).isTrue()
+        bothStarted()
+        progress.markWatched(here.copy(runtimeMs = length), watched = true)
+        assertThat(watching()).isEmpty()
+    }
+
     private companion object {
         const val JF_MATRIX = """{"Id":"m1","Type":"Movie","Name":"The Matrix","ProductionYear":1999,"RunTimeTicks":81600000000,"CommunityRating":8.1,
             "ProviderIds":{"Tmdb":"603","Imdb":"tt0133093"},"UserData":{"PlaybackPositionTicks":6000000000,"LastPlayedDate":"2026-11-01T10:00:00Z"}}"""
