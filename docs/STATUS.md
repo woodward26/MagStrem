@@ -40,6 +40,9 @@ had left mpv chosen as the player and it carried over. Reproduced with the two t
 on the standard player. The badge, chapter and overlay tests were seen failing without their code. Lint on every module:
 no errors.
 
+Gate (CI): run 148 passed and published v0.102.0. APK checked: SHA256SUMS match, versionCode 125 / 0.102.0, signed CN=Mag
+Stream with v2 and v3.
+
 ## 0.101.0 (2026-12-22): HLS at any address, one entry per title, games that remember their channel
 
 From the owner: "Yes, build all four, starting with the HLS fix" (four picks from another player's release notes; ideas
