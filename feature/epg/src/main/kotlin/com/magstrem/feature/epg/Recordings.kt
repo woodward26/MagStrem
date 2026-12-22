@@ -19,6 +19,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.magstrem.core.data.PlaylistRepository
 import com.magstrem.core.data.recording.RecordingRepository
 import com.magstrem.core.datastore.SettingsRepository
 import com.magstrem.core.designsystem.AmbientBackground
@@ -38,11 +41,22 @@ import com.magstrem.core.designsystem.MagButton
 import com.magstrem.core.designsystem.MagColors
 import com.magstrem.core.designsystem.SectionTitle
 import com.magstrem.core.designsystem.SettingRow
+import com.magstrem.core.designsystem.BackLayer
+import com.magstrem.core.designsystem.LocalBackLayers
+import com.magstrem.core.designsystem.TvTextField
+import com.magstrem.core.designsystem.onBackKey
+import com.magstrem.core.designsystem.rememberBackLayers
+import com.magstrem.core.designsystem.requestWhenReady
+import com.magstrem.core.designsystem.tvRowGroup
+import com.magstrem.core.model.Playlist
 import com.magstrem.core.model.Recording
 import com.magstrem.core.model.RecordingState
 import com.magstrem.core.model.SeriesRecordingRule
 import com.magstrem.core.model.StorageLocation
+import com.magstrem.core.model.WordMatch
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,12 +78,19 @@ data class RecordingsUiState(
     val prePadding: Int = 1,
     val postPadding: Int = 5,
     val reliableWake: Boolean = true,
+    val playlists: List<Playlist> = emptyList(),
+    /** The "Record by word" panel, or null while it is closed. */
+    val word: WordUi? = null,
 )
+
+/** "Record by word" as it is typed: what the word would record from the guide right now ([matches] null while looking). */
+data class WordUi(val playlistId: Long, val word: String = "", val matches: List<WordMatch>? = emptyList())
 
 @HiltViewModel
 class RecordingsViewModel @Inject constructor(
     private val repo: RecordingRepository,
     private val settings: SettingsRepository,
+    playlists: PlaylistRepository,
 ) : ViewModel() {
     private val extra = MutableStateFlow(RecordingsUiState())
 
@@ -77,7 +98,38 @@ class RecordingsViewModel @Inject constructor(
         e.copy(recordings = recs, rules = rules, prePadding = s.recordingPrePaddingMinutes, postPadding = s.recordingPostPaddingMinutes)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordingsUiState())
 
-    init { refresh() }
+    private var wordJob: Job? = null
+
+    init {
+        refresh()
+        viewModelScope.launch { playlists.observe().collect { all -> extra.update { it.copy(playlists = all) } } }
+    }
+
+    fun openWord() = extra.update { s -> s.copy(word = s.playlists.firstOrNull()?.let { WordUi(it.id) }) }
+    fun closeWord() { wordJob?.cancel(); extra.update { it.copy(word = null) } }
+    fun setWord(word: String) = lookUp { it.copy(word = word) }
+    fun cycleWordPlaylist() = lookUp { w ->
+        val all = extra.value.playlists
+        w.copy(playlistId = all[(all.indexOfFirst { it.id == w.playlistId } + 1) % all.size].id)
+    }
+
+    /** Shows what the word matches while it is typed, a moment after the last key. */
+    private fun lookUp(change: (WordUi) -> WordUi) {
+        val w = change(extra.value.word ?: return)
+        extra.update { it.copy(word = w.copy(matches = null)) }
+        wordJob?.cancel()
+        wordJob = viewModelScope.launch {
+            delay(300)
+            val found = repo.wordMatches(w.playlistId, w.word)
+            extra.update { s -> s.copy(word = s.word?.copy(matches = found)) }
+        }
+    }
+
+    fun saveWord() = viewModelScope.launch {
+        val w = extra.value.word ?: return@launch
+        if (repo.addWordRule(w.playlistId, w.word) != null) closeWord()
+        refresh()
+    }
 
     /** Storage, permission and conflicts are not observable; re-read them when the screen resumes. */
     fun refresh() = viewModelScope.launch {
@@ -121,17 +173,24 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
     val context = LocalContext.current
     LaunchedEffect(Unit) { viewModel.refresh() }
     val dateFmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    // The panel takes the row's place and gives it back: focus follows, instead of falling to the top of the screen.
+    val wordRow = remember { FocusRequester() }
+    val wordOpen = s.word != null
+    val wasOpen = remember { booleanArrayOf(false) }
+    LaunchedEffect(wordOpen) { if (wasOpen[0] && !wordOpen) wordRow.requestWhenReady(); wasOpen[0] = wordOpen }
+    val backLayers = rememberBackLayers()
     val active = s.recordings.filter { it.state == RecordingState.RECORDING }
     val scheduled = s.recordings.filter { it.state == RecordingState.SCHEDULED }.sortedBy { it.startMillis }
     val done = s.recordings.filter { it.state == RecordingState.COMPLETED || it.state == RecordingState.FAILED }
 
-    AmbientBackground {
+    androidx.compose.runtime.CompositionLocalProvider(LocalBackLayers provides backLayers) {
+    AmbientBackground(Modifier.onBackKey(backLayers::dismissTop)) {
         LazyColumn(contentPadding = PaddingValues(horizontal = com.magstrem.core.designsystem.Spacing.PageHorizontal, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Recordings", style = MaterialTheme.typography.displaySmall)
                     Text(
-                        "Record from the TV guide (Record / Record series). Recording uses its own connection to your provider; " +
+                        "Record from the TV guide: hold OK on a programme for Record, Record series or Record at a set time. Recording uses its own connection to your provider; " +
                             "most IPTV accounts allow only one stream at a time.",
                         style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
                     )
@@ -163,6 +222,15 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
             item { SettingRow("Start early", "${s.prePadding} min", viewModel::cyclePrePadding, subtitle = "Guide times are often a little off") }
             item { SettingRow("Finish late", "${s.postPadding} min", viewModel::cyclePostPadding, subtitle = "Covers overruns, e.g. live sport") }
 
+            if (s.playlists.isNotEmpty()) item {
+                val w = s.word
+                if (w == null) SettingRow(
+                    "Record by word", null, viewModel::openWord, Modifier.focusRequester(wordRow),
+                    subtitle = "Records every programme with a word in its title, like a team or an event",
+                )
+                else WordPanel(w, s.playlists, dateFmt, viewModel::setWord, viewModel::cycleWordPlaylist, viewModel::saveWord, viewModel::closeWord)
+            }
+
             if (active.isNotEmpty()) {
                 item { SectionTitle("Recording now") }
                 items(active, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
@@ -172,18 +240,19 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
                 items(scheduled, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = r.id in s.conflicts, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
             }
             if (s.rules.isNotEmpty()) {
-                item { SectionTitle("Series recordings") }
+                item { SectionTitle("Series and words") }
                 items(s.rules, key = { "rule-${it.id}" }) { rule ->
                     GlassPanel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text(rule.title, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    (if (rule.channelRemoteId == null) "Any channel" else "Same channel") + if (rule.newOnly) ", new episodes only" else ", every airing",
+                                    if (rule.byWord) "Every programme with this word in its title" else
+                                        (if (rule.channelRemoteId == null) "Any channel" else "Same channel") + if (rule.newOnly) ", new episodes only" else ", each episode once",
                                     style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
                                 )
                             }
-                            MagButton("Stop series", { viewModel.removeRule(rule) })
+                            MagButton(if (rule.byWord) "Stop word" else "Stop series", { viewModel.removeRule(rule) })
                         }
                     }
                 }
@@ -191,6 +260,55 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
             item { SectionTitle("Recorded") }
             if (done.isEmpty()) item { Text("Nothing recorded yet.", color = MagColors.TextSecondary) }
             items(done, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
+        }
+    }
+    }
+}
+
+/** "Record by word": the word, what it would record from the guide now, and saving it. */
+@Composable
+private fun WordPanel(
+    w: WordUi,
+    playlists: List<Playlist>,
+    fmt: DateFormat,
+    onWord: (String) -> Unit,
+    onPlaylist: () -> Unit,
+    onSave: () -> Unit,
+    onClose: () -> Unit,
+) {
+    BackLayer(onBack = onClose)
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { field.requestWhenReady() }
+    val matches = w.matches
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Record by word", style = MaterialTheme.typography.headlineSmall)
+            TvTextField(w.word, onWord, "Word or name", Modifier.fillMaxWidth().focusRequester(field), placeholder = "Grand Prix", onScreenKeyboard = true)
+            if (playlists.size > 1) SettingRow("Playlist", playlists.firstOrNull { it.id == w.playlistId }?.name, onPlaylist)
+            Text(
+                when {
+                    w.word.isBlank() -> "Whole words in a programme's title or episode title. New programmes are added with each guide update."
+                    matches == null -> "Looking in the guide…"
+                    matches.isEmpty() -> "Nothing in the guide now. Programmes that match later are still recorded."
+                    matches.size == 1 -> "Records 1 programme from the guide now:"
+                    else -> "Records ${matches.size} programmes from the guide now:"
+                },
+                Modifier.testTag("word-matches"), style = MaterialTheme.typography.bodyLarge, color = MagColors.TextSecondary,
+            )
+            matches.orEmpty().take(4).forEach { m ->
+                Text(
+                    listOfNotNull(m.title, m.subTitle, m.channelName, fmt.format(Date(m.startMillis))).metaLine(),
+                    style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!matches.isNullOrEmpty()) Text(
+                "Where programmes overlap, only as many as your provider allows at once are recorded.",
+                style = MaterialTheme.typography.bodyMedium, color = MagColors.TextSecondary,
+            )
+            Row(Modifier.tvRowGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MagButton("Record these", onSave, enabled = w.word.trim().length >= 2)
+                MagButton("Cancel", onClose)
+            }
         }
     }
 }

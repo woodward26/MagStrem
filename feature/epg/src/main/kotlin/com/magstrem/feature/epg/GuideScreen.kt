@@ -321,6 +321,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         // Closing a group's options goes back to the groups list (on the group shown), where it was opened.
         s.groupOptions != null -> { viewModel.closeGroupOptions(); focusCategories(); true }
         sourcePanel != null -> { viewModel.closeSourcePanel(); scope.launch { gridFocus.requestWhenReady() }; true }
+        s.timed != null -> { viewModel.closeTimed(); scope.launch { gridFocus.requestWhenReady() }; true }
         searchPanel != null -> { viewModel.closeSearch(); scope.launch { gridFocus.requestWhenReady() }; true }
         s.details != null -> { viewModel.hideDetails(); true }
         // Back while the cursor is on another time (later today, tomorrow, or back in the archive) returns it to now.
@@ -331,7 +332,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
         categoriesFocused && onExit != null -> { viewModel.commitCategoryPreview(); onExit(); true }
         else -> false
     }
-    BackHandler(enabled = s.groupOptions != null || sourcePanel != null || searchPanel != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
+    BackHandler(enabled = s.groupOptions != null || sourcePanel != null || searchPanel != null || s.timed != null || s.details != null || (gridFocused && s.rows.isNotEmpty())) { guideBack() }
 
     // OK on the programme under the cursor. On a channel airing now, with "play in the guide window first" on (and the
     // window shown), the first OK plays it in the window and the viewer stays in the guide; OK on the channel already
@@ -569,6 +570,7 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                     onReminder = { p?.let { viewModel.toggleReminder(row, it) } },
                     onRecord = { p?.let { viewModel.toggleRecording(row, it) } },
                     onRecordSeries = { p?.let { viewModel.recordSeries(row, it) } },
+                    onRecordAt = { viewModel.openTimedRecording(row, slot) },
                     onFavorite = { viewModel.toggleFavorite(row) },
                     onHide = { viewModel.hideChannel(row) },
                     onAssignGuide = { viewModel.hideDetails(); onAssignGuide(row.primary.id) },
@@ -619,6 +621,14 @@ fun GuideScreen(onPlay: (Long) -> Unit, onAssignGuide: (Long) -> Unit = {}, onCu
                 // Hiding closes the panel too: put focus back on the groups, as Back does, instead of wherever it falls.
                 onHidden = { c, hidden -> viewModel.setGroupHidden(c, hidden); if (hidden) focusCategories() },
                 onClose = { viewModel.closeGroupOptions(); focusCategories() },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
+        }
+        s.timed?.let { t ->
+            TimedRecordingPanel(
+                t.channel.name, t.pick, timeFmt, onChange = viewModel::changeTimed,
+                onRecord = { viewModel.recordTimed(); scope.launch { gridFocus.requestWhenReady() } },
+                onClose = { viewModel.closeTimed(); scope.launch { gridFocus.requestWhenReady() } },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
@@ -1355,7 +1365,8 @@ private fun GuideRow(
 
 /** What the old Live TV screen's channel menu offered: favourite, hide, and matching the channel to guide data. */
 @Composable
-private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: () -> Unit, onAssignGuide: () -> Unit) {
+private fun ChannelActions(row: LogicalChannel, onFavorite: () -> Unit, onHide: () -> Unit, onAssignGuide: () -> Unit, onRecordAt: () -> Unit) {
+    MagButton("Record at a set time", onRecordAt)
     MagButton(if (row.primary.isFavorite) "Remove from Favourites" else "Add to Favourites", onFavorite)
     MagButton("Assign guide data", onAssignGuide)
     MagButton("Hide channel", onHide)
@@ -1389,6 +1400,7 @@ private fun ProgrammeDetails(
     onReminder: () -> Unit,
     onRecord: () -> Unit,
     onRecordSeries: () -> Unit,
+    onRecordAt: () -> Unit,
     onFavorite: () -> Unit,
     onHide: () -> Unit,
     onAssignGuide: () -> Unit,
@@ -1420,7 +1432,7 @@ private fun ProgrammeDetails(
                     onEarlier?.let { MagButton("Earlier programmes", { it() }) }
                     onCatchupGuide?.let { MagButton("Catch-up guide", { it() }, icon = MagIcons.History) }
                     MagButton("Guide source", onGuideSource)
-                    ChannelActions(row, onFavorite, onHide, onAssignGuide)
+                    ChannelActions(row, onFavorite, onHide, onAssignGuide, onRecordAt)
                     MagButton("Close", onClose)
                 }
                 return@Column
@@ -1463,7 +1475,7 @@ private fun ProgrammeDetails(
                     )
                     if (recording == null) MagButton("Record series", onRecordSeries)
                 }
-                ChannelActions(row, onFavorite, onHide, onAssignGuide)
+                ChannelActions(row, onFavorite, onHide, onAssignGuide, onRecordAt)
                 MagButton("Close", onClose)
             }
             recording?.let { Text(if (it.state == RecordingState.RECORDING) "● Recording now" else "● Recording scheduled", color = MagColors.Live, style = MaterialTheme.typography.labelLarge) }

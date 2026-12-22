@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.test.onRoot
@@ -124,6 +125,7 @@ class ScreenshotTest {
     @Inject lateinit var updateChecker: com.magstrem.core.data.UpdateChecker
     @Inject lateinit var appUpdater: com.magstrem.core.data.AppUpdater
     @Inject lateinit var phonePicks: com.magstrem.core.data.PhonePicks
+    @Inject lateinit var recorder: com.magstrem.core.data.recording.RecordingRepository
 
     private val out = File("build/screenshots").apply { mkdirs() }
 
@@ -1105,6 +1107,81 @@ class ScreenshotTest {
         Thread.sleep(800); compose.waitForIdle()
         check(focused().startsWith("All channels")) { "Up from Favourites should reach All channels, got ${focused()}" }
         compose.waitUntil(10_000) { shown("Sky Sports Premier League") || compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Sky Sports Premier League")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** A recording at a set time from the guide's channel options, then one by word on the Recordings screen, all with the remote. */
+    @Test fun `recordings - at a set time from the guide, and by word with its matches shown first`() {
+        seed()
+        waitFor("Live now", 20_000)
+        open("Live guide")
+        waitFor("Live TV", 20_000)
+        Thread.sleep(1200); compose.waitForIdle()
+        fun shown(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty()
+        fun planned() = offMain { recorder.observe().first() }.filter { it.state == com.magstrem.core.model.RecordingState.SCHEDULED }
+
+        press(Key.Menu)
+        waitFor("Record at a set time", 5_000)
+        compose.onAllNodesWithText("Record at a set time").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Records exactly these times", 5_000)
+        // Opens on its button; Up walks the length, start and day in turn. A day later, an hour and a quarter long.
+        compose.waitUntil(5_000) { focused().startsWith("Record|") }
+        press(Key.DirectionUp)
+        check(focused().contains("15 min")) { "Up from Record should reach the length, got ${focused()}" }
+        press(Key.DirectionRight); press(Key.DirectionCenter)
+        compose.onNodeWithTag("timed-length").assertTextEquals("1 h 15 min")
+        press(Key.DirectionUp, 2)
+        check(focused().startsWith("Day before")) { "Up twice from the length should reach the day, got ${focused()}" }
+        press(Key.DirectionRight); press(Key.DirectionCenter)
+        compose.onNodeWithTag("timed-day").assertTextEquals("Tomorrow")
+        shot("03r-record-set-time")
+        press(Key.DirectionDown, 3)
+        check(focused().startsWith("Record|")) { "Down from the day should come back to Record, got ${focused()}" }
+        press(Key.DirectionCenter)
+        compose.waitUntil(8_000) { planned().isNotEmpty() }
+        val r = planned().single()
+        assertThat(r.title).isEqualTo(r.channelName)
+        assertThat(r.recordUntil - r.recordFrom).isEqualTo(75 * 60_000L)
+        // The panel is gone and the grid has the remote again.
+        compose.waitUntil(5_000) { !shown("Records exactly these times") && focused().startsWith("|@") }
+
+        open("Recordings")
+        waitFor("Record by word", 10_000)
+        compose.onAllNodesWithText("Record by word").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        waitFor("Whole words in a programme's title", 5_000)
+        compose.onNodeWithContentDescription("Word or name").performTextInput("news")
+        compose.waitUntil(8_000) { shown("from the guide now") }
+        // What was typed is readable while the cursor is on the field (dark text on the light focus fill).
+        val typed = compose.onNodeWithContentDescription("Word or name").captureToImage().asAndroidBitmap()
+        val inside = (typed.width / 100 until typed.width / 8).flatMap { x -> (typed.height / 4 until typed.height * 3 / 4).map { y -> androidx.core.graphics.ColorUtils.calculateLuminance(typed.getPixel(x, y)) } }
+        assertWithMessage("contrast inside the focused field").that(inside.max() - inside.min()).isGreaterThan(0.4)
+        shot("08d-record-by-word")
+        // OK opens the keys; Back closes only them and keeps the word. Back again closes the panel, saves nothing, and
+        // lands on the row it came from.
+        press(Key.DirectionCenter)
+        waitFor("Done", 5_000)
+        press(Key.Back)
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Done").fetchSemanticsNodes().isEmpty() }
+        assertThat(shown("from the guide now")).isTrue()
+        compose.waitUntil(5_000) { focused().contains("Word or name") }
+        press(Key.Back)
+        compose.waitUntil(5_000) { focused().startsWith("Record by word") }
+        assertThat(offMain { recorder.observeRules().first() }).isEmpty()
+        press(Key.DirectionCenter)
+        waitFor("Whole words in a programme's title", 5_000)
+        compose.onNodeWithContentDescription("Word or name").performTextInput("news")
+        compose.waitUntil(8_000) { shown("from the guide now") }
+        compose.onAllNodesWithText("Record these").onFirst().requestFocus()
+        press(Key.DirectionCenter)
+        compose.waitUntil(8_000) { focused().startsWith("Record by word") }
+        // The rule is listed further down, with a button to stop it.
+        scrollToText("Stop word", 8_000)
+        waitFor("Every programme with this word in its title", 5_000)
+        shot("08e-word-rule")
+        val rule = offMain { recorder.observeRules().first() }.single()
+        assertThat(rule.byWord).isTrue()
+        assertThat(planned().count { it.seriesRuleId == rule.id }).isGreaterThan(0)
     }
 
     @Test fun `guide groups - hold OK for options - order, guide time, rename, hide and show again`() {

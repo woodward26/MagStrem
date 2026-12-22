@@ -124,6 +124,8 @@ data class GuideUiState(
     val recentIds: List<Long> = emptyList(),
     /** The options panel open for a group (held OK on it), or null. */
     val groupOptions: GroupTarget? = null,
+    /** The "Record at a set time" panel: its channel and what is picked so far, or null. */
+    val timed: TimedTarget? = null,
 ) {
     /** The group shown, by its playlist name; null for All channels. */
     val categoryName: String? get() = categories.firstOrNull { it.id == categoryId }?.name
@@ -999,6 +1001,19 @@ class GuideViewModel @Inject constructor(
         _state.update { it.copy(message = "Series recording on: $count airing(s) in the current guide") }
     }
 
+    fun openTimedRecording(row: LogicalChannel, slot: GuideSlot?) = _state.update {
+        val p = slot?.programme
+        it.copy(details = null, timed = TimedTarget(row.primary, TimedPick.opening(System.currentTimeMillis(), p?.startMillis, p?.stopMillis)))
+    }
+    fun changeTimed(change: (TimedPick) -> TimedPick) = _state.update { it.copy(timed = it.timed?.let { t -> t.copy(pick = change(t.pick)) }) }
+    fun closeTimed() = _state.update { it.copy(timed = null) }
+
+    fun recordTimed() = viewModelScope.launch {
+        val t = _state.value.timed ?: return@launch
+        val message = describe(recorder.scheduleAt(t.channel, t.pick.startMs, t.pick.minutes))
+        _state.update { it.copy(timed = null, message = message) }
+    }
+
     private suspend fun describe(r: ScheduleResult): String = when (r) {
         is ScheduleResult.Scheduled -> when {
             r.conflicts.isNotEmpty() -> "Scheduled, but it overlaps \"${r.conflicts.first().title}\": your provider may allow only one stream at a time"
@@ -1022,6 +1037,9 @@ class GuideViewModel @Inject constructor(
         private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
+
+/** The channel a recording at a set time is for, and the time picked. */
+data class TimedTarget(val channel: com.magstrem.core.model.Channel, val pick: TimedPick)
 
 /** The guide-source panel opened from the guide: the playlist's guides, their state, a test, a new address. */
 data class GuideSourceUi(
