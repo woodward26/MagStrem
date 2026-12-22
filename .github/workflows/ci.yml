@@ -228,7 +228,10 @@ jobs:
           MAGSTREM_KEYSTORE_PASSWORD: ${{ secrets.MAGSTREM_KEYSTORE_PASSWORD }}
           MAGSTREM_KEY_ALIAS: ${{ secrets.MAGSTREM_KEY_ALIAS }}
           MAGSTREM_KEY_PASSWORD: ${{ secrets.MAGSTREM_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleDebug :app:assembleRelease
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleRelease
+          # The tests run on the debug variant only: this is what notices a view model missing from the release APK.
+          scripts/verify-hilt.sh release
 
       - name: Verify release APK
         if: env.SIGNING_AVAILABLE == 'true'
