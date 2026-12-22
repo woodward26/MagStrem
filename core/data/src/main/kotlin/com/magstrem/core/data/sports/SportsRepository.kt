@@ -555,7 +555,8 @@ class SportsRepository @Inject constructor(
         const val TSDB_KEY = "sports:thesportsdb"
         const val LEAD_MS = 5 * 60_000L
         private const val LIVE_TTL = 30_000L
-        private const val WORKED = "Worked last time"
+        /** [ChannelSuggestion.reason] of the channel a game remembers. */
+        const val WORKED = "Worked last time"
 
         /** A channel chosen for a game has this long to show its picture. */
         private const val CHOSEN_FOR_MS = 5 * 60_000L
