@@ -170,6 +170,7 @@ class RecordingsViewModel @Inject constructor(
 @Composable
 fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hiltViewModel()) {
     val s by viewModel.state.collectAsStateWithLifecycle()
+    val wordRules = remember(s.rules) { s.rules.filter { it.byWord }.mapTo(HashSet<Long?>()) { it.id } }
     val context = LocalContext.current
     LaunchedEffect(Unit) { viewModel.refresh() }
     val dateFmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
@@ -233,11 +234,11 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
 
             if (active.isNotEmpty()) {
                 item { SectionTitle("Recording now") }
-                items(active, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
+                items(active, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete, byWord = r.seriesRuleId in wordRules) }
             }
             if (scheduled.isNotEmpty()) {
                 item { SectionTitle("Scheduled") }
-                items(scheduled, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = r.id in s.conflicts, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
+                items(scheduled, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = r.id in s.conflicts, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete, byWord = r.seriesRuleId in wordRules) }
             }
             if (s.rules.isNotEmpty()) {
                 item { SectionTitle("Series and words") }
@@ -259,7 +260,7 @@ fun RecordingsScreen(onPlay: (Long) -> Unit, viewModel: RecordingsViewModel = hi
             }
             item { SectionTitle("Recorded") }
             if (done.isEmpty()) item { Text("Nothing recorded yet.", color = MagColors.TextSecondary) }
-            items(done, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete) }
+            items(done, key = { it.id }) { r -> RecordingRow(r, dateFmt, conflict = false, onPlay = onPlay, onStop = viewModel::stop, onDelete = viewModel::delete, byWord = r.seriesRuleId in wordRules) }
         }
     }
     }
@@ -321,6 +322,7 @@ private fun RecordingRow(
     onPlay: (Long) -> Unit,
     onStop: (Recording) -> Unit,
     onDelete: (Recording) -> Unit,
+    byWord: Boolean = false,
 ) {
     val context = LocalContext.current
     GlassPanel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
@@ -333,7 +335,7 @@ private fun RecordingRow(
                         RecordingState.FAILED -> Badge(if (r.bytes > 0) "Partial" else "Failed", color = MagColors.Warning)
                         else -> Unit
                     }
-                    if (r.seriesRuleId != null) Badge("Series")
+                    if (r.seriesRuleId != null) Badge(if (byWord) "By word" else "Series")
                     if (conflict) Badge("Overlaps", color = MagColors.Warning)
                 }
                 val size = if (r.bytes > 0) "\u2003${Formatter.formatShortFileSize(context, r.bytes)}" else ""

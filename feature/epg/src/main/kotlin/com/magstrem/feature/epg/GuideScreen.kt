@@ -1577,7 +1577,7 @@ internal object PreviewNote {
         com.magstrem.core.player.PlaybackPhase.ERROR -> {
             val why = error?.takeIf { it.isNotBlank() } ?: "This channel did not play"
             // The countdown first: the pill has two lines, and a long reason is the part that may be cut.
-            if (reconnectInSec != null) "Trying again in $reconnectInSec s. $why" else why
+            if (reconnectInSec != null) "Trying again in ${com.magstrem.core.player.AutoReconnect.waitLabel(reconnectInSec)}. $why" else why
         }
         com.magstrem.core.player.PlaybackPhase.RECOVERING -> recovery ?: "Reconnecting (attempt $attempt)…"
         com.magstrem.core.player.PlaybackPhase.BUFFERING, com.magstrem.core.player.PlaybackPhase.LOADING ->
