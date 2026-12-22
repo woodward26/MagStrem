@@ -173,6 +173,41 @@ ${server.url("/hls/index.m3u8")}
         assertThat(db.recordingDao().pending()).isEmpty()
     }
 
+    @Test fun `an episode already recorded is not recorded again, even after its recording was deleted`() = runBlocking<Unit> {
+        val (one) = load()
+        val dao = db.recordingDao()
+        val rule = repo.addSeriesRule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol", episodeNumber = "S1 E1", isNew = true), anyChannel = true, newOnly = false)
+        val e1 = dao.pending().single { it.episode == "S1 E1" }
+        dao.update(e1.copy(state = "COMPLETED", bytes = 188_000, filePath = "/nowhere/e1.ts"))
+        // The repeat of S1 E1 at +3h is still in the guide.
+        assertThat(repo.applySeriesRules()).isEqualTo(0)
+        repo.delete(e1.id)
+        assertThat(repo.observe().first().filter { it.isPlayable }).isEmpty()
+        assertThat(repo.applySeriesRules()).isEqualTo(0)
+        // The series is stopped: nothing about it is kept.
+        repo.removeSeriesRule(rule.id)
+        assertThat(repo.observe().first()).isEmpty()
+    }
+
+    @Test fun `a recording that failed is tried again at the repeat`() = runBlocking<Unit> {
+        val (one) = load()
+        val dao = db.recordingDao()
+        repo.addSeriesRule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol", episodeNumber = "S1 E1", isNew = true), anyChannel = true, newOnly = false)
+        dao.setState(dao.pending().single { it.episode == "S1 E1" }.id, "FAILED", "No data was received")
+        assertThat(repo.applySeriesRules()).isEqualTo(1)
+        assertThat(dao.pending().filter { it.episode == "S1 E1" }.map { it.startMillis }).hasSize(1)
+    }
+
+    @Test fun `an airing the viewer cancelled is not scheduled again by the series`() = runBlocking<Unit> {
+        val (one) = load()
+        val dao = db.recordingDao()
+        repo.addSeriesRule(one, EpgProgramme("One.uk", now + HOUR, now + 2 * HOUR, "Space Patrol", episodeNumber = "S1 E1", isNew = true), anyChannel = true, newOnly = false)
+        val e2 = dao.pending().single { it.episode == "S1 E2" }
+        repo.stop(e2.id)
+        assertThat(repo.applySeriesRules()).isEqualTo(0)
+        assertThat(dao.pending().map { it.episode }).containsExactly("S1 E1")
+    }
+
     @Test fun `engine records the stream to a file, reconnecting until the window ends`() = runBlocking {
         val (one) = load()
         val result = repo.recordNow(one, "Live test", minutes = 1) as ScheduleResult.Scheduled

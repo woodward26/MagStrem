@@ -192,12 +192,18 @@ class RecordingRepository @Inject constructor(
         scheduler.sync(now = clock())
     }
 
-    /** Removes the recording and its file. */
+    /**
+     * Removes the recording and its file. One that a series rule made leaves a hidden CANCELLED row behind, so the
+     * rule does not record the same episode again at its next repeat.
+     */
     suspend fun delete(id: Long) = withContext(io) {
         val r = dao.get(id) ?: return@withContext
-        dao.delete(id)
+        val remember = r.seriesRuleId != null && r.state != RecordingState.FAILED.name
+        // The row changes first: a job that is stopped now finds nothing to finish, and none is started for it.
+        if (remember) dao.setState(id, RecordingState.CANCELLED.name, null) else dao.delete(id)
         taps.requestStop(id)
         engine.stop(id)
+        if (remember) dao.update(r.copy(state = RecordingState.CANCELLED.name, filePath = null, bytes = 0, recordedMs = 0, error = null))
         r.filePath?.let { File(it).delete(); File(AdBreakFinder.sidecarPath(it)).delete() }
         scheduler.sync(now = clock())
     }
@@ -222,7 +228,7 @@ class RecordingRepository @Inject constructor(
     }
 
     suspend fun removeSeriesRule(id: Long) = withContext(io) {
-        dao.deleteScheduledForRule(id)
+        dao.deletePlansForRule(id)
         dao.deleteRule(id)
         scheduler.sync(now = clock())
     }
@@ -244,10 +250,10 @@ class RecordingRepository @Inject constructor(
                 val tag = epgDao.programmeTag(row.playlistId, row.remoteId, row.startMillis)
                 GuideProgramme(row.playlistId, row.remoteId, row.title, tag?.episode, row.startMillis, row.stopMillis, tag?.isNew ?: false) to row
             }
-            val scheduled = dao.pending().filter { it.playlistId == rule.playlistId }.map { it.toPlanned() }
+            val known = dao.settled(rule.playlistId).map { it.toPlanned() }
             val airings = SeriesMatcher.newAirings(
                 SeriesRule(rule.id, rule.title, rule.playlistId, rule.channelRemoteId, rule.newOnly),
-                guide.map { it.first }, scheduled, now,
+                guide.map { it.first }, known, now,
             )
             for (airing in airings) {
                 val row = guide.first { it.first === airing }.second

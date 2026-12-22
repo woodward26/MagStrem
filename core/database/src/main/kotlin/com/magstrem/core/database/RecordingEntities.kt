@@ -90,14 +90,22 @@ interface RecordingDao {
     @Query("SELECT * FROM recording WHERE playlistId = :playlistId AND channelRemoteId = :remoteId AND startMillis = :start AND state != 'CANCELLED' LIMIT 1")
     suspend fun find(playlistId: Long, remoteId: String, start: Long): RecordingEntity?
 
+    /**
+     * What the series rules must not schedule again: everything scheduled, recorded, cancelled or recorded and then
+     * deleted (kept as CANCELLED). A failed recording is not in it, so a repeat gets another chance.
+     */
+    @Query("SELECT * FROM recording WHERE playlistId = :playlistId AND state != 'FAILED' AND mode = 'CONNECTION'")
+    suspend fun settled(playlistId: Long): List<RecordingEntity>
+
     @Query("UPDATE recording SET state = :state, error = :error WHERE id = :id")
     suspend fun setState(id: Long, state: String, error: String?)
 
     @Query("UPDATE recording SET bytes = :bytes, recordedMs = :recordedMs WHERE id = :id")
     suspend fun progress(id: Long, bytes: Long, recordedMs: Long)
 
-    @Query("DELETE FROM recording WHERE seriesRuleId = :ruleId AND state = 'SCHEDULED'")
-    suspend fun deleteScheduledForRule(ruleId: Long)
+    /** The series is stopped: its scheduled airings go, and so does what it remembered as cancelled or deleted. */
+    @Query("DELETE FROM recording WHERE seriesRuleId = :ruleId AND state IN ('SCHEDULED','CANCELLED')")
+    suspend fun deletePlansForRule(ruleId: Long)
 
     @Insert suspend fun insertRule(r: SeriesRuleEntity): Long
     @Query("DELETE FROM series_rule WHERE id = :id") suspend fun deleteRule(id: Long)

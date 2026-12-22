@@ -322,7 +322,7 @@ class RecordingEngine @Inject constructor(
         private const val MIN_MIRROR_WINDOW_MS = 60_000L
         private const val MIRROR_MAX_BYTES = 4L * 1024 * 1024 * 1024
 
-        fun RecordingEntity.toPlanned() = PlannedRecording(id, playlistId, channelRemoteId, startMillis, stopMillis, prePaddingMs, postPaddingMs, episode)
+        fun RecordingEntity.toPlanned() = PlannedRecording(id, playlistId, channelRemoteId, startMillis, stopMillis, prePaddingMs, postPaddingMs, episode, title)
     }
 }
 
