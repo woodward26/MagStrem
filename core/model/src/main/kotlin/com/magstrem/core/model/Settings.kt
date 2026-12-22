@@ -129,7 +129,40 @@ data class AppSettings(
     val deadChannelCheck: Boolean = false,
     /** Leaves streams the check found dead out of the guide and channel lists. */
     val hideDeadChannels: Boolean = false,
+    /** How far Left / Right and Rewind / Fast forward skip in the players. */
+    val skip: SkipSteps = SkipSteps(),
+    /** A programme reminder opens its channel by itself when the programme starts. */
+    val reminderSwitches: Boolean = false,
+    /** "SKY SPORTS NEWS HD" shows as "Sky Sports News HD" (see [ChannelNames.normalCase]). */
+    val normalCaseNames: Boolean = false,
 )
+
+/** How far the players skip, in seconds: [shortSeconds] for Left / Right, [longSeconds] for Rewind / Fast forward. */
+data class SkipSteps(val shortSeconds: Int = 10, val longSeconds: Int = 30) {
+    val shortMs: Long get() = shortSeconds * 1_000L
+    val longMs: Long get() = longSeconds * 1_000L
+
+    companion object {
+        val SHORT = listOf(5, 10, 15, 30, 60)
+        val LONG = listOf(10, 30, 60, 120, 300)
+
+        fun label(seconds: Int): String = if (seconds < 60) "$seconds s" else "${seconds / 60} min"
+
+        /** For screen readers. */
+        fun spoken(seconds: Int): String {
+            val (n, unit) = if (seconds < 60) seconds to "second" else seconds / 60 to "minute"
+            return if (n == 1) "1 $unit" else "$n ${unit}s"
+        }
+    }
+}
+
+/** A reminder that opens its channel: announced for [NOTICE_MS] first, so the viewer can stop it. */
+object ReminderSwitch {
+    const val NOTICE_MS = 15_000L
+
+    /** How long to wait before the notice shows, so the switch falls on the programme's start. */
+    fun waitMs(now: Long, startMillis: Long): Long = (startMillis - NOTICE_MS - now).coerceAtLeast(0)
+}
 
 /**
  * SpatialPosters: posters rendered by the viewer's own SpatialPosters server (self-hosted or their Vercel deploy)

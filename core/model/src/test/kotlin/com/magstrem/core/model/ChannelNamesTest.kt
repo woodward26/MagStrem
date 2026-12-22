@@ -58,4 +58,30 @@ class ChannelNamesTest {
         assertThat(old.removeNameTags).isFalse()
         assertThat(old.displayName("UK | Sky News")).isEqualTo("UK | Sky News")
     }
+
+    private fun normal(n: String) = ChannelNames.normalCase(n)
+
+    @Test fun `a name in capitals is shown in normal case, with its short names and quality kept`() {
+        assertThat(normal("UK: SKY SPORTS MAIN EVENT FHD")).isEqualTo("UK: Sky Sports Main Event FHD")
+        assertThat(normal("BBC ONE HD")).isEqualTo("BBC One HD")
+        assertThat(normal("USA | NBC SPORTS PHILADELPHIA 1080P")).isEqualTo("USA | NBC Sports Philadelphia 1080P")
+        assertThat(normal("NATIONAL GEOGRAPHIC WILD")).isEqualTo("National Geographic Wild")
+        assertThat(normal("DISCOVERY+ 4K HEVC")).isEqualTo("Discovery+ 4K HEVC")
+        assertThat(normal("SKY SPORTS F1")).isEqualTo("Sky Sports F1")
+        assertThat(normal("KID'S CLUB")).isEqualTo("Kid's Club")
+        assertThat(normal("CRIME & INVESTIGATION")).isEqualTo("Crime & Investigation")
+        assertThat(normal("[DE] DAS ERSTE")).isEqualTo("[DE] Das Erste")
+        assertThat(normal("VOICE OF AMERICA")).isEqualTo("Voice of America")
+        assertThat(normal("TÉLÉ MATIN")).isEqualTo("Télé Matin")
+        assertThat(normal("A&E")).isEqualTo("A&E")
+        assertThat(normal("TNT SPORTS 1")).isEqualTo("TNT Sports 1")
+    }
+
+    @Test fun `a name that already has small letters stays as it is`() {
+        for (n in listOf("Sky Sports 1", "BBC One HD", "beIN SPORTS 1", "TF1", "ESPN", "MTV", "HGTV", "NBCSN", "CNN HD", "RTÉ One", "")) assertThat(normal(n)).isEqualTo(n)
+        // A unit's small letter is not a name in normal case.
+        assertThat(normal("SPORTS NETWORK 1080p 50fps")).isEqualTo("Sports Network 1080p 50fps")
+        assertThat(normal("РОССИЯ 1")).isEqualTo("Россия 1")
+        assertThat(normal("الجزيرة")).isEqualTo("الجزيرة")
+    }
 }

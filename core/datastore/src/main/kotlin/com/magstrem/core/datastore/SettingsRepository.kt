@@ -94,6 +94,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
         val audioLang = stringPreferencesKey("preferred_audio_language")
         val subtitleLang = stringPreferencesKey("preferred_subtitle_language")
         val hideScores = booleanPreferencesKey("hide_scores")
+        val skipShort = intPreferencesKey("skip_short_seconds")
+        val skipLong = intPreferencesKey("skip_long_seconds")
+        val reminderSwitches = booleanPreferencesKey("reminder_switches_channel")
+        val normalCaseNames = booleanPreferencesKey("channel_names_normal_case")
         val passthroughOff = stringPreferencesKey("passthrough_off")
         val stereoDownmix = booleanPreferencesKey("stereo_downmix")
         val setupUndo = stringPreferencesKey("device_setup_undo")
@@ -201,6 +205,13 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
             preferredAudioLanguage = p[Keys.audioLang]?.takeIf { it.isNotBlank() },
             preferredSubtitleLanguage = p[Keys.subtitleLang]?.takeIf { it.isNotBlank() },
             hideScores = p[Keys.hideScores] ?: d.hideScores,
+            // Only the offered lengths: a value from elsewhere (an edited backup) falls back to the usual one.
+            skip = com.magstrem.core.model.SkipSteps(
+                p[Keys.skipShort]?.takeIf { it in com.magstrem.core.model.SkipSteps.SHORT } ?: d.skip.shortSeconds,
+                p[Keys.skipLong]?.takeIf { it in com.magstrem.core.model.SkipSteps.LONG } ?: d.skip.longSeconds,
+            ),
+            reminderSwitches = p[Keys.reminderSwitches] ?: d.reminderSwitches,
+            normalCaseNames = p[Keys.normalCaseNames] ?: d.normalCaseNames,
             passthroughOff = p[Keys.passthroughOff]?.split(',')
                 ?.mapNotNull { n -> com.magstrem.core.model.PassthroughFormat.entries.firstOrNull { it.name == n } }?.toSet() ?: d.passthroughOff,
             stereoDownmix = p[Keys.stereoDownmix] ?: d.stereoDownmix,
@@ -344,6 +355,10 @@ class SettingsRepository internal constructor(private val store: DataStore<Prefe
     suspend fun setAudioDelayMs(ms: Int) = store.edit { it[Keys.audioDelay] = com.magstrem.core.model.AudioSync.clamp(ms) }
     suspend fun setPreferredAudioLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.audioLang) else it[Keys.audioLang] = code }
     suspend fun setPreferredSubtitleLanguage(code: String?) = store.edit { if (code == null) it.remove(Keys.subtitleLang) else it[Keys.subtitleLang] = code }
+    suspend fun setSkipShort(seconds: Int) = store.edit { it[Keys.skipShort] = seconds }
+    suspend fun setSkipLong(seconds: Int) = store.edit { it[Keys.skipLong] = seconds }
+    suspend fun setReminderSwitches(on: Boolean) = store.edit { it[Keys.reminderSwitches] = on }
+    suspend fun setNormalCaseNames(on: Boolean) = store.edit { it[Keys.normalCaseNames] = on }
     suspend fun setHideScores(hide: Boolean) = store.edit { it[Keys.hideScores] = hide }
     suspend fun setTunneledPlayback(enabled: Boolean) = store.edit { it[Keys.tunneling] = enabled }
     suspend fun setSoftwareAudioDecoder(enabled: Boolean) = store.edit { it[Keys.softwareAudio] = enabled }
