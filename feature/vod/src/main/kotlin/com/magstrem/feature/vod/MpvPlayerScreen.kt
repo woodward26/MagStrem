@@ -66,7 +66,7 @@ private enum class MpvPanel { NONE, AUDIO, SUBTITLES, TIMING }
 
 /**
  * Films and episodes played by mpv. Remote: OK shows the controls (and pauses/plays from them), Left/Right
- * scrub 10 s, Rewind/Fast-forward 30 s, Play/Pause toggles, Back hides the controls, then leaves (the position
+ * scrub 10 s, Rewind/Fast-forward 30 s (Settings changes both), Play/Pause toggles, Back hides the controls, then leaves (the position
  * is saved). [onUseStandard] reopens the title in the standard player.
  */
 @Composable
@@ -74,6 +74,7 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
     val player by viewModel.player.collectAsStateWithLifecycle()
     val st by viewModel.state.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     var controls by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(MpvPanel.NONE) }
     var lastKey by remember { mutableLongStateOf(0L) }
@@ -128,10 +129,10 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
                 lastKey = System.nanoTime()
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-30_000); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(30_000); controls = true; true }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-10_000); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-skip.longMs); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(skip.longMs); controls = true; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-skip.shortMs); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(skip.shortMs); controls = true; true } else false
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_INFO ->
                         if (!controls && panel == MpvPanel.NONE) { controls = true; true } else false
                     else -> false
@@ -181,8 +182,8 @@ fun MpvPlayerScreen(onExit: () -> Unit, onUseStandard: () -> Unit, viewModel: Mp
                 }
                 Row(Modifier.tvRow().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MagButton(if (st.paused) "Play" else "Pause", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
-                    MagButton("−10 s", { viewModel.seekBy(-10_000) })
-                    MagButton("+30 s", { viewModel.seekBy(30_000) })
+                    MagButton("−" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { viewModel.seekBy(-skip.shortMs) })
+                    MagButton("+" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), { viewModel.seekBy(skip.longMs) })
                     MagButton("Start over", { viewModel.restart() })
                     MagButton("Audio (${st.audioTracks.size})", { panel = MpvPanel.AUDIO }, enabled = st.audioTracks.size > 1)
                     MagButton("Subtitles (${st.subtitleTracks.size})", { panel = MpvPanel.SUBTITLES }, enabled = st.subtitleTracks.isNotEmpty() && viewModel.enhanced)

@@ -115,8 +115,8 @@ fun formatTime(ms: Long): String {
 }
 
 /**
- * Remote: OK toggles the controls (and pauses/plays when they are open), Left/Right seek 10 s, Rewind/
- * Fast-forward seek 30 s, Play/Pause toggles, Back hides controls, then exits (position is saved).
+ * Remote: OK toggles the controls (and pauses/plays when they are open), Left/Right seek 10 s and Rewind/
+ * Fast-forward 30 s (Settings changes both), Play/Pause toggles, Back hides controls, then exits (position is saved).
  */
 @Composable
 fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onMultiView: ((String, Long) -> Unit)? = null, viewModel: VodPlayerViewModel = hiltViewModel()) {
@@ -125,6 +125,7 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
     val captionsOn = captionStatus !is com.magstrem.core.player.CaptionEngine.Status.Off
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val skip = com.magstrem.core.designsystem.LocalSkipSteps.current
     var controls by remember { mutableStateOf(true) }
     var panel by remember { mutableStateOf(VodPanel.NONE) }
     var lastKey by remember { mutableLongStateOf(0L) }
@@ -184,11 +185,11 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                 if (asking) return@onPreviewKeyEvent false
                 when (e.key.nativeKeyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { viewModel.togglePause(); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-30_000); controls = true; true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(30_000); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { viewModel.scrub(-skip.longMs); controls = true; true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { viewModel.scrub(skip.longMs); controls = true; true }
                     // While scrubbing, Left/Right keep moving the marker even though the controls are visible.
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-10_000); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(10_000); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(-skip.shortMs); controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls || ui.scrubTargetMs != null) { viewModel.scrub(skip.shortMs); controls = true; true } else false
                     // A Skip intro / credits button on screen: OK skips (the controls are not woken for it).
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
                         !controls && panel == VodPanel.NONE && ui.activeSkip != null && ui.nextCountdown == null -> { viewModel.skipSegment(); true }
@@ -276,8 +277,8 @@ fun VodPlayerScreen(onExit: () -> Unit, onPlayWithMpv: (() -> Unit)? = null, onM
                 }
                 Row(Modifier.tvRow().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MagButton(if (player.phase == PlaybackPhase.PLAYING) "Pause" else "Play", { viewModel.togglePause() }, Modifier.focusRequester(controlsFocus))
-                    MagButton("−10 s", { viewModel.seekBy(-10_000) })
-                    MagButton("+30 s", { viewModel.seekBy(30_000) })
+                    MagButton("−" + com.magstrem.core.model.SkipSteps.label(skip.shortSeconds), { viewModel.seekBy(-skip.shortMs) })
+                    MagButton("+" + com.magstrem.core.model.SkipSteps.label(skip.longSeconds), { viewModel.seekBy(skip.longMs) })
                     MagButton("Start over", { viewModel.restart() })
                     MagButton("Audio (${player.audioTracks.size})", { panel = VodPanel.AUDIO }, enabled = player.audioTracks.size > 1)
                     // Tracks, finding more, timing and AI captions all live behind one button.
