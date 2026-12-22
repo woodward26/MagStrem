@@ -265,16 +265,20 @@ league, win chance, form and tables, the score ticker, the calendar, the old gui
 ESPN league failing without stopping the others, seek previews, subtitle sync, programme search with what is on now,
 catch-up day by day, a live picture on Home.
 
-New backlog items (none approved yet):
+New backlog items (51 to 54 approved on 2026-12-22, the others not yet):
 
-51. [ ] **HLS links that do not end in .m3u8.** Confirmed missing on 2026-12-22: the same playlist plays at
+51. [x] **HLS links that do not end in .m3u8.** Confirmed missing on 2026-12-22: the same playlist plays at
     "/live/1.m3u8" and fails at "/live/1", "/play?type=m3u8" and "/live/1.php?extension=m3u8" with "Unsupported stream
     container". The other way round (a plain stream behind .m3u8) already works.
-52. [ ] **The same title from two sources once in Continue watching.** Progress is kept per source and item, so a film
+    Done in 0.101.0: the first bytes of the answer decide.
+52. [x] **The same title from two sources once in Continue watching.** Progress is kept per source and item, so a film
     started from the playlist and then from an add-on shows twice.
-53. [ ] **A game remembers the channel that worked last time** (today only a channel fixed by hand is remembered).
-54. [ ] **Team names with dots** (N.E.C., A.C. Milan): the matcher splits them into single letters, so a channel
+    Done in 0.101.0.
+53. [x] **A game remembers the channel that worked last time** (today only a channel fixed by hand is remembered).
+    Done in 0.101.0, for that one game.
+54. [x] **Team names with dots** (N.E.C., A.C. Milan): the matcher splits them into single letters, so a channel
     or programme that writes "NEC" is not matched by that name.
+    Done in 0.101.0.
 55. [ ] **Fix match**: choose the right film or series by hand when the poster or details are wrong.
 56. [ ] **Sports from hidden channels, and a playlist only for sports**: hidden groups stay out of the guide but
     the sports hub may use them.

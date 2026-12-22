@@ -7,6 +7,46 @@ on a named physical device · **[PARTIAL]** · **[BLOCKED]** · **[ESTIMATE]** e
 (so no emulator). Everything about UI, focus, playback and notifications has compiled and passed
 lint, but has not been run.
 
+## 0.101.0 (2026-12-22): HLS at any address, one entry per title, games that remember their channel
+
+From the owner: "Yes, build all four, starting with the HLS fix" (four picks from another player's release notes; ideas
+only, our own code).
+
+- **HLS and DASH channels whose link does not say so now play.** Until now "/live/1" or "/play?type=m3u8" ended in
+  "Unsupported stream container". The app looks at the first bytes of the answer and opens it as what it is. The
+  channel is opened the right way straight away the next time (until the app restarts), and one that has gone back to
+  a plain stream still plays. Films too. A web page in place of a stream is still refused after one request.
+- Recording and rewinding such a channel give the usual reason at once (they need a direct MPEG-TS stream) instead of
+  saving the playlist text and retrying.
+- **Continue watching shows a title once.** The same film or episode started from two sources (the playlist and an
+  add-on, say) is one entry, where it was watched last. Films need the same cleaned name plus the same year or length,
+  episodes the same series, season and number; when in doubt both stay. Finishing, removing or marking one as watched
+  forgets the half-watched copy too, so it does not come back.
+- **Team names with dots**: "N.E.C." and "NEC", "A.C. Milan" and "AC Milan" are the same name for the sports hub, in
+  channel names and in the guide.
+- **A game remembers its channel.** The channel picked for a game (sports hub, match centre, Other channels, or the
+  game lists in the player) is where that game starts next time, once its picture has been on. A channel fixed by hand
+  still comes first, and if the guide now shows another live game there, that game gets it. Kept per profile for the last
+  50 games; not in private viewing. No database change.
+- Match centre: no empty Match facts box when two or more channels leave no room for it.
+- Release build: CI now stops when the release APK would lack the generated code of a view model (`scripts/verify-hilt.sh`).
+  The tests run on the debug variant and would not notice. The 0.100.0 APK was checked by hand: all 49 are in it.
+
+Limits: which addresses turned out to be playlists is kept in memory only, so after a restart the first tune makes one
+extra request. A film with neither a year nor a length on one side is not merged.
+
+Not tested on a TV. HLS at plain addresses played in the real player against a local server on the host; the DASH
+switch is tested only as far as recognising the manifest. In the test for remembered channels the "picture is on"
+signal is given by the test, because the host draws no video.
+
+Gate (local): every module's tests, 942 in all, 0 failed: core:data 238 (1 skipped), core:playback 104, core:player 97,
+core:model 55, data:sports 46 (1 skipped), feature:livetv 45, core:designsystem 44, core:common 38 (security guards and
+design rules), core:matching 38, feature:epg 27, data:mediaservers 11 (2 skipped); full app suite 132 tests, 0 failed, 1
+skipped (the promo pictures). A first app run failed throughout because the generated code of feature:home was missing
+locally (the fault the new check looks for); regenerated, it passed. The new tests were seen failing without their code.
+Lint on every module: no errors. Match centre and its Other channels panel looked at in the default theme; no colours
+changed.
+
 ## 0.100.0 (2026-12-22): recordings by word and by the clock, live TV that recovers from more
 
 From the owner: "Yes, build all three" (three groups picked from another open-source player's 1.3 release notes;
@@ -60,6 +100,9 @@ skipped), data:recording 26, core:database 24, feature:livetv 45, feature:epg 27
 app failures: the Resume bug above, which now has its own test (it failed before the fix), and a test that waited for
 a stream request without letting the main thread run. Lint on every module: no errors. Record by word and Record at a
 set time looked at in all six themes; the reminder notice and the new Settings rows in the default theme only.
+
+Gate (CI): run 145 passed and published v0.100.0. APK checked: SHA256SUMS match, versionCode 123 / 0.100.0, signed CN=Mag
+Stream with v2 and v3.
 
 ## 0.99.0 (2026-12-21): one picture from the guide's window to full screen
 
